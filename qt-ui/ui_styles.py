@@ -1,6 +1,8 @@
 """Application-wide Wyrd stylesheet: cold Nordic iron, carved stone and aged brass."""
 from __future__ import annotations
 
+from pathlib import Path
+
 
 APP_STYLE = """
 QWidget {
@@ -116,10 +118,8 @@ QComboBox::drop-down {
     border-top-right-radius: 5px; border-bottom-right-radius: 5px;
 }
 QComboBox::down-arrow {
-    image: none; width: 0px; height: 0px;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid #c6ad7e;
+    image: url("__WYRD_GOLD_DROPDOWN_ARROW__");
+    width: 12px; height: 8px;
 }
 QFrame#comboPopupFrame {
     background: #192932;
@@ -300,3 +300,12 @@ QLabel#interactionOverlayTitle {
 }
 QLabel#interactionOverlayDetail { color: #d0c9b9; font-size: 13px; padding: 2px 8px; }
 """
+
+
+# Resolve the custom SVG relative to this module so the arrow works even
+# when Wyrd is launched from a different working directory.
+_GOLD_DROPDOWN_ARROW = Path(__file__).resolve().parent / "assets" / "dropdown-arrow.svg"
+APP_STYLE = APP_STYLE.replace(
+    "__WYRD_GOLD_DROPDOWN_ARROW__",
+    _GOLD_DROPDOWN_ARROW.as_posix(),
+)
