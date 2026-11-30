@@ -60,19 +60,36 @@ jobs:
           assert hero_content is not None and hero_artwork is not None
           assert hero_content.geometry() == hero_artwork.geometry()
 
-          # Runtime-check the original page-level controls.
-          assert window.check_mo2_button.text() == "Check installation"
-          print("MO2 install folder button valid:", isValid(window.open_mo2_install_folder_button))
+          # Runtime-check original page controls without dereferencing wrappers
+          # until their lifetime/parent ownership has been confirmed.
+          controls = {
+              "check installation": window.check_mo2_button,
+              "open MO2 installation folder": window.open_mo2_install_folder_button,
+              "test Proton": window.test_proton_button,
+              "audio override": window.xaudio_override_checkbox,
+              "remove MO2": window.reset_mo2_button,
+              "reset Wyrd": window.reset_settings_button,
+              "open MO2": window.mo2_library_widget.open_mo2_button,
+              "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
+          }
+          validity = {name: isValid(control) for name, control in controls.items()}
+          print("Page control validity:", validity)
+          assert all(validity.values()), "One or more original page controls were destroyed"
+
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
-          assert 'QPushButton("Open MO2 installation folder")' in ui_source
-          assert 'self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)' in ui_source
-          assert 'mo2_tools_actions.addWidget(self.open_mo2_install_folder_button)' in ui_source
-          assert window.test_proton_button.text() == "Test selected Proton"
-          assert window.xaudio_override_checkbox is not None
-          assert window.reset_mo2_button.text() == "Remove MO2"
-          assert window.reset_settings_button.text() == "Reset Wyrd Settings"
-          assert window.mo2_library_widget.open_mo2_button.text() == "Open MO2"
-          assert window.mo2_library_widget.launch_unmodded_button.text() == "▶  Launch Skyrim (Steam)"
+          for required in (
+              'QPushButton("Check installation")',
+              'QPushButton("Open MO2 installation folder")',
+              'self.check_mo2_button.clicked.connect(self.check_mo2_installation)',
+              'self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)',
+              'mo2_tools_actions.addWidget(self.check_mo2_button)',
+              'mo2_tools_actions.addWidget(self.open_mo2_install_folder_button)',
+              'QPushButton("Test selected Proton")',
+              'QCheckBox("Enable XAudio2 compatibility override")',
+              'QPushButton("Remove MO2")',
+              'QPushButton("Reset Wyrd Settings")',
+          ):
+              assert required in ui_source, f"Missing Maintenance control: {required}"
 
           # Verify each dynamic instance-card action and its handler is still defined.
           mo2_source = Path("mo2_library_dialog.py").read_text(encoding="utf-8")
