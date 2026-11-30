@@ -32,7 +32,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           python3 - <<'PY'
-          from PySide6.QtWidgets import QApplication, QLabel, QWidget
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QComboBox, QWidget
           import main
 
           app = QApplication([])
@@ -43,11 +43,11 @@ jobs:
           app.processEvents()
 
           assert window.tabs.count() == 3
+          assert window.environment_nav.text() == "⌂   Launch"
+          assert window.tabs.tabText(0) == "LAUNCH"
           assert window.mo2_library_widget.instances is not None
-          from PySide6.QtWidgets import QFrame
           rune = window.findChild(QFrame, "sidebarCrestArt")
-          assert rune is not None
-          assert not rune._pixmap.isNull()
+          assert rune is not None and not rune._pixmap.isNull()
           assert rune._fit == "contain"
           assert window.findChild(QLabel, "heroTitle").text() == "Modding Workspace"
           assert window.session_status_label.text() == "Idle"
@@ -58,8 +58,36 @@ jobs:
           assert hero_content is not None and hero_artwork is not None
           assert hero_content.geometry() == hero_artwork.geometry()
 
+          # Verify original page-level Maintenance and diagnostics controls.
+          assert window.check_mo2_button.text() == "Check installation"
+          assert window.open_mo2_install_folder_button.text() == "Open MO2 installation folder"
+          assert window.test_proton_button.text() == "Test selected Proton"
+          assert window.xaudio_override_checkbox is not None
+          assert window.reset_mo2_button.text() == "Remove MO2"
+          assert window.reset_settings_button.text() == "Reset Wyrd Settings"
+
+          # Build one synthetic inventory row to verify the card actions stay present.
+          sample = {
+              "name": "Smoke Test Instance",
+              "path": "/tmp/wyrd-smoke-instance",
+              "is_skyrim_se": True,
+              "portable": True,
+              "profiles": ["Default"],
+              "selected_profile": "Default",
+          }
+          window.mo2_library_widget.mo2_installed = True
+          window.instance_state = {"instances": [sample], "skyrim_instances": [sample]}
+          window.mo2_library_widget._show_inventory()
+          buttons = [b.text() for b in window.mo2_library_widget.findChildren(QPushButton)]
+          for label in (
+              "Open MO2", "▶  Launch Skyrim (Steam)", "▶  Launch Modded Skyrim",
+              "Open MO2 Mod List", "▱  Open Folder",
+          ):
+              assert label in buttons, f"Missing MO2 action: {label}"
+          assert window.mo2_library_widget.findChildren(QComboBox), "Profile picker is missing"
+
           window.close()
-          print("Nordic hero, original Wyrd rune, session status and main pages verified")
+          print("Nordic shell, rune, Launch page, session line and all existing controls verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
