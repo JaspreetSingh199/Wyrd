@@ -95,8 +95,18 @@ jobs:
           ):
               assert required in ui_source, f"Missing Maintenance control: {required}"
 
-          # Verify each dynamic instance-card action and its handler is still defined.
+          # Verify each dynamic instance-card action, handler and shared
+          # right-side alignment rail remains in place.
           mo2_source = Path("mo2_library_dialog.py").read_text(encoding="utf-8")
+          for required in (
+              'controls_rail.setObjectName("instanceControlsRail")',
+              'controls_rail.setFixedWidth(182)',
+              'profile_picker.setFixedWidth(182)',
+              'row.setMinimumHeight(132)',
+              'artwork.setFixedSize(204, 104)',
+              'self.instances.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)',
+          ):
+              assert required in mo2_source, f"Missing aligned MO2 card layout: {required}"
           for required in (
               'QPushButton("▶  Launch Modded Skyrim")',
               'QPushButton("Open MO2 Mod List")',
