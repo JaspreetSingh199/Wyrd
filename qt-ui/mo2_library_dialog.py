@@ -188,10 +188,11 @@ class Mo2LibraryDialog(QFrame):
             identity_row.setSpacing(10)
             name = QLabel(instance.get("name") or "Unnamed MO2 instance")
             name.setObjectName("instanceName")
-            identity_row.addWidget(name, 1)
+            identity_row.addWidget(name)
             meta = QLabel(f"◈  {mode}")
             meta.setObjectName("instanceMeta")
             identity_row.addWidget(meta)
+            identity_row.addStretch(1)
 
             readiness = QLabel("✓  Ready" if block_reason is None else "⚠  Check Required")
             readiness.setObjectName("launchReady" if block_reason is None else "launchBlocked")
