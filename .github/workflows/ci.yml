@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget
           import main
 
           app = QApplication([])
