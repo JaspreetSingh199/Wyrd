@@ -50,11 +50,11 @@ QLabel#heroEyebrow {
 }
 QLabel#heroTitle {
     color: #f0e6d4; font-family: "Noto Serif", "DejaVu Serif", serif;
-    font-size: 32px; font-weight: 700; padding: 1px 0;
+    font-size: 32px; font-weight: 700; padding: 0;
 }
 QLabel#heroSubtitle {
     color: #e0d6c3; font-family: "Noto Serif", "DejaVu Serif", serif;
-    font-size: 16px; padding: 0 1px 2px 1px;
+    font-size: 16px; padding: 0;
 }
 QFrame#heroBanner {
     background: #15242c; border: 1px solid #9c8358; border-radius: 5px;
