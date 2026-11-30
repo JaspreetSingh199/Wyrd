@@ -76,8 +76,10 @@ class Mo2LibraryDialog(QFrame):
 
         self.instances = QListWidget()
         self.instances.setObjectName("mo2Instances")
-        self.instances.setMinimumHeight(90)
-        self.instances.setSpacing(4)
+        self.instances.setMinimumHeight(120)
+        self.instances.setSpacing(5)
+        self.instances.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.instances.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.instances.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.instances.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         layout.addWidget(self.instances, 1)
@@ -147,18 +149,18 @@ class Mo2LibraryDialog(QFrame):
             item = QListWidgetItem()
             row = QFrame()
             row.setObjectName("mo2InstanceRow")
-            row.setMinimumHeight(148)
+            row.setMinimumHeight(132)
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(10, 9, 10, 9)
-            row_layout.setSpacing(16)
+            row_layout.setContentsMargins(8, 8, 8, 8)
+            row_layout.setSpacing(12)
 
             artwork = ArtworkFrame("nordic_instance.svg")
             artwork.setObjectName("instanceArtwork")
-            artwork.setFixedSize(236, 118)
+            artwork.setFixedSize(204, 104)
             row_layout.addWidget(artwork)
 
             details_column = QVBoxLayout()
-            details_column.setSpacing(5)
+            details_column.setSpacing(4)
             name = QLabel(instance.get("name") or "Unnamed MO2 instance")
             name.setObjectName("instanceName")
             details_column.addWidget(name)
@@ -229,9 +231,21 @@ class Mo2LibraryDialog(QFrame):
             details_column.addWidget(target_summary)
             row_layout.addLayout(details_column, 1)
 
-            right_column = QVBoxLayout()
+            # A fixed-width controls rail gives every MO2 card the same
+            # right edge for readiness and profile selection, regardless of
+            # profile-name length or readiness text.
+            controls_rail = QFrame()
+            controls_rail.setObjectName("instanceControlsRail")
+            controls_rail.setFixedWidth(182)
+            right_column = QVBoxLayout(controls_rail)
+            right_column.setContentsMargins(0, 0, 0, 0)
+            right_column.setSpacing(0)
+
             readiness = QLabel("✓  Ready" if block_reason is None else "⚠  Check Required")
             readiness.setObjectName("launchReady" if block_reason is None else "launchBlocked")
+            readiness.setMinimumWidth(122)
+            readiness.setFixedHeight(28)
+            readiness.setAlignment(Qt.AlignmentFlag.AlignCenter)
             detail_getter = getattr(self._owner_window, "mo2_launch_status_detail", None)
             readiness.setToolTip(
                 detail_getter(instance) if callable(detail_getter)
@@ -241,6 +255,8 @@ class Mo2LibraryDialog(QFrame):
 
             profile_picker = QComboBox()
             profile_picker.setObjectName("profilePicker")
+            profile_picker.setFixedWidth(182)
+            profile_picker.setMinimumHeight(34)
             profile_names = list(instance.get("profiles") or [])
             if profile_names:
                 profile_picker.addItems(profile_names)
@@ -265,17 +281,17 @@ class Mo2LibraryDialog(QFrame):
             )
             right_column.addStretch(1)
             right_column.addWidget(profile_picker)
-            row_layout.addLayout(right_column)
+            row_layout.addWidget(controls_rail, 0, Qt.AlignmentFlag.AlignVCenter)
 
             # Keep the original launch handler and its profile argument intact.
             launch.clicked.connect(
                 lambda _checked=False, record=dict(instance), picker=profile_picker:
                     self._launch_instance(record, picker.currentText() if picker.isEnabled() else None)
             )
-            item.setSizeHint(row.sizeHint())
             item.setData(Qt.ItemDataRole.UserRole, instance)
             self.instances.addItem(item)
             self.instances.setItemWidget(item, row)
+            item.setSizeHint(row.sizeHint())
             if selected_path and instance.get("path") == selected_path:
                 self.selected_instance_record = dict(instance)
 
