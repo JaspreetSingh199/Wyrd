@@ -3,12 +3,15 @@ from PyInstaller.utils.hooks import collect_all
 from pathlib import Path
 
 qt_datas, qt_binaries, qt_hiddenimports = collect_all("PySide6")
+app_datas = [
+    (str(Path(SPECPATH) / "assets" / "dropdown-arrow.svg"), "assets"),
+]
 
 a = Analysis(
     ["main.py"],
     pathex=[str(Path.cwd())],
     binaries=qt_binaries,
-    datas=qt_datas,
+    datas=qt_datas + app_datas,
     hiddenimports=qt_hiddenimports,
     hookspath=[],
     hooksconfig={},
