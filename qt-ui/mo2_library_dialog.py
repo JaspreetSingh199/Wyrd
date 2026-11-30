@@ -240,7 +240,14 @@ class Mo2LibraryDialog(QFrame):
             profile_picker = QComboBox()
             profile_picker.setObjectName("profilePicker")
             style_combo_popup(profile_picker)
-            profile_picker.setFixedWidth(170)
+            # Let the profile selector contract on narrow desktop widths
+            # while retaining enough space for normal profile names.
+            profile_picker.setMinimumWidth(112)
+            profile_picker.setMaximumWidth(150)
+            profile_picker.setSizePolicy(
+                QSizePolicy.Policy.MinimumExpanding,
+                QSizePolicy.Policy.Fixed,
+            )
             profile_picker.setMinimumHeight(36)
             profile_names = list(instance.get("profiles") or [])
             if profile_names:
