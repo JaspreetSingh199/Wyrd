@@ -17,11 +17,9 @@ QFrame#sidebar {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #0c171e, stop:1 #14232c);
     border-right: 1px solid #8d7957;
 }
-QLabel#sidebarCrest {
-    color: #d6c5a5;
-    font-family: "Noto Serif", "DejaVu Serif", serif;
-    font-size: 76px;
-    padding: 12px 0 4px 0;
+QFrame#sidebarCrestArt {
+    background: transparent;
+    border: none;
 }
 QLabel#sidebarBrand {
     color: #eee4d0; font-family: "Noto Serif", "DejaVu Serif", serif;
