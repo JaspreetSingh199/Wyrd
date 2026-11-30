@@ -1,7 +1,27 @@
 """Reusable small Qt UI construction helpers."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QPushButton, QVBoxLayout
+
+
+
+def style_combo_popup(combo: QComboBox) -> None:
+    """Give a combo box a rounded, translucent popup frame.
+
+    The popup container owns the border; its QListView is borderless and
+    transparent so the selected row cannot paint over the rounded corners.
+    """
+    view = combo.view()
+    view.setFrameShape(QFrame.Shape.NoFrame)
+
+    popup = view.window()
+    if popup is combo:
+        return
+    popup.setObjectName("comboPopupFrame")
+    popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    popup.setWindowFlags(popup.windowFlags() | Qt.WindowType.FramelessWindowHint)
+    popup.setContentsMargins(1, 1, 1, 1)
 
 
 def add_info_button(layout, parent, title: str, explanation: str) -> QPushButton:
