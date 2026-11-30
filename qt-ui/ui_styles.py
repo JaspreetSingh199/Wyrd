@@ -17,7 +17,12 @@ QFrame#sidebar {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #0c171e, stop:1 #14232c);
     border-right: 1px solid #8d7957;
 }
-QFrame#sidebarCrestArt { background: transparent; border: 1px solid #75654b; }
+QLabel#sidebarCrest {
+    color: #d6c5a5;
+    font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 76px;
+    padding: 12px 0 4px 0;
+}
 QLabel#sidebarBrand {
     color: #eee4d0; font-family: "Noto Serif", "DejaVu Serif", serif;
     font-size: 31px; font-weight: 700; letter-spacing: 4px; padding-top: 2px;
@@ -57,6 +62,7 @@ QFrame#heroBanner {
     background: #15242c; border: 1px solid #9c8358; border-radius: 5px;
 }
 QFrame#heroArtwork { background: #182b35; border: none; }
+QWidget#heroContent { background: transparent; }
 QFrame#heroShade {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
         stop:0 rgba(5,12,17,235), stop:.46 rgba(7,15,20,175), stop:1 rgba(7,15,20,35));
