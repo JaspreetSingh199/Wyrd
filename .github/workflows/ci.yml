@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget, QGridLayout
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget, QGridLayout, QStackedLayout
           from shiboken6 import isValid
           import main
 
@@ -57,8 +57,14 @@ jobs:
           assert window.session_detail_label.isVisible()
           hero_content = window.findChild(QWidget, "heroContent")
           hero_artwork = window.findChild(QWidget, "heroArtwork")
+          hero_stack = window.findChild(QStackedLayout, None)
           assert hero_content is not None and hero_artwork is not None
+          assert hero_content.isVisible()
+          assert hero_stack is not None and hero_stack.currentWidget() is hero_content
           assert hero_content.geometry() == hero_artwork.geometry()
+          for object_name in ("heroEyebrow", "heroTitle", "heroSubtitle", "sessionHeading", "sessionStatus", "sessionDetail"):
+              label = window.findChild(QLabel, object_name)
+              assert label is not None and label.isVisible(), f"Hero label not visible: {object_name}"
 
           # Runtime-check original page controls without dereferencing wrappers
           # until their lifetime/parent ownership has been confirmed.
