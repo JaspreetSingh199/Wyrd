@@ -72,6 +72,56 @@ class MainWindowPagesMixin:
         hero_stack.addWidget(hero_content)
         setup_layout.addWidget(hero_banner)
 
+        # Preserve the environment checklist and its Maintenance actions.
+        self.precheck_panel = QFrame()
+        self.precheck_panel.setObjectName("statusPanel")
+        precheck_layout = QVBoxLayout(self.precheck_panel)
+        precheck_layout.setContentsMargins(18, 14, 18, 14)
+        precheck_layout.setSpacing(10)
+        precheck_top = QHBoxLayout()
+        precheck_heading = QLabel("ENVIRONMENT CHECKS")
+        precheck_heading.setObjectName("section")
+        precheck_top.addWidget(precheck_heading)
+        precheck_top.addStretch(1)
+        self.precheck_status = QLabel("Checking your setup…")
+        self.precheck_status.setObjectName("muted")
+        self.precheck_status.setWordWrap(True)
+        precheck_top.addWidget(self.precheck_status)
+        precheck_layout.addLayout(precheck_top)
+        readiness_grid = QGridLayout()
+        readiness_grid.setHorizontalSpacing(22)
+        readiness_grid.setVerticalSpacing(9)
+        self.precheck_rows = []
+        for index, label in enumerate((
+            "Skyrim installation",
+            "Compatible Proton runtime",
+            "Skyrim Steam prefix and MO2 installation",
+            "MO2 instances",
+            "Active Wyrd environment",
+        )):
+            checkbox = QCheckBox(label)
+            checkbox.setEnabled(False)
+            readiness_grid.addWidget(checkbox, index // 3, index % 3)
+            self.precheck_rows.append(checkbox)
+        precheck_layout.addLayout(readiness_grid)
+        self.precheck_progress = QProgressBar()
+        self.precheck_progress.setRange(0, len(self.precheck_rows))
+        self.precheck_progress.setValue(0)
+        self.precheck_progress.hide()
+
+        self.check_mo2_button = QPushButton("Check installation")
+        self.check_mo2_button.setObjectName("secondaryAction")
+        self.check_mo2_button.setToolTip(
+            "Check whether Skyrim's Proton prefix, MO2 installation and MO2 instances exist."
+        )
+        self.check_mo2_button.clicked.connect(self.check_mo2_installation)
+        self.open_mo2_install_folder_button = QPushButton("Open MO2 installation folder")
+        self.open_mo2_install_folder_button.setObjectName("secondaryAction")
+        self.open_mo2_install_folder_button.setToolTip(
+            "Open the verified MO2 program directory in your file manager."
+        )
+        self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)
+
         # The existing progress widget remains the single progress surface used
         # by environment scans and setup operations.
         progress_panel = QFrame()
