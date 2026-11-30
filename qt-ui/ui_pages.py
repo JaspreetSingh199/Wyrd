@@ -39,13 +39,16 @@ class MainWindowPagesMixin:
         identity_column.setSpacing(5)
         hero_eyebrow = QLabel("THE NORDIC MODDING WORKSPACE")
         hero_eyebrow.setObjectName("heroEyebrow")
-        identity_column.addWidget(hero_eyebrow)
         hero_title = QLabel("MO2 Manager")
         hero_title.setObjectName("heroTitle")
-        identity_column.addWidget(hero_title)
         hero_subtitle = QLabel("Skyrim Special Edition")
         hero_subtitle.setObjectName("heroSubtitle")
-        identity_column.addWidget(hero_subtitle)
+        # Explicitly align each label to the same left edge; avoid relying on
+        # QLabel's individual size hints when the hero is resized.
+        for identity_label in (hero_eyebrow, hero_title, hero_subtitle):
+            identity_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            identity_label.setContentsMargins(0, 0, 0, 0)
+            identity_column.addWidget(identity_label)
         hero_header.addLayout(identity_column, 1)
 
         session_column = QVBoxLayout()
