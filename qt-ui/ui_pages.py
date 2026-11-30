@@ -290,6 +290,11 @@ class MainWindowPagesMixin:
         audio_actions.addStretch(1)
         audio_layout.addLayout(audio_actions)
         diagnostics_grid.addWidget(self.audio_panel, 0, 1)
+        diagnostics_grid.setObjectName("maintenanceDiagnosticsGrid")
+        # Keep both diagnostic panels visible; without attaching this grid,
+        # Qt destroys the local Proton diagnostics panel and leaves Audio Options
+        # orphaned outside the Maintenance page.
+        maintenance_layout.addLayout(diagnostics_grid)
 
         recovery_panel = panel(
             "RECOVERY & MAINTENANCE",
