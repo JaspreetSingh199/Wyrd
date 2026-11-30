@@ -21,6 +21,8 @@ def style_combo_popup(combo: QComboBox) -> None:
     popup.setObjectName("comboPopupFrame")
     popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
     popup.setWindowFlags(popup.windowFlags() | Qt.WindowType.FramelessWindowHint)
+    if isinstance(popup, QFrame):
+        popup.setFrameShape(QFrame.Shape.NoFrame)
     popup.setContentsMargins(1, 1, 1, 1)
 
 
