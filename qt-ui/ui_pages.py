@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
-from ui_components import add_info_button, panel
+from ui_components import add_info_button, panel, style_combo_popup
 from ui_path_helpers import initial_mo2_dialog_paths
 
 
@@ -198,6 +198,7 @@ class MainWindowPagesMixin:
         runtime_details.addWidget(runtime_caption)
         self.proton_combo = QComboBox()
         self.proton_combo.setObjectName("runtimePicker")
+        style_combo_popup(self.proton_combo)
         self.proton_combo.setMinimumHeight(36)
         self.proton_combo.currentIndexChanged.connect(self._save_selection)
         runtime_details.addWidget(self.proton_combo)
