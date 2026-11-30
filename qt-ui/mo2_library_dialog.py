@@ -151,37 +151,68 @@ class Mo2LibraryDialog(QFrame):
             item = QListWidgetItem()
             row = QFrame()
             row.setObjectName("mo2InstanceRow")
-            row.setMinimumHeight(132)
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(8, 8, 8, 8)
-            row_layout.setSpacing(12)
+            row.setMinimumHeight(94)
+            row_layout = QVBoxLayout(row)
+            row_layout.setContentsMargins(10, 8, 10, 8)
+            row_layout.setSpacing(7)
 
-            # Instance identity is already clear from its name and profile.
-            # Give the useful launch details the full card width instead of
-            # spending space on a repeated decorative thumbnail.
-
-            details_column = QVBoxLayout()
-            details_column.setSpacing(4)
-            name = QLabel(instance.get("name") or "Unnamed MO2 instance")
-            name.setObjectName("instanceName")
-            details_column.addWidget(name)
             profile_name = instance.get("selected_profile") or "No profile selected"
-            mode = "Portable instance" if instance.get("portable") else "MO2 instance"
-            meta = QLabel(f"◈  {mode}    ·    Profile: {profile_name}")
-            meta.setObjectName("instanceMeta")
-            details_column.addWidget(meta)
+            mode = "Portable" if instance.get("portable") else "MO2 instance"
 
-            action_row = QHBoxLayout()
-            action_row.setSpacing(8)
-            launch = QPushButton("▶  Launch Modded Skyrim")
-            launch.setObjectName("primaryAction")
-            launch.setMinimumHeight(36)
             reason_getter = getattr(self._owner_window, "mo2_launch_block_reason", None)
             block_reason = (
                 reason_getter(instance) if callable(reason_getter)
                 else (None if self._launch_ready and instance.get("is_skyrim_se")
                       else "Wyrd's environment checks have not marked modded launch ready.")
             )
+
+            preflight_result = getattr(self._owner_window, "_last_mo2_launch_preflight", {}) or {}
+            target_state = preflight_result.get("targets") or {}
+            verified_targets = target_state.get("targets", []) if isinstance(target_state, dict) else []
+            if verified_targets:
+                target_names = [
+                    f"{target.get('title', 'Unnamed target')} ({Path(target.get('binary', '')).name})"
+                    for target in verified_targets
+                ]
+                target_text = "VERIFIED EXECUTABLES  ·  " + "  /  ".join(target_names)
+            elif preflight_result.get("failed_check") == "mo2_executable_target":
+                target_text = "EXECUTABLE TARGET  ·  NOT VERIFIED"
+            elif preflight_result.get("failed_check"):
+                failed_stage = str(preflight_result["failed_check"]).replace("_", " ").upper()
+                target_text = f"EXECUTABLE CHECK  ·  NOT REACHED ({failed_stage})"
+            else:
+                target_text = "EXECUTABLE CHECK  ·  AWAITING ENVIRONMENT SCAN"
+
+            # Line one: instance identity and readiness.
+            identity_row = QHBoxLayout()
+            identity_row.setSpacing(10)
+            name = QLabel(instance.get("name") or "Unnamed MO2 instance")
+            name.setObjectName("instanceName")
+            identity_row.addWidget(name, 1)
+            meta = QLabel(f"◈  {mode}")
+            meta.setObjectName("instanceMeta")
+            identity_row.addWidget(meta)
+
+            readiness = QLabel("✓  Ready" if block_reason is None else "⚠  Check Required")
+            readiness.setObjectName("launchReady" if block_reason is None else "launchBlocked")
+            readiness.setMinimumWidth(122)
+            readiness.setFixedHeight(28)
+            readiness.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            detail_getter = getattr(self._owner_window, "mo2_launch_status_detail", None)
+            status_detail = (
+                detail_getter(instance) if callable(detail_getter)
+                else block_reason or "All required launch preflight checks currently pass."
+            )
+            readiness.setToolTip(f"{status_detail}\\n\\n{target_text}")
+            identity_row.addWidget(readiness, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row_layout.addLayout(identity_row)
+
+            # Line two: launch and utility actions, followed by the profile picker.
+            action_row = QHBoxLayout()
+            action_row.setSpacing(8)
+            launch = QPushButton("▶  Launch Modded Skyrim")
+            launch.setObjectName("primaryAction")
+            launch.setMinimumHeight(36)
             launch.setEnabled(block_reason is None)
             launch.setToolTip(
                 block_reason or
@@ -203,61 +234,11 @@ class Mo2LibraryDialog(QFrame):
             )
             action_row.addWidget(open_folder)
             action_row.addStretch(1)
-            details_column.addLayout(action_row)
-
-            preflight_result = getattr(self._owner_window, "_last_mo2_launch_preflight", {}) or {}
-            target_state = preflight_result.get("targets") or {}
-            verified_targets = target_state.get("targets", []) if isinstance(target_state, dict) else []
-            if verified_targets:
-                target_names = [
-                    f"{target.get('title', 'Unnamed target')} ({Path(target.get('binary', '')).name})"
-                    for target in verified_targets
-                ]
-                target_text = "VERIFIED EXECUTABLES  ·  " + "  /  ".join(target_names)
-            elif preflight_result.get("failed_check") == "mo2_executable_target":
-                target_text = "EXECUTABLE TARGET  ·  NOT VERIFIED"
-            elif preflight_result.get("failed_check"):
-                failed_stage = str(preflight_result["failed_check"]).replace("_", " ").upper()
-                target_text = f"EXECUTABLE CHECK  ·  NOT REACHED ({failed_stage})"
-            else:
-                target_text = "EXECUTABLE CHECK  ·  AWAITING ENVIRONMENT SCAN"
-            target_summary = QLabel(target_text)
-            target_summary.setObjectName("instanceTarget")
-            target_summary.setProperty("verified", "true" if verified_targets else "false")
-            target_summary.setWordWrap(True)
-            target_summary.setToolTip(
-                block_reason or
-                "Verified Skyrim/SKSE targets are selected in the launch prompt. SKSE is prioritised when configured."
-            )
-            details_column.addWidget(target_summary)
-            row_layout.addLayout(details_column, 1)
-
-            # A fixed-width controls rail gives every MO2 card the same
-            # right edge for readiness and profile selection, regardless of
-            # profile-name length or readiness text.
-            controls_rail = QFrame()
-            controls_rail.setObjectName("instanceControlsRail")
-            controls_rail.setFixedWidth(182)
-            right_column = QVBoxLayout(controls_rail)
-            right_column.setContentsMargins(0, 0, 0, 0)
-            right_column.setSpacing(8)
-
-            readiness = QLabel("✓  Ready" if block_reason is None else "⚠  Check Required")
-            readiness.setObjectName("launchReady" if block_reason is None else "launchBlocked")
-            readiness.setMinimumWidth(122)
-            readiness.setFixedHeight(28)
-            readiness.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            detail_getter = getattr(self._owner_window, "mo2_launch_status_detail", None)
-            readiness.setToolTip(
-                detail_getter(instance) if callable(detail_getter)
-                else block_reason or "All required launch preflight checks currently pass."
-            )
-            right_column.addWidget(readiness, 0, Qt.AlignmentFlag.AlignRight)
 
             profile_picker = QComboBox()
             profile_picker.setObjectName("profilePicker")
-            profile_picker.setFixedWidth(182)
-            profile_picker.setMinimumHeight(34)
+            profile_picker.setFixedWidth(170)
+            profile_picker.setMinimumHeight(36)
             profile_names = list(instance.get("profiles") or [])
             if profile_names:
                 profile_picker.addItems(profile_names)
@@ -272,6 +253,8 @@ class Mo2LibraryDialog(QFrame):
                 profile_picker.setToolTip(
                     "No profile folders could be safely verified for this instance. MO2's current profile will be used."
                 )
+            action_row.addWidget(profile_picker)
+            row_layout.addLayout(action_row)
 
             open_mo2.clicked.connect(
                 lambda _checked=False, record=dict(instance), picker=profile_picker:
@@ -280,10 +263,6 @@ class Mo2LibraryDialog(QFrame):
                         picker.currentText() if picker.isEnabled() else None,
                     )
             )
-            # Keep readiness and profile selection together as one centered
-            # control group rather than separating them at opposite ends.
-            right_column.addWidget(profile_picker)
-            row_layout.addWidget(controls_rail, 0, Qt.AlignmentFlag.AlignVCenter)
 
             # Keep the original launch handler and its profile argument intact.
             launch.clicked.connect(
