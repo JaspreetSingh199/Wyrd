@@ -10,7 +10,6 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from ui_artwork import ArtworkFrame
 from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
@@ -157,10 +156,9 @@ class Mo2LibraryDialog(QFrame):
             row_layout.setContentsMargins(8, 8, 8, 8)
             row_layout.setSpacing(12)
 
-            artwork = ArtworkFrame("nordic_instance.svg")
-            artwork.setObjectName("instanceArtwork")
-            artwork.setFixedSize(204, 104)
-            row_layout.addWidget(artwork)
+            # Instance identity is already clear from its name and profile.
+            # Give the useful launch details the full card width instead of
+            # spending space on a repeated decorative thumbnail.
 
             details_column = QVBoxLayout()
             details_column.setSpacing(4)
@@ -242,7 +240,7 @@ class Mo2LibraryDialog(QFrame):
             controls_rail.setFixedWidth(182)
             right_column = QVBoxLayout(controls_rail)
             right_column.setContentsMargins(0, 0, 0, 0)
-            right_column.setSpacing(0)
+            right_column.setSpacing(8)
 
             readiness = QLabel("✓  Ready" if block_reason is None else "⚠  Check Required")
             readiness.setObjectName("launchReady" if block_reason is None else "launchBlocked")
@@ -282,7 +280,8 @@ class Mo2LibraryDialog(QFrame):
                         picker.currentText() if picker.isEnabled() else None,
                     )
             )
-            right_column.addStretch(1)
+            # Keep readiness and profile selection together as one centered
+            # control group rather than separating them at opposite ends.
             right_column.addWidget(profile_picker)
             row_layout.addWidget(controls_rail, 0, Qt.AlignmentFlag.AlignVCenter)
 
