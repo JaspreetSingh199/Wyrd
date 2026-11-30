@@ -71,6 +71,10 @@ class MainWindowPagesMixin:
         session_row.addWidget(self.session_detail_label, 1)
         hero_layout.addLayout(session_row)
         hero_stack.addWidget(hero_content)
+        # StackAll leaves every layer visible, but Qt raises the current layer.
+        # Explicitly select the content layer so the illustration and shade
+        # cannot cover the title, subtitle or live session line.
+        hero_stack.setCurrentWidget(hero_content)
         setup_layout.addWidget(hero_banner)
 
         # Preserve the environment checklist and its Maintenance actions.
