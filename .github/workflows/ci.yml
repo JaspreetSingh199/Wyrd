@@ -44,7 +44,11 @@ jobs:
 
           assert window.tabs.count() == 3
           assert window.mo2_library_widget.instances is not None
-          assert window.findChild(QLabel, "sidebarCrest").text() == "ᛉ"
+          from PySide6.QtWidgets import QFrame
+          rune = window.findChild(QFrame, "sidebarCrestArt")
+          assert rune is not None
+          assert not rune._pixmap.isNull()
+          assert rune._fit == "contain"
           assert window.findChild(QLabel, "heroTitle").text() == "Modding Workspace"
           assert window.session_status_label.text() == "Idle"
           assert window.session_status_label.isVisible()
