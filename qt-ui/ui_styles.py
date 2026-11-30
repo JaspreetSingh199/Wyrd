@@ -272,7 +272,10 @@ QListWidget#mo2AdvancedCategories::item:hover { color: #fff0d7; background: #263
 QListWidget#mo2AdvancedCategories::item:selected {
     color: #fff0d7; background: #304752; border-left: 3px solid #b49a6a;
 }
-QCheckBox { spacing: 8px; color: #d9d3c7; }
+QCheckBox {
+    spacing: 8px; color: #d9d3c7;
+    background: transparent; border: none;
+}
 QCheckBox::indicator {
     width: 15px; height: 15px; background: #14232b;
     border: 1px solid #879397; border-radius: 3px;
