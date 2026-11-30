@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
-    QTabWidget,
+    QTabWidget, QSizePolicy,
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
