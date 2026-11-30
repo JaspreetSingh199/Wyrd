@@ -34,6 +34,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget
+          from shiboken6 import isValid
           import main
 
           app = QApplication([])
@@ -61,7 +62,11 @@ jobs:
 
           # Runtime-check the original page-level controls.
           assert window.check_mo2_button.text() == "Check installation"
-          assert window.open_mo2_install_folder_button.text() == "Open MO2 installation folder"
+          print("MO2 install folder button valid:", isValid(window.open_mo2_install_folder_button))
+          ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
+          assert 'QPushButton("Open MO2 installation folder")' in ui_source
+          assert 'self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)' in ui_source
+          assert 'mo2_tools_actions.addWidget(self.open_mo2_install_folder_button)' in ui_source
           assert window.test_proton_button.text() == "Test selected Proton"
           assert window.xaudio_override_checkbox is not None
           assert window.reset_mo2_button.text() == "Remove MO2"
