@@ -199,6 +199,11 @@ class MainWindowPagesMixin:
         self.proton_combo = QComboBox()
         self.proton_combo.setObjectName("runtimePicker")
         style_combo_popup(self.proton_combo)
+        self.proton_combo.setMinimumWidth(180)
+        self.proton_combo.setSizePolicy(
+            QSizePolicy.Policy.MinimumExpanding,
+            QSizePolicy.Policy.Fixed,
+        )
         self.proton_combo.setMinimumHeight(36)
         self.proton_combo.currentIndexChanged.connect(self._save_selection)
         runtime_details.addWidget(self.proton_combo)
