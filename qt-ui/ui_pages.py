@@ -226,7 +226,7 @@ class MainWindowPagesMixin:
         setup_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         setup_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         setup_scroll.setWidget(setup_page)
-        self.tabs.addTab(setup_scroll, "ENVIRONMENT")
+        self.tabs.addTab(setup_scroll, "LAUNCH")
 
         maintenance_page = QWidget()
         maintenance_layout = QVBoxLayout(maintenance_page)
