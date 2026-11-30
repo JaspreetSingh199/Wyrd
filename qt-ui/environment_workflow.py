@@ -340,10 +340,12 @@ class EnvironmentWorkflowMixin:
         return result.get("reason") if not result.get("ok") else None
 
     def mo2_launch_status_detail(self, instance: dict) -> str:
-        """Explain advisory launch warnings without turning them into blockers."""
+        """Return the required-check status for the instance's Ready tooltip.
+
+        Non-blocking advisories remain in the canonical preflight result for
+        diagnostics, but should not make a Ready badge look like a warning.
+        """
         result = getattr(self, "_last_mo2_launch_preflight", {}) or {}
-        if result.get("ok") and result.get("warnings"):
-            return "Launch checks passed. Advisory: " + " ".join(result["warnings"])
         if result.get("ok"):
             return "All required MO2 launch preflight checks pass."
         return result.get("reason", "Launch readiness has not been verified.")
