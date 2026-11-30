@@ -26,6 +26,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python3 -c "from PySide6.QtWidgets import QApplication; import main; print('Qt application imports successfully')"
+      - name: Construct and paint the Qt main window
+        working-directory: qt-ui
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 -c "from PySide6.QtWidgets import QApplication; import main; app=QApplication([]); app.setStyle('Fusion'); app.setStyleSheet(main.STYLE); window=main.MainWindow(); window.show(); app.processEvents(); assert window.tabs.count() == 3; assert window.mo2_library_widget.instances is not None; window.close(); print('Qt main window constructed and painted successfully')"
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
       - name: Fast V1 contract tests
