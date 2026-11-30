@@ -20,19 +20,18 @@ class MainWindowPagesMixin:
         setup_layout.setContentsMargins(16, 14, 16, 18)
         setup_layout.setSpacing(15)
 
-        # Keep the complete Azura nightscape visible. Its native 3:1 ratio is
-        # propagated through ArtworkFrame.heightForWidth(), rather than
-        # cropping the moon, distant shrine or rocky foreground into a shallow
-        # banner. Child labels continue to paint above the artwork.
-        hero_banner = ArtworkFrame("azura_night_hero.jpg", fit="contain")
+        # Fill the hero frame edge-to-edge without distorting the artwork.
+        # Cover scales proportionally and crops only what the shallow banner
+        # cannot show; labels remain layered above the painted image.
+        hero_banner = ArtworkFrame("azura_night_hero.jpg", fit="cover")
         hero_banner.setObjectName("heroBanner")
         hero_layout = QVBoxLayout(hero_banner)
         hero_layout.setContentsMargins(28, 18, 30, 16)
         hero_layout.setSpacing(5)
 
-        # Keep game identity and live session state on one shared top row.
-        # The contained 3:1 artwork remains untouched; this is only an overlay
-        # layout change, with no changes to session monitoring or launch state.
+        # Keep the MO2 identity and live session state on one shared top row.
+        # This is presentation-only; session monitoring and launch state stay
+        # exactly as before.
         hero_header = QHBoxLayout()
         hero_header.setSpacing(24)
 
@@ -41,10 +40,10 @@ class MainWindowPagesMixin:
         hero_eyebrow = QLabel("THE NORDIC MODDING WORKSPACE")
         hero_eyebrow.setObjectName("heroEyebrow")
         identity_column.addWidget(hero_eyebrow)
-        hero_title = QLabel("Skyrim Special Edition")
+        hero_title = QLabel("MO2 Manager")
         hero_title.setObjectName("heroTitle")
         identity_column.addWidget(hero_title)
-        hero_subtitle = QLabel("A home for your Skyrim modding environment.")
+        hero_subtitle = QLabel("Skyrim Special Edition")
         hero_subtitle.setObjectName("heroSubtitle")
         identity_column.addWidget(hero_subtitle)
         hero_header.addLayout(identity_column, 1)
