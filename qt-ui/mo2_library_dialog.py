@@ -264,6 +264,12 @@ class Mo2LibraryDialog(QFrame):
             right_column.addStretch(1)
             right_column.addWidget(profile_picker)
             row_layout.addLayout(right_column)
+
+            # Keep the original launch handler and its profile argument intact.
+            launch.clicked.connect(
+                lambda _checked=False, record=dict(instance), picker=profile_picker:
+                    self._launch_instance(record, picker.currentText() if picker.isEnabled() else None)
+            )
             item.setSizeHint(row.sizeHint())
             item.setData(Qt.ItemDataRole.UserRole, instance)
             self.instances.addItem(item)
