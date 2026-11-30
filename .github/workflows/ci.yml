@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget, QGridLayout
           from shiboken6 import isValid
           import main
 
@@ -75,6 +75,8 @@ jobs:
           validity = {name: isValid(control) for name, control in controls.items()}
           print("Page control validity:", validity)
           assert all(validity.values()), "One or more original page controls were destroyed"
+          assert window.audio_panel.parentWidget() is not None
+          assert window.findChild(QGridLayout, "maintenanceDiagnosticsGrid") is not None
 
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
