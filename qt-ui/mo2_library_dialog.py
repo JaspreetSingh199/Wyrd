@@ -213,12 +213,14 @@ class Mo2LibraryDialog(QFrame):
                 target_text = "VERIFIED EXECUTABLES  ·  " + "  /  ".join(target_names)
             elif preflight_result.get("failed_check") == "mo2_executable_target":
                 target_text = "EXECUTABLE TARGET  ·  NOT VERIFIED"
+            elif preflight_result.get("failed_check"):
+                failed_stage = str(preflight_result["failed_check"]).replace("_", " ").upper()
+                target_text = f"EXECUTABLE CHECK  ·  NOT REACHED ({failed_stage})"
             else:
-                target_text = "EXECUTABLE STATUS  ·  " + (
-                    str(preflight_result.get("failed_check") or "Awaiting environment checks").replace("_", " ").upper()
-                )
+                target_text = "EXECUTABLE CHECK  ·  AWAITING ENVIRONMENT SCAN"
             target_summary = QLabel(target_text)
             target_summary.setObjectName("instanceTarget")
+            target_summary.setProperty("verified", "true" if verified_targets else "false")
             target_summary.setWordWrap(True)
             target_summary.setToolTip(
                 block_reason or
