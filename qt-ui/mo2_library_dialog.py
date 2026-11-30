@@ -51,7 +51,10 @@ class Mo2LibraryDialog(QFrame):
         self.on_launch_requested = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        # Align the instance section, cards and unmodded-launch strip to the
+        # same horizontal content edge. Keep the existing vertical breathing
+        # room so the section's rhythm does not change.
+        layout.setContentsMargins(0, 16, 0, 16)
         layout.setSpacing(14)
         heading_row = QHBoxLayout()
         heading = QLabel("MO2 Instances")
