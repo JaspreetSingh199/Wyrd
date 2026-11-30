@@ -203,7 +203,7 @@ class Mo2LibraryDialog(QFrame):
                 detail_getter(instance) if callable(detail_getter)
                 else block_reason or "All required launch preflight checks currently pass."
             )
-            readiness.setToolTip(f"{status_detail}\\n\\n{target_text}")
+            readiness.setToolTip(f"{status_detail}\n\n{target_text}")
             identity_row.addWidget(readiness, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row_layout.addLayout(identity_row)
 
