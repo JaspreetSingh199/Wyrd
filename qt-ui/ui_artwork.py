@@ -1,13 +1,9 @@
-"""Small, paint-only artwork widgets for Wyrd's Qt interface.
-
-These widgets deliberately do not use QLabel.setPixmap(): painting into a
-QFrame keeps image dimensions out of the layout's size-hint calculations.
-"""
+"""Small, paint-only artwork widgets for Wyrd's Qt interface."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QFrame
 
@@ -16,14 +12,13 @@ _ASSET_DIR = Path(__file__).resolve().parent / "assets"
 
 
 class ArtworkFrame(QFrame):
-    """Draw a bundled SVG/JPG cover cropped to fill the frame."""
+    """Draw bundled artwork cropped to fill a frame without affecting layout sizing."""
 
-    def __init__(self, artwork: str, parent=None, *, overlay: bool = False) -> None:
+    def __init__(self, artwork: str, parent=None) -> None:
         super().__init__(parent)
         self._artwork_name = artwork
         self._pixmap = QPixmap(str(_ASSET_DIR / artwork))
-        self._overlay = overlay
-        self.setAttribute(self.WidgetAttribute.WA_OpaquePaintEvent, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
     def set_artwork(self, artwork: str) -> None:
         """Replace the bundled artwork without changing widget geometry."""
@@ -56,7 +51,4 @@ class ArtworkFrame(QFrame):
             crop_height = source_width / target_ratio
             source = QRectF(0, (source_height - crop_height) / 2.0, source_width, crop_height)
         painter.drawPixmap(target, self._pixmap, source)
-
-        if self._overlay:
-            painter.fillRect(target, self.palette().window().color().darker(180))
         painter.end()

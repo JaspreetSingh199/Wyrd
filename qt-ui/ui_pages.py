@@ -4,9 +4,11 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea, QTabWidget,
+    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
+    QTabWidget, QStackedLayout,
 )
 from mo2_library_dialog import Mo2LibraryDialog
+from ui_artwork import ArtworkFrame
 from ui_components import add_info_button, panel
 from ui_path_helpers import initial_mo2_dialog_paths
 
@@ -15,22 +17,47 @@ class MainWindowPagesMixin:
     def _build_pages(self, outer) -> None:
         setup_page = QWidget()
         setup_layout = QVBoxLayout(setup_page)
-        setup_layout.setContentsMargins(16, 18, 16, 18)
-        setup_layout.setSpacing(18)
+        setup_layout.setContentsMargins(16, 14, 16, 18)
+        setup_layout.setSpacing(15)
 
+        # Illustrated title strip. ArtworkFrame paints into its own bounds and
+        # never calls QLabel.setPixmap(), so the image cannot feed back into
+        # layout size hints during the window's first resize.
         hero_banner = QFrame()
         hero_banner.setObjectName("heroBanner")
-        hero_layout = QVBoxLayout(hero_banner)
-        hero_layout.setContentsMargins(24, 22, 24, 22)
-        hero_layout.setSpacing(8)
+        hero_banner.setMinimumHeight(174)
+        hero_banner.setMaximumHeight(210)
+        hero_stack = QStackedLayout(hero_banner)
+        hero_stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
+        hero_stack.setContentsMargins(0, 0, 0, 0)
+
+        hero_art = ArtworkFrame("nordic_hero.svg")
+        hero_art.setObjectName("heroArtwork")
+        hero_stack.addWidget(hero_art)
+
+        hero_shade = QFrame()
+        hero_shade.setObjectName("heroShade")
+        hero_shade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        hero_stack.addWidget(hero_shade)
+
+        hero_content = QWidget()
+        hero_content.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        hero_layout = QVBoxLayout(hero_content)
+        hero_layout.setContentsMargins(28, 18, 30, 16)
+        hero_layout.setSpacing(5)
+        hero_eyebrow = QLabel("THE NORDIC MODDING WORKSPACE")
+        hero_eyebrow.setObjectName("heroEyebrow")
+        hero_layout.addWidget(hero_eyebrow)
         hero_title = QLabel("Your Skyrim Environment")
         hero_title.setObjectName("heroTitle")
         hero_layout.addWidget(hero_title)
         hero_subtitle = QLabel("Manage Skyrim SE, Proton and Mod Organizer 2 instances.")
         hero_subtitle.setObjectName("heroSubtitle")
         hero_layout.addWidget(hero_subtitle)
+        hero_layout.addStretch(1)
 
         session_row = QHBoxLayout()
+        session_row.setSpacing(10)
         session_heading = QLabel("SESSION")
         session_heading.setObjectName("sessionHeading")
         session_row.addWidget(session_heading)
@@ -42,62 +69,16 @@ class MainWindowPagesMixin:
         self.session_detail_label.setWordWrap(True)
         session_row.addWidget(self.session_detail_label, 1)
         hero_layout.addLayout(session_row)
+        hero_stack.addWidget(hero_content)
         setup_layout.addWidget(hero_banner)
 
-        self.precheck_panel = QFrame()
-        self.precheck_panel.setObjectName("statusPanel")
-        precheck_layout = QVBoxLayout(self.precheck_panel)
-        precheck_layout.setContentsMargins(18, 14, 18, 14)
-        precheck_layout.setSpacing(10)
-        precheck_top = QHBoxLayout()
-        precheck_heading = QLabel("ENVIRONMENT CHECKS")
-        precheck_heading.setObjectName("section")
-        precheck_top.addWidget(precheck_heading)
-        precheck_top.addStretch(1)
-        self.precheck_status = QLabel("Checking your setup…")
-        self.precheck_status.setObjectName("muted")
-        self.precheck_status.setWordWrap(True)
-        precheck_top.addWidget(self.precheck_status)
-        precheck_layout.addLayout(precheck_top)
-        readiness_grid = QGridLayout()
-        readiness_grid.setHorizontalSpacing(22)
-        readiness_grid.setVerticalSpacing(9)
-        self.precheck_rows = []
-        for index, label in enumerate((
-            "Skyrim installation",
-            "Compatible Proton runtime",
-            "Skyrim Steam prefix and MO2 installation",
-            "MO2 instances",
-            "Active Wyrd environment",
-        )):
-            checkbox = QCheckBox(label)
-            checkbox.setEnabled(False)
-            readiness_grid.addWidget(checkbox, index // 3, index % 3)
-            self.precheck_rows.append(checkbox)
-        precheck_layout.addLayout(readiness_grid)
-        self.precheck_progress = QProgressBar()
-        self.precheck_progress.setRange(0, len(self.precheck_rows))
-        self.precheck_progress.setValue(0)
-        # The checklist itself communicates readiness. A 6px progress bar with
-        # centered text was unreadable and visually collided with the checks.
-        self.precheck_progress.hide()
-        self.check_mo2_button = QPushButton("Check installation")
-        self.check_mo2_button.setObjectName("secondaryAction")
-        self.check_mo2_button.setToolTip(
-            "Check whether Skyrim's Proton prefix, MO2 installation and MO2 instances exist."
-        )
-        self.check_mo2_button.clicked.connect(self.check_mo2_installation)
-        self.open_mo2_install_folder_button = QPushButton("Open MO2 installation folder")
-        self.open_mo2_install_folder_button.setObjectName("secondaryAction")
-        self.open_mo2_install_folder_button.setToolTip(
-            "Open the verified MO2 program directory in your file manager."
-        )
-        self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)
+        # The existing progress widget remains the single progress surface used
+        # by environment scans and setup operations.
         progress_panel = QFrame()
         progress_panel.setObjectName("runtimePanel")
         progress_layout = QVBoxLayout(progress_panel)
-        progress_layout.setContentsMargins(20, 16, 20, 18)
-        progress_layout.setSpacing(12)
+        progress_layout.setContentsMargins(16, 9, 16, 10)
+        progress_layout.setSpacing(7)
         progress_header = QHBoxLayout()
         self.progress_label = QLabel("Ready")
         self.progress_label.setObjectName("section")
@@ -106,7 +87,7 @@ class MainWindowPagesMixin:
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        self.progress.setMinimumHeight(30)
+        self.progress.setMinimumHeight(22)
         self.progress.setMinimumWidth(260)
         progress_layout.addWidget(self.progress)
         self.progress_panel = progress_panel
@@ -114,53 +95,79 @@ class MainWindowPagesMixin:
         setup_layout.addWidget(progress_panel)
 
         configuration_grid = QGridLayout()
-        configuration_grid.setHorizontalSpacing(18)
-        configuration_grid.setVerticalSpacing(18)
-        self.game_panel = panel("SKYRIM SPECIAL EDITION", "Detecting your Steam installation…")
-        self.game_panel.setMinimumHeight(154)
+        configuration_grid.setHorizontalSpacing(16)
+        configuration_grid.setVerticalSpacing(14)
+
+        # Preserve game_panel.detail_label: EnvironmentWorkflowMixin updates it
+        # after each read-only Skyrim discovery pass.
+        self.game_panel = QFrame()
+        self.game_panel.setObjectName("environmentCard")
+        game_layout = QHBoxLayout(self.game_panel)
+        game_layout.setContentsMargins(17, 14, 17, 14)
+        game_layout.setSpacing(15)
+        game_icon = QLabel("ᛟ")
+        game_icon.setObjectName("environmentIcon")
+        game_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        game_layout.addWidget(game_icon)
+        game_details = QVBoxLayout()
+        game_details.setSpacing(6)
+        game_eyebrow = QLabel("GAME INSTALLATION")
+        game_eyebrow.setObjectName("environmentEyebrow")
+        game_details.addWidget(game_eyebrow)
+        game_heading = QLabel("Skyrim Special Edition")
+        game_heading.setObjectName("environmentHeading")
+        game_details.addWidget(game_heading)
+        self.game_panel.detail_label = QLabel("Waiting for the initial Steam library scan…")
+        self.game_panel.detail_label.setObjectName("environmentPath")
+        self.game_panel.detail_label.setWordWrap(True)
+        game_details.addWidget(self.game_panel.detail_label)
+        game_layout.addLayout(game_details, 1)
+        self.game_panel.setMinimumHeight(118)
         configuration_grid.addWidget(self.game_panel, 0, 0)
 
         runtime_panel = QFrame()
-        runtime_panel.setObjectName("panel")
-        runtime_layout = QVBoxLayout(runtime_panel)
-        runtime_layout.setContentsMargins(18, 16, 18, 16)
-        runtime_layout.setSpacing(8)
-        runtime_heading = QLabel("PROTON RUNTIME")
-        runtime_heading.setObjectName("section")
-        runtime_detail = QLabel("Compatibility layer used by MO2 and Skyrim.")
-        runtime_detail.setObjectName("muted")
-        runtime_detail.setWordWrap(True)
-        runtime_layout.addWidget(runtime_heading)
-        runtime_layout.addWidget(runtime_detail)
-        runtime_row = QHBoxLayout()
+        runtime_panel.setObjectName("environmentCard")
+        runtime_layout = QHBoxLayout(runtime_panel)
+        runtime_layout.setContentsMargins(17, 14, 17, 14)
+        runtime_layout.setSpacing(15)
+        runtime_icon = QLabel("⚗")
+        runtime_icon.setObjectName("environmentIcon")
+        runtime_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        runtime_layout.addWidget(runtime_icon)
+        runtime_details = QVBoxLayout()
+        runtime_details.setSpacing(6)
+        runtime_eyebrow = QLabel("COMPATIBILITY LAYER")
+        runtime_eyebrow.setObjectName("environmentEyebrow")
+        runtime_details.addWidget(runtime_eyebrow)
+        runtime_heading = QLabel("Proton Runtime")
+        runtime_heading.setObjectName("environmentHeading")
+        runtime_details.addWidget(runtime_heading)
+        runtime_caption = QLabel("Runtime used by MO2 and Skyrim.")
+        runtime_caption.setObjectName("environmentPath")
+        runtime_details.addWidget(runtime_caption)
         self.proton_combo = QComboBox()
-        self.proton_combo.setMinimumHeight(38)
+        self.proton_combo.setObjectName("runtimePicker")
+        self.proton_combo.setMinimumHeight(36)
         self.proton_combo.currentIndexChanged.connect(self._save_selection)
-        runtime_row.addWidget(self.proton_combo, 1)
-        runtime_layout.addLayout(runtime_row)
+        runtime_details.addWidget(self.proton_combo)
         self.runtime_status = QLabel("Looking for Proton…")
-        self.runtime_status.setObjectName("muted")
+        self.runtime_status.setObjectName("environmentStatus")
         self.runtime_status.setWordWrap(True)
-        runtime_layout.addWidget(self.runtime_status)
-        runtime_panel.setMinimumHeight(154)
+        runtime_details.addWidget(self.runtime_status)
+        runtime_layout.addLayout(runtime_details, 1)
+        runtime_panel.setMinimumHeight(118)
         configuration_grid.addWidget(runtime_panel, 0, 1)
         configuration_grid.setColumnStretch(0, 1)
         configuration_grid.setColumnStretch(1, 1)
         setup_layout.addLayout(configuration_grid)
 
         self.mo2_panel = panel("MOD ORGANIZER 2", "Checking the installation…")
-
-        prefix_path, install_path, game_path = initial_mo2_dialog_paths(
-            self.mo2_state
-        )
+        prefix_path, install_path, game_path = initial_mo2_dialog_paths(self.mo2_state)
         self.mo2_library_widget = Mo2LibraryDialog(
             self, prefix_path=prefix_path, install_path=install_path,
             game_path=game_path, proton_path=self._saved_settings.get("proton", ""),
         )
         setup_layout.addWidget(self.mo2_library_widget, 1)
-        # Installation is exposed contextually in the MO2 Instances header.
-        # Keep the button object for the existing installer workflow state,
-        # but do not render a duplicate Install MO2 action on this page.
 
         setup_scroll = QScrollArea()
         setup_scroll.setWidgetResizable(True)
@@ -168,7 +175,7 @@ class MainWindowPagesMixin:
         setup_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         setup_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         setup_scroll.setWidget(setup_page)
-        self.tabs.addTab(setup_scroll, "LAUNCH")
+        self.tabs.addTab(setup_scroll, "ENVIRONMENT")
 
         maintenance_page = QWidget()
         maintenance_layout = QVBoxLayout(maintenance_page)

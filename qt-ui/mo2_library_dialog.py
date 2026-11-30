@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
+from ui_artwork import ArtworkFrame
 from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
@@ -146,13 +147,18 @@ class Mo2LibraryDialog(QFrame):
             item = QListWidgetItem()
             row = QFrame()
             row.setObjectName("mo2InstanceRow")
+            row.setMinimumHeight(148)
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(9, 6, 9, 6)
-            row_layout.setSpacing(12)
+            row_layout.setContentsMargins(10, 9, 10, 9)
+            row_layout.setSpacing(16)
 
+            artwork = ArtworkFrame("nordic_instance.svg")
+            artwork.setObjectName("instanceArtwork")
+            artwork.setFixedSize(236, 118)
+            row_layout.addWidget(artwork)
 
             details_column = QVBoxLayout()
-            details_column.setSpacing(4)
+            details_column.setSpacing(5)
             name = QLabel(instance.get("name") or "Unnamed MO2 instance")
             name.setObjectName("instanceName")
             details_column.addWidget(name)
@@ -163,9 +169,10 @@ class Mo2LibraryDialog(QFrame):
             details_column.addWidget(meta)
 
             action_row = QHBoxLayout()
+            action_row.setSpacing(8)
             launch = QPushButton("▶  Launch Modded Skyrim")
             launch.setObjectName("primaryAction")
-            launch.setMinimumHeight(34)
+            launch.setMinimumHeight(36)
             reason_getter = getattr(self._owner_window, "mo2_launch_block_reason", None)
             block_reason = (
                 reason_getter(instance) if callable(reason_getter)
@@ -173,24 +180,51 @@ class Mo2LibraryDialog(QFrame):
                       else "Wyrd's environment checks have not marked modded launch ready.")
             )
             launch.setEnabled(block_reason is None)
-            launch.setToolTip(block_reason or "Launch Skyrim through this MO2 instance's virtual filesystem.")
+            launch.setToolTip(
+                block_reason or
+                "Choose one of this instance's verified Skyrim/SKSE executables in the launch prompt."
+            )
             action_row.addWidget(launch)
 
             open_mo2 = QPushButton("Open MO2 Mod List")
-            open_mo2.setMinimumHeight(34)
+            open_mo2.setMinimumHeight(36)
             open_mo2.setToolTip(
-                "Open MO2 in Skyrim's existing Proton prefix to review or change the selected instance's mod list."
+                "Open MO2 in Skyrim's existing Proton prefix to review or change this instance's mod list."
             )
             action_row.addWidget(open_mo2)
 
             open_folder = QPushButton("▱  Open Folder")
-            open_folder.setMinimumHeight(34)
+            open_folder.setMinimumHeight(36)
             open_folder.clicked.connect(
                 lambda _checked=False, record=dict(instance): self._open_instance_folder(record)
             )
             action_row.addWidget(open_folder)
             action_row.addStretch(1)
             details_column.addLayout(action_row)
+
+            preflight_result = getattr(self._owner_window, "_last_mo2_launch_preflight", {}) or {}
+            target_state = preflight_result.get("targets") or {}
+            verified_targets = target_state.get("targets", []) if isinstance(target_state, dict) else []
+            if verified_targets:
+                target_names = [
+                    f"{target.get('title', 'Unnamed target')} ({Path(target.get('binary', '')).name})"
+                    for target in verified_targets
+                ]
+                target_text = "VERIFIED EXECUTABLES  ·  " + "  /  ".join(target_names)
+            elif preflight_result.get("failed_check") == "mo2_executable_target":
+                target_text = "EXECUTABLE TARGET  ·  NOT VERIFIED"
+            else:
+                target_text = "EXECUTABLE STATUS  ·  " + (
+                    str(preflight_result.get("failed_check") or "Awaiting environment checks").replace("_", " ").upper()
+                )
+            target_summary = QLabel(target_text)
+            target_summary.setObjectName("instanceTarget")
+            target_summary.setWordWrap(True)
+            target_summary.setToolTip(
+                block_reason or
+                "Verified Skyrim/SKSE targets are selected in the launch prompt. SKSE is prioritised when configured."
+            )
+            details_column.addWidget(target_summary)
             row_layout.addLayout(details_column, 1)
 
             right_column = QVBoxLayout()
@@ -230,11 +264,6 @@ class Mo2LibraryDialog(QFrame):
             right_column.addStretch(1)
             right_column.addWidget(profile_picker)
             row_layout.addLayout(right_column)
-
-            launch.clicked.connect(
-                lambda _checked=False, record=dict(instance), picker=profile_picker:
-                    self._launch_instance(record, picker.currentText() if picker.isEnabled() else None)
-            )
             item.setSizeHint(row.sizeHint())
             item.setData(Qt.ItemDataRole.UserRole, instance)
             self.instances.addItem(item)
