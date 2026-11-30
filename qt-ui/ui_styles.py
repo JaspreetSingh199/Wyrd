@@ -110,9 +110,14 @@ QComboBox, QLineEdit {
     selection-background-color: #66563c;
 }
 QComboBox:hover, QLineEdit:focus { border-color: #c0a06a; }
+QComboBox::drop-down {
+    subcontrol-origin: padding; subcontrol-position: top right;
+    width: 24px; border: none; background: transparent;
+    border-top-right-radius: 5px; border-bottom-right-radius: 5px;
+}
 QComboBox QAbstractItemView {
     background: #192932; color: #e8e0d0; selection-background-color: #47545a;
-    border: 1px solid #9b8259;
+    border: 1px solid #9b8259; border-radius: 5px; outline: none;
 }
 QComboBox#profilePicker { background: #111e25; border-color: #92805f; min-width: 145px; }
 QComboBox#runtimePicker { background: #111e25; border-color: #a18b65; min-width: 240px; }
