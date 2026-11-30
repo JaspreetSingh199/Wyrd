@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
 )
+from ui_components import style_combo_popup
 
 
 def _instance_label(instance: dict) -> str:
@@ -238,6 +239,7 @@ class Mo2LibraryDialog(QFrame):
 
             profile_picker = QComboBox()
             profile_picker.setObjectName("profilePicker")
+            style_combo_popup(profile_picker)
             profile_picker.setFixedWidth(170)
             profile_picker.setMinimumHeight(36)
             profile_names = list(instance.get("profiles") or [])
