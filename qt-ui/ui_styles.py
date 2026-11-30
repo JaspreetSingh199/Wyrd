@@ -139,8 +139,8 @@ QFrame#comboPopupFrame QListView::item:selected {
 QFrame#comboPopupFrame QListView::item:hover {
     background: #47545a; color: #fff2dc;
 }
-QComboBox#profilePicker { background: #111e25; border-color: #92805f; min-width: 145px; }
-QComboBox#runtimePicker { background: #111e25; border-color: #a18b65; min-width: 240px; }
+QComboBox#profilePicker { background: #111e25; border-color: #92805f; min-width: 112px; }
+QComboBox#runtimePicker { background: #111e25; border-color: #a18b65; min-width: 180px; }
 
 QFrame#panel, QFrame#runtimePanel, QFrame#statusPanel {
     background: #182831; border: 1px solid #586972; border-radius: 6px;
