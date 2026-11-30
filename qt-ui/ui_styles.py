@@ -115,9 +115,29 @@ QComboBox::drop-down {
     width: 24px; border: none; background: transparent;
     border-top-right-radius: 5px; border-bottom-right-radius: 5px;
 }
-QComboBox QAbstractItemView {
-    background: #192932; color: #e8e0d0; selection-background-color: #47545a;
-    border: 1px solid #9b8259; border-radius: 5px; outline: none;
+QComboBox::down-arrow {
+    image: none; width: 0px; height: 0px;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #c6ad7e;
+}
+QFrame#comboPopupFrame {
+    background: #192932;
+    border: 1px solid #9b8259;
+    border-radius: 6px;
+}
+QFrame#comboPopupFrame QListView {
+    background: transparent; color: #e8e0d0;
+    border: none; outline: none; padding: 3px;
+}
+QFrame#comboPopupFrame QListView::item {
+    padding: 7px 10px; border: none; border-radius: 3px;
+}
+QFrame#comboPopupFrame QListView::item:selected {
+    background: #66563c; color: #f0e6d4;
+}
+QFrame#comboPopupFrame QListView::item:hover {
+    background: #47545a; color: #fff2dc;
 }
 QComboBox#profilePicker { background: #111e25; border-color: #92805f; min-width: 145px; }
 QComboBox#runtimePicker { background: #111e25; border-color: #a18b65; min-width: 240px; }
