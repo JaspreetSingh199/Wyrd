@@ -57,6 +57,14 @@ jobs:
           assert window.session_detail_label.isVisible()
           hero_banner = window.findChild(QFrame, "heroBanner")
           assert hero_banner is not None and not hero_banner._pixmap.isNull()
+          assert hero_banner._artwork_name == "azura_night_hero.jpg"
+          assert hero_banner._fit == "contain"
+          assert hero_banner.hasHeightForWidth()
+          assert hero_banner.sizePolicy().hasHeightForWidth()
+          natural_ratio = hero_banner._pixmap.width() / hero_banner._pixmap.height()
+          calculated_height = hero_banner.heightForWidth(1000)
+          assert abs((1000 / calculated_height) - natural_ratio) < 0.01
+          assert hero_banner.width() > 0 and hero_banner.height() > 0
           for object_name in ("heroEyebrow", "heroTitle", "heroSubtitle", "sessionHeading", "sessionStatus", "sessionDetail"):
               label = window.findChild(QLabel, object_name)
               assert label is not None and label.isVisible(), f"Hero label not visible: {object_name}"

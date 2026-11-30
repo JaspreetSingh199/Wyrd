@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRectF
+from PySide6.QtCore import Qt, QRectF, QSize
 from PySide6.QtGui import QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QFrame
+from PySide6.QtWidgets import QFrame, QSizePolicy
 
 
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
@@ -22,6 +22,28 @@ class ArtworkFrame(QFrame):
         self._pixmap = QPixmap(str(_ASSET_DIR / artwork))
         self._fit = fit
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        if fit == "contain":
+            # Contained artwork can advertise its intrinsic ratio to layouts.
+            # Fixed-size artwork (such as the sidebar rune) stays fixed.
+            policy = self.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+            policy.setVerticalPolicy(QSizePolicy.Policy.Preferred)
+            policy.setHeightForWidth(True)
+            self.setSizePolicy(policy)
+
+    def hasHeightForWidth(self) -> bool:
+        return self._fit == "contain" and not self._pixmap.isNull()
+
+    def heightForWidth(self, width: int) -> int:
+        if not self.hasHeightForWidth() or self._pixmap.width() <= 0:
+            return super().heightForWidth(width)
+        return max(1, round(width * self._pixmap.height() / self._pixmap.width()))
+
+    def sizeHint(self) -> QSize:
+        if self.hasHeightForWidth():
+            preferred_width = min(self._pixmap.width(), 1200)
+            return QSize(preferred_width, self.heightForWidth(preferred_width))
+        return super().sizeHint()
 
     def set_artwork(self, artwork: str) -> None:
         """Replace the bundled artwork without changing widget geometry."""

@@ -20,13 +20,12 @@ class MainWindowPagesMixin:
         setup_layout.setContentsMargins(16, 14, 16, 18)
         setup_layout.setSpacing(15)
 
-        # Paint the landscape on the hero widget itself. Qt paints child
-        # labels after the parent's paintEvent, so the heading and session row
-        # are always above the artwork without stacked-widget visibility rules.
-        hero_banner = ArtworkFrame("nordic_hero.svg")
+        # Keep the complete Azura nightscape visible. Its native 3:1 ratio is
+        # propagated through ArtworkFrame.heightForWidth(), rather than
+        # cropping the moon, distant shrine or rocky foreground into a shallow
+        # banner. Child labels continue to paint above the artwork.
+        hero_banner = ArtworkFrame("azura_night_hero.jpg", fit="contain")
         hero_banner.setObjectName("heroBanner")
-        hero_banner.setMinimumHeight(190)
-        hero_banner.setMaximumHeight(224)
         hero_layout = QVBoxLayout(hero_banner)
         hero_layout.setContentsMargins(28, 18, 30, 16)
         hero_layout.setSpacing(5)
