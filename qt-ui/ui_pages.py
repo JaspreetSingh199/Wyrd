@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
-    QTabWidget, QStackedLayout,
+    QTabWidget,
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
@@ -20,32 +20,17 @@ class MainWindowPagesMixin:
         setup_layout.setContentsMargins(16, 14, 16, 18)
         setup_layout.setSpacing(15)
 
-        # Illustrated title strip. ArtworkFrame paints into its own bounds and
-        # never calls QLabel.setPixmap(), so the image cannot feed back into
-        # layout size hints during the window's first resize.
-        hero_banner = QFrame()
+        # Paint the landscape on the hero widget itself. Qt paints child
+        # labels after the parent's paintEvent, so the heading and session row
+        # are always above the artwork without stacked-widget visibility rules.
+        hero_banner = ArtworkFrame("nordic_hero.svg")
         hero_banner.setObjectName("heroBanner")
         hero_banner.setMinimumHeight(190)
         hero_banner.setMaximumHeight(224)
-        hero_stack = QStackedLayout(hero_banner)
-        hero_stack.setStackingMode(QStackedLayout.StackingMode.StackAll)
-        hero_stack.setContentsMargins(0, 0, 0, 0)
-
-        hero_art = ArtworkFrame("nordic_hero.svg")
-        hero_art.setObjectName("heroArtwork")
-        hero_stack.addWidget(hero_art)
-
-        hero_shade = QFrame()
-        hero_shade.setObjectName("heroShade")
-        hero_shade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        hero_stack.addWidget(hero_shade)
-
-        hero_content = QWidget()
-        hero_content.setObjectName("heroContent")
-        hero_content.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        hero_layout = QVBoxLayout(hero_content)
+        hero_layout = QVBoxLayout(hero_banner)
         hero_layout.setContentsMargins(28, 18, 30, 16)
         hero_layout.setSpacing(5)
+
         hero_eyebrow = QLabel("THE NORDIC MODDING WORKSPACE")
         hero_eyebrow.setObjectName("heroEyebrow")
         hero_layout.addWidget(hero_eyebrow)
@@ -70,11 +55,6 @@ class MainWindowPagesMixin:
         self.session_detail_label.setWordWrap(True)
         session_row.addWidget(self.session_detail_label, 1)
         hero_layout.addLayout(session_row)
-        hero_stack.addWidget(hero_content)
-        # StackAll leaves every layer visible, but Qt raises the current layer.
-        # Explicitly select the content layer so the illustration and shade
-        # cannot cover the title, subtitle or live session line.
-        hero_stack.setCurrentWidget(hero_content)
         setup_layout.addWidget(hero_banner)
 
         # Preserve the environment checklist and its Maintenance actions.
