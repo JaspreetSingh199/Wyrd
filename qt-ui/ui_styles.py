@@ -153,6 +153,7 @@ QFrame#mo2InstanceRow {
     border: 1px solid #64727a; border-radius: 7px;
 }
 QFrame#mo2InstanceRow:hover { border-color: #b19460; background: #20333d; }
+QFrame#instanceControlsRail { background: transparent; border: none; }
 QFrame#instanceArtwork { background: #182b35; border: 1px solid #96815b; border-radius: 5px; }
 QLabel#instanceName {
     color: #f0e6d4; font-family: "Noto Serif", "DejaVu Serif", serif;
