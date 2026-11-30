@@ -26,6 +26,33 @@ import process_monitor
 from launch_models import LaunchSession
 from steam_prefix import steam_compat_prefix
 from wyrd_mo2 import managed_paths, read_settings, reset_wyrd_settings
+from environment_workflow import EnvironmentWorkflowMixin
+
+
+class Mo2LaunchStatusTooltipTests(unittest.TestCase):
+    def test_ready_tooltip_omits_non_blocking_advisories(self):
+        advisory = "Skyrim's Bethesda Installed Path registry value is missing."
+        window = SimpleNamespace(
+            _last_mo2_launch_preflight={"ok": True, "warnings": [advisory]}
+        )
+
+        detail = EnvironmentWorkflowMixin.mo2_launch_status_detail(window, {})
+
+        self.assertEqual(detail, "All required MO2 launch preflight checks pass.")
+        self.assertNotIn("Bethesda", detail)
+        self.assertEqual(window._last_mo2_launch_preflight["warnings"], [advisory])
+
+    def test_blocked_tooltip_keeps_the_required_failure_reason(self):
+        window = SimpleNamespace(
+            _last_mo2_launch_preflight={
+                "ok": False,
+                "reason": "SKSE executable could not be verified.",
+            }
+        )
+
+        detail = EnvironmentWorkflowMixin.mo2_launch_status_detail(window, {})
+
+        self.assertEqual(detail, "SKSE executable could not be verified.")
 
 
 class Mo2ProcessDetectionTests(unittest.TestCase):
