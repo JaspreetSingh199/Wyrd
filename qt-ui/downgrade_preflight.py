@@ -19,6 +19,7 @@ def inspect_downgrade_quiescence(
     proc_root: Path = Path("/proc"),
     *,
     require_steam_running: bool = False,
+    allow_steam: bool = False,
 ) -> dict:
     """Read-only process scan.
 
@@ -77,7 +78,7 @@ def inspect_downgrade_quiescence(
         steam_matches = matches & _STEAM_NAMES
         if steam_matches:
             steam_processes.append({"pid": pid, "name": sorted(steam_matches)[0]})
-            if require_steam_running:
+            if require_steam_running or allow_steam:
                 matches -= _STEAM_NAMES
         if matches:
             blockers.append({"pid": pid, "name": sorted(matches)[0]})
@@ -100,7 +101,7 @@ def inspect_downgrade_quiescence(
         }
     if blockers:
         names = ", ".join(f"{item['name']} (PID {item['pid']})" for item in blockers)
-        if require_steam_running:
+        if require_steam_running or allow_steam:
             message = (
                 "Close MO2 and Skyrim before downloading. Wyrd will not terminate them. "
                 f"Still running: {names}"
@@ -123,6 +124,9 @@ def inspect_downgrade_quiescence(
         "message": (
             "Steam is running and MO2/Skyrim are closed."
             if require_steam_running
-            else "No Steam, MO2 or Skyrim process was detected."
+            else (
+                "MO2 and Skyrim are closed; Steam may be started for the download."
+                if allow_steam else "No Steam, MO2 or Skyrim process was detected."
+            )
         ),
     }
