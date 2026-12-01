@@ -39,13 +39,13 @@ class DowngraderWorker(QThread):
 
     def run(self):
         try:
-            self.payload = {"ok": True, "result": self.operation()}
+            self.completed.emit({"ok": True, "result": self.operation()})
         except Exception as error:
-            self.payload = {
+            self.completed.emit({
                 "ok": False,
                 "message": str(error),
                 "error_type": type(error).__name__,
-            }
+            })
 
 
 class DowngraderWorkflowMixin:
@@ -136,16 +136,21 @@ class DowngraderWorkflowMixin:
         self.downgrader_actions_enabled(False)
         worker = DowngraderWorker(operation, self)
         self._downgrader_worker = worker
-        worker.finished.connect(
-            lambda worker=worker: self._downgrader_worker_completed(worker)
-        )
+        self._downgrader_pending_result = None
+        worker.completed.connect(self._downgrader_worker_result)
+        worker.finished.connect(self._downgrader_worker_finished)
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
-    def _downgrader_worker_completed(self, worker: DowngraderWorker) -> None:
-        payload = getattr(worker, "payload", {
+    def _downgrader_worker_result(self, payload: dict) -> None:
+        self._downgrader_pending_result = payload
+
+    def _downgrader_worker_finished(self) -> None:
+        payload = getattr(self, "_downgrader_pending_result", None) or {
             "ok": False, "message": "The Downgrader worker ended without a result."
-        })
+        }
+        self._downgrader_worker = None
+        self._downgrader_pending_result = None
         self.downgrader_progress.setRange(0, 100)
         self.downgrader_progress.setValue(0)
         self.downgrader_progress.hide()
