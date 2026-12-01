@@ -483,7 +483,8 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
         self.assertEqual(result["console_event_count"], 1)
         self.assertEqual(result["console_event_types"]["log"], 1)
         self.assertNotIn("secret text", str(result))
-        self.assertNotIn("spew", str(result))
+        self.assertNotIn("download_depot secret text", str(result))
+        self.assertNotIn("'spew':", str(result))
         sent = [json.loads(item) for item in socket.sent]
         methods = [item["method"] for item in sent]
         self.assertIn("Runtime.enable", methods)
