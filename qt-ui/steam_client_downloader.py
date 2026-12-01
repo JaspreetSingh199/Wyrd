@@ -383,6 +383,12 @@ def inspect_steam_cef_shared_context(
     import urllib.request
     from urllib.parse import urlsplit
 
+    if timeout <= 0 or timeout > 5:
+        return {
+            "ok": False, "state": "invalid",
+            "message": "The Steam CEF inspection timeout must be between 0 and 5 seconds.",
+        }
+
     endpoint = probe_steam_cef_console(host=host, ports=ports, timeout=min(timeout, 1.0))
     if not endpoint.get("ok"):
         return endpoint
