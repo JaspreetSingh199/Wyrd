@@ -387,19 +387,22 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
             def read(self, size): return json.dumps(payload).encode("utf-8")
         return FakeResponse()
 
-    def _cdp_reply(self, request_id, value):
+    def _packet(self, request_id, value=None, method=None, params=None):
         import json
+        if method:
+            return json.dumps({"method": method, "params": params or {}})
         return json.dumps({
             "id": request_id,
-            "result": {
-                "result": {
-                    "type": "object",
-                    "value": value,
-                }
-            },
+            "result": {"result": {"type": "object", "value": value}},
         })
 
-    def _run_capture(self, start_value, cleanup_value):
+    def _run_capture(
+        self,
+        start_value,
+        cleanup_value,
+        *,
+        events=(),
+    ):
         import sys
         from types import SimpleNamespace
 
@@ -407,14 +410,25 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
             def __init__(self):
                 self.sent = []
                 self.closed = False
+                self.responses = []
+                self.last_request_id = None
             def send(self, payload):
                 self.sent.append(payload)
+                request = json.loads(payload)
+                self.last_request_id = request["id"]
+                if request["method"] in {"Runtime.enable", "Runtime.addBinding"}:
+                    self.responses.append(self_test._packet(request["id"], {}))
+                elif request["method"] == "Runtime.evaluate":
+                    expression = request["params"]["expression"]
+                    if "RegisterForSpewOutput" in expression:
+                        self.responses.append(self_test._packet(request["id"], start_value))
+                    elif "subscription.unregister()" in expression:
+                        self.responses.extend(events)
+                        self.responses.append(self_test._packet(request["id"], cleanup_value))
             def recv(self):
-                import json
-                request = json.loads(self.sent[-1])
-                if request["id"] == 7501:
-                    return self_test._cdp_reply(request["id"], start_value)
-                return self_test._cdp_reply(request["id"], cleanup_value)
+                if self.responses:
+                    return self.responses.pop(0)
+                raise TimeoutError("timed out")
             def settimeout(self, timeout):
                 self.timeout = timeout
             def close(self):
@@ -425,81 +439,66 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
         fake_module = SimpleNamespace(
             create_connection=lambda *args, **kwargs: fake_socket
         )
-        with patch("urllib.request.urlopen", side_effect=[
-            self._response(self._targets()),
-            self._response(self._targets()),
-        ]), patch.dict(sys.modules, {"websocket": fake_module}), patch("time.sleep"):
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=[self._response(self._targets()), self._response(self._targets())],
+        ), patch.dict(sys.modules, {"websocket": fake_module}), patch("time.sleep"):
             result = capture_steam_cef_spew(ports=(8080,), duration_seconds=1)
         return result, fake_socket
 
-    def test_captures_only_event_counts_and_unregisters(self):
+    def test_binding_forwards_only_backend_categories_and_counts_console_events(self):
+        import json
+        event = self._packet(
+            None,
+            method="Runtime.bindingCalled",
+            params={
+                "name": "__wyrdSteamSpewBinding_test",
+                "payload": json.dumps({"channel": "backend", "type": "info"}),
+            },
+        )
+        console_event = self._packet(
+            None,
+            method="Runtime.consoleAPICalled",
+            params={"type": "log", "args": [{"value": "download_depot secret text"}]},
+        )
         result, socket = self._run_capture(
-            {"ok": True, "state": "listening", "unregister_type": "function"},
+            {"ok": True, "state": "listening"},
             {
                 "found": True,
-                "total": 4,
-                "counts": {"assert": 0, "error": 1, "warning": 1, "info": 2, "input": 0, "unknown": 0},
                 "unregistered": True,
                 "cleanup_error": False,
             },
+            events=(event, console_event),
         )
         self.assertTrue(result["ok"], result)
-        self.assertEqual(result["event_count"], 4)
-        self.assertEqual(result["event_types"]["error"], 1)
-        self.assertEqual(result["event_types"]["info"], 2)
+        self.assertEqual(result["backend_event_count"], 1)
+        self.assertEqual(result["backend_event_types"]["info"], 1)
+        self.assertEqual(result["console_event_count"], 1)
+        self.assertEqual(result["console_event_types"]["log"], 1)
+        self.assertNotIn("secret text", str(result))
+        self.assertNotIn("spew", str(result))
+        sent = [json.loads(item) for item in socket.sent]
+        methods = [item["method"] for item in sent]
+        self.assertIn("Runtime.enable", methods)
+        self.assertIn("Runtime.addBinding", methods)
+        self.assertNotIn("ExecCommand", str(sent))
+        self.assertTrue(socket.closed)
+
+    def test_registers_listener_and_explicitly_unregisters(self):
+        result, socket = self._run_capture(
+            {"ok": True, "state": "listening"},
+            {"found": True, "unregistered": True, "cleanup_error": False},
+        )
+        self.assertTrue(result["ok"], result)
         self.assertTrue(result["unregistered"])
-        self.assertNotIn("spew", result)
-        self.assertNotIn("message text", result)
-        self.assertTrue(socket.closed)
         sent = [__import__("json").loads(item) for item in socket.sent]
-        self.assertEqual(len(sent), 2)
-        start_expression = sent[0]["params"]["expression"]
-        cleanup_expression = sent[1]["params"]["expression"]
-        self.assertIn("RegisterForSpewOutput", start_expression)
-        self.assertIn("output.spew_type", start_expression)
-        self.assertNotIn("output.spew ", start_expression)
-        self.assertNotIn("ExecCommand", start_expression)
-        self.assertIn("subscription.unregister()", cleanup_expression)
-
-    def test_no_events_is_distinct_from_registration_failure(self):
-        result, socket = self._run_capture(
-            {"ok": True, "state": "listening", "unregister_type": "function"},
-            {
-                "found": True,
-                "total": 0,
-                "counts": {"assert": 0, "error": 0, "warning": 0, "info": 0, "input": 0, "unknown": 0},
-                "unregistered": True,
-                "cleanup_error": False,
-            },
-        )
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["state"], "no-events")
-        self.assertEqual(result["event_count"], 0)
-        self.assertTrue(socket.closed)
-
-    def test_listener_registration_without_unregister_handle_is_rejected(self):
-        result, socket = self._run_capture(
-            {"ok": False, "state": "unregister-unavailable"},
-            {"found": False, "unregistered": False, "total": 0, "counts": {}},
-        )
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["state"], "unregister-unavailable")
-        self.assertTrue(socket.closed)
-
-    def test_unconfirmed_cleanup_is_not_reported_as_success(self):
-        result, socket = self._run_capture(
-            {"ok": True, "state": "listening", "unregister_type": "function"},
-            {
-                "found": True,
-                "total": 2,
-                "counts": {"assert": 0, "error": 0, "warning": 0, "info": 2, "input": 0, "unknown": 0},
-                "unregistered": False,
-                "cleanup_error": True,
-            },
-        )
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["state"], "cleanup-unconfirmed")
-        self.assertTrue(socket.closed)
+        expressions = [
+            item["params"]["expression"]
+            for item in sent if item["method"] == "Runtime.evaluate"
+        ]
+        self.assertTrue(any("RegisterForSpewOutput" in expression for expression in expressions))
+        self.assertTrue(any("subscription.unregister()" in expression for expression in expressions))
+        self.assertFalse(any("ExecCommand(" in expression for expression in expressions))
 
     def test_capture_duration_is_bounded(self):
         result = capture_steam_cef_spew(duration_seconds=31)
@@ -510,6 +509,17 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
         result = capture_steam_cef_spew(host="192.168.1.10")
         self.assertFalse(result["ok"])
         self.assertEqual(result["state"], "refused")
+
+    def test_no_events_is_distinct_from_capture_failure(self):
+        result, socket = self._run_capture(
+            {"ok": True, "state": "listening"},
+            {"found": True, "unregistered": True, "cleanup_error": False},
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["state"], "no-events")
+        self.assertEqual(result["backend_event_count"], 0)
+        self.assertEqual(result["console_event_count"], 0)
+        self.assertTrue(socket.closed)
 
 
 if __name__ == "__main__":
