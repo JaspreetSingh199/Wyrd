@@ -291,3 +291,100 @@ def validate_steam_depot_progress(
         previous_complete = complete
 
     return normalized
+
+
+def probe_steam_cef_console(
+    *,
+    host: str = "127.0.0.1",
+    ports: tuple[int, ...] = (8080, 1337, 9222),
+    timeout: float = 0.6,
+) -> dict:
+    """Read-only probe for an already-enabled Steam CEF debugging endpoint.
+
+    Does not start Steam, enable remote debugging, modify Steam files, or
+    execute Steam Console commands. Only loopback endpoints are permitted.
+    """
+    import json
+    import urllib.error
+    import urllib.request
+
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return {"ok": False, "state": "refused",
+                "message": "Steam CEF probing is restricted to loopback for safety."}
+    if not ports or any(type(port) is not int or not 1 <= port <= 65535 for port in ports):
+        return {"ok": False, "state": "invalid", "message": "Invalid Steam CEF probe port list."}
+    if timeout <= 0 or timeout > 5:
+        return {"ok": False, "state": "invalid", "message": "Invalid Steam CEF probe timeout."}
+
+    for port in ports:
+        request = urllib.request.Request(
+            f"http://{host}:{port}/json/list",
+            headers={"Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                if response.status != 200:
+                    continue
+                payload = json.loads(response.read(2_000_000).decode("utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError, urllib.error.URLError):
+            continue
+        if not isinstance(payload, list):
+            continue
+        targets = [
+            item for item in payload
+            if isinstance(item, dict)
+            and isinstance(item.get("webSocketDebuggerUrl"), str)
+            and isinstance(item.get("type"), str)
+        ]
+        shared = [
+            item for item in targets
+            if "SharedJSContext" in str(item.get("title", ""))
+            or "SharedJSContext" in str(item.get("url", ""))
+        ]
+        if shared:
+            return {
+                "ok": True, "state": "endpoint-found", "port": port,
+                "target_count": len(targets), "shared_context_count": len(shared),
+                "message": (
+                    f"Steam CEF endpoint found on loopback port {port}. "
+                    "CDP reachability only; the Steam Console bridge is not yet verified."
+                ),
+            }
+        return {
+            "ok": False, "state": "targets-found", "port": port,
+            "target_count": len(targets),
+            "message": f"CEF responded on port {port}, but no SharedJSContext target exists.",
+        }
+    return {
+        "ok": False, "state": "not-enabled",
+        "message": "No Steam CEF debugging endpoint found on loopback ports "
+                   + ", ".join(map(str, ports))
+                   + ". Steam files and settings were not changed.",
+    }
+
+
+def inspect_steam_cef_console_bridge(evaluation_result: dict | None) -> dict:
+    """Interpret read-only type checks made inside SharedJSContext."""
+    if not isinstance(evaluation_result, dict):
+        return {"ok": False, "state": "invalid", "message": "No valid bridge inspection result."}
+    names = ("console_type", "exec_command_type", "register_spew_type")
+    if not all(isinstance(evaluation_result.get(name), str) for name in names):
+        return {"ok": False, "state": "invalid", "message": "Bridge inspection result is incomplete."}
+    available = (
+        evaluation_result["console_type"] == "object"
+        and evaluation_result["exec_command_type"] == "function"
+        and evaluation_result["register_spew_type"] == "function"
+    )
+    if available:
+        return {
+            "ok": True, "state": "bridge-detected",
+            "message": (
+                "SteamClient.Console.ExecCommand and RegisterForSpewOutput exist. "
+                "This undocumented interface is build-dependent; Wyrd has not executed a command."
+            ),
+        }
+    return {
+        "ok": False, "state": "bridge-unavailable",
+        "message": "Steam Console command or spew subscription bridge is unavailable in this build.",
+    }
