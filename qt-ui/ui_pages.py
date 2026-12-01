@@ -368,6 +368,16 @@ class MainWindowPagesMixin:
         )
         self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)
         automation_row.addWidget(self.downgrader_automation_probe_button)
+
+        self.downgrader_spew_probe_button = QPushButton("Test Steam output listener (15s)")
+        self.downgrader_spew_probe_button.setObjectName("secondaryAction")
+        self.downgrader_spew_probe_button.setToolTip(
+            "Temporarily listens for Steam output for 15 seconds. Run the read-only "
+            "Steam Console query 'find download_depot' during that window. Wyrd stores "
+            "only event counts and categories, never log text."
+        )
+        self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)
+        automation_row.addWidget(self.downgrader_spew_probe_button)
         automation_row.addStretch(1)
         downgrader_panel.layout().addLayout(automation_row)
 
