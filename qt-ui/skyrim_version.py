@@ -3,6 +3,10 @@
 The parser reads the PE VERSIONINFO resource from SkyrimSE.exe. It is
 intentionally read-only: version detection must never launch a compatibility
 runtime or modify the game, Steam library, or AppID 489830 prefix.
+
+The PE resource traversal is adapted from the GPL-3.0 implementation in
+Jackify Game Downgrader: https://github.com/Omni-guides/JackifyGameDowngrader
+Copyright (C) Omni-guides contributors.
 """
 from __future__ import annotations
 
@@ -22,13 +26,13 @@ def _checked_unpack(data: bytes, fmt: str, offset: int) -> tuple:
 
 
 def _rva_to_offset(
-    sections: list[tuple[int, int, int, int]], rva: int
+    sections: list[tuple[int, int, int, int]], rva: int, size: int = 1
 ) -> int | None:
     for virtual_size, virtual_address, raw_size, raw_pointer in sections:
         span = max(virtual_size, raw_size)
         if virtual_address <= rva < virtual_address + span:
             delta = rva - virtual_address
-            if delta >= raw_size:
+            if delta >= raw_size or size > raw_size - delta:
                 return None
             return raw_pointer + delta
     return None
@@ -101,12 +105,19 @@ def _parse_pe_file_version(data: bytes) -> str | None:
 
     magic, = _checked_unpack(data, "<H", optional_header)
     if magic == 0x10B:  # PE32
+        directory_count_offset = optional_header + 92
         directories_offset = optional_header + 96
     elif magic == 0x20B:  # PE32+
+        directory_count_offset = optional_header + 108
         directories_offset = optional_header + 112
     else:
         return None
 
+    if directories_offset + 3 * 8 > optional_end:
+        return None
+    directory_count, = _checked_unpack(data, "<I", directory_count_offset)
+    if directory_count < 3:
+        return None
     resource_rva, resource_size = _checked_unpack(
         data, "<II", directories_offset + 2 * 8
     )
@@ -122,7 +133,7 @@ def _parse_pe_file_version(data: bytes) -> str | None:
         )
         sections.append((virtual_size, virtual_address, raw_size, raw_pointer))
 
-    resource_base = _rva_to_offset(sections, resource_rva)
+    resource_base = _rva_to_offset(sections, resource_rva, resource_size)
     if resource_base is None or resource_base + resource_size > len(data):
         return None
 
@@ -130,7 +141,7 @@ def _parse_pe_file_version(data: bytes) -> str | None:
     if resource is None:
         return None
     version_rva, version_size = resource
-    version_offset = _rva_to_offset(sections, version_rva)
+    version_offset = _rva_to_offset(sections, version_rva, version_size)
     if version_offset is None or version_size < 6 + len(_VS_VERSION_KEY) + 16:
         return None
     if version_offset + version_size > len(data):
