@@ -63,7 +63,13 @@ class DowngradePreflightTests(unittest.TestCase):
     def test_client_download_preflight_rejects_missing_steam(self):
         result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
         self.assertFalse(result["ok"])
-        self.assertIn("Open Steam and sign in", result["message"])
+        self.assertIn("Open the Steam desktop client", result["message"])
+
+    def test_steamwebhelper_alone_is_not_a_running_steam_client(self):
+        self._process(399, "steamwebhelper", b"./steamwebhelper\\0")
+        result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
+        self.assertFalse(result["ok"])
+        self.assertIn("Open the Steam desktop client", result["message"])
 
     def test_client_download_preflight_still_blocks_mo2_and_skyrim(self):
         self._process(401, "steam", b"/usr/bin/steam\0")
