@@ -284,6 +284,10 @@ class MainWindowPagesMixin:
         downgrader_panel.layout().addLayout(downgrader_form)
 
         install_row = QHBoxLayout()
+        self.downgrader_open_steam_button = QPushButton("Open Steam")
+        self.downgrader_open_steam_button.setObjectName("secondaryAction")
+        self.downgrader_open_steam_button.clicked.connect(self.open_steam_client)
+        install_row.addWidget(self.downgrader_open_steam_button)
         self.downgrader_download_button = QPushButton("Open Steam Console")
         self.downgrader_download_button.setObjectName("primaryAction")
         self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
