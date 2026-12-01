@@ -685,7 +685,21 @@ def capture_steam_cef_spew(
         "console_total": 0,
         "console_types": {"error": 0, "warning": 0, "info": 0, "log": 0, "debug": 0, "other": 0},
     }
+    # Store bounded relative timing and category metadata only, never payload text.
+    event_samples = []
     max_events = 4096
+    max_samples = 128
+    capture_started = None
+
+    def record_event(channel: str, category: str) -> None:
+        if len(event_samples) >= max_samples or capture_started is None:
+            return
+        event_samples.append({
+            "sequence": len(event_samples) + 1,
+            "channel": channel,
+            "category": category,
+            "elapsed_ms": round((time.monotonic() - capture_started) * 1000, 3),
+        })
 
     def send_cdp(payload: dict) -> None:
         client.send(json.dumps(payload))
@@ -715,6 +729,7 @@ def capture_steam_cef_spew(
                     if counters["backend_total"] < max_events:
                         counters["backend_total"] += 1
                         counters["backend_types"][kind] += 1
+                        record_event("backend", kind)
                 continue
             if method == "Runtime.consoleAPICalled":
                 kind = packet.get("params", {}).get("type", "other")
@@ -723,6 +738,7 @@ def capture_steam_cef_spew(
                 if counters["console_total"] < max_events:
                     counters["console_total"] += 1
                     counters["console_types"][kind] += 1
+                    record_event("console", kind)
                 continue
             if packet.get("id") != expected_id:
                 continue
@@ -806,7 +822,8 @@ def capture_steam_cef_spew(
         registered = True
 
         # Keep the socket receiving bindingCalled and consoleAPICalled events throughout capture.
-        deadline = time.monotonic() + duration_seconds
+        capture_started = time.monotonic()
+        deadline = capture_started + duration_seconds
         while time.monotonic() < deadline:
             client.settimeout(min(0.5, max(0.1, deadline - time.monotonic())))
             try:
@@ -830,6 +847,7 @@ def capture_steam_cef_spew(
                     if counters["backend_total"] < max_events:
                         counters["backend_total"] += 1
                         counters["backend_types"][kind] += 1
+                        record_event("backend", kind)
             elif method == "Runtime.consoleAPICalled":
                 kind = packet.get("params", {}).get("type", "other")
                 if kind not in counters["console_types"]:
@@ -837,6 +855,7 @@ def capture_steam_cef_spew(
                 if counters["console_total"] < max_events:
                     counters["console_total"] += 1
                     counters["console_types"][kind] += 1
+                    record_event("console", kind)
 
         cleanup = evaluate(cleanup_expression, 7602)
         cleanup_confirmed = bool(cleanup.get("found") and cleanup.get("unregistered") and not cleanup.get("cleanup_error"))
@@ -860,6 +879,10 @@ def capture_steam_cef_spew(
             "backend_event_types": counters["backend_types"],
             "console_event_count": counters["console_total"],
             "console_event_types": counters["console_types"],
+            "event_samples": event_samples,
+            "event_samples_truncated": (
+                counters["backend_total"] + counters["console_total"] > len(event_samples)
+            ),
             "unregistered": True, "message": message + " No Steam Console command was executed.",
         }
     except Exception as error:

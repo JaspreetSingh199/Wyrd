@@ -492,6 +492,40 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
         self.assertNotIn("ExecCommand", str(sent))
         self.assertTrue(socket.closed)
 
+    def test_capture_records_bounded_relative_timing_and_sequence_without_event_text(self):
+        import json
+        packets = []
+        for category in ("info", "input"):
+            packets.append(self._packet(
+                None,
+                method="Runtime.bindingCalled",
+                params={
+                    "name": "__wyrdSteamSpewBinding_test",
+                    "payload": json.dumps({"channel": "backend", "type": category}),
+                },
+            ))
+        packets.append(self._packet(
+            None,
+            method="Runtime.consoleAPICalled",
+            params={"type": "log", "args": [{"value": "private console text"}]},
+        ))
+        result, _ = self._run_capture(
+            {"ok": True, "state": "listening"},
+            {"found": True, "unregistered": True, "cleanup_error": False},
+            events=tuple(packets),
+        )
+        self.assertTrue(result["ok"], result)
+        samples = result["event_samples"]
+        self.assertEqual(
+            [(item["sequence"], item["channel"], item["category"]) for item in samples],
+            [(1, "backend", "info"), (2, "backend", "input"), (3, "console", "log")],
+        )
+        self.assertTrue(all(type(item["elapsed_ms"]) in (int, float) for item in samples))
+        self.assertTrue(all(item["elapsed_ms"] >= 0 for item in samples))
+        self.assertNotIn("private console text", str(result))
+        self.assertNotIn("args", str(result))
+        self.assertFalse(result["event_samples_truncated"])
+
     def test_registers_listener_and_explicitly_unregisters(self):
         result, socket = self._run_capture(
             {"ok": True, "state": "listening"},
