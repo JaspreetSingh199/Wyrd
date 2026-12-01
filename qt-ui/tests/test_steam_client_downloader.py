@@ -1,12 +1,15 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steam_client_downloader import (
     initial_steam_depot_progress,
+    inspect_steam_cef_console_bridge,
     inspect_steam_client_depots,
+    probe_steam_cef_console,
     steam_client_content_root_candidates,
     steam_console_commands,
     validate_steam_depot_progress,
@@ -163,3 +166,76 @@ class SteamClientDownloaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SteamCefProbeTests(unittest.TestCase):
+    def test_refuses_non_loopback_hosts(self):
+        result = probe_steam_cef_console(host="192.168.1.20")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "refused")
+
+    def test_rejects_invalid_ports_and_timeout(self):
+        self.assertEqual(probe_steam_cef_console(ports=(0,))["state"], "invalid")
+        self.assertEqual(probe_steam_cef_console(timeout=10)["state"], "invalid")
+
+    def test_reports_missing_debug_endpoint(self):
+        with patch("urllib.request.urlopen", side_effect=OSError("connection refused")) as open_url:
+            result = probe_steam_cef_console(ports=(1,), timeout=0.1)
+        open_url.assert_called_once()
+        self.assertEqual(result["state"], "not-enabled")
+
+    def test_finds_shared_js_context(self):
+        import json
+        body = [{
+            "type": "service_worker",
+            "title": "SharedJSContext",
+            "url": "steam://shared",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:8080/devtools/page/1",
+        }]
+        class FakeResponse:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size): return json.dumps(body).encode()
+        with patch("urllib.request.urlopen", return_value=FakeResponse()):
+            result = probe_steam_cef_console(ports=(8080,))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["state"], "endpoint-found")
+
+    def test_does_not_treat_other_cef_targets_as_shared_context(self):
+        import json
+        body = [{
+            "type": "page",
+            "title": "Steam Store",
+            "url": "https://store.steampowered.com",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:8080/devtools/page/1",
+        }]
+        class FakeResponse:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size): return json.dumps(body).encode()
+        with patch("urllib.request.urlopen", return_value=FakeResponse()):
+            result = probe_steam_cef_console(ports=(8080,))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "targets-found")
+
+    def test_bridge_report_requires_exec_and_spew_methods(self):
+        working = inspect_steam_cef_console_bridge({
+            "console_type": "object",
+            "exec_command_type": "function",
+            "register_spew_type": "function",
+        })
+        self.assertTrue(working["ok"])
+        missing = inspect_steam_cef_console_bridge({
+            "console_type": "object",
+            "exec_command_type": "undefined",
+            "register_spew_type": "undefined",
+        })
+        self.assertFalse(missing["ok"])
+
+    def test_probe_is_read_only_and_never_executes_console_commands(self):
+        import inspect
+        source = inspect.getsource(probe_steam_cef_console)
+        self.assertNotIn("ExecCommand(", source)
+        self.assertNotIn("subprocess", source)
