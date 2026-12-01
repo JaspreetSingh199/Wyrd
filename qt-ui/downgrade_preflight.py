@@ -84,14 +84,18 @@ def inspect_downgrade_quiescence(
 
     blockers.sort(key=lambda item: item["pid"])
     steam_processes.sort(key=lambda item: item["pid"])
-    if require_steam_running and not steam_processes:
+    # A web helper alone is not proof that the Steam desktop client is
+    # available to receive Console commands. Require the actual Steam process.
+    steam_client_running = any(item["name"] == "steam" for item in steam_processes)
+    if require_steam_running and not steam_client_running:
         return {
             "ok": False,
             "blockers": blockers,
-            "steam_processes": [],
+            "steam_processes": steam_processes,
             "message": (
-                "Open Steam and sign in before downloading. Wyrd uses the Steam "
-                "client's existing session; it never asks for your password or Steam Guard code."
+                "Open the Steam desktop client and sign in before downloading. "
+                "Wyrd uses its existing session; it never asks for your password "
+                "or Steam Guard code."
             ),
         }
     if blockers:
