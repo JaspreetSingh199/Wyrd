@@ -209,9 +209,23 @@ class DowngraderWorkflowMixin:
 
         if result.get("action") == "open-console":
             self._steam_console_pending = False
-            self._downgrader_set_status(
-                "Steam Console requested. The next depot command is on your clipboard."
-            )
+            try:
+                session = self._load_downgrader_session()
+                copied = int(session.get("commands_copied", 0))
+            except (RuntimeError, ValueError, TypeError):
+                copied = 0
+            if copied >= 3:
+                message = (
+                    "Steam Console opened. All three depot commands have been copied; "
+                    "finish the last download, then close Steam and verify the depots."
+                )
+            else:
+                message = (
+                    f"Steam Console opened. {copied}/3 depot commands copied. "
+                    "Run the command already on your clipboard; use Next depot command "
+                    "after Steam confirms that depot is complete."
+                )
+            self._downgrader_set_status(message)
             self._refresh_downgrader_summary()
             return
 
@@ -650,10 +664,10 @@ class DowngraderWorkflowMixin:
                 next_depot = commands[copied]["depot_id"]
                 self._downgrader_set_status(
                     f"Steam Console session restored. {copied}/3 commands copied; "
-                    f"next depot is {next_depot}. Use 'Copy next depot command' to continue."
+                    f"next depot is {next_depot}. Use 'Next depot command' to continue."
                 )
             else:
                 self._downgrader_set_status(
                     "All three Steam Console commands were copied. After the final depot "
-                    "completion message, close Steam and choose 'Verify download & prepare'."
+                    "completion message, close Steam and choose 'Verify depots & stage'."
                 )
