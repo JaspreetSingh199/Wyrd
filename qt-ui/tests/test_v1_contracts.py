@@ -195,46 +195,83 @@ class Mo2ProcessDetectionTests(unittest.TestCase):
 
 
 class OpenMo2ActionTests(unittest.TestCase):
-    def test_environment_open_mo2_uses_the_only_discovered_skyrim_instance(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
+    class FakeTimer:
+        def __init__(self, _parent=None):
+            self.timeout = SimpleNamespace(connect=Mock())
+            self.interval = None
+            self.started = False
+            self.stopped = False
 
-        window = SimpleNamespace(
-            instance_state={"skyrim_instances": [{"name": "Skyrim SE"}]},
+        def setInterval(self, value):
+            self.interval = value
+
+        def start(self):
+            self.started = True
+
+        def stop(self):
+            self.stopped = True
+
+        @staticmethod
+        def singleShot(_delay, callback):
+            callback()
+
+    def _open_mo2_window(self, instances):
+        return SimpleNamespace(
+            instance_state={"skyrim_instances": instances},
             mo2_library_widget=SimpleNamespace(preferred_instance_id=""),
             launch_mo2_gui=Mock(),
+            _log=Mock(),
+            _show_launch_loader=Mock(),
+            _update_launch_loader=Mock(),
+            _close_launch_loader=Mock(),
+            progress_label=SimpleNamespace(setText=Mock()),
         )
 
-        mo2_management_workflow.Mo2ManagementWorkflowMixin.open_mo2_instance(window)
-
-        window.launch_mo2_gui.assert_called_once_with(instance_name="Skyrim SE")
-
-    def test_environment_open_mo2_prompts_when_multiple_instances_exist(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-
-        window = SimpleNamespace(
-            instance_state={"skyrim_instances": [
-                {"name": "Skyrim SE"},
-                {"name": "Skyrim Test"},
-            ]},
-            mo2_library_widget=SimpleNamespace(preferred_instance_id=""),
-            launch_mo2_gui=Mock(),
-        )
-        with patch.object(
-            mo2_management_workflow.QInputDialog,
-            "getItem",
-            return_value=("Skyrim Test", True),
-        ) as picker:
+    def test_open_mo2_waits_for_steam_then_opens_native_instance_manager(self):
+        window = self._open_mo2_window([{"name": "Skyrim SE"}])
+        with (
+            patch.object(mo2_management_workflow, "QTimer", self.FakeTimer),
+            patch.object(
+                mo2_management_workflow,
+                "activate_steam_client",
+                return_value={"ok": True, "pid": 1234},
+            ) as activate,
+        ):
             mo2_management_workflow.Mo2ManagementWorkflowMixin.open_mo2_instance(window)
 
-        picker.assert_called_once()
-        window.launch_mo2_gui.assert_called_once_with(instance_name="Skyrim Test")
+        activate.assert_called_once_with()
+        self.assertIsNone(window._mo2_steam_launch_pending["instance_name"])
+        self.assertIsNone(window._mo2_steam_launch_pending["profile_name"])
+        self.assertEqual(window._mo2_steam_wait_timer.interval, 1000)
+        self.assertTrue(window._mo2_steam_wait_timer.started)
+        window._show_launch_loader.assert_called_once()
+
+    def test_open_mo2_uses_native_manager_when_multiple_instances_exist(self):
+        window = self._open_mo2_window([
+            {"name": "Skyrim SE"},
+            {"name": "Skyrim Test"},
+        ])
+        with (
+            patch.object(mo2_management_workflow, "QTimer", self.FakeTimer),
+            patch.object(
+                mo2_management_workflow,
+                "activate_steam_client",
+                return_value={"ok": True, "pid": 1234},
+            ),
+            patch.object(
+                mo2_management_workflow,
+                "steam_client_status",
+                return_value={"ok": True, "ready": True, "message": "Steam client and UI helper are running."},
+            ),
+        ):
+            mo2_management_workflow.Mo2ManagementWorkflowMixin.open_mo2_instance(window)
+            mo2_management_workflow.Mo2ManagementWorkflowMixin._poll_steam_before_mo2_open(window)
+            mo2_management_workflow.Mo2ManagementWorkflowMixin._poll_steam_before_mo2_open(window)
+
+        self.assertTrue(window._mo2_steam_wait_timer.stopped)
+        window.launch_mo2_gui.assert_called_once_with(instance_name=None, profile_name=None)
 
     def test_open_mo2_loader_closes_when_mo2_process_is_detected(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-
         class Timer:
             def __init__(self):
                 self.stopped = False
@@ -267,13 +304,12 @@ class OpenMo2ActionTests(unittest.TestCase):
 
 class OpenMo2HeaderActionTests(unittest.TestCase):
     def test_header_action_delegates_to_established_main_window_workflow(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-
         owner = SimpleNamespace(_log=Mock(), open_mo2_instance=Mock())
-        widget = SimpleNamespace(_owner_window=owner, setup_status=SimpleNamespace(
-            setText=Mock(), show=Mock(),
-        ))
+        widget = SimpleNamespace(
+            _owner_window=owner,
+            mo2_installed=True,
+            setup_status=SimpleNamespace(setText=Mock(), show=Mock()),
+        )
 
         Mo2LibraryDialog._open_selected_mo2(widget)
 
@@ -281,13 +317,12 @@ class OpenMo2HeaderActionTests(unittest.TestCase):
         owner.open_mo2_instance.assert_called_once_with()
 
     def test_header_action_reports_missing_main_window_handler(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-
         owner = SimpleNamespace(_log=Mock())
-        widget = SimpleNamespace(_owner_window=owner, setup_status=SimpleNamespace(
-            setText=Mock(), show=Mock(),
-        ))
+        widget = SimpleNamespace(
+            _owner_window=owner,
+            mo2_installed=True,
+            setup_status=SimpleNamespace(setText=Mock(), show=Mock()),
+        )
 
         Mo2LibraryDialog._open_selected_mo2(widget)
 
