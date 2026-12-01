@@ -241,8 +241,6 @@ jobs:
               'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
               'QPushButton("Test Steam output listener (15s)")',
               'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
-              'if operation == "Listen for Steam output (15s)":',
-              '"Steam output listener result"',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
@@ -309,6 +307,8 @@ jobs:
           workflow_source = Path("downgrader_workflow.py").read_text(encoding="utf-8")
           assert 'self._steam_console_pending' in workflow_source
           assert 'inspect_downgrade_quiescence(allow_steam=True)' in workflow_source
+          assert 'if operation == "Listen for Steam output (15s)":' in workflow_source
+          assert '"Steam output listener result"' in workflow_source
 
           window.close()
           print("Nordic shell, rune, Launch page, session line and retained controls verified")
