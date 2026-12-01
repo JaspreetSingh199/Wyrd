@@ -81,8 +81,11 @@ jobs:
               "audio override": window.xaudio_override_checkbox,
               "remove MO2": window.reset_mo2_button,
               "reset Wyrd": window.reset_settings_button,
-              "open Steam": window.downgrader_open_steam_button,
-              "open Steam Console": window.downgrader_download_button,
+              "start or resume Skyrim download": window.downgrader_download_button,
+              "next depot command": window.downgrader_next_command_button,
+              "verify depots and stage": window.downgrader_stage_button,
+              "apply verified downgrade": window.downgrader_apply_button,
+              "restore original game": window.downgrader_restore_button,
               "open MO2": window.mo2_library_widget.open_mo2_button,
               "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
           }
@@ -92,11 +95,33 @@ jobs:
           assert window.audio_panel.parentWidget() is not None
           assert window.findChild(QGridLayout, "maintenanceDiagnosticsGrid") is not None
 
+          # The primary download action must remain clickable before/when the
+          # Skyrim scan is unavailable so the user receives a useful explanation.
+          # Later steps must stay disabled until their actual prerequisites exist.
+          assert window.downgrader_download_button.isEnabled()
+          assert not window.downgrader_next_command_button.isEnabled()
+          assert not window.downgrader_stage_button.isEnabled()
+          assert not window.downgrader_apply_button.isEnabled()
+          assert not window.downgrader_restore_button.isEnabled()
+          from unittest.mock import patch
+          with patch.object(window, "_downgrader_game_path", return_value=None), patch(
+              "downgrader_workflow.QMessageBox.warning"
+          ) as download_warning:
+              window.downgrader_download_button.click()
+              download_warning.assert_called_once()
+
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
-              'QPushButton("Open Steam")',
-              'self.downgrader_open_steam_button.clicked.connect(self.open_steam_client)',
-              'QPushButton("Open Steam Console")',
+              'QPushButton("Start / resume download")',
+              'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
+              'QPushButton("Next depot command")',
+              'self.downgrader_next_command_button.clicked.connect(self.copy_next_skyrim_depot_command)',
+              'QPushButton("Verify depots & stage")',
+              'self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)',
+              'QPushButton("Apply verified downgrade")',
+              'self.downgrader_apply_button.clicked.connect(self.apply_skyrim_downgrade)',
+              'QPushButton("Restore original game")',
+              'self.downgrader_restore_button.clicked.connect(self.restore_skyrim_backup)',
               'QPushButton("Check installation")',
               'QPushButton("Open MO2 installation folder")',
               'self.check_mo2_button.clicked.connect(self.check_mo2_installation)',
@@ -142,7 +167,11 @@ jobs:
           # The Ready tooltip carries diagnostics, but non-blocking advisories
           # must not make an otherwise-ready instance look blocked.
           environment_source = Path("environment_workflow.py").read_text(encoding="utf-8")
+          assert 'self._refresh_downgrader_summary()' in environment_source
           assert 'return "Launch checks passed. Advisory: "' not in environment_source
+          workflow_source = Path("downgrader_workflow.py").read_text(encoding="utf-8")
+          assert 'self._steam_console_pending' in workflow_source
+          assert 'inspect_downgrade_quiescence(allow_steam=True)' in workflow_source
 
           window.close()
           print("Nordic shell, rune, Launch page, session line and retained controls verified")
