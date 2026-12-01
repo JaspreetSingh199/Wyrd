@@ -239,7 +239,7 @@ jobs:
               'QPushButton("Test Steam output listener (15s)")',
               'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
               'if operation == "Listen for Steam output (15s)":',
-              'QMessageBox.information(self, "Steam output listener result", message)',
+              '"Steam output listener result"',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
