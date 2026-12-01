@@ -639,7 +639,6 @@ class DowngraderWorkflowMixin:
                 "backup_directory": result["backup_directory"],
                 "installed_version": result["installed_version"],
                 "download_provider": None,
-                "commands_copied": 0,
             })
             return result
 
@@ -705,7 +704,6 @@ class DowngraderWorkflowMixin:
                 "restored_version": result["restored_version"],
                 "retained_current_directory": result["retained_current_directory"],
                 "download_provider": None,
-                "commands_copied": 0,
             })
             return result
 
@@ -915,16 +913,30 @@ class DowngraderWorkflowMixin:
             self._downgrader_set_status(f"Verified staging directory ready for Skyrim {target}.")
             return
         if state.get("download_provider") == "steam-client-console":
-            commands = steam_console_commands(state.get("target_key", ""))
-            copied = min(int(state.get("commands_copied", 0)), len(commands))
-            if copied < len(commands):
-                next_depot = commands[copied]["depot_id"]
+            try:
+                progress = validate_steam_depot_progress(
+                    state.get("target_key", ""),
+                    state.get("depot_progress"),
+                    legacy_commands_copied=state.get("commands_copied"),
+                )
+            except (TypeError, ValueError) as error:
                 self._downgrader_set_status(
-                    f"Steam Console session restored. {copied}/3 commands copied; "
-                    f"next depot is {next_depot}. Use 'Next depot command' to continue."
+                    f"Saved depot progress is invalid: {error}", error=True
+                )
+                return
+            completed = sum(item["complete"] for item in progress.values())
+            copied = sum(item["copied"] for item in progress.values())
+            pending = next(
+                (depot_id for depot_id, item in progress.items() if not item["complete"]),
+                None,
+            )
+            if completed == 3:
+                self._downgrader_set_status(
+                    "All three depots are confirmed complete. Close Steam, then verify depots and stage."
                 )
             else:
                 self._downgrader_set_status(
-                    "All three Steam Console commands were copied. After the final depot "
-                    "completion message, close Steam and choose 'Verify depots & stage'."
+                    f"Steam Console session restored for Skyrim {target}: "
+                    f"{completed}/3 depots complete, {copied}/3 commands copied. "
+                    f"Continue with the visible command row for depot {pending}."
                 )
