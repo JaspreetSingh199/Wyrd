@@ -360,11 +360,11 @@ class MainWindowPagesMixin:
         )
 
         automation_row = QHBoxLayout()
-        self.downgrader_automation_probe_button = QPushButton("Check Steam automation support")
+        self.downgrader_automation_probe_button = QPushButton("Inspect Steam Console bridge")
         self.downgrader_automation_probe_button.setObjectName("secondaryAction")
         self.downgrader_automation_probe_button.setToolTip(
-            "Read-only check for an already-enabled Steam CEF debugging endpoint. "
-            "Does not modify Steam or execute commands."
+            "Read-only SharedJSContext inspection over loopback CDP. Checks Steam Console API "
+            "availability without sending any console command."
         )
         self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)
         automation_row.addWidget(self.downgrader_automation_probe_button)
