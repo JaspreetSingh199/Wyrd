@@ -216,7 +216,7 @@ class OpenMo2ActionTests(unittest.TestCase):
             callback()
 
     def _open_mo2_window(self, instances):
-        return SimpleNamespace(
+        window = SimpleNamespace(
             instance_state={"skyrim_instances": instances},
             mo2_library_widget=SimpleNamespace(preferred_instance_id=""),
             launch_mo2_gui=Mock(),
@@ -226,6 +226,13 @@ class OpenMo2ActionTests(unittest.TestCase):
             _close_launch_loader=Mock(),
             progress_label=SimpleNamespace(setText=Mock()),
         )
+        # The real MainWindow inherits this method from the workflow mixin;
+        # bind it onto the lightweight test double for QTimer.connect().
+        window._poll_steam_before_mo2_open = (
+            lambda: mo2_management_workflow.Mo2ManagementWorkflowMixin
+            ._poll_steam_before_mo2_open(window)
+        )
+        return window
 
     def test_open_mo2_waits_for_steam_then_opens_native_instance_manager(self):
         window = self._open_mo2_window([{"name": "Skyrim SE"}])
