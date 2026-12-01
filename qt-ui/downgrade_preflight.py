@@ -1,27 +1,30 @@
-"""Read-only preflight checks for a safe full Skyrim game-folder replacement."""
+"""Read-only preflight checks for safe Skyrim downgrade and restore operations."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 
-_BLOCKING_NAMES = {
-    "steam",
-    "steamwebhelper",
-    "steamservice",
+_STEAM_NAMES = {"steam", "steamwebhelper", "steamservice"}
+_GAME_NAMES = {
     "modorganizer.exe",
     "skyrimse.exe",
     "skyrimse",
     "skse64_loader.exe",
     "skse64.exe",
 }
+_BLOCKING_NAMES = _STEAM_NAMES | _GAME_NAMES
 
 
-def inspect_downgrade_quiescence(proc_root: Path = Path("/proc")) -> dict:
-    """Require Steam, MO2 and Skyrim to be closed before a full game-folder swap.
+def inspect_downgrade_quiescence(
+    proc_root: Path = Path("/proc"),
+    *,
+    require_steam_running: bool = False,
+) -> dict:
+    """Read-only process scan.
 
-    This is a read-only host process scan. It never stops, signals or restarts
-    processes. Unreadable process-table roots fail closed.
+    By default Steam, MO2 and Skyrim must all be closed (stage/apply/restore).
+    For Steam Client depot downloads, set require_steam_running=True: Steam must
+    be running while MO2 and Skyrim remain closed. No process is ever signalled.
     """
     root = Path(proc_root)
     if root.is_symlink() or not root.is_dir():
@@ -32,6 +35,7 @@ def inspect_downgrade_quiescence(proc_root: Path = Path("/proc")) -> dict:
         }
 
     blockers = []
+    steam_processes = []
     try:
         entries = list(root.iterdir())
     except OSError as error:
@@ -56,9 +60,6 @@ def inspect_downgrade_quiescence(proc_root: Path = Path("/proc")) -> dict:
             ).strip().casefold()
             raw_command = (entry / "cmdline").read_bytes()
         except OSError:
-            # Processes that exit during the scan or are outside this user's
-            # visibility are not treated as a match. The target names are
-            # checked using both comm and the executable argument below.
             continue
 
         argv = [
@@ -67,33 +68,57 @@ def inspect_downgrade_quiescence(proc_root: Path = Path("/proc")) -> dict:
         ]
         executable = ""
         if argv:
-            executable = Path(
-                argv[0].replace("\\", "/").strip('"')
-            ).name.casefold()
+            executable = Path(argv[0].replace("\\", "/").strip('"')).name.casefold()
         matches = set()
         if comm in _BLOCKING_NAMES:
             matches.add(comm)
         if executable in _BLOCKING_NAMES:
             matches.add(executable)
+        steam_matches = matches & _STEAM_NAMES
+        if steam_matches:
+            steam_processes.append({"pid": pid, "name": sorted(steam_matches)[0]})
+            if require_steam_running:
+                matches -= _STEAM_NAMES
         if matches:
-            blockers.append({
-                "pid": pid,
-                "name": sorted(matches)[0],
-            })
+            blockers.append({"pid": pid, "name": sorted(matches)[0]})
 
     blockers.sort(key=lambda item: item["pid"])
-    if blockers:
-        names = ", ".join(f"{item['name']} (PID {item['pid']})" for item in blockers)
+    steam_processes.sort(key=lambda item: item["pid"])
+    if require_steam_running and not steam_processes:
         return {
             "ok": False,
             "blockers": blockers,
+            "steam_processes": [],
             "message": (
+                "Open Steam and sign in before downloading. Wyrd uses the Steam "
+                "client's existing session; it never asks for your password or Steam Guard code."
+            ),
+        }
+    if blockers:
+        names = ", ".join(f"{item['name']} (PID {item['pid']})" for item in blockers)
+        if require_steam_running:
+            message = (
+                "Close MO2 and Skyrim before downloading. Wyrd will not terminate them. "
+                f"Still running: {names}"
+            )
+        else:
+            message = (
                 "Close Steam, MO2 and Skyrim before continuing. Wyrd will not "
                 f"terminate them for you. Still running: {names}"
-            ),
+            )
+        return {
+            "ok": False,
+            "blockers": blockers,
+            "steam_processes": steam_processes,
+            "message": message,
         }
     return {
         "ok": True,
         "blockers": [],
-        "message": "No Steam, MO2 or Skyrim process was detected.",
+        "steam_processes": steam_processes,
+        "message": (
+            "Steam is running and MO2/Skyrim are closed."
+            if require_steam_running
+            else "No Steam, MO2 or Skyrim process was detected."
+        ),
     }
