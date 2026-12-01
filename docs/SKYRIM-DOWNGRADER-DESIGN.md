@@ -26,8 +26,7 @@ installations are out of scope.
   an MO2 mod directory.
 
 Wyrd must never ask for, store, log or transmit a Steam password or Steam Guard code.
-It does not run SteamCMD or create a separate Steam authentication session. Steam
-authentication stays entirely inside the user's already signed-in Steam client.
+Authentication stays entirely inside the user's already signed-in Steam client.
 
 ## Steam Client download workflow
 
