@@ -134,15 +134,24 @@ CEF remote-debugging endpoint.
 - Wyrd looks for a `SharedJSContext` target in the CEF target listing.
 - If found, Wyrd validates that the supplied WebSocket debugger URL uses the
   same loopback host and port and the expected `/devtools/` path.
-- Wyrd uses the WebSocket client only to send one fixed Chrome DevTools Protocol
+- The bridge inspection uses one fixed Chrome DevTools Protocol
   `Runtime.evaluate` request containing `typeof` checks for
   `SteamClient.Console`, `ExecCommand` and `RegisterForSpewOutput`.
-- It does not call `ExecCommand`, register a spew callback, execute arbitrary
-  JavaScript supplied by a user, modify Steam files, enable debugging, or restart
-  Steam.
-- This is an experimental compatibility probe. The Steam CEF JavaScript API is
-  undocumented and version-dependent; detecting the methods does not prove that
-  a depot command can be executed or that completion output can be parsed reliably.
+- A separate 15-second passive test registers a temporary
+  `RegisterForSpewOutput` callback. The community-maintained type definition
+  describes callback values as `{ spew, spew_type }` and the return value as an
+  object exposing `unregister()`. Wyrd stores only counts by the known event
+  category (`assert`, `error`, `warning`, `info`, `input`, or `unknown`);
+  it never stores spew message text.
+- The passive test explicitly calls `unregister()` and has a Steam-side expiry
+  timer as a fallback if the CDP connection drops. The callback is bounded and
+  temporary; no listener is intended to persist after the test.
+- Neither the bridge inspection nor the passive listener calls
+  `ExecCommand`, executes caller-supplied JavaScript, modifies Steam files,
+  enables debugging, or restarts Steam.
+- These are experimental compatibility checks. The Steam CEF JavaScript API is
+  undocumented and version-dependent; observing spew events does not yet prove
+  that a depot command can be executed or that download completion can be parsed reliably.
 - The regular numbered Copy / Mark complete workflow remains the supported
   fallback. No automatic depot execution is enabled by this probe.
 
