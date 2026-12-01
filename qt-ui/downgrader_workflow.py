@@ -36,6 +36,47 @@ from steam_client_downloader import (
 from steam_client_launcher import launch_steam_client, steam_client_running
 
 
+def format_steam_spew_event_report(result: dict) -> str:
+    """Format only allowlisted event metadata; never expose event payload text."""
+    samples = result.get("event_samples", [])
+    if not isinstance(samples, list):
+        samples = []
+    lines = [
+        "Event samples (relative to capture start):",
+        "Seq  Time (ms)  Channel  Category",
+    ]
+    for sample in samples[:128]:
+        if not isinstance(sample, dict):
+            continue
+        sequence = sample.get("sequence")
+        elapsed = sample.get("elapsed_ms")
+        channel = sample.get("channel")
+        category = sample.get("category")
+        if not isinstance(sequence, int) or isinstance(sequence, bool):
+            continue
+        if not isinstance(elapsed, (int, float)) or isinstance(elapsed, bool):
+            continue
+        if channel not in {"backend", "console"}:
+            continue
+        if not isinstance(category, str) or category not in {
+            "assert", "error", "warning", "info", "input", "unknown",
+            "log", "debug", "other",
+        }:
+            continue
+        lines.append(f"{sequence:>3}  {elapsed:>9.3f}  {channel:<7}  {category}")
+    if len(lines) == 2:
+        lines.append("(No event samples.)")
+    lines.append(
+        "Samples truncated: " + ("yes" if result.get("event_samples_truncated") is True else "no")
+    )
+    lines.append(
+        "Listener cleanup: " + (
+            "confirmed" if result.get("unregistered") is True else "not confirmed"
+        )
+    )
+    return "\n".join(lines)
+
+
 class DowngraderWorker(QThread):
     """Run file and network operations away from the Qt UI thread."""
     completed = Signal(object)
@@ -229,11 +270,13 @@ class DowngraderWorkflowMixin:
             # must not overwrite this diagnostic result.
             self._refresh_downgrader_summary()
             self._downgrader_set_status(message, error=not result.get("ok", False))
-            QMessageBox.information(
-                self,
-                "Steam output listener result",
-                message,
-            )
+            details = format_steam_spew_event_report(result)
+            dialog = QMessageBox(self)
+            dialog.setWindowTitle("Steam output listener result")
+            dialog.setIcon(QMessageBox.Information)
+            dialog.setText(message)
+            dialog.setDetailedText(details)
+            dialog.exec()
             return
 
         if operation == "Prepare downgrade":

@@ -27,6 +27,7 @@ from launch_models import LaunchSession
 from steam_prefix import steam_compat_prefix
 from wyrd_mo2 import managed_paths, read_settings, reset_wyrd_settings
 from environment_workflow import EnvironmentWorkflowMixin
+import downgrader_workflow
 
 
 class Mo2LaunchStatusTooltipTests(unittest.TestCase):
@@ -520,6 +521,42 @@ class LaunchLoaderWorkflowTests(unittest.TestCase):
             window._close_launch_loader.assert_not_called()
             window._update_launch_loader.assert_called_once()
             self.assertIn("MO2 is running", window.progress_label.setText.call_args.args[0])
+
+
+
+class SteamSpewEventReportTests(unittest.TestCase):
+    def test_report_shows_only_allowlisted_metadata_and_cleanup(self):
+        report = downgrader_workflow.format_steam_spew_event_report({
+            "event_samples": [
+                {"sequence": 1, "elapsed_ms": 12.5, "channel": "backend", "category": "info"},
+                {"sequence": 2, "elapsed_ms": 15, "channel": "backend", "category": "input",
+                 "raw_text": "must never appear"},
+                {"sequence": 3, "elapsed_ms": 18, "channel": "console", "category": "log",
+                 "payload": "private console text"},
+                {"sequence": 4, "elapsed_ms": 20, "channel": "backend", "category": "unexpected",
+                 "text": "unsafe category"},
+            ],
+            "event_samples_truncated": True,
+            "unregistered": True,
+        })
+        self.assertIn("12.500", report)
+        self.assertIn("backend", report)
+        self.assertIn("info", report)
+        self.assertIn("input", report)
+        self.assertIn("Samples truncated: yes", report)
+        self.assertIn("Listener cleanup: confirmed", report)
+        self.assertNotIn("must never appear", report)
+        self.assertNotIn("private console text", report)
+        self.assertNotIn("unsafe category", report)
+
+    def test_report_handles_missing_samples_and_unconfirmed_cleanup(self):
+        report = downgrader_workflow.format_steam_spew_event_report({
+            "event_samples": None,
+            "event_samples_truncated": False,
+            "unregistered": False,
+        })
+        self.assertIn("(No event samples.)", report)
+        self.assertIn("Listener cleanup: not confirmed", report)
 
 
 class WyrdV1ContractTests(unittest.TestCase):
