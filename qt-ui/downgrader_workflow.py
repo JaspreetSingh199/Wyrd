@@ -164,7 +164,7 @@ class DowngraderWorkflowMixin:
         )
         self._downgrader_set_status(
             "Listening for 15 seconds. Switch to Steam Console and run the read-only "
-            "query 'find download_depot'. Wyrd records event counts and categories only."
+            "query 'find download_depot'. Wyrd separately counts backend spew and CEF Console events."
         )
 
     def _downgrader_preflight(self) -> bool:
