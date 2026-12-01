@@ -30,7 +30,7 @@ from steam_client_downloader import (
     inspect_steam_client_depots,
     steam_console_commands,
     validate_steam_depot_progress,
-    probe_steam_cef_console,
+    inspect_steam_cef_shared_context,
 )
 from steam_client_launcher import launch_steam_client, steam_client_running
 
@@ -133,27 +133,25 @@ class DowngraderWorkflowMixin:
 
 
     def check_steam_automation_support(self) -> None:
-        """Check for an explicitly enabled, loopback-only Steam CEF endpoint."""
-        self._downgrader_set_status("Checking for an existing Steam CEF debugging endpoint…")
+        """Inspect the Steam Console bridge with read-only loopback CDP evaluation."""
+        self._downgrader_set_status(
+            "Inspecting Steam SharedJSContext with read-only CEF/CDP checks…"
+        )
         try:
-            result = probe_steam_cef_console()
+            result = inspect_steam_cef_shared_context()
         except Exception as error:
-            message = f"Steam CEF capability check failed safely: {error}"
+            message = f"Steam CEF capability check failed safely: {type(error).__name__}."
             self._downgrader_set_status(message, error=True)
             QMessageBox.warning(self, "Steam automation support", message)
             return
 
         message = result.get("message", "Steam CEF support could not be determined.")
         self._downgrader_set_status(message, error=not bool(result.get("ok")))
-        if result.get("ok"):
-            QMessageBox.information(
-                self,
-                "Steam automation support",
-                message + "\\n\\nNo Steam Console command was executed. "
-                "Wyrd only inspected the local CEF debugging endpoint.",
-            )
-        else:
-            QMessageBox.information(self, "Steam automation support", message)
+        QMessageBox.information(
+            self,
+            "Steam automation support",
+            message + "\\n\\nNo Steam Console command was executed.",
+        )
 
     def _downgrader_preflight(self) -> bool:
         result = inspect_downgrade_quiescence()
