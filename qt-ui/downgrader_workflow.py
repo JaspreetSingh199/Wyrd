@@ -1,7 +1,8 @@
-"""Skyrim full-downgrade UI orchestration.
+"""Skyrim full-downgrade UI orchestration through the signed-in Steam client.
 
-SteamCMD credentials are handled in its own terminal. The game replacement is
-always a separate, explicit, backup-preserving transaction.
+Wyrd copies Steam Console commands but never handles credentials or writes to
+Steam-owned depot content. The game replacement remains a separate,
+explicit, backup-preserving transaction.
 """
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, Signal, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from downgrade_preflight import inspect_downgrade_quiescence
@@ -22,10 +24,10 @@ from skyrim_downgrade_transaction import (
     restore_game_backup,
 )
 from skyrim_version import read_skyrim_runtime_version
-from steamcmd_downloader import (
-    ensure_steamcmd,
-    inspect_depot_download,
-    start_depot_download_terminal,
+from steam_client_downloader import (
+    STEAM_CONSOLE_URIS,
+    inspect_steam_client_depots,
+    steam_console_commands,
 )
 
 
@@ -53,10 +55,7 @@ class DowngraderWorkflowMixin:
         root = managed_paths()["root"]
         return {
             "root": root,
-            "tools": root / "tools",
-            "steamcmd": root / "tools" / "steamcmd",
             "data": root / "downgrader",
-            "sessions": root / "downgrader" / "sessions",
             "state": root / "downgrader" / "session.json",
         }
 
@@ -165,12 +164,7 @@ class DowngraderWorkflowMixin:
             return
 
         result = payload.get("result", {})
-        if operation == "Install SteamCMD":
-            message = (
-                "Valve SteamCMD is ready at " + result.get("path", "")
-                if result.get("ok") else result.get("message", "SteamCMD installation failed.")
-            )
-        elif operation == "Prepare downgrade":
+        if operation == "Prepare downgrade":
             message = result.get("message", "Staging complete.")
         elif operation == "Apply downgrade":
             message = result.get("message", "Downgrade applied.")
@@ -185,24 +179,16 @@ class DowngraderWorkflowMixin:
 
     def downgrader_actions_enabled(self, enabled: bool) -> None:
         for name in (
-            "downgrader_install_button",
             "downgrader_download_button",
+            "downgrader_next_command_button",
             "downgrader_stage_button",
             "downgrader_apply_button",
             "downgrader_restore_button",
             "downgrader_target_picker",
-            "downgrader_username_input",
         ):
             control = getattr(self, name, None)
             if control is not None:
                 control.setEnabled(enabled)
-
-    def install_downgrader_steamcmd(self) -> None:
-        paths = self._downgrader_paths()
-        self._run_downgrader_worker(
-            "Install SteamCMD",
-            lambda: ensure_steamcmd(paths["steamcmd"]),
-        )
 
     def start_skyrim_downgrade_download(self) -> None:
         game = self._downgrader_game_path()
@@ -210,44 +196,96 @@ class DowngraderWorkflowMixin:
             QMessageBox.warning(self, "Skyrim Downgrader", "A verified Skyrim SE installation was not detected.")
             return
         target_key = self.downgrader_target_picker.currentData()
-        username = self.downgrader_username_input.text().strip()
-        if not username:
-            QMessageBox.warning(self, "Steam account", "Enter your Steam account username. Wyrd never asks for your password or Steam Guard code.")
-            return
-
         current_version = read_skyrim_runtime_version(game)
         target = get_downgrade_target(target_key)
         if current_version == target.executable_version:
             QMessageBox.information(self, "Skyrim Downgrader", "Skyrim is already on the selected runtime.")
             return
-        if not self._downgrader_preflight():
+
+        preflight = inspect_downgrade_quiescence(require_steam_running=True)
+        if not preflight["ok"]:
+            QMessageBox.warning(self, "Steam Client download preflight", preflight["message"])
+            self._downgrader_set_status(preflight["message"], error=True)
             return
 
-        paths = self._downgrader_paths()
+        commands = steam_console_commands(target_key)
+        first_command = commands[0]["command"]
         try:
-            result = start_depot_download_terminal(
-                paths["steamcmd"],
-                paths["sessions"],
-                username,
-                target_key,
-            )
-            state = {
+            self._save_downgrader_session({
                 "game_directory": str(game),
                 "source_version": current_version,
                 "target_key": target_key,
                 "target_version": target.executable_version,
-                "download_status_path": result["status_path"],
+                "download_provider": "steam-client-console",
+                "commands_copied": 1,
                 "stage_directory": None,
                 "backup_directory": None,
-            }
-            self._save_downgrader_session(state)
+            })
         except Exception as error:
             QMessageBox.warning(self, "Skyrim Downgrader", str(error))
             self._downgrader_set_status(str(error), error=True)
             return
 
+        QGuiApplication.clipboard().setText(first_command)
+        opened_uri = None
+        for uri in STEAM_CONSOLE_URIS:
+            if QDesktopServices.openUrl(QUrl(uri)):
+                opened_uri = uri
+                break
+
+        console_message = (
+            "Steam Console was opened."
+            if opened_uri else
+            "Wyrd could not open the Steam Console automatically. Open it with "
+            "steam://open/console; the first command is already copied."
+        )
         self._downgrader_set_status(
-            "SteamCMD opened in " + result["terminal"] + ". Enter credentials directly in that terminal."
+            f"{console_message} Depot command 1/3 (489831) is copied. "
+            "Paste it into Steam Console and wait for 'Depot download complete'."
+        )
+        QMessageBox.information(
+            self,
+            "Steam Client depot download",
+            f"{console_message}\n\n"
+            f"Copied command 1 of 3:\n{first_command}\n\n"
+            "Paste the command into Steam Console and press Enter. Wait until it prints "
+            "'Depot download complete'. Return to Wyrd and click 'Copy next depot command'. "
+            "Repeat for all three depots. Make sure Steam is signed in before running them.\n\n"
+            "Wyrd does not receive or store your Steam password or Steam Guard code.",
+        )
+        self._refresh_downgrader_summary()
+
+    def copy_next_skyrim_depot_command(self) -> None:
+        try:
+            state = self._load_downgrader_session()
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            return
+        if state.get("download_provider") != "steam-client-console":
+            QMessageBox.information(
+                self, "Steam Client download",
+                "Start a Steam Console download session first.",
+            )
+            return
+
+        commands = steam_console_commands(state.get("target_key", ""))
+        copied = int(state.get("commands_copied", 0))
+        if copied >= len(commands):
+            QMessageBox.information(
+                self, "Steam Client download",
+                "All three depot commands have been copied. Wait for the final "
+                "'Depot download complete' message, then close Steam before verification.",
+            )
+            return
+
+        next_command = commands[copied]
+        QGuiApplication.clipboard().setText(next_command["command"])
+        state["commands_copied"] = copied + 1
+        self._save_downgrader_session(state)
+        self._downgrader_set_status(
+            f"Depot command {copied + 1}/3 ({next_command['depot_id']}) copied. "
+            "Paste it into Steam Console and wait for 'Depot download complete' "
+            "before copying the next command."
         )
         self._refresh_downgrader_summary()
 
@@ -262,20 +300,38 @@ class DowngraderWorkflowMixin:
             QMessageBox.warning(self, "Skyrim Downgrader", str(error))
             return
         target_key = state.get("target_key")
-        if not target_key or state.get("game_directory") != str(game):
-            QMessageBox.warning(self, "Skyrim Downgrader", "No matching Wyrd download session was found. Start a new download.")
+        if (
+            state.get("download_provider") != "steam-client-console"
+            or int(state.get("commands_copied", 0)) != 3
+            or not target_key
+            or state.get("game_directory") != str(game)
+        ):
+            QMessageBox.warning(
+                self,
+                "Skyrim Downgrader",
+                "Run all three Steam Console commands and wait for each 'Depot download complete' "
+                "message before preparing the downgrade.",
+            )
+            return
+        if not self._downgrader_preflight():
             return
 
-        paths = self._downgrader_paths()
+        answer = QMessageBox.question(
+            self,
+            "Verify Steam downloads",
+            "Have all three depot commands printed 'Depot download complete', and have you "
+            "closed Steam? Wyrd cannot read Steam Console output directly. It will inspect "
+            "the downloaded folders and verify the staged Skyrim executable version.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
 
         def prepare():
-            inspected = inspect_depot_download(
-                paths["steamcmd"],
-                target_key,
-                Path(state["download_status_path"]),
-            )
+            inspected = inspect_steam_client_depots(game, target_key)
             if not inspected.get("ok"):
-                raise RuntimeError(inspected.get("message", "SteamCMD depot download is incomplete."))
+                raise RuntimeError(inspected.get("message", "Steam Client depot download is incomplete."))
             depot_paths = {
                 key: Path(value)
                 for key, value in inspected["depot_directories"].items()
@@ -418,20 +474,6 @@ class DowngraderWorkflowMixin:
             f"Detected runtime: {runtime or 'Unavailable'}"
             if game else "Skyrim SE has not been detected."
         )
-        paths = self._downgrader_paths()
-        executable = paths["steamcmd"] / "steamcmd.sh"
-        marker = paths["steamcmd"] / ".wyrd-managed.json"
-        steamcmd_ready = (
-            not paths["steamcmd"].is_symlink()
-            and executable.is_file()
-            and os.access(executable, os.X_OK)
-            and marker.is_file()
-            and not marker.is_symlink()
-        )
-        self.downgrader_install_button.setText(
-            "Verify SteamCMD" if steamcmd_ready else "Install SteamCMD"
-        )
-        self.downgrader_install_button.setEnabled(True)
         session = {}
         try:
             session = self._load_downgrader_session()
@@ -441,8 +483,16 @@ class DowngraderWorkflowMixin:
         target = session.get("target_version")
         stage = session.get("stage_directory")
         stage_ready = bool(stage and Path(stage).is_dir() and not Path(stage).is_symlink())
-        self.downgrader_download_button.setEnabled(bool(game and steamcmd_ready))
-        self.downgrader_stage_button.setEnabled(bool(game and session.get("download_status_path")))
+        provider_ready = session.get("download_provider") == "steam-client-console"
+        commands_copied = int(session.get("commands_copied", 0))
+        download_active = bool(provider_ready and session.get("target_key"))
+        self.downgrader_download_button.setEnabled(bool(game and not stage_ready))
+        self.downgrader_next_command_button.setEnabled(
+            bool(game and download_active and commands_copied < 3)
+        )
+        self.downgrader_stage_button.setEnabled(
+            bool(game and download_active and commands_copied == 3 and not stage_ready)
+        )
         self.downgrader_apply_button.setEnabled(bool(game and stage_ready and target))
         backups_exist = bool(game and any(
             not path.is_symlink() and path.is_dir()
@@ -466,11 +516,17 @@ class DowngraderWorkflowMixin:
         if stage and Path(stage).is_dir():
             self._downgrader_set_status(f"Verified staging directory ready for Skyrim {target}.")
             return
-        status = state.get("download_status_path")
-        if status:
-            result = inspect_depot_download(
-                self._downgrader_paths()["steamcmd"],
-                state.get("target_key", ""),
-                Path(status),
-            )
-            self._downgrader_set_status(result.get("message", "Downgrade session restored."))
+        if state.get("download_provider") == "steam-client-console":
+            commands = steam_console_commands(state.get("target_key", ""))
+            copied = min(int(state.get("commands_copied", 0)), len(commands))
+            if copied < len(commands):
+                next_depot = commands[copied]["depot_id"]
+                self._downgrader_set_status(
+                    f"Steam Console session restored. {copied}/3 commands copied; "
+                    f"next depot is {next_depot}. Use 'Copy next depot command' to continue."
+                )
+            else:
+                self._downgrader_set_status(
+                    "All three Steam Console commands were copied. After the final depot "
+                    "completion message, close Steam and choose 'Verify download & prepare'."
+                )
