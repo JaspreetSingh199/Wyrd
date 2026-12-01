@@ -208,11 +208,14 @@ class DowngraderWorkflowMixin:
             return
 
         if result.get("action") == "open-console":
+            self._steam_console_pending = False
             self._downgrader_set_status(
                 "Steam Console requested. The next depot command is on your clipboard."
             )
+            self._refresh_downgrader_summary()
             return
 
+        self._steam_console_pending = True
         self._downgrader_set_status(
             "Starting Steam… Wyrd will open its Console automatically when the client is ready."
         )
@@ -232,11 +235,13 @@ class DowngraderWorkflowMixin:
             if attempts["count"] >= 120:
                 timer.stop()
                 self._steam_console_wait_timer = None
+                self._steam_console_pending = False
                 message = (
                     "Steam did not become ready within 60 seconds. Open Steam manually, "
                     "then click 'Start / resume download' to continue."
                 )
                 self._downgrader_set_status(message, error=True)
+                self._refresh_downgrader_summary()
                 QMessageBox.warning(self, "Steam startup timed out", message)
 
         timer.timeout.connect(wait_for_client)
@@ -577,7 +582,10 @@ class DowngraderWorkflowMixin:
         provider_ready = session.get("download_provider") == "steam-client-console"
         commands_copied = int(session.get("commands_copied", 0))
         download_active = bool(provider_ready and session.get("target_key"))
-        self.downgrader_download_button.setEnabled(bool(game and not stage_ready))
+        steam_waiting = bool(getattr(self, "_steam_console_pending", False))
+        self.downgrader_download_button.setEnabled(
+            bool(game and not stage_ready and not steam_waiting)
+        )
         self.downgrader_download_button.setToolTip(
             "Starts Steam if needed, opens its Console automatically, and copies the first "
             "depot command. During an existing session it reopens the Console without "
@@ -587,7 +595,7 @@ class DowngraderWorkflowMixin:
         )
         self.downgrader_target_picker.setEnabled(bool(not download_active and not stage_ready))
         self.downgrader_next_command_button.setEnabled(
-            bool(game and download_active and commands_copied < 3)
+            bool(game and download_active and commands_copied < 3 and not steam_waiting)
         )
         self.downgrader_next_command_button.setToolTip(
             "Copies the next depot command after you confirm the previous depot completed."
