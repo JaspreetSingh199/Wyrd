@@ -44,7 +44,8 @@ jobs:
           window.show()
           app.processEvents()
 
-          assert window.tabs.count() == 3
+          assert window.tabs.count() == 4
+          assert "MODDING TOOLS" in [window.tabs.tabText(i) for i in range(window.tabs.count())]
           assert window.environment_nav.text() == "⌂   Launch"
           assert window.tabs.tabText(0) == "LAUNCH"
           assert window.mo2_library_widget.instances is not None
