@@ -364,6 +364,188 @@ def probe_steam_cef_console(
     }
 
 
+
+def inspect_steam_cef_shared_context(
+    *,
+    host: str = "127.0.0.1",
+    ports: tuple[int, ...] = (8080, 1337, 9222),
+    timeout: float = 2.0,
+) -> dict:
+    """Inspect Steam's SharedJSContext through loopback CDP without executing commands.
+
+    Only a fixed Runtime.evaluate expression containing typeof checks is sent.
+    No Steam Console command, arbitrary caller-provided JavaScript, or mutation
+    is sent. The returned bridge capability remains undocumented and provisional.
+    """
+    import json
+    import time
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlsplit
+
+    endpoint = probe_steam_cef_console(host=host, ports=ports, timeout=min(timeout, 1.0))
+    if not endpoint.get("ok"):
+        return endpoint
+
+    port = endpoint["port"]
+    request = urllib.request.Request(
+        f"http://{host}:{port}/json/list",
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            if response.status != 200:
+                return {
+                    "ok": False, "state": "endpoint-error",
+                    "message": f"Steam CEF target listing returned HTTP {response.status}.",
+                }
+            payload = json.loads(response.read(2_000_000).decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, urllib.error.URLError) as error:
+        return {
+            "ok": False, "state": "endpoint-error",
+            "message": f"Could not read the Steam CEF target listing: {error}",
+        }
+
+    if not isinstance(payload, list):
+        return {
+            "ok": False, "state": "invalid-target-list",
+            "message": "Steam CEF returned an invalid target list.",
+        }
+
+    targets = [
+        item for item in payload
+        if isinstance(item, dict)
+        and (
+            "SharedJSContext" in str(item.get("title", ""))
+            or "SharedJSContext" in str(item.get("url", ""))
+        )
+        and isinstance(item.get("webSocketDebuggerUrl"), str)
+    ]
+    if not targets:
+        return {
+            "ok": False, "state": "shared-context-missing",
+            "port": port,
+            "message": "Steam CEF endpoint is available, but SharedJSContext disappeared before inspection.",
+        }
+    if len(targets) > 1:
+        service_workers = [item for item in targets if item.get("type") == "service_worker"]
+        if len(service_workers) == 1:
+            targets = service_workers
+        else:
+            return {
+                "ok": False, "state": "ambiguous-shared-context",
+                "port": port, "target_count": len(targets),
+                "message": "More than one SharedJSContext target was found; Wyrd will not guess which to inspect.",
+            }
+
+    target = targets[0]
+    websocket_url = target["webSocketDebuggerUrl"]
+    parsed = urlsplit(websocket_url)
+    if (
+        parsed.scheme != "ws"
+        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.port != port
+        or parsed.username is not None
+        or parsed.password is not None
+        or not parsed.path.startswith("/devtools/")
+    ):
+        return {
+            "ok": False, "state": "unsafe-websocket-url",
+            "port": port,
+            "message": "Steam supplied a WebSocket URL outside the expected loopback CDP endpoint; connection refused.",
+        }
+
+    try:
+        import websocket
+    except ImportError:
+        return {
+            "ok": False, "state": "missing-dependency",
+            "port": port,
+            "message": "The websocket-client package is required for read-only CEF inspection.",
+        }
+
+    client = None
+    try:
+        client = websocket.create_connection(
+            websocket_url,
+            timeout=timeout,
+            suppress_origin=True,
+            http_no_proxy=["127.0.0.1", "localhost", "::1"],
+        )
+        expression = (
+            "(() => { try { "
+            "const root = typeof SteamClient === 'undefined' ? undefined : SteamClient; "
+            "const consoleObject = root?.Console; "
+            "return { "
+            "console_type: typeof consoleObject, "
+            "exec_command_type: typeof consoleObject?.ExecCommand, "
+            "register_spew_type: typeof consoleObject?.RegisterForSpewOutput "
+            "}; "
+            "} catch (error) { return { inspection_error: String(error) }; } })()"
+        )
+        request_id = 7401
+        client.send(json.dumps({
+            "id": request_id,
+            "method": "Runtime.evaluate",
+            "params": {
+                "expression": expression,
+                "returnByValue": True,
+                "awaitPromise": True,
+            },
+        }))
+
+        deadline = time.monotonic() + timeout
+        evaluation = None
+        while time.monotonic() < deadline:
+            client.settimeout(max(0.1, deadline - time.monotonic()))
+            message = json.loads(client.recv())
+            if not isinstance(message, dict) or message.get("id") != request_id:
+                continue
+            if message.get("error"):
+                return {
+                    "ok": False, "state": "cdp-error", "port": port,
+                    "message": "Steam CEF rejected the read-only Runtime.evaluate request.",
+                }
+            result = message.get("result", {}).get("result", {})
+            if result.get("exceptionDetails"):
+                return {
+                    "ok": False, "state": "evaluation-error", "port": port,
+                    "message": "The read-only Steam bridge inspection raised a JavaScript exception.",
+                }
+            evaluation = result.get("result", {}).get("value")
+            break
+
+        if not isinstance(evaluation, dict):
+            return {
+                "ok": False, "state": "cdp-timeout", "port": port,
+                "message": "Steam CEF did not return the read-only bridge inspection result in time.",
+            }
+
+        report = inspect_steam_cef_console_bridge(evaluation)
+        return {
+            **report,
+            "port": port,
+            "target_type": str(target.get("type", "")),
+            "target_title": str(target.get("title", "")),
+            "console_type": evaluation.get("console_type"),
+            "exec_command_type": evaluation.get("exec_command_type"),
+            "register_spew_type": evaluation.get("register_spew_type"),
+            "message": report["message"] + " No Steam Console command was executed.",
+        }
+    except Exception as error:
+        return {
+            "ok": False, "state": "cdp-connection-error", "port": port,
+            "message": f"Could not inspect Steam SharedJSContext: {type(error).__name__}.",
+        }
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
 def inspect_steam_cef_console_bridge(evaluation_result: dict | None) -> dict:
     """Interpret read-only type checks made inside SharedJSContext."""
     if not isinstance(evaluation_result, dict):
