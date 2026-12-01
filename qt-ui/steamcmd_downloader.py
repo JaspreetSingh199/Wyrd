@@ -209,6 +209,37 @@ def start_depot_download_terminal(
     script_path = session_dir / f"steamcmd-{target_key}-{session_id}.sh"
     status_path = session_dir / f"steamcmd-{target_key}-{session_id}.status"
     temporary_status = status_path.with_suffix(".status.tmp")
+    lock_path = steamcmd_dir / ".wyrd-skyrim-depot-download.lock"
+
+    # SteamCMD overlays depot files in its content cache. Remove only the
+    # three Wyrd-managed Skyrim depot directories so stale files from a prior
+    # target cannot leak into the next staged game.
+    content_root = steamcmd_dir / "linux32" / "steamapps" / "content" / f"app_{STEAM_APP_ID}"
+    _safe_absolute(content_root, "SteamCMD Skyrim content directory")
+    content_root.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError as error:
+        raise RuntimeError(
+            "A Skyrim SteamCMD download is already active or was interrupted. "
+            "Do not start another download until the previous terminal has finished."
+        ) from error
+    with os.fdopen(descriptor, "w", encoding="utf-8") as lock:
+        lock.write(json.dumps({"session": session_id, "target": target_key}))
+
+    try:
+        for depot_id in STEAM_DEPOT_IDS:
+            depot = content_root / f"depot_{depot_id}"
+            _safe_absolute(depot, f"SteamCMD depot {depot_id}")
+            if depot.is_symlink():
+                raise RuntimeError(f"SteamCMD depot path is a symlink: {depot}")
+            if depot.exists():
+                if not depot.is_dir():
+                    raise RuntimeError(f"SteamCMD depot path is not a directory: {depot}")
+                shutil.rmtree(depot)
+    except BaseException:
+        lock_path.unlink(missing_ok=True)
+        raise
 
     # shlex.join keeps the username and every argument a single shell argument.
     command = shlex.join(arguments)
@@ -219,6 +250,7 @@ def start_depot_download_terminal(
         "steamcmd_exit=$?\n"
         f"printf '%s\\n' \"$steamcmd_exit\" > {shlex.quote(str(temporary_status))}\n"
         f"mv -- {shlex.quote(str(temporary_status))} {shlex.quote(str(status_path))}\n"
+        f"rm -f -- {shlex.quote(str(lock_path))}\n"
         "if [ \"$steamcmd_exit\" -eq 0 ]; then\n"
         "  echo 'SteamCMD finished. Return to Wyrd to verify the downloaded depots.'\n"
         "else\n"
@@ -231,8 +263,8 @@ def start_depot_download_terminal(
     with os.fdopen(descriptor, "w", encoding="utf-8") as output:
         output.write(script)
 
-    terminal_name, command_line = _terminal_invocation(script_path)
     try:
+        terminal_name, command_line = _terminal_invocation(script_path)
         process = subprocess.Popen(
             command_line,
             cwd=str(steamcmd_dir),
@@ -241,8 +273,11 @@ def start_depot_download_terminal(
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-    except OSError as error:
+    except (OSError, RuntimeError) as error:
         script_path.unlink(missing_ok=True)
+        lock_path.unlink(missing_ok=True)
+        if isinstance(error, RuntimeError):
+            raise
         raise RuntimeError(f"Could not open {terminal_name}: {error}") from error
 
     return {
@@ -251,9 +286,8 @@ def start_depot_download_terminal(
         "terminal_pid": process.pid,
         "script_path": str(script_path),
         "status_path": str(status_path),
-        "download_directory": str(
-            steamcmd_dir / "linux32" / "steamapps" / "content" / f"app_{STEAM_APP_ID}"
-        ),
+        "download_directory": str(content_root),
+        "lock_path": str(lock_path),
         "target_version": get_downgrade_target(target_key).executable_version,
         "message": (
             "SteamCMD opened in a separate terminal. Enter your password and Steam Guard "
@@ -277,12 +311,22 @@ def inspect_depot_download(
     }
 
     exit_code = None
+    lock_path = steamcmd_dir / ".wyrd-skyrim-depot-download.lock"
+    if lock_path.is_symlink():
+        return {"ok": False, "state": "failed", "message": "SteamCMD download lock is a symlink."}
     if status_path is not None:
         status_file = Path(status_path)
         if status_file.is_symlink():
             return {"ok": False, "state": "failed", "message": "SteamCMD status file is a symlink."}
         if not status_file.is_file():
-            return {"ok": False, "state": "running", "message": "Waiting for SteamCMD to finish in its terminal."}
+            return {
+                "ok": False,
+                "state": "running" if lock_path.is_file() else "not_ready",
+                "message": (
+                    "Waiting for SteamCMD to finish in its terminal."
+                    if lock_path.is_file() else "No completed SteamCMD session was found."
+                ),
+            }
         try:
             exit_code = int(status_file.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
@@ -293,6 +337,12 @@ def inspect_depot_download(
                 "state": "failed",
                 "exit_code": exit_code,
                 "message": f"SteamCMD exited with code {exit_code}. Review its terminal output.",
+            }
+        if lock_path.exists():
+            return {
+                "ok": False,
+                "state": "running",
+                "message": "SteamCMD finished its command and is closing the terminal session.",
             }
 
     missing = [
