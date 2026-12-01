@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from skyrim_detection import detect_skyrim
+from skyrim_version import read_skyrim_runtime_version
 from proton_runtime import discover_proton_builds
 from steam_mo2_discovery import (
     inspect_skyrim_prefix_mo2_installation,
@@ -221,11 +222,19 @@ class EnvironmentWorkflowMixin:
         )
         if self.game_state.get("found"):
             game_path = self.game_state["game_dir"]
+            runtime_version = read_skyrim_runtime_version(Path(game_path))
+            self.game_state["runtime_version"] = runtime_version
+            version_detail = runtime_version or "Unknown — executable version could not be read"
             self.game_panel.detail_label.setText(
                 "Detected:\n" + game_path +
+                "\nRuntime version: " + version_detail +
                 "\nSteam library: " + self.game_state.get("library", "detected")
             )
-            self._log("Skyrim SE detected: " + game_path)
+            self._log(
+                "Skyrim SE detected: " + game_path +
+                (f" (runtime {runtime_version})" if runtime_version
+                 else " (runtime version unavailable)")
+            )
         else:
             roots = self.game_state.get("steam_roots", [])
             self.game_panel.detail_label.setText(
