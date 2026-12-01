@@ -31,27 +31,30 @@ Authentication stays entirely inside the user's already signed-in Steam client.
 ## Steam Client download workflow
 
 1. Require the Steam client to be running. MO2 and Skyrim must be closed.
-2. Open the Steam Console using the Steam URI handler and copy the first pinned
-   `download_depot 489830 <depot> <manifest>` command to the clipboard.
-3. The user pastes and runs the command in Steam Console. Wyrd cannot read the
-   console output, so the user waits for Steam's `Depot download complete` message.
-4. The user returns to Wyrd and copies the next command. The three commands run
-   individually and in order; Wyrd tracks how many commands it has copied.
-5. After all three completion messages appear, the user closes Steam. Wyrd's
-   read-only process preflight requires Steam, MO2 and Skyrim to be closed before
-   it inspects and stages the depot content.
-6. Wyrd locates the Steam Client content folders under the detected Steam library
+2. Wyrd displays all three pinned `download_depot 489830 <depot> <manifest>`
+   commands as numbered rows, each with its own Copy and Mark complete actions.
+3. Start / resume download opens Steam Console and copies depot 1 automatically.
+   The exact commands remain visible so any eligible row can be copied again.
+4. The user pastes and runs each command in Steam Console. Wyrd cannot read the
+   Console output; the user waits for Steam's `Depot download complete` message,
+   then marks that numbered row complete in Wyrd.
+5. A later depot's Copy action remains locked until the previous depot is confirmed
+   complete. Wyrd persists each row's copied and completed state independently,
+   including across application restarts.
+6. The Verify depots & stage action stays unavailable until all three rows are
+   confirmed complete and Steam, MO2 and Skyrim are closed.
+7. Wyrd locates the Steam Client content folders under the detected Steam library
    and common Linux Steam locations. The Console's completion message is the source
    of truth for the exact path if the user's setup uses a non-standard location.
    Wyrd fails closed if it cannot find one unambiguous content root or all three
    non-empty depot folders.
-7. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
+8. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
    or partial cached depot folders are not silently modified by Wyrd.
-8. The files are copied into a separate Wyrd staging directory beside the game.
+9. The files are copied into a separate Wyrd staging directory beside the game.
    Duplicate relative paths are accepted only when their contents are byte-identical;
    symlinks and special files are rejected.
-9. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
-   the selected target before any installed game file is changed.
+10. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
+    the selected target before any installed game file is changed.
 
 The Steam Console's completion output is not programmatically available to Wyrd.
 The workflow therefore combines the user's explicit completion confirmation,
