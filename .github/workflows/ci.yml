@@ -82,7 +82,12 @@ jobs:
               "remove MO2": window.reset_mo2_button,
               "reset Wyrd": window.reset_settings_button,
               "start or resume Skyrim download": window.downgrader_download_button,
-              "next depot command": window.downgrader_next_command_button,
+              "depot 489831 copy": window.downgrader_depot_copy_buttons["489831"],
+              "depot 489831 completion": window.downgrader_depot_complete_buttons["489831"],
+              "depot 489832 copy": window.downgrader_depot_copy_buttons["489832"],
+              "depot 489832 completion": window.downgrader_depot_complete_buttons["489832"],
+              "depot 489833 copy": window.downgrader_depot_copy_buttons["489833"],
+              "depot 489833 completion": window.downgrader_depot_complete_buttons["489833"],
               "verify depots and stage": window.downgrader_stage_button,
               "apply verified downgrade": window.downgrader_apply_button,
               "restore original game": window.downgrader_restore_button,
@@ -99,23 +104,37 @@ jobs:
           # Skyrim scan is unavailable so the user receives a useful explanation.
           # Later steps must stay disabled until their actual prerequisites exist.
           assert window.downgrader_download_button.isEnabled()
-          assert not window.downgrader_next_command_button.isEnabled()
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
+          assert list(window.downgrader_depot_command_fields) == ["489831", "489832", "489833"]
+          assert all(
+              field.text().startswith("download_depot 489830 ")
+              for field in window.downgrader_depot_command_fields.values()
+          )
+          assert all(
+              not button.isEnabled()
+              for button in window.downgrader_depot_complete_buttons.values()
+          )
           from unittest.mock import patch
           with patch.object(window, "_downgrader_game_path", return_value=None), patch(
               "downgrader_workflow.QMessageBox.warning"
           ) as download_warning:
               window.downgrader_download_button.click()
               download_warning.assert_called_once()
+          with patch.object(window, "_load_downgrader_session", return_value={}), patch(
+              "downgrader_workflow.QMessageBox.information"
+          ) as depot_notice:
+              window.downgrader_depot_copy_buttons["489831"].click()
+              depot_notice.assert_called_once()
 
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
-              'QPushButton("Next depot command")',
-              'self.downgrader_next_command_button.clicked.connect(self.copy_next_skyrim_depot_command)',
+              'QLineEdit(command_info["command"])',
+              'lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)',
+              'lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)',
               'QPushButton("Verify depots & stage")',
               'self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)',
               'QPushButton("Apply verified downgrade")',
