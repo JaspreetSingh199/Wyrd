@@ -513,13 +513,14 @@ def inspect_steam_cef_shared_context(
                     "ok": False, "state": "cdp-error", "port": port,
                     "message": "Steam CEF rejected the read-only Runtime.evaluate request.",
                 }
-            result = message.get("result", {}).get("result", {})
-            if result.get("exceptionDetails"):
+            protocol_result = message.get("result", {})
+            if protocol_result.get("exceptionDetails"):
                 return {
                     "ok": False, "state": "evaluation-error", "port": port,
                     "message": "The read-only Steam bridge inspection raised a JavaScript exception.",
                 }
-            evaluation = result.get("result", {}).get("value")
+            remote_result = protocol_result.get("result", {})
+            evaluation = remote_result.get("value")
             break
 
         if not isinstance(evaluation, dict):
