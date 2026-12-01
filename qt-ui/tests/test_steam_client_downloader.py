@@ -9,6 +9,7 @@ from steam_client_downloader import (
     initial_steam_depot_progress,
     inspect_steam_cef_console_bridge,
     inspect_steam_cef_shared_context,
+    capture_steam_cef_spew,
     inspect_steam_client_depots,
     probe_steam_cef_console,
     steam_client_content_root_candidates,
@@ -365,6 +366,150 @@ class SteamCefSharedContextInspectionTests(unittest.TestCase):
         ]), patch.dict(sys.modules, {"websocket": fake_module}):
             result = inspect_steam_cef_shared_context(ports=(8080,))
         self.assertEqual(result["state"], "unsafe-websocket-url")
+
+
+
+class SteamCefSpewCaptureTests(unittest.TestCase):
+    def _targets(self):
+        return [{
+            "type": "service_worker",
+            "title": "SharedJSContext",
+            "url": "steam://shared",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:8080/devtools/page/shared",
+        }]
+
+    def _response(self, payload):
+        import json
+        class FakeResponse:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size): return json.dumps(payload).encode("utf-8")
+        return FakeResponse()
+
+    def _cdp_reply(self, request_id, value):
+        import json
+        return json.dumps({
+            "id": request_id,
+            "result": {
+                "result": {
+                    "type": "object",
+                    "value": value,
+                }
+            },
+        })
+
+    def _run_capture(self, start_value, cleanup_value):
+        import sys
+        from types import SimpleNamespace
+
+        class FakeWebSocket:
+            def __init__(self):
+                self.sent = []
+                self.closed = False
+            def send(self, payload):
+                self.sent.append(payload)
+            def recv(self):
+                import json
+                request = json.loads(self.sent[-1])
+                if request["id"] == 7501:
+                    return self_test._cdp_reply(request["id"], start_value)
+                return self_test._cdp_reply(request["id"], cleanup_value)
+            def settimeout(self, timeout):
+                self.timeout = timeout
+            def close(self):
+                self.closed = True
+
+        fake_socket = FakeWebSocket()
+        self_test = self
+        fake_module = SimpleNamespace(
+            create_connection=lambda *args, **kwargs: fake_socket
+        )
+        with patch("urllib.request.urlopen", side_effect=[
+            self._response(self._targets()),
+            self._response(self._targets()),
+        ]), patch.dict(sys.modules, {"websocket": fake_module}), patch("time.sleep"):
+            result = capture_steam_cef_spew(ports=(8080,), duration_seconds=1)
+        return result, fake_socket
+
+    def test_captures_only_event_counts_and_unregisters(self):
+        result, socket = self._run_capture(
+            {"ok": True, "state": "listening", "unregister_type": "function"},
+            {
+                "found": True,
+                "total": 4,
+                "counts": {"assert": 0, "error": 1, "warning": 1, "info": 2, "input": 0, "unknown": 0},
+                "unregistered": True,
+                "cleanup_error": False,
+            },
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["event_count"], 4)
+        self.assertEqual(result["event_types"]["error"], 1)
+        self.assertEqual(result["event_types"]["info"], 2)
+        self.assertTrue(result["unregistered"])
+        self.assertNotIn("spew", result)
+        self.assertNotIn("message text", result)
+        self.assertTrue(socket.closed)
+        sent = [__import__("json").loads(item) for item in socket.sent]
+        self.assertEqual(len(sent), 2)
+        start_expression = sent[0]["params"]["expression"]
+        cleanup_expression = sent[1]["params"]["expression"]
+        self.assertIn("RegisterForSpewOutput", start_expression)
+        self.assertIn("output.spew_type", start_expression)
+        self.assertNotIn("output.spew ", start_expression)
+        self.assertNotIn("ExecCommand", start_expression)
+        self.assertIn("subscription.unregister()", cleanup_expression)
+
+    def test_no_events_is_distinct_from_registration_failure(self):
+        result, socket = self._run_capture(
+            {"ok": True, "state": "listening", "unregister_type": "function"},
+            {
+                "found": True,
+                "total": 0,
+                "counts": {"assert": 0, "error": 0, "warning": 0, "info": 0, "input": 0, "unknown": 0},
+                "unregistered": True,
+                "cleanup_error": False,
+            },
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["state"], "no-events")
+        self.assertEqual(result["event_count"], 0)
+        self.assertTrue(socket.closed)
+
+    def test_listener_registration_without_unregister_handle_is_rejected(self):
+        result, socket = self._run_capture(
+            {"ok": False, "state": "unregister-unavailable"},
+            {"found": False, "unregistered": False, "total": 0, "counts": {}},
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "unregister-unavailable")
+        self.assertTrue(socket.closed)
+
+    def test_unconfirmed_cleanup_is_not_reported_as_success(self):
+        result, socket = self._run_capture(
+            {"ok": True, "state": "listening", "unregister_type": "function"},
+            {
+                "found": True,
+                "total": 2,
+                "counts": {"assert": 0, "error": 0, "warning": 0, "info": 2, "input": 0, "unknown": 0},
+                "unregistered": False,
+                "cleanup_error": True,
+            },
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "cleanup-unconfirmed")
+        self.assertTrue(socket.closed)
+
+    def test_capture_duration_is_bounded(self):
+        result = capture_steam_cef_spew(duration_seconds=31)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "invalid")
+
+    def test_refuses_non_loopback_capture_host(self):
+        result = capture_steam_cef_spew(host="192.168.1.10")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "refused")
 
 
 if __name__ == "__main__":
