@@ -123,6 +123,20 @@ class SteamClientDownloaderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "previous depot is confirmed complete"):
             validate_steam_depot_progress("1.6.1170", progress)
 
+    def test_progress_accepts_ordered_copy_and_completion_of_all_three_depots(self):
+        progress = initial_steam_depot_progress(
+            "1.6.1170", first_command_copied=True
+        )
+        for depot_id in STEAM_DEPOT_IDS:
+            progress[depot_id]["complete"] = True
+            next_index = STEAM_DEPOT_IDS.index(depot_id) + 1
+            if next_index < len(STEAM_DEPOT_IDS):
+                progress[STEAM_DEPOT_IDS[next_index]]["copied"] = True
+
+        validated = validate_steam_depot_progress("1.6.1170", progress)
+        self.assertEqual(tuple(validated), STEAM_DEPOT_IDS)
+        self.assertTrue(all(item["copied"] and item["complete"] for item in validated.values()))
+
     def test_progress_rejects_completion_without_copying(self):
         progress = initial_steam_depot_progress("1.6.1170")
         progress["489831"]["complete"] = True
