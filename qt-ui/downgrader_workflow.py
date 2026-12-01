@@ -29,6 +29,7 @@ from steam_client_downloader import (
     inspect_steam_client_depots,
     steam_console_commands,
 )
+from steam_client_launcher import launch_steam_client
 
 
 class DowngraderWorker(QThread):
@@ -189,6 +190,7 @@ class DowngraderWorkflowMixin:
 
     def downgrader_actions_enabled(self, enabled: bool) -> None:
         for name in (
+            "downgrader_open_steam_button",
             "downgrader_download_button",
             "downgrader_next_command_button",
             "downgrader_stage_button",
@@ -199,6 +201,21 @@ class DowngraderWorkflowMixin:
             control = getattr(self, name, None)
             if control is not None:
                 control.setEnabled(enabled)
+
+    def open_steam_client(self) -> None:
+        """Start Steam's normal desktop launcher; never handle authentication."""
+        try:
+            result = launch_steam_client()
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Open Steam", str(error))
+            self._downgrader_set_status(str(error), error=True)
+            return
+
+        message = result.get(
+            "message",
+            "Steam launch requested. Sign in through the Steam client if needed.",
+        )
+        self._downgrader_set_status(message)
 
     def start_skyrim_downgrade_download(self) -> None:
         game = self._downgrader_game_path()
