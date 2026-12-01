@@ -321,7 +321,7 @@ class MainWindowPagesMixin:
             command_row.addWidget(depot_label)
 
             command_field = QLineEdit(command_info["command"])
-            command_field.setObjectName("depotCommandField")
+            command_field.setObjectName(f"depotCommandField{depot_id}")
             command_field.setReadOnly(True)
             command_field.setClearButtonEnabled(False)
             command_field.setToolTip("Exact Steam Console command for this Skyrim depot and selected manifest.")
@@ -329,7 +329,7 @@ class MainWindowPagesMixin:
             command_row.addWidget(command_field, 1)
 
             copy_button = QPushButton("Copy")
-            copy_button.setObjectName("secondaryAction")
+            copy_button.setObjectName(f"depotCopyButton{depot_id}")
             copy_button.setFixedWidth(76)
             copy_button.clicked.connect(
                 lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)
@@ -338,7 +338,7 @@ class MainWindowPagesMixin:
             command_row.addWidget(copy_button)
 
             complete_button = QPushButton("Mark complete")
-            complete_button.setObjectName("secondaryAction")
+            complete_button.setObjectName(f"depotCompleteButton{depot_id}")
             complete_button.setFixedWidth(122)
             complete_button.clicked.connect(
                 lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)
