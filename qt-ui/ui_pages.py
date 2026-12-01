@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
+    QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
     QTabWidget, QSizePolicy,
 )
@@ -11,6 +11,7 @@ from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
 from ui_components import add_info_button, panel, style_combo_popup
 from ui_path_helpers import initial_mo2_dialog_paths
+from steam_client_downloader import steam_console_commands
 
 
 class MainWindowPagesMixin:
@@ -283,6 +284,81 @@ class MainWindowPagesMixin:
         downgrader_form.setColumnStretch(1, 1)
         downgrader_panel.layout().addLayout(downgrader_form)
 
+        commands_panel = QFrame()
+        commands_panel.setObjectName("downgraderCommandsPanel")
+        commands_layout = QVBoxLayout(commands_panel)
+        commands_layout.setContentsMargins(0, 8, 0, 4)
+        commands_layout.setSpacing(8)
+        commands_heading = QLabel("STEAM CONSOLE COMMANDS")
+        commands_heading.setObjectName("environmentEyebrow")
+        commands_layout.addWidget(commands_heading)
+        commands_hint = QLabel(
+            "Commands for the selected runtime. Copy each one, run it in Steam Console, "
+            "then confirm its completion before moving to the next depot."
+        )
+        commands_hint.setObjectName("muted")
+        commands_hint.setWordWrap(True)
+        commands_layout.addWidget(commands_hint)
+
+        self.downgrader_depot_command_fields = {}
+        self.downgrader_depot_copy_buttons = {}
+        self.downgrader_depot_complete_buttons = {}
+        self.downgrader_depot_status_labels = {}
+        selected_target = self.downgrader_target_picker.currentData()
+        for index, command_info in enumerate(steam_console_commands(selected_target), start=1):
+            depot_id = command_info["depot_id"]
+            command_row = QHBoxLayout()
+            command_row.setSpacing(8)
+
+            number_label = QLabel(f"{index}.")
+            number_label.setObjectName("environmentEyebrow")
+            number_label.setFixedWidth(22)
+            command_row.addWidget(number_label)
+
+            depot_label = QLabel(depot_id)
+            depot_label.setObjectName("muted")
+            depot_label.setFixedWidth(58)
+            command_row.addWidget(depot_label)
+
+            command_field = QLineEdit(command_info["command"])
+            command_field.setObjectName("depotCommandField")
+            command_field.setReadOnly(True)
+            command_field.setClearButtonEnabled(False)
+            command_field.setToolTip("Exact Steam Console command for this Skyrim depot and selected manifest.")
+            self.downgrader_depot_command_fields[depot_id] = command_field
+            command_row.addWidget(command_field, 1)
+
+            copy_button = QPushButton("Copy")
+            copy_button.setObjectName("secondaryAction")
+            copy_button.setFixedWidth(76)
+            copy_button.clicked.connect(
+                lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)
+            )
+            self.downgrader_depot_copy_buttons[depot_id] = copy_button
+            command_row.addWidget(copy_button)
+
+            complete_button = QPushButton("Mark complete")
+            complete_button.setObjectName("secondaryAction")
+            complete_button.setFixedWidth(122)
+            complete_button.clicked.connect(
+                lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)
+            )
+            self.downgrader_depot_complete_buttons[depot_id] = complete_button
+            command_row.addWidget(complete_button)
+
+            status_label = QLabel("Not started")
+            status_label.setObjectName("muted")
+            status_label.setMinimumWidth(104)
+            self.downgrader_depot_status_labels[depot_id] = status_label
+            command_row.addWidget(status_label)
+
+            commands_layout.addLayout(command_row)
+
+        downgrader_panel.layout().addWidget(commands_panel)
+        self.downgrader_target_picker.currentIndexChanged.connect(
+            self._refresh_downgrader_summary
+        )
+
         install_row = QHBoxLayout()
         self.downgrader_download_button = QPushButton("Start / resume download")
         self.downgrader_download_button.setObjectName("primaryAction")
@@ -293,13 +369,6 @@ class MainWindowPagesMixin:
         )
         self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
         install_row.addWidget(self.downgrader_download_button)
-        self.downgrader_next_command_button = QPushButton("Next depot command")
-        self.downgrader_next_command_button.setObjectName("secondaryAction")
-        self.downgrader_next_command_button.setToolTip(
-            "Copies the next depot command after you confirm the previous depot completed."
-        )
-        self.downgrader_next_command_button.clicked.connect(self.copy_next_skyrim_depot_command)
-        install_row.addWidget(self.downgrader_next_command_button)
         self.downgrader_stage_button = QPushButton("Verify depots & stage")
         self.downgrader_stage_button.setObjectName("secondaryAction")
         self.downgrader_stage_button.setToolTip(
