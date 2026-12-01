@@ -42,6 +42,7 @@ jobs:
           from steam_client_downloader import (
               inspect_steam_cef_console_bridge,
               inspect_steam_cef_shared_context,
+              capture_steam_cef_spew,
               probe_steam_cef_console,
               steam_console_commands,
           )
@@ -92,6 +93,7 @@ jobs:
               "remove MO2": window.reset_mo2_button,
               "reset Wyrd": window.reset_settings_button,
               "Steam automation capability probe": window.downgrader_automation_probe_button,
+              "Steam spew listener probe": window.downgrader_spew_probe_button,
               "start or resume Skyrim download": window.downgrader_download_button,
               "depot 489831 copy": window.downgrader_depot_copy_buttons["489831"],
               "depot 489831 completion": window.downgrader_depot_complete_buttons["489831"],
@@ -167,7 +169,13 @@ jobs:
           # Skyrim scan is unavailable so the user receives a useful explanation.
           # Later steps must stay disabled until their actual prerequisites exist.
           assert window.downgrader_automation_probe_button.isEnabled()
+          assert window.downgrader_spew_probe_button.isEnabled()
           assert window.downgrader_download_button.isEnabled()
+          from unittest.mock import patch
+          with patch.object(window, "_run_downgrader_worker") as spew_worker:
+              window.downgrader_spew_probe_button.click()
+              spew_worker.assert_called_once()
+              assert spew_worker.call_args.args[0] == "Listen for Steam output (15s)"
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
@@ -201,6 +209,8 @@ jobs:
           for required in (
               'QPushButton("Inspect Steam Console bridge")',
               'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
+              'QPushButton("Test Steam output listener (15s)")',
+              'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
