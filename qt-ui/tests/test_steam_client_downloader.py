@@ -418,13 +418,19 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
                 request = json.loads(payload)
                 self.last_request_id = request["id"]
                 if request["method"] in {"Runtime.enable", "Runtime.addBinding"}:
+                    if request["method"] == "Runtime.addBinding":
+                        self.binding_name = request["params"]["name"]
                     self.responses.append(self_test._packet(request["id"], {}))
                 elif request["method"] == "Runtime.evaluate":
                     expression = request["params"]["expression"]
                     if "RegisterForSpewOutput" in expression:
                         self.responses.append(self_test._packet(request["id"], start_value))
                     elif "const result = {found:true" in expression:
-                        self.responses.extend(events)
+                        for event_packet in events:
+                            packet = json.loads(event_packet)
+                            if packet.get("method") == "Runtime.bindingCalled":
+                                packet.setdefault("params", {})["name"] = self.binding_name
+                            self.responses.append(json.dumps(packet))
                         self.responses.append(self_test._packet(request["id"], cleanup_value))
             def recv(self):
                 if self.responses:
