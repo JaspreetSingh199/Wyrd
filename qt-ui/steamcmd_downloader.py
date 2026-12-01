@@ -259,11 +259,10 @@ def start_depot_download_terminal(
         "read -r -p 'Press Enter to close this terminal…' _\n"
         "exit \"$steamcmd_exit\"\n"
     )
-    descriptor = os.open(script_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-        output.write(script)
-
     try:
+        descriptor = os.open(script_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(script)
         terminal_name, command_line = _terminal_invocation(script_path)
         process = subprocess.Popen(
             command_line,
@@ -305,6 +304,10 @@ def inspect_depot_download(
     steamcmd_dir = _safe_absolute(steamcmd_directory, "SteamCMD directory")
     target = get_downgrade_target(target_key)
     content_root = steamcmd_dir / "linux32" / "steamapps" / "content" / f"app_{STEAM_APP_ID}"
+    try:
+        _safe_absolute(content_root, "SteamCMD Skyrim content directory")
+    except RuntimeError as error:
+        return {"ok": False, "state": "failed", "message": str(error)}
     depot_directories = {
         depot_id: content_root / f"depot_{depot_id}"
         for depot_id in STEAM_DEPOT_IDS
@@ -315,7 +318,10 @@ def inspect_depot_download(
     if lock_path.is_symlink():
         return {"ok": False, "state": "failed", "message": "SteamCMD download lock is a symlink."}
     if status_path is not None:
-        status_file = Path(status_path)
+        try:
+            status_file = _safe_absolute(Path(status_path), "SteamCMD status file")
+        except RuntimeError as error:
+            return {"ok": False, "state": "failed", "message": str(error)}
         if status_file.is_symlink():
             return {"ok": False, "state": "failed", "message": "SteamCMD status file is a symlink."}
         if not status_file.is_file():
@@ -345,11 +351,22 @@ def inspect_depot_download(
                 "message": "SteamCMD finished its command and is closing the terminal session.",
             }
 
-    missing = [
-        depot_id for depot_id, path in depot_directories.items()
-        if not path.is_dir() or path.is_symlink()
-        or not any(item.is_file() and not item.is_symlink() for item in path.rglob("*"))
-    ]
+    missing = []
+    for depot_id, path in depot_directories.items():
+        try:
+            _safe_absolute(path, f"SteamCMD depot {depot_id}")
+        except RuntimeError as error:
+            return {"ok": False, "state": "failed", "message": str(error)}
+        if path.is_symlink():
+            return {"ok": False, "state": "failed", "message": f"SteamCMD depot {depot_id} is a symlink."}
+        if not path.is_dir():
+            missing.append(depot_id)
+            continue
+        entries = list(path.rglob("*"))
+        if any(item.is_symlink() for item in entries):
+            return {"ok": False, "state": "failed", "message": f"SteamCMD depot {depot_id} contains symlinks."}
+        if not any(item.is_file() for item in entries):
+            missing.append(depot_id)
     if missing:
         return {
             "ok": False,
