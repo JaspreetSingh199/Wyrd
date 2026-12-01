@@ -137,12 +137,15 @@ CEF remote-debugging endpoint.
 - The bridge inspection uses one fixed Chrome DevTools Protocol
   `Runtime.evaluate` request containing `typeof` checks for
   `SteamClient.Console`, `ExecCommand` and `RegisterForSpewOutput`.
-- A separate 15-second passive test registers a temporary
-  `RegisterForSpewOutput` callback. The community-maintained type definition
-  describes callback values as `{ spew, spew_type }` and the return value as an
-  object exposing `unregister()`. Wyrd stores only counts by the known event
-  category (`assert`, `error`, `warning`, `info`, `input`, or `unknown`);
-  it never stores spew message text.
+- A separate 15-second passive test uses Chrome DevTools Protocol
+  `Runtime.enable` and `Runtime.addBinding`, then registers a temporary
+  `RegisterForSpewOutput` callback which forwards only the event category into
+  the CDP binding. The CDP client counts `Runtime.bindingCalled` backend events
+  separately from `Runtime.consoleAPICalled` CEF Console events.
+- The callback type definition describes callback values as
+  `{ spew, spew_type }` and the return value as an object exposing
+  `unregister()`. Wyrd never forwards or stores the `spew` field or Console
+  argument text; it retains only bounded event counts by category.
 - The passive test explicitly calls `unregister()` and has a Steam-side expiry
   timer as a fallback if the CDP connection drops. The callback is bounded and
   temporary; no listener is intended to persist after the test.
