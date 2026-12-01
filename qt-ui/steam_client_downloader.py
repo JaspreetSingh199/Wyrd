@@ -468,7 +468,11 @@ def inspect_steam_cef_shared_context(
         return {
             "ok": False, "state": "missing-dependency",
             "port": port,
-            "message": "The websocket-client package is required for read-only CEF inspection.",
+            "message": (
+                "Wyrd's websocket-client dependency is missing from its current Python "
+                "environment. Close Wyrd and run qt-ui/run.sh again so the launcher "
+                "synchronizes requirements.txt, then retry this inspection."
+            ),
         }
 
     client = None
