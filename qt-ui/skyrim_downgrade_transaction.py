@@ -1,6 +1,6 @@
 """Safe staging, deployment and restore operations for Skyrim downgrades.
 
-SteamCMD downloading and UI confirmation are deliberately separate. This module
+Steam Client downloading and UI confirmation are deliberately separate. This module
 never starts Steam/Proton, modifies Steam settings or touches compatdata/saves.
 """
 from __future__ import annotations
