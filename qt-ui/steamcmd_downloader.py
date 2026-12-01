@@ -95,8 +95,8 @@ def ensure_steamcmd(
             "Wyrd's SteamCMD installation is incomplete. It was left untouched; repair must be explicit."
         )
 
+    _safe_absolute(install_dir.parent, "SteamCMD parent")
     install_dir.parent.mkdir(parents=True, exist_ok=True)
-    install_dir.parent = _safe_absolute(install_dir.parent, "SteamCMD parent")
     stage = Path(tempfile.mkdtemp(prefix=".steamcmd-stage-", dir=str(install_dir.parent)))
     archive_path = install_dir.parent / f".steamcmd-{uuid.uuid4().hex}.tar.gz"
     try:
