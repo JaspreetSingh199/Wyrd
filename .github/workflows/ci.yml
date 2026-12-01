@@ -36,7 +36,11 @@ jobs:
           from PySide6.QtWidgets import QApplication, QFrame, QLabel, QLineEdit, QPushButton, QWidget, QGridLayout
           from shiboken6 import isValid
           from skyrim_depot_catalog import STEAM_DEPOT_IDS
-          from steam_client_downloader import steam_console_commands
+          from steam_client_downloader import (
+              inspect_steam_cef_console_bridge,
+              probe_steam_cef_console,
+              steam_console_commands,
+          )
           import main
 
           app = QApplication([])
@@ -83,6 +87,7 @@ jobs:
               "audio override": window.xaudio_override_checkbox,
               "remove MO2": window.reset_mo2_button,
               "reset Wyrd": window.reset_settings_button,
+              "Steam automation capability probe": window.downgrader_automation_probe_button,
               "start or resume Skyrim download": window.downgrader_download_button,
               "depot 489831 copy": window.downgrader_depot_copy_buttons["489831"],
               "depot 489831 completion": window.downgrader_depot_complete_buttons["489831"],
@@ -157,7 +162,7 @@ jobs:
           # The primary download action must remain clickable before/when the
           # Skyrim scan is unavailable so the user receives a useful explanation.
           # Later steps must stay disabled until their actual prerequisites exist.
-          assert window.downgrader_download_button.isEnabled()
+          assert window.downgrader_automation_probe_button.isEnabled()
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
@@ -189,6 +194,8 @@ jobs:
 
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
+              'QPushButton("Check Steam automation support")',
+              'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
