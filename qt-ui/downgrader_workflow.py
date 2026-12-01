@@ -150,7 +150,7 @@ class DowngraderWorkflowMixin:
         QMessageBox.information(
             self,
             "Steam automation support",
-            message + "\\n\\nNo Steam Console command was executed.",
+            message + "\n\nNo Steam Console command was executed.",
         )
 
     def _downgrader_preflight(self) -> bool:
