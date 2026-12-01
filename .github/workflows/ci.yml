@@ -81,6 +81,8 @@ jobs:
               "audio override": window.xaudio_override_checkbox,
               "remove MO2": window.reset_mo2_button,
               "reset Wyrd": window.reset_settings_button,
+              "open Steam": window.downgrader_open_steam_button,
+              "open Steam Console": window.downgrader_download_button,
               "open MO2": window.mo2_library_widget.open_mo2_button,
               "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
           }
@@ -92,6 +94,9 @@ jobs:
 
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
+              'QPushButton("Open Steam")',
+              'self.downgrader_open_steam_button.clicked.connect(self.open_steam_client)',
+              'QPushButton("Open Steam Console")',
               'QPushButton("Check installation")',
               'QPushButton("Open MO2 installation folder")',
               'self.check_mo2_button.clicked.connect(self.check_mo2_installation)',
