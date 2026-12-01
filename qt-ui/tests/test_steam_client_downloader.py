@@ -422,7 +422,7 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
                     expression = request["params"]["expression"]
                     if "RegisterForSpewOutput" in expression:
                         self.responses.append(self_test._packet(request["id"], start_value))
-                    elif "subscription.unregister()" in expression:
+                    elif "const result = {found:true" in expression:
                         self.responses.extend(events)
                         self.responses.append(self_test._packet(request["id"], cleanup_value))
             def recv(self):
