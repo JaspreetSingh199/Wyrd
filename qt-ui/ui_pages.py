@@ -372,7 +372,7 @@ class MainWindowPagesMixin:
         self.downgrader_stage_button = QPushButton("Verify depots & stage")
         self.downgrader_stage_button.setObjectName("secondaryAction")
         self.downgrader_stage_button.setToolTip(
-            "Available after all three depot commands have been copied and Steam is closed."
+            "Available after all three depot rows are marked complete and Steam is closed."
         )
         self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)
         install_row.addWidget(self.downgrader_stage_button)
@@ -398,7 +398,7 @@ class MainWindowPagesMixin:
         self.downgrader_progress.hide()
         downgrader_panel.layout().addWidget(self.downgrader_progress)
         self.downgrader_status_label = QLabel(
-            "Choose a target and start the download. Steam opens automatically; later steps unlock as each prerequisite is met."
+            "Three numbered depot commands are shown above. Copy, run and confirm each one; staging unlocks when all three are complete."
         )
         self.downgrader_status_label.setObjectName("muted")
         self.downgrader_status_label.setWordWrap(True)
