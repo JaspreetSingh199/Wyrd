@@ -1,0 +1,280 @@
+"""Safe staging, deployment and restore operations for Skyrim downgrades.
+
+SteamCMD downloading and UI confirmation are deliberately separate. This module
+never starts Steam/Proton, modifies Steam settings or touches compatdata/saves.
+"""
+from __future__ import annotations
+
+import hashlib
+import shutil
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from mo2_registry import _reject_symlinked_path_components
+from skyrim_depot_catalog import STEAM_DEPOT_IDS, get_downgrade_target
+from skyrim_version import read_skyrim_runtime_version
+
+
+def _safe_directory(path: Path, label: str) -> Path:
+    candidate = _reject_symlinked_path_components(Path(path), label)
+    resolved = candidate.resolve(strict=True)
+    if not resolved.is_dir():
+        raise RuntimeError(f"The {label} directory is missing or invalid: {resolved}")
+    return resolved
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _unique_sibling(game_directory: Path, label: str) -> Path:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    base = game_directory.parent / f"{game_directory.name} (Wyrd {label} {stamp})"
+    candidate = base
+    suffix = 2
+    while candidate.exists() or candidate.is_symlink():
+        candidate = base.with_name(f"{base.name} ({suffix})")
+        suffix += 1
+    return candidate
+
+
+def prepare_staging_directory(
+    game_directory: Path,
+    depot_directories: dict[str, Path],
+    target_key: str,
+) -> dict:
+    """Build and verify a clean target game directory beside the current install.
+
+    Every supported depot must be supplied. Duplicate relative paths are
+    accepted only when their contents are byte-identical. Symlinks and special
+    files are rejected. A failed preparation removes only its Wyrd-owned stage.
+    """
+    target = get_downgrade_target(target_key)
+    game = _safe_directory(game_directory, "Skyrim game")
+    if game.name in {"", ".", ".."} or not (game / "SkyrimSE.exe").is_file():
+        raise RuntimeError("The detected Skyrim directory does not contain SkyrimSE.exe.")
+
+    if set(depot_directories) != set(STEAM_DEPOT_IDS):
+        raise RuntimeError(
+            "A complete Skyrim downgrade requires depot directories "
+            + ", ".join(STEAM_DEPOT_IDS) + ". No staging was created."
+        )
+
+    sources = {
+        depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
+        for depot_id in STEAM_DEPOT_IDS
+    }
+    stage = Path(tempfile.mkdtemp(
+        prefix=f".{game.name}.wyrd-stage-",
+        dir=str(game.parent),
+    ))
+    copied: dict[str, str] = {}
+    total_bytes = 0
+
+    try:
+        for depot_id in STEAM_DEPOT_IDS:
+            source_root = sources[depot_id]
+            for source in sorted(source_root.rglob("*")):
+                if source.is_symlink():
+                    raise RuntimeError(
+                        f"Depot {depot_id} contains a symlink; refusing to stage it: {source}"
+                    )
+                if source.is_dir():
+                    continue
+                if not source.is_file():
+                    raise RuntimeError(
+                        f"Depot {depot_id} contains an unsupported filesystem entry: {source}"
+                    )
+
+                relative = source.relative_to(source_root)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
+                relative_key = relative.as_posix()
+                destination = stage / relative
+                if relative_key in copied:
+                    if _sha256(source) != copied[relative_key]:
+                        raise RuntimeError(
+                            f"Steam depots contain conflicting files at {relative_key}; "
+                            "the game was not changed."
+                        )
+                    continue
+
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+                copied[relative_key] = _sha256(destination)
+                total_bytes += destination.stat().st_size
+
+        staged_version = read_skyrim_runtime_version(stage)
+        if staged_version != target.executable_version:
+            raise RuntimeError(
+                f"Staged Skyrim executable reports {staged_version or 'an unknown version'}, "
+                f"not the requested {target.executable_version}. The installed game was not changed."
+            )
+        return {
+            "ok": True,
+            "stage_directory": str(stage),
+            "target_version": target.executable_version,
+            "file_count": len(copied),
+            "size_bytes": total_bytes,
+            "message": f"Verified staging directory for Skyrim {target.executable_version}.",
+        }
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
+def apply_staged_downgrade(
+    game_directory: Path,
+    stage_directory: Path,
+    target_key: str,
+    *,
+    confirmed: bool = False,
+) -> dict:
+    """Atomically replace the game directory with a verified stage and retain backup."""
+    if not confirmed:
+        raise RuntimeError("Applying a Skyrim downgrade requires explicit user confirmation.")
+
+    target = get_downgrade_target(target_key)
+    game = _safe_directory(game_directory, "Skyrim game")
+    stage = _safe_directory(stage_directory, "Wyrd staging")
+    if stage.parent != game.parent:
+        raise RuntimeError("The staging directory must be beside the installed game directory.")
+    if not stage.name.startswith(f".{game.name}.wyrd-stage-"):
+        raise RuntimeError("The selected staging directory is not a Wyrd-owned Skyrim stage.")
+    if stage.stat().st_dev != game.parent.stat().st_dev:
+        raise RuntimeError("The staging directory and game directory must be on the same filesystem.")
+
+    staged_version = read_skyrim_runtime_version(stage)
+    if staged_version != target.executable_version:
+        raise RuntimeError(
+            f"Staged executable version mismatch: expected {target.executable_version}, "
+            f"found {staged_version or 'unknown'}."
+        )
+    prior_version = read_skyrim_runtime_version(game)
+    if not prior_version:
+        raise RuntimeError("The currently installed Skyrim executable version could not be verified.")
+
+    backup = _unique_sibling(game, "backup")
+    try:
+        game.rename(backup)
+        stage.rename(game)
+    except OSError as error:
+        if not game.exists() and backup.is_dir():
+            try:
+                backup.rename(game)
+            except OSError as rollback_error:
+                raise RuntimeError(
+                    f"Downgrade swap failed ({error}) and automatic rollback also failed "
+                    f"({rollback_error}). The original game remains at {backup}."
+                ) from rollback_error
+        raise RuntimeError(
+            f"Could not install the staged Skyrim directory; original game was restored: {error}"
+        ) from error
+
+    installed_version = read_skyrim_runtime_version(game)
+    if installed_version != target.executable_version:
+        failed = _unique_sibling(game, "failed-downgrade")
+        try:
+            game.rename(failed)
+            backup.rename(game)
+        except OSError as rollback_error:
+            raise RuntimeError(
+                f"Installed version verification failed and rollback needs manual attention. "
+                f"Original backup: {backup}; failed install: {failed if failed.exists() else game}. "
+                f"Rollback error: {rollback_error}"
+            ) from rollback_error
+        raise RuntimeError(
+            f"Installed executable reports {installed_version or 'unknown'}, not "
+            f"{target.executable_version}. The original game was restored."
+        )
+
+    return {
+        "ok": True,
+        "game_directory": str(game),
+        "prior_version": prior_version,
+        "installed_version": installed_version,
+        "backup_directory": str(backup),
+        "message": (
+            f"Skyrim {installed_version} installed. The original {prior_version} game "
+            f"was retained at {backup}."
+        ),
+    }
+
+
+def restore_game_backup(
+    game_directory: Path,
+    backup_directory: Path,
+    *,
+    expected_version: str | None = None,
+    confirmed: bool = False,
+) -> dict:
+    """Restore a Wyrd-created full game backup, retaining the currently installed version."""
+    if not confirmed:
+        raise RuntimeError("Restoring a Skyrim backup requires explicit user confirmation.")
+
+    game = _safe_directory(game_directory, "current Skyrim game")
+    backup = _safe_directory(backup_directory, "Wyrd Skyrim backup")
+    if backup.parent != game.parent:
+        raise RuntimeError("The backup must be beside the installed Skyrim directory.")
+    if not backup.name.startswith(f"{game.name} (Wyrd backup "):
+        raise RuntimeError("The selected directory is not a recognized Wyrd Skyrim backup.")
+
+    backup_version = read_skyrim_runtime_version(backup)
+    if not backup_version:
+        raise RuntimeError("The backup's Skyrim executable version could not be verified.")
+    if expected_version and backup_version != expected_version:
+        raise RuntimeError(
+            f"Backup version mismatch: expected {expected_version}, found {backup_version}."
+        )
+    current_version = read_skyrim_runtime_version(game)
+    if not current_version:
+        raise RuntimeError("The currently installed Skyrim executable version could not be verified.")
+
+    retained = _unique_sibling(game, f"before-restore-{current_version}")
+    try:
+        game.rename(retained)
+        backup.rename(game)
+    except OSError as error:
+        if not game.exists() and retained.is_dir():
+            try:
+                retained.rename(game)
+            except OSError as rollback_error:
+                raise RuntimeError(
+                    f"Restore failed ({error}) and rollback failed ({rollback_error}). "
+                    f"The current game remains at {retained}; backup remains at {backup}."
+                ) from rollback_error
+        raise RuntimeError(f"Could not restore the backup; current game was restored: {error}") from error
+
+    restored_version = read_skyrim_runtime_version(game)
+    if restored_version != backup_version:
+        failed = _unique_sibling(game, "failed-restore")
+        try:
+            game.rename(failed)
+            retained.rename(game)
+            failed.rename(backup)
+        except OSError as rollback_error:
+            raise RuntimeError(
+                f"Restored version verification failed and rollback needs manual attention. "
+                f"Current game: {retained}; backup: {failed if failed.exists() else backup}. "
+                f"Rollback error: {rollback_error}"
+            ) from rollback_error
+        raise RuntimeError(
+            f"Restored executable reports {restored_version or 'unknown'}, not {backup_version}. "
+            "The pre-restore game was put back."
+        )
+
+    return {
+        "ok": True,
+        "game_directory": str(game),
+        "restored_version": restored_version,
+        "retained_current_directory": str(retained),
+        "message": (
+            f"Restored Skyrim {restored_version}. The previously installed {current_version} "
+            f"game was retained at {retained}."
+        ),
+    }
