@@ -24,6 +24,7 @@ def make_versioned_pe(version=(1, 6, 1170, 0)) -> bytes:
     struct.pack_into("<H", data, file_header + 2, 1)  # one section
     struct.pack_into("<H", data, file_header + 16, optional_size)
     struct.pack_into("<H", data, optional_header, 0x20B)  # PE32+
+    struct.pack_into("<I", data, optional_header + 108, 16)  # NumberOfRvaAndSizes
 
     # IMAGE_DIRECTORY_ENTRY_RESOURCE (directory index 2).
     struct.pack_into("<II", data, optional_header + 112 + 2 * 8, 0x1000, 0x200)
