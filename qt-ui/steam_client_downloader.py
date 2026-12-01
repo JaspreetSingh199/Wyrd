@@ -218,3 +218,76 @@ def inspect_steam_client_depots(
             "Wyrd will now build a separate staging directory and verify SkyrimSE.exe."
         ),
     }
+
+
+def initial_steam_depot_progress(
+    target_key: str,
+    *,
+    first_command_copied: bool = False,
+) -> dict:
+    """Create ordered per-depot copy/completion state for a target runtime."""
+    commands = steam_console_commands(target_key)
+    return {
+        item["depot_id"]: {
+            "copied": bool(first_command_copied and index == 0),
+            "complete": False,
+        }
+        for index, item in enumerate(commands)
+    }
+
+
+def validate_steam_depot_progress(
+    target_key: str,
+    progress: dict | None = None,
+    *,
+    legacy_commands_copied: int | None = None,
+) -> dict:
+    """Validate per-depot state, or migrate the previous sequential counter.
+
+    A later depot cannot be copied until the previous depot is confirmed
+    complete. Legacy sessions are migrated conservatively: every command
+    before the last copied command was confirmed complete by the old workflow.
+    """
+    commands = steam_console_commands(target_key)
+    depot_ids = [item["depot_id"] for item in commands]
+
+    if progress is None:
+        if type(legacy_commands_copied) is not int or not 1 <= legacy_commands_copied <= len(depot_ids):
+            raise ValueError("Saved depot progress is missing or invalid.")
+        progress = {
+            depot_id: {
+                "copied": index < legacy_commands_copied,
+                "complete": index < legacy_commands_copied - 1,
+            }
+            for index, depot_id in enumerate(depot_ids)
+        }
+
+    if not isinstance(progress, dict) or set(progress) != set(depot_ids):
+        raise ValueError("Saved depot progress does not match the selected target.")
+
+    normalized = {}
+    previous_complete = True
+    for depot_id in depot_ids:
+        item = progress.get(depot_id)
+        if (
+            not isinstance(item, dict)
+            or type(item.get("copied")) is not bool
+            or type(item.get("complete")) is not bool
+        ):
+            raise ValueError(f"Saved progress for depot {depot_id} is invalid.")
+        copied = item["copied"]
+        complete = item["complete"]
+        if complete and not copied:
+            raise ValueError(f"Depot {depot_id} cannot be complete before its command is copied.")
+        if copied and not previous_complete:
+            raise ValueError(
+                f"Depot {depot_id} cannot be copied until the previous depot is confirmed complete."
+            )
+        if complete and not previous_complete:
+            raise ValueError(
+                f"Depot {depot_id} cannot be completed until the previous depot is confirmed complete."
+            )
+        normalized[depot_id] = {"copied": copied, "complete": complete}
+        previous_complete = complete
+
+    return normalized
