@@ -214,12 +214,28 @@ class DowngraderWorkflowMixin:
         operation = getattr(self, "_downgrader_active_operation", "Operation")
         if not payload.get("ok"):
             message = payload.get("message", "The operation failed.")
+            self._refresh_downgrader_summary()
             self._downgrader_set_status(message, error=True)
             QMessageBox.warning(self, operation, message)
-            self._refresh_downgrader_summary()
             return
 
         result = payload.get("result", {})
+        if operation == "Listen for Steam output (15s)":
+            message = result.get(
+                "message",
+                "The Steam output listener finished without a diagnostic summary.",
+            )
+            # Refresh the rest of the Downgrader first. Its normal status text
+            # must not overwrite this diagnostic result.
+            self._refresh_downgrader_summary()
+            self._downgrader_set_status(message, error=not result.get("ok", False))
+            QMessageBox.information(
+                self,
+                "Steam output listener result",
+                message,
+            )
+            return
+
         if operation == "Prepare downgrade":
             message = result.get("message", "Staging complete.")
         elif operation == "Apply downgrade":
