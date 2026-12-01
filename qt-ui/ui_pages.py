@@ -359,6 +359,18 @@ class MainWindowPagesMixin:
             self._refresh_downgrader_summary
         )
 
+        automation_row = QHBoxLayout()
+        self.downgrader_automation_probe_button = QPushButton("Check Steam automation support")
+        self.downgrader_automation_probe_button.setObjectName("secondaryAction")
+        self.downgrader_automation_probe_button.setToolTip(
+            "Read-only check for an already-enabled Steam CEF debugging endpoint. "
+            "Does not modify Steam or execute commands."
+        )
+        self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)
+        automation_row.addWidget(self.downgrader_automation_probe_button)
+        automation_row.addStretch(1)
+        downgrader_panel.layout().addLayout(automation_row)
+
         install_row = QHBoxLayout()
         self.downgrader_download_button = QPushButton("Start / resume download")
         self.downgrader_download_button.setObjectName("primaryAction")
