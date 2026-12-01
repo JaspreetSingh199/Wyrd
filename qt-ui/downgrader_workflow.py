@@ -214,6 +214,7 @@ class DowngraderWorkflowMixin:
             for control in controls:
                 control.setEnabled(enabled)
 
+
     def _open_steam_console_when_ready(self) -> None:
         """Launch Steam if needed, then open its Console without another user click."""
         try:
@@ -227,19 +228,23 @@ class DowngraderWorkflowMixin:
             self._steam_console_pending = False
             try:
                 session = self._load_downgrader_session()
-                copied = int(session.get("commands_copied", 0))
-            except (RuntimeError, ValueError, TypeError):
-                copied = 0
-            if copied >= 3:
+                progress = validate_steam_depot_progress(
+                    session["target_key"],
+                    session.get("depot_progress"),
+                    legacy_commands_copied=session.get("commands_copied"),
+                )
+                completed = sum(item["complete"] for item in progress.values())
+            except (RuntimeError, ValueError, TypeError, KeyError):
+                completed = 0
+            if completed >= 3:
                 message = (
-                    "Steam Console opened. All three depot commands have been copied; "
-                    "finish the last download, then close Steam and verify the depots."
+                    "Steam Console opened. All three depots are confirmed complete; "
+                    "finish any remaining Steam activity, then close Steam and verify the depots."
                 )
             else:
                 message = (
-                    f"Steam Console opened. {copied}/3 depot commands copied. "
-                    "Run the command already on your clipboard; use Next depot command "
-                    "after Steam confirms that depot is complete."
+                    f"Steam Console opened. {completed}/3 depots confirmed complete. "
+                    "Use the visible numbered command rows to copy and confirm each depot."
                 )
             self._downgrader_set_status(message)
             self._refresh_downgrader_summary()
@@ -733,13 +738,12 @@ class DowngraderWorkflowMixin:
         stage_ready = bool(stage and Path(stage).is_dir() and not Path(stage).is_symlink())
         provider_ready = session.get("download_provider") == "steam-client-console"
         download_active = bool(provider_ready and session.get("target_key"))
-        progress = {}
-        commands = ()
+        selected_target = session.get("target_key") if download_active else self.downgrader_target_picker.currentData()
+        commands = steam_console_commands(selected_target)
         if download_active:
             try:
-                commands = steam_console_commands(session["target_key"])
                 progress = validate_steam_depot_progress(
-                    session["target_key"],
+                    selected_target,
                     session.get("depot_progress"),
                     legacy_commands_copied=session.get("commands_copied"),
                 )
@@ -747,17 +751,64 @@ class DowngraderWorkflowMixin:
                 self._downgrader_set_status(
                     f"Saved depot progress is invalid: {error}", error=True
                 )
+                progress = initial_steam_depot_progress(selected_target)
                 download_active = False
-        if not download_active:
-            selected_target = self.downgrader_target_picker.currentData()
-            commands = steam_console_commands(selected_target)
+        else:
             progress = initial_steam_depot_progress(selected_target)
+
         completed_count = sum(item["complete"] for item in progress.values())
+        copied_count = sum(item["copied"] for item in progress.values())
         all_depots_complete = bool(download_active and completed_count == len(commands))
         steam_waiting = bool(getattr(self, "_steam_console_pending", False))
 
-        # Start / resume remains clickable even when detection failed. Its handler
-        # explains the missing prerequisite instead of leaving a dead-looking button.
+        # Keep all three exact commands visible. Each row has independent copy
+        # and completion controls, with sequential prerequisites enforced below.
+        previous_complete = True
+        for command_info in commands:
+            depot_id = command_info["depot_id"]
+            depot_state = progress[depot_id]
+            self.downgrader_depot_command_fields[depot_id].setText(command_info["command"])
+            copy_enabled = bool(
+                game and download_active and previous_complete
+                and not depot_state["complete"] and not steam_waiting
+            )
+            complete_enabled = bool(
+                game and download_active and depot_state["copied"]
+                and not depot_state["complete"] and previous_complete
+                and not steam_waiting
+            )
+            self.downgrader_depot_copy_buttons[depot_id].setEnabled(copy_enabled)
+            self.downgrader_depot_complete_buttons[depot_id].setEnabled(complete_enabled)
+
+            if depot_state["complete"]:
+                state_text = "Complete"
+                state_tooltip = "Steam reported this depot download complete and you confirmed it."
+            elif depot_state["copied"]:
+                state_text = "Awaiting completion"
+                state_tooltip = "Run the visible command in Steam Console and mark complete when Steam reports success."
+            elif not download_active:
+                state_text = "Not started"
+                state_tooltip = "Start / resume download to activate this command."
+            elif not previous_complete:
+                state_text = "Locked"
+                state_tooltip = "Confirm the previous depot complete before copying this command."
+            else:
+                state_text = "Ready"
+                state_tooltip = "Copy this command into Steam Console."
+            status_label = self.downgrader_depot_status_labels[depot_id]
+            status_label.setText(state_text)
+            status_label.setToolTip(state_tooltip)
+            self.downgrader_depot_copy_buttons[depot_id].setToolTip(
+                f"Copy the complete command for depot {depot_id}."
+                if copy_enabled else state_tooltip
+            )
+            self.downgrader_depot_complete_buttons[depot_id].setToolTip(
+                f"Confirm depot {depot_id} after Steam prints 'Depot download complete'."
+                if complete_enabled else state_tooltip
+            )
+            previous_complete = depot_state["complete"]
+
+        # Start / resume remains available until a verified staging directory exists.
         self.downgrader_download_button.setEnabled(bool(not stage_ready and not steam_waiting))
         if not game:
             download_tooltip = (
@@ -768,41 +819,27 @@ class DowngraderWorkflowMixin:
             download_tooltip = "Steam is starting. Wyrd will open its Console automatically."
         elif stage_ready:
             download_tooltip = "A verified staging directory already exists. Apply it or restore a retained backup."
+        elif download_active:
+            download_tooltip = "Resume the existing depot session and reopen Steam Console without resetting completed rows."
         else:
             download_tooltip = (
                 "Starts Steam if needed, opens its Console automatically, and copies the first "
-                "depot command. During an existing session it resumes without resetting progress."
+                "depot command. The three numbered commands remain visible below."
             )
         self.downgrader_download_button.setToolTip(download_tooltip)
 
         self.downgrader_target_picker.setEnabled(bool(not download_active and not stage_ready))
-        next_enabled = bool(game and download_active and commands_copied < 3 and not steam_waiting)
-        self.downgrader_next_command_button.setEnabled(next_enabled)
-        if not game:
-            next_tooltip = "Requires a detected Skyrim SE installation."
-        elif not download_active:
-            next_tooltip = "Start / resume the download first."
-        elif commands_copied >= 3:
-            next_tooltip = "All three depot commands have been copied. Finish the final download and verify the depots."
-        elif steam_waiting:
-            next_tooltip = "Waiting for Steam to finish starting."
-        else:
-            next_tooltip = "Copies the next depot command after you confirm the previous depot completed."
-        self.downgrader_next_command_button.setToolTip(next_tooltip)
-
-        # Staging, applying and restoring all require Steam, MO2 and Skyrim to be
-        # closed. Make that prerequisite visible before the user presses a button.
         quiescence = inspect_downgrade_quiescence()
         safe_for_game_swap = bool(quiescence.get("ok"))
         stage_enabled = bool(
-            game and download_active and commands_copied == 3
-            and not stage_ready and safe_for_game_swap
+            game and all_depots_complete and not stage_ready and safe_for_game_swap
         )
         self.downgrader_stage_button.setEnabled(stage_enabled)
         if not game:
             stage_tooltip = "Requires a detected Skyrim SE installation."
-        elif not download_active or commands_copied < 3:
-            stage_tooltip = "Copy all three depot commands first."
+        elif not download_active or completed_count < 3:
+            pending = [depot_id for depot_id, item in progress.items() if not item["complete"]]
+            stage_tooltip = "Confirm these depot rows complete first: " + ", ".join(pending)
         elif stage_ready:
             stage_tooltip = "A verified staging directory already exists."
         elif not safe_for_game_swap:
@@ -841,15 +878,15 @@ class DowngraderWorkflowMixin:
         if not steam_waiting:
             if stage_ready:
                 status = f"Verified staging directory ready for Skyrim {target or 'target runtime'}."
-            elif download_active and commands_copied >= 3:
+            elif all_depots_complete:
                 status = (
-                    "All three depot commands have been copied. Finish the final Steam download, "
-                    "close Steam, then verify and stage."
+                    "All three depot downloads are confirmed complete. Close Steam, then verify depots and stage."
                 )
             elif download_active:
                 status = (
-                    f"Skyrim {target or 'target runtime'} download in progress: "
-                    f"{commands_copied}/3 depot commands copied. Run the current command in Steam Console."
+                    f"Skyrim {target or 'target runtime'} download: "
+                    f"{completed_count}/3 depots confirmed complete, "
+                    f"{copied_count}/3 commands copied."
                 )
             elif game:
                 status = (
