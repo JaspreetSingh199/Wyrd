@@ -284,32 +284,41 @@ class MainWindowPagesMixin:
         downgrader_panel.layout().addLayout(downgrader_form)
 
         install_row = QHBoxLayout()
-        self.downgrader_open_steam_button = QPushButton("Open Steam")
-        self.downgrader_open_steam_button.setObjectName("secondaryAction")
-        self.downgrader_open_steam_button.setToolTip(
-            "Starts Steam when it is closed. When Steam is already running, "
-            "this button opens Steam's Console directly."
-        )
-        self.downgrader_open_steam_button.clicked.connect(self.open_steam_client)
-        install_row.addWidget(self.downgrader_open_steam_button)
-        self.downgrader_download_button = QPushButton("Open Steam Console")
+        self.downgrader_download_button = QPushButton("Start / resume download")
         self.downgrader_download_button.setObjectName("primaryAction")
+        self.downgrader_download_button.setToolTip(
+            "Starts Steam if needed, opens its Console automatically, and copies the first "
+            "depot command. During an existing session it reopens the Console without "
+            "resetting download progress."
+        )
         self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
         install_row.addWidget(self.downgrader_download_button)
-        self.downgrader_next_command_button = QPushButton("Copy next depot command")
+        self.downgrader_next_command_button = QPushButton("Next depot command")
         self.downgrader_next_command_button.setObjectName("secondaryAction")
+        self.downgrader_next_command_button.setToolTip(
+            "Copies the next depot command after you confirm the previous depot completed."
+        )
         self.downgrader_next_command_button.clicked.connect(self.copy_next_skyrim_depot_command)
         install_row.addWidget(self.downgrader_next_command_button)
-        self.downgrader_stage_button = QPushButton("Verify download & prepare")
+        self.downgrader_stage_button = QPushButton("Verify depots & stage")
         self.downgrader_stage_button.setObjectName("secondaryAction")
+        self.downgrader_stage_button.setToolTip(
+            "Available after all three depot commands have been copied and Steam is closed."
+        )
         self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)
         install_row.addWidget(self.downgrader_stage_button)
-        self.downgrader_apply_button = QPushButton("Apply downgrade")
+        self.downgrader_apply_button = QPushButton("Apply verified downgrade")
         self.downgrader_apply_button.setObjectName("primaryAction")
+        self.downgrader_apply_button.setToolTip(
+            "Available after the staged Skyrim executable matches the selected target."
+        )
         self.downgrader_apply_button.clicked.connect(self.apply_skyrim_downgrade)
         install_row.addWidget(self.downgrader_apply_button)
-        self.downgrader_restore_button = QPushButton("Restore backup")
+        self.downgrader_restore_button = QPushButton("Restore original game")
         self.downgrader_restore_button.setObjectName("secondaryAction")
+        self.downgrader_restore_button.setToolTip(
+            "Restores a retained Wyrd backup of the original Skyrim game folder."
+        )
         self.downgrader_restore_button.clicked.connect(self.restore_skyrim_backup)
         install_row.addWidget(self.downgrader_restore_button)
         downgrader_panel.layout().addLayout(install_row)
@@ -320,7 +329,7 @@ class MainWindowPagesMixin:
         self.downgrader_progress.hide()
         downgrader_panel.layout().addWidget(self.downgrader_progress)
         self.downgrader_status_label = QLabel(
-            "Steam must be running and signed in. Wyrd copies one depot command at a time."
+            "Choose a target and start the download. Steam opens automatically; later steps unlock as each prerequisite is met."
         )
         self.downgrader_status_label.setObjectName("muted")
         self.downgrader_status_label.setWordWrap(True)
