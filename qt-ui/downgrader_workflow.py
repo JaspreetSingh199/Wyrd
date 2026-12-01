@@ -71,6 +71,16 @@ class DowngraderWorkflowMixin:
             raise RuntimeError(f"Could not read the saved Skyrim downgrade session: {error}") from error
         if not isinstance(value, dict) or value.get("managed_by") != "Wyrd":
             raise RuntimeError("The saved Skyrim downgrade session is not a valid Wyrd record.")
+        if value.get("download_provider") == "steam-client-console":
+            try:
+                get_downgrade_target(value.get("target_key"))
+            except (TypeError, ValueError) as error:
+                raise RuntimeError("The saved Steam Client download target is invalid.") from error
+            copied = value.get("commands_copied")
+            if type(copied) is not int or not 1 <= copied <= 3:
+                raise RuntimeError("The saved Steam Console command progress is invalid.")
+            if not isinstance(value.get("game_directory"), str) or not value["game_directory"]:
+                raise RuntimeError("The saved Steam Client download has no verified game path.")
         return value
 
     def _save_downgrader_session(self, value: dict) -> None:
@@ -486,7 +496,10 @@ class DowngraderWorkflowMixin:
         provider_ready = session.get("download_provider") == "steam-client-console"
         commands_copied = int(session.get("commands_copied", 0))
         download_active = bool(provider_ready and session.get("target_key"))
-        self.downgrader_download_button.setEnabled(bool(game and not stage_ready))
+        self.downgrader_download_button.setEnabled(
+            bool(game and not stage_ready and not download_active)
+        )
+        self.downgrader_target_picker.setEnabled(bool(not download_active and not stage_ready))
         self.downgrader_next_command_button.setEnabled(
             bool(game and download_active and commands_copied < 3)
         )
