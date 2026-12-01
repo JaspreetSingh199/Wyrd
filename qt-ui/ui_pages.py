@@ -372,9 +372,9 @@ class MainWindowPagesMixin:
         self.downgrader_spew_probe_button = QPushButton("Test Steam output listener (15s)")
         self.downgrader_spew_probe_button.setObjectName("secondaryAction")
         self.downgrader_spew_probe_button.setToolTip(
-            "Temporarily listens for Steam output for 15 seconds. Run the read-only "
-            "Steam Console query 'find download_depot' during that window. Wyrd stores "
-            "only event counts and categories, never log text."
+            "Temporarily counts Steam backend spew and CEF Console API events for 15 seconds. "
+            "Run the read-only Steam Console query 'find download_depot' during that window. "
+            "Wyrd stores categories and counts only, never event text."
         )
         self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)
         automation_row.addWidget(self.downgrader_spew_probe_button)
