@@ -186,7 +186,6 @@ class DowngraderWorkflowMixin:
 
     def downgrader_actions_enabled(self, enabled: bool) -> None:
         for name in (
-            "downgrader_open_steam_button",
             "downgrader_download_button",
             "downgrader_next_command_button",
             "downgrader_stage_button",
@@ -265,10 +264,12 @@ class DowngraderWorkflowMixin:
     def start_skyrim_downgrade_download(self) -> None:
         game = self._downgrader_game_path()
         if game is None:
-            QMessageBox.warning(
-                self, "Skyrim Downgrader",
-                "A verified Skyrim SE installation was not detected.",
+            message = (
+                "A verified Skyrim SE installation was not detected. Run Refresh in Wyrd "
+                "and confirm that the game appears in the Launch page before downloading."
             )
+            QMessageBox.warning(self, "Skyrim Downgrader", message)
+            self._downgrader_set_status(message, error=True)
             return
 
         target_key = self.downgrader_target_picker.currentData()
