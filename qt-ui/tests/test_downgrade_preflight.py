@@ -23,7 +23,7 @@ class DowngradePreflightTests(unittest.TestCase):
         (process / "cmdline").write_bytes(command or comm.encode())
         return process
 
-    def test_empty_process_table_is_safe(self):
+    def test_empty_process_table_is_safe_for_swap(self):
         result = inspect_downgrade_quiescence(self.proc)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["blockers"], [])
@@ -52,6 +52,25 @@ class DowngradePreflightTests(unittest.TestCase):
         (zombie / "stat").write_text("301 (steam) Z 1 0 0 0 0 0")
         result = inspect_downgrade_quiescence(self.proc)
         self.assertTrue(result["ok"], result)
+
+    def test_steam_is_required_for_client_downloads(self):
+        self._process(400, "steam", b"/usr/bin/steam\0")
+        result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["blockers"], [])
+        self.assertEqual(len(result["steam_processes"]), 1)
+
+    def test_client_download_preflight_rejects_missing_steam(self):
+        result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
+        self.assertFalse(result["ok"])
+        self.assertIn("Open Steam and sign in", result["message"])
+
+    def test_client_download_preflight_still_blocks_mo2_and_skyrim(self):
+        self._process(401, "steam", b"/usr/bin/steam\0")
+        self._process(402, "ModOrganizer.exe", b"Z:\\ModOrganizer.exe\0")
+        result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual([item["name"] for item in result["blockers"]], ["modorganizer.exe"])
 
     def test_missing_or_symlinked_proc_root_fails_closed(self):
         missing = self.proc / "missing"
