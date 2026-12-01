@@ -406,6 +406,8 @@ class DowngraderWorkflowMixin:
                 "stage_directory": None,
                 "backup_directory": result["backup_directory"],
                 "installed_version": result["installed_version"],
+                "download_provider": None,
+                "commands_copied": 0,
             })
             return result
 
@@ -470,6 +472,8 @@ class DowngraderWorkflowMixin:
                 "backup_directory": None,
                 "restored_version": result["restored_version"],
                 "retained_current_directory": result["retained_current_directory"],
+                "download_provider": None,
+                "commands_copied": 0,
             })
             return result
 
