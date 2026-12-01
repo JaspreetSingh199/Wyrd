@@ -30,6 +30,7 @@ from steam_client_downloader import (
     inspect_steam_client_depots,
     steam_console_commands,
     validate_steam_depot_progress,
+    probe_steam_cef_console,
 )
 from steam_client_launcher import launch_steam_client, steam_client_running
 
@@ -129,6 +130,30 @@ class DowngraderWorkflowMixin:
         self.downgrader_status_label.style().unpolish(self.downgrader_status_label)
         self.downgrader_status_label.style().polish(self.downgrader_status_label)
         self._log("Downgrader: " + message)
+
+
+    def check_steam_automation_support(self) -> None:
+        """Check for an explicitly enabled, loopback-only Steam CEF endpoint."""
+        self._downgrader_set_status("Checking for an existing Steam CEF debugging endpoint…")
+        try:
+            result = probe_steam_cef_console()
+        except Exception as error:
+            message = f"Steam CEF capability check failed safely: {error}"
+            self._downgrader_set_status(message, error=True)
+            QMessageBox.warning(self, "Steam automation support", message)
+            return
+
+        message = result.get("message", "Steam CEF support could not be determined.")
+        self._downgrader_set_status(message, error=not bool(result.get("ok")))
+        if result.get("ok"):
+            QMessageBox.information(
+                self,
+                "Steam automation support",
+                message + "\\n\\nNo Steam Console command was executed. "
+                "Wyrd only inspected the local CEF debugging endpoint.",
+            )
+        else:
+            QMessageBox.information(self, "Steam automation support", message)
 
     def _downgrader_preflight(self) -> bool:
         result = inspect_downgrade_quiescence()
