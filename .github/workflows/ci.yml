@@ -235,17 +235,22 @@ jobs:
               window.downgrader_depot_copy_buttons["489831"].click()
               depot_notice.assert_called_once()
 
+          helper_source = Path("steam_client_downloader.py").read_text(encoding="utf-8")
+          for required in (
+              'Runtime.addBinding',
+              'Runtime.bindingCalled',
+              'Runtime.consoleAPICalled',
+              'backend_event_count',
+              'console_event_count',
+          ):
+              assert required in helper_source, f"Missing Steam CDP capture behavior: {required}"
+
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
               'QPushButton("Inspect Steam Console bridge")',
               'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
               'QPushButton("Test Steam output listener (15s)")',
               'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
-              'Runtime.addBinding',
-              'Runtime.bindingCalled',
-              'Runtime.consoleAPICalled',
-              'backend_event_count',
-              'console_event_count',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
