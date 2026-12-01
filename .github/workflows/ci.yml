@@ -51,20 +51,21 @@ jobs:
           rune = window.findChild(QFrame, "sidebarCrestArt")
           assert rune is not None and not rune._pixmap.isNull()
           assert rune._fit == "contain"
-          assert window.findChild(QLabel, "heroTitle").text() == "Modding Workspace"
+          assert window.findChild(QLabel, "heroTitle").text() == "MO2 Manager"
+          assert window.findChild(QLabel, "heroSubtitle").text() == "Skyrim Special Edition"
           assert window.session_status_label.text() == "Idle"
           assert window.session_status_label.isVisible()
           assert window.session_detail_label.isVisible()
           hero_banner = window.findChild(QFrame, "heroBanner")
           assert hero_banner is not None and not hero_banner._pixmap.isNull()
           assert hero_banner._artwork_name == "azura_night_hero.jpg"
-          assert hero_banner._fit == "contain"
-          assert hero_banner.hasHeightForWidth()
-          assert hero_banner.sizePolicy().hasHeightForWidth()
-          natural_ratio = hero_banner._pixmap.width() / hero_banner._pixmap.height()
-          calculated_height = hero_banner.heightForWidth(1000)
-          assert abs((1000 / calculated_height) - natural_ratio) < 0.01
+          assert hero_banner._fit == "cover"
+          assert not hero_banner.hasHeightForWidth()
+          assert not hero_banner.sizePolicy().hasHeightForWidth()
           assert hero_banner.width() > 0 and hero_banner.height() > 0
+          # The golden combo arrow must resolve to a real bundled asset.
+          assert "dropdown-arrow.svg" in main.STYLE
+          assert Path("assets/dropdown-arrow.svg").is_file()
           for object_name in ("heroEyebrow", "heroTitle", "heroSubtitle", "sessionHeading", "sessionStatus", "sessionDetail"):
               label = window.findChild(QLabel, object_name)
               assert label is not None and label.isVisible(), f"Hero label not visible: {object_name}"
@@ -103,28 +104,39 @@ jobs:
           ):
               assert required in ui_source, f"Missing Maintenance control: {required}"
 
-          # Verify each dynamic instance-card action, handler and shared
-          # right-side alignment rail remains in place.
+          # Verify the current compact two-row instance-card structure and
+          # retain every action/handler without relying on the retired artwork rail.
           mo2_source = Path("mo2_library_dialog.py").read_text(encoding="utf-8")
           for required in (
-              'controls_rail.setObjectName("instanceControlsRail")',
-              'controls_rail.setFixedWidth(182)',
-              'profile_picker.setFixedWidth(182)',
-              'row.setMinimumHeight(132)',
-              'artwork.setFixedSize(204, 104)',
+              'row.setMinimumHeight(94)',
+              'row_layout = QVBoxLayout(row)',
+              'row_layout.addLayout(identity_row)',
+              'row_layout.addLayout(action_row)',
+              'identity_row.addWidget(readiness',
+              'profile_picker.setMinimumWidth(112)',
+              'profile_picker.setMaximumWidth(150)',
+              'action_row.addWidget(profile_picker)',
               'self.instances.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)',
           ):
-              assert required in mo2_source, f"Missing aligned MO2 card layout: {required}"
+              assert required in mo2_source, f"Missing compact MO2 card layout: {required}"
+          assert 'ArtworkFrame("nordic_instance.svg")' not in mo2_source
+          assert 'controls_rail.setObjectName("instanceControlsRail")' not in mo2_source
           for required in (
               'QPushButton("▶  Launch Modded Skyrim")',
               'QPushButton("Open MO2 Mod List")',
               'QPushButton("▱  Open Folder")',
               'setObjectName("profilePicker")',
+              'style_combo_popup(profile_picker)',
               'self._launch_instance(record, picker.currentText()',
               'self._open_mo2(',
               'self._open_instance_folder(record)',
           ):
               assert required in mo2_source, f"Missing MO2 card behavior: {required}"
+
+          # The Ready tooltip carries diagnostics, but non-blocking advisories
+          # must not make an otherwise-ready instance look blocked.
+          environment_source = Path("environment_workflow.py").read_text(encoding="utf-8")
+          assert 'return "Launch checks passed. Advisory: "' not in environment_source
 
           window.close()
           print("Nordic shell, rune, Launch page, session line and retained controls verified")
