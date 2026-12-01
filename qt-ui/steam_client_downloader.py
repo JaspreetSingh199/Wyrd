@@ -591,12 +591,12 @@ def capture_steam_cef_spew(
     duration_seconds: float = 15.0,
     timeout: float = 2.0,
 ) -> dict:
-    """Passively capture Steam spew event counts, then unregister the listener.
+    """Passively capture Steam backend and CEF console event counts over CDP.
 
-    The callback stores only event category counts. It never stores or returns
-    Steam log text. A JavaScript expiry timer unregisters the listener even if
-    the CDP connection drops; Wyrd also explicitly unregisters in its finally
-    path. No Steam Console command is executed.
+    Uses Runtime.addBinding + Runtime.bindingCalled, matching the reference
+    Steam CEF transport. Stores only bounded event counts/categories, never
+    console or spew message text. The temporary Steam subscription unregisters
+    explicitly and also has a Steam-side expiry timer.
     """
     import json
     import time
@@ -606,20 +606,14 @@ def capture_steam_cef_spew(
     from urllib.parse import urlsplit
 
     if duration_seconds < 1 or duration_seconds > 30:
-        return {
-            "ok": False, "state": "invalid",
-            "message": "Steam output capture duration must be between 1 and 30 seconds.",
-        }
+        return {"ok": False, "state": "invalid",
+                "message": "Steam output capture duration must be between 1 and 30 seconds."}
     if timeout <= 0 or timeout > 5:
-        return {
-            "ok": False, "state": "invalid",
-            "message": "Steam CEF connection timeout must be between 0 and 5 seconds.",
-        }
+        return {"ok": False, "state": "invalid",
+                "message": "Steam CEF connection timeout must be between 0 and 5 seconds."}
     if host not in {"127.0.0.1", "localhost", "::1"}:
-        return {
-            "ok": False, "state": "refused",
-            "message": "Steam CEF capture is restricted to loopback.",
-        }
+        return {"ok": False, "state": "refused",
+                "message": "Steam CEF capture is restricted to loopback."}
 
     endpoint = probe_steam_cef_console(host=host, ports=ports, timeout=min(timeout, 1.0))
     if not endpoint.get("ok"):
@@ -634,247 +628,248 @@ def capture_steam_cef_spew(
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             if response.status != 200:
-                return {
-                    "ok": False, "state": "endpoint-error", "port": port,
-                    "message": f"Steam CEF target listing returned HTTP {response.status}.",
-                }
+                return {"ok": False, "state": "endpoint-error", "port": port,
+                        "message": f"Steam CEF target listing returned HTTP {response.status}."}
             targets_payload = json.loads(response.read(2_000_000).decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError, urllib.error.URLError) as error:
-        return {
-            "ok": False, "state": "endpoint-error", "port": port,
-            "message": f"Could not read Steam CEF targets: {type(error).__name__}.",
-        }
+        return {"ok": False, "state": "endpoint-error", "port": port,
+                "message": f"Could not read Steam CEF targets: {type(error).__name__}."}
 
     if not isinstance(targets_payload, list):
-        return {
-            "ok": False, "state": "invalid-target-list", "port": port,
-            "message": "Steam CEF returned an invalid target list.",
-        }
+        return {"ok": False, "state": "invalid-target-list", "port": port,
+                "message": "Steam CEF returned an invalid target list."}
 
     targets = [
         item for item in targets_payload
         if isinstance(item, dict)
-        and (
-            "SharedJSContext" in str(item.get("title", ""))
-            or "SharedJSContext" in str(item.get("url", ""))
-        )
+        and ("SharedJSContext" in str(item.get("title", ""))
+             or "SharedJSContext" in str(item.get("url", "")))
         and isinstance(item.get("webSocketDebuggerUrl"), str)
     ]
-    service_workers = [item for item in targets if item.get("type") == "service_worker"]
-    if len(service_workers) == 1:
-        targets = service_workers
+    workers = [item for item in targets if item.get("type") == "service_worker"]
+    if len(workers) == 1:
+        targets = workers
     if len(targets) != 1:
-        return {
-            "ok": False, "state": "shared-context-ambiguous" if targets else "shared-context-missing",
-            "port": port,
-            "message": (
-                "Wyrd found multiple SharedJSContext targets and will not guess."
-                if targets else
-                "Steam CEF is reachable, but no SharedJSContext target was found."
-            ),
-        }
+        return {"ok": False,
+                "state": "shared-context-ambiguous" if targets else "shared-context-missing",
+                "port": port,
+                "message": "Steam SharedJSContext target is ambiguous or missing; Wyrd will not guess."}
 
     target = targets[0]
-    websocket_url = target["webSocketDebuggerUrl"]
-    parsed = urlsplit(websocket_url)
-    if (
-        parsed.scheme != "ws"
-        or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-        or parsed.port != port
-        or parsed.username is not None
-        or parsed.password is not None
-        or not parsed.path.startswith("/devtools/")
-    ):
-        return {
-            "ok": False, "state": "unsafe-websocket-url", "port": port,
-            "message": "Steam supplied a WebSocket URL outside the expected loopback CDP endpoint; connection refused.",
-        }
+    parsed = urlsplit(target["webSocketDebuggerUrl"])
+    if (parsed.scheme != "ws"
+            or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+            or parsed.port != port
+            or parsed.username is not None or parsed.password is not None
+            or not parsed.path.startswith("/devtools/")):
+        return {"ok": False, "state": "unsafe-websocket-url", "port": port,
+                "message": "Steam supplied a WebSocket URL outside the expected loopback CDP endpoint."}
 
     try:
         import websocket
     except ImportError:
-        return {
-            "ok": False, "state": "missing-dependency", "port": port,
-            "message": "The websocket-client package is missing from Wyrd's active Python environment.",
-        }
+        return {"ok": False, "state": "missing-dependency", "port": port,
+                "message": "The websocket-client package is missing from Wyrd's active Python environment."}
 
     client = None
     token = "__wyrdSteamSpewProbe_" + uuid.uuid4().hex
+    binding = "__wyrdSteamSpewBinding_" + uuid.uuid4().hex
     token_json = json.dumps(token)
-    request_id = 7500
+    binding_json = json.dumps(binding)
+    request_id = 7600
     registered = False
-    cleanup_result = None
+    cleanup_confirmed = False
+    counters = {
+        "backend_total": 0,
+        "backend_types": {"assert": 0, "error": 0, "warning": 0, "info": 0, "input": 0, "unknown": 0},
+        "console_total": 0,
+        "console_types": {"error": 0, "warning": 0, "info": 0, "log": 0, "debug": 0, "other": 0},
+    }
+    max_events = 4096
 
-    def evaluate(expression: str) -> dict:
-        nonlocal request_id
-        request_id += 1
-        current_id = request_id
-        client.send(json.dumps({
-            "id": current_id,
+    def send_cdp(payload: dict) -> None:
+        client.send(json.dumps(payload))
+
+    def evaluate(expression: str, expected_id: int) -> dict:
+        send_cdp({
+            "id": expected_id,
             "method": "Runtime.evaluate",
-            "params": {
-                "expression": expression,
-                "returnByValue": True,
-                "awaitPromise": True,
-            },
-        }))
+            "params": {"expression": expression, "returnByValue": True, "awaitPromise": True},
+        })
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             client.settimeout(max(0.1, deadline - time.monotonic()))
-            message = json.loads(client.recv())
-            if not isinstance(message, dict) or message.get("id") != current_id:
+            packet = json.loads(client.recv())
+            if not isinstance(packet, dict):
                 continue
-            if message.get("error"):
-                raise RuntimeError("Steam CEF rejected the read-only spew operation.")
-            protocol_result = message.get("result", {})
-            if protocol_result.get("exceptionDetails"):
-                raise RuntimeError("Steam CEF raised an exception during spew capture.")
-            remote_result = protocol_result.get("result", {})
-            value = remote_result.get("value")
+            method = packet.get("method")
+            if method == "Runtime.bindingCalled" and packet.get("params", {}).get("name") == binding:
+                try:
+                    event = json.loads(packet["params"].get("payload", "{}"))
+                except (ValueError, TypeError):
+                    continue
+                if event.get("channel") == "backend":
+                    kind = event.get("type", "unknown")
+                    if kind not in counters["backend_types"]:
+                        kind = "unknown"
+                    if counters["backend_total"] < max_events:
+                        counters["backend_total"] += 1
+                        counters["backend_types"][kind] += 1
+                continue
+            if method == "Runtime.consoleAPICalled":
+                kind = packet.get("params", {}).get("type", "other")
+                if kind not in counters["console_types"]:
+                    kind = "other"
+                if counters["console_total"] < max_events:
+                    counters["console_total"] += 1
+                    counters["console_types"][kind] += 1
+                continue
+            if packet.get("id") != expected_id:
+                continue
+            if packet.get("error"):
+                raise RuntimeError("Steam CEF rejected a read-only spew operation.")
+            result = packet.get("result", {})
+            if result.get("exceptionDetails"):
+                raise RuntimeError("Steam CEF raised a JavaScript exception during spew capture.")
+            value = result.get("result", {}).get("value")
             if not isinstance(value, dict):
-                raise RuntimeError("Steam CEF returned an invalid spew capture result.")
+                raise RuntimeError("Steam CEF returned an invalid capture result.")
             return value
-        raise TimeoutError("Steam CEF did not respond before the inspection timeout.")
+        raise TimeoutError("Steam CEF did not return a capture response before timeout.")
 
     start_expression = (
         "(() => { try { "
-        f"const key = {token_json}; "
-        "const previous = globalThis[key]; "
-        "if (previous && previous.active && previous.subscription "
-        "&& typeof previous.subscription.unregister === 'function') { "
-        "try { previous.subscription.unregister(); } catch (_) {} "
-        "} "
-        "if (previous && previous.expiryTimer && typeof clearTimeout === 'function') "
-        "clearTimeout(previous.expiryTimer); "
-        "const consoleObject = globalThis.SteamClient && globalThis.SteamClient.Console; "
-        "if (!consoleObject || typeof consoleObject.RegisterForSpewOutput !== 'function') "
-        "return { ok: false, state: 'bridge-unavailable' }; "
-        "if (typeof globalThis.setTimeout !== 'function') "
-        "return { ok: false, state: 'timer-unavailable' }; "
-        f"const duration = {int(duration_seconds * 1000)}; "
-        "const probe = { active: true, total: 0, counts: {assert:0,error:0,warning:0,info:0,input:0,unknown:0}, "
-        "subscription: null, expiryTimer: null, unregistered: false, cleanupError: false }; "
+        f"const key = {token_json}; const binding = {binding_json}; "
+        "const old = globalThis[key]; "
+        "if (old?.subscription?.unregister) { try { old.subscription.unregister(); } catch (_) {} } "
+        "if (old?.timer) clearTimeout(old.timer); "
+        "const api = globalThis.SteamClient?.Console; "
+        "if (typeof api?.RegisterForSpewOutput !== 'function') return {ok:false,state:'bridge-unavailable'}; "
+        "if (typeof globalThis[binding] !== 'function') return {ok:false,state:'binding-unavailable'}; "
+        "const probe = {active:true,subscription:null,timer:null,unregistered:false,cleanupError:false}; "
         "globalThis[key] = probe; "
         "let subscription; "
-        "try { "
-        "subscription = consoleObject.RegisterForSpewOutput((output) => { "
-        "if (!probe.active || probe.total >= 4096) return; "
-        "const rawType = output && output.spew_type; "
+        "try { subscription = api.RegisterForSpewOutput((output) => { "
+        "if (!probe.active) return; "
         "const allowed = ['assert','error','warning','info','input']; "
-        "const kind = allowed.includes(rawType) ? rawType : 'unknown'; "
-        "probe.total += 1; probe.counts[kind] += 1; "
-        "}); "
-        "} catch (error) { delete globalThis[key]; return { ok: false, state: 'registration-error' }; } "
+        "const rawType = output?.spew_type; "
+        "const type = allowed.includes(rawType) ? rawType : 'unknown'; "
+        "try { globalThis[binding](JSON.stringify({channel:'backend',type:type})); } "
+        "catch (_) { try { subscription?.unregister?.(); } catch (_) {} probe.active = false; } "
+        "}); } catch (_) { delete globalThis[key]; return {ok:false,state:'registration-error'}; } "
         "if (!subscription || typeof subscription.unregister !== 'function') { "
-        "try { if (subscription && typeof subscription.unregister === 'function') subscription.unregister(); } catch (_) {} "
-        "delete globalThis[key]; return { ok: false, state: 'unregister-unavailable' }; "
-        "} "
+        "try { subscription?.unregister?.(); } catch (_) {} delete globalThis[key]; "
+        "return {ok:false,state:'unregister-unavailable'}; } "
         "probe.subscription = subscription; "
-        "probe.expiryTimer = globalThis.setTimeout(() => { "
-        "try { subscription.unregister(); probe.unregistered = true; } "
-        "catch (_) { probe.cleanupError = true; } "
-        "probe.active = false; "
-        "}, duration + 1500); "
-        "return { ok: true, state: 'listening', unregister_type: typeof subscription.unregister }; "
-        "} catch (_) { return { ok: false, state: 'registration-error' }; } })()"
+        f"probe.timer = setTimeout(() => {{ try {{ subscription.unregister(); probe.unregistered = true; }} "
+        f"catch (_) {{ probe.cleanupError = true; }} probe.active = false; }}, {int(duration_seconds * 1000) + 1500}); "
+        "return {ok:true,state:'listening'}; "
+        "} catch (_) { return {ok:false,state:'registration-error'}; } })()"
     )
-
     cleanup_expression = (
         "(() => { try { "
-        f"const key = {token_json}; "
-        "const probe = globalThis[key]; "
-        "if (!probe) return { found: false, unregistered: false, total: 0, counts: {} }; "
+        f"const key = {token_json}; const probe = globalThis[key]; "
+        "if (!probe) return {found:false,unregistered:false}; "
         "let unregistered = probe.unregistered === true; "
-        "if (probe.subscription && typeof probe.subscription.unregister === 'function' && !unregistered) { "
-        "try { probe.subscription.unregister(); unregistered = true; } "
-        "catch (_) { probe.cleanupError = true; } "
-        "} "
-        "if (probe.expiryTimer && typeof clearTimeout === 'function') clearTimeout(probe.expiryTimer); "
-        "probe.active = false; "
-        "const result = { found: true, total: probe.total, counts: probe.counts, "
-        "unregistered: unregistered, cleanup_error: probe.cleanupError === true }; "
-        "delete globalThis[key]; "
-        "return result; "
-        "} catch (_) { return { found: false, unregistered: false, cleanup_error: true }; } })()"
+        "if (!unregistered && probe.subscription?.unregister) { "
+        "try { probe.subscription.unregister(); unregistered = true; } catch (_) { probe.cleanupError = true; } } "
+        "if (probe.timer) clearTimeout(probe.timer); probe.active = false; "
+        "const result = {found:true,unregistered:unregistered,cleanup_error:probe.cleanupError === true}; "
+        "delete globalThis[key]; return result; "
+        "} catch (_) { return {found:false,unregistered:false,cleanup_error:true}; } })()"
     )
 
     try:
         client = websocket.create_connection(
-            websocket_url,
-            timeout=timeout,
-            suppress_origin=True,
+            target["webSocketDebuggerUrl"], timeout=timeout, suppress_origin=True,
             http_no_proxy=["127.0.0.1", "localhost", "::1"],
         )
-        started = evaluate(start_expression)
+        send_cdp({"id": 7599, "method": "Runtime.enable"})
+        send_cdp({"id": 7598, "method": "Runtime.addBinding", "params": {"name": binding}})
+        client.settimeout(timeout)
+        # Acknowledge both CDP setup requests before enabling the Steam callback.
+        pending = {7599, 7598}
+        deadline = time.monotonic() + timeout
+        while pending and time.monotonic() < deadline:
+            packet = json.loads(client.recv())
+            if isinstance(packet, dict) and packet.get("id") in pending:
+                if packet.get("error"):
+                    raise RuntimeError("Steam CEF rejected Runtime.enable or Runtime.addBinding.")
+                pending.remove(packet["id"])
+        if pending:
+            raise TimeoutError("Steam CEF did not acknowledge runtime binding setup.")
+
+        started = evaluate(start_expression, 7601)
         if not started.get("ok"):
-            return {
-                "ok": False,
-                "state": started.get("state", "registration-error"),
-                "port": port,
-                "message": (
-                    "Steam could not register a safely removable spew listener: "
-                    + str(started.get("state", "unknown"))
-                    + ". No Steam Console command was executed."
-                ),
-            }
+            return {"ok": False, "state": started.get("state", "registration-error"), "port": port,
+                    "message": f"Steam output listener could not start: {started.get('state')}. No Steam Console command was executed."}
         registered = True
 
-        time.sleep(duration_seconds)
-        cleanup_result = evaluate(cleanup_expression)
-        if not cleanup_result.get("found") or not cleanup_result.get("unregistered"):
+        # Keep the socket receiving bindingCalled and consoleAPICalled events throughout capture.
+        deadline = time.monotonic() + duration_seconds
+        while time.monotonic() < deadline:
+            client.settimeout(min(0.5, max(0.1, deadline - time.monotonic())))
+            try:
+                packet = json.loads(client.recv())
+            except Exception as error:
+                if "timed out" in str(error).lower():
+                    continue
+                raise
+            if not isinstance(packet, dict):
+                continue
+            method = packet.get("method")
+            if method == "Runtime.bindingCalled" and packet.get("params", {}).get("name") == binding:
+                try:
+                    event = json.loads(packet["params"].get("payload", "{}"))
+                except (ValueError, TypeError):
+                    continue
+                if event.get("channel") == "backend":
+                    kind = event.get("type", "unknown")
+                    if kind not in counters["backend_types"]:
+                        kind = "unknown"
+                    if counters["backend_total"] < max_events:
+                        counters["backend_total"] += 1
+                        counters["backend_types"][kind] += 1
+            elif method == "Runtime.consoleAPICalled":
+                kind = packet.get("params", {}).get("type", "other")
+                if kind not in counters["console_types"]:
+                    kind = "other"
+                if counters["console_total"] < max_events:
+                    counters["console_total"] += 1
+                    counters["console_types"][kind] += 1
+
+        cleanup = evaluate(cleanup_expression, 7602)
+        cleanup_confirmed = bool(cleanup.get("found") and cleanup.get("unregistered") and not cleanup.get("cleanup_error"))
+        if not cleanup_confirmed:
             return {
                 "ok": False, "state": "cleanup-unconfirmed", "port": port,
-                "message": (
-                    "The spew listener was registered, but Wyrd could not confirm explicit "
-                    "unregistration. Its Steam-side expiry timer is set to remove it automatically. "
-                    "Restarting Steam is not required. No command was executed."
-                ),
+                "message": "Wyrd could not confirm spew listener removal. A Steam-side expiry timer is also active. No Steam Console command was executed.",
             }
-
-        counts = cleanup_result.get("counts", {})
-        total = cleanup_result.get("total", 0)
-        safe_counts = {
-            key: int(counts.get(key, 0))
-            for key in ("assert", "error", "warning", "info", "input", "unknown")
-            if isinstance(counts, dict)
-        }
-        summary = ", ".join(f"{key}: {value}" for key, value in safe_counts.items() if value)
-        if total:
-            message = (
-                f"Steam spew listener captured {total} output events"
-                + (f" ({summary})" if summary else "")
-                + ". Message text was not stored. Listener unregistered successfully."
-            )
-        else:
-            message = (
-                "Steam spew listener registered and unregistered successfully, but no output "
-                "events arrived during the capture window. Message text was not stored."
-            )
+        backend_summary = ", ".join(f"{k}: {v}" for k, v in counters["backend_types"].items() if v)
+        console_summary = ", ".join(f"{k}: {v}" for k, v in counters["console_types"].items() if v)
+        message = (
+            f"Steam output test finished. Backend spew: {counters['backend_total']}"
+            + (f" ({backend_summary})" if backend_summary else "")
+            + f". CEF console events: {counters['console_total']}"
+            + (f" ({console_summary})" if console_summary else "")
+            + ". Event text was not stored. Listener unregistered successfully."
+        )
         return {
-            "ok": True,
-            "state": "captured" if total else "no-events",
-            "port": port,
-            "event_count": int(total),
-            "event_types": safe_counts,
-            "unregistered": True,
-            "message": message + " No Steam Console command was executed.",
+            "ok": True, "state": "captured" if counters["backend_total"] or counters["console_total"] else "no-events",
+            "port": port, "backend_event_count": counters["backend_total"],
+            "backend_event_types": counters["backend_types"],
+            "console_event_count": counters["console_total"],
+            "console_event_types": counters["console_types"],
+            "unregistered": True, "message": message + " No Steam Console command was executed.",
         }
     except Exception as error:
-        return {
-            "ok": False,
-            "state": "capture-error",
-            "port": port,
-            "message": (
-                f"Steam spew capture failed: {type(error).__name__}. "
-                "Wyrd attempted to unregister the listener; the Steam-side expiry timer "
-                "will also remove it. No Steam Console command was executed."
-            ),
-        }
+        return {"ok": False, "state": "capture-error", "port": port,
+                "message": f"Steam output capture failed safely: {type(error).__name__}. No Steam Console command was executed."}
     finally:
         if client is not None:
-            if registered and cleanup_result is None:
+            if registered and not cleanup_confirmed:
                 try:
-                    cleanup_result = evaluate(cleanup_expression)
+                    evaluate(cleanup_expression, 7603)
                 except Exception:
                     pass
             try:
