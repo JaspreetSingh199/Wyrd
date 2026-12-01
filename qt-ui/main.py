@@ -19,6 +19,7 @@ from launch_models import LaunchSession
 from logs_workflow import LogsWorkflowMixin
 from ui_styles import APP_STYLE as STYLE
 from ui_pages import MainWindowPagesMixin
+from ui_artwork import ArtworkFrame
 from launch_workflow import LaunchWorkflowMixin
 from registered_executable_workflow import RegisteredExecutableWorkflowMixin
 from launch_preflight_workflow import LaunchPreflightWorkflowMixin
@@ -97,10 +98,13 @@ class MainWindow(
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(16, 22, 16, 18)
         sidebar_layout.setSpacing(10)
-        crest = QLabel("ᛉ")
-        crest.setObjectName("sidebarCrest")
-        crest.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sidebar_layout.addWidget(crest)
+        # Display the user's supplied Wyrd bind-rune, cropped from its paper
+        # background and bundled as a transparent SVG. Contain preserves its
+        # tall proportions in the sidebar.
+        crest = ArtworkFrame("wyrd_bind_rune.svg", fit="contain")
+        crest.setObjectName("sidebarCrestArt")
+        crest.setFixedSize(126, 220)
+        sidebar_layout.addWidget(crest, 0, Qt.AlignmentFlag.AlignHCenter)
         brand = QLabel("WYRD")
         brand.setObjectName("sidebarBrand")
         brand.setAlignment(Qt.AlignmentFlag.AlignCenter)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="280" viewBox="0 0 240 280">
+<defs><linearGradient id="metal" x2="1" y2="1"><stop stop-color="#efe4c9"/><stop offset=".45" stop-color="#b9a17a"/><stop offset="1" stop-color="#596875"/></linearGradient><linearGradient id="cloth" x2="0" y2="1"><stop stop-color="#243d4a"/><stop offset="1" stop-color="#101c24"/></linearGradient></defs>
+<path d="M22 16h196v222l-98 34-98-34z" fill="url(#cloth)" stroke="#b99d6e" stroke-width="3"/>
+<path d="M30 24h180v205l-90 31-90-31z" fill="none" stroke="#7f8c8b" stroke-width="2"/>
+<path d="M120 40 176 95 156 168 120 224 84 168 64 95z" fill="#0e1a21" stroke="url(#metal)" stroke-width="6"/>
+<path d="M119 54c-15 19-28 27-23 44 4 12 19 13 17 28-2 14-18 21-14 39 3 14 17 17 21 36 4-18 19-25 21-40 2-17-13-25-12-39 1-13 15-19 13-31-2-13-15-22-23-37z" fill="none" stroke="url(#metal)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M92 113 70 93m78 20 22-20M95 172l-21 24m71-24 21 24" stroke="#d8c8a5" stroke-width="5" stroke-linecap="round"/>
+<path d="M25 16 10 38v182l15 18m190-222 15 22v182l-15 18" fill="none" stroke="#75684f" stroke-width="3"/>
+</svg>

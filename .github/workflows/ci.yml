@@ -2,7 +2,7 @@ name: Wyrd tests and release bundle (including MO2 environments)
 
 on:
   push:
-    branches: [main, v1/mo2, v1/Please-god, feature/mo2-environments]
+    branches: [main, v1/mo2, v1/Please-god, feature/mo2-environments, v1-skyrim-ui]
   pull_request:
     branches: [main]
 
@@ -26,6 +26,121 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python3 -c "from PySide6.QtWidgets import QApplication; import main; print('Qt application imports successfully')"
+      - name: Construct and paint the Qt main window
+        working-directory: qt-ui
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget, QGridLayout
+          from shiboken6 import isValid
+          import main
+
+          app = QApplication([])
+          app.setStyle("Fusion")
+          app.setStyleSheet(main.STYLE)
+          window = main.MainWindow()
+          window.show()
+          app.processEvents()
+
+          assert window.tabs.count() == 3
+          assert window.environment_nav.text() == "⌂   Launch"
+          assert window.tabs.tabText(0) == "LAUNCH"
+          assert window.mo2_library_widget.instances is not None
+          rune = window.findChild(QFrame, "sidebarCrestArt")
+          assert rune is not None and not rune._pixmap.isNull()
+          assert rune._fit == "contain"
+          assert window.findChild(QLabel, "heroTitle").text() == "MO2 Manager"
+          assert window.findChild(QLabel, "heroSubtitle").text() == "Skyrim Special Edition"
+          assert window.session_status_label.text() == "Idle"
+          assert window.session_status_label.isVisible()
+          assert window.session_detail_label.isVisible()
+          hero_banner = window.findChild(QFrame, "heroBanner")
+          assert hero_banner is not None and not hero_banner._pixmap.isNull()
+          assert hero_banner._artwork_name == "azura_night_hero.jpg"
+          assert hero_banner._fit == "cover"
+          assert not hero_banner.hasHeightForWidth()
+          assert not hero_banner.sizePolicy().hasHeightForWidth()
+          assert hero_banner.width() > 0 and hero_banner.height() > 0
+          # The golden combo arrow must resolve to a real bundled asset.
+          assert "dropdown-arrow.svg" in main.STYLE
+          assert Path("assets/dropdown-arrow.svg").is_file()
+          for object_name in ("heroEyebrow", "heroTitle", "heroSubtitle", "sessionHeading", "sessionStatus", "sessionDetail"):
+              label = window.findChild(QLabel, object_name)
+              assert label is not None and label.isVisible(), f"Hero label not visible: {object_name}"
+              assert label.parentWidget() is hero_banner, f"Hero label is not painted as a child: {object_name}"
+
+          # Runtime-check original page controls without dereferencing wrappers
+          # until their lifetime/parent ownership has been confirmed.
+          controls = {
+              "check installation": window.check_mo2_button,
+              "open MO2 installation folder": window.open_mo2_install_folder_button,
+              "test Proton": window.test_proton_button,
+              "audio override": window.xaudio_override_checkbox,
+              "remove MO2": window.reset_mo2_button,
+              "reset Wyrd": window.reset_settings_button,
+              "open MO2": window.mo2_library_widget.open_mo2_button,
+              "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
+          }
+          validity = {name: isValid(control) for name, control in controls.items()}
+          print("Page control validity:", validity)
+          assert all(validity.values()), "One or more original page controls were destroyed"
+          assert window.audio_panel.parentWidget() is not None
+          assert window.findChild(QGridLayout, "maintenanceDiagnosticsGrid") is not None
+
+          ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
+          for required in (
+              'QPushButton("Check installation")',
+              'QPushButton("Open MO2 installation folder")',
+              'self.check_mo2_button.clicked.connect(self.check_mo2_installation)',
+              'self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)',
+              'mo2_tools_actions.addWidget(self.check_mo2_button)',
+              'mo2_tools_actions.addWidget(self.open_mo2_install_folder_button)',
+              'QPushButton("Test selected Proton")',
+              'QCheckBox("Enable XAudio2 compatibility override")',
+              'QPushButton("Remove MO2")',
+              'QPushButton("Reset Wyrd Settings")',
+          ):
+              assert required in ui_source, f"Missing Maintenance control: {required}"
+
+          # Verify the current compact two-row instance-card structure and
+          # retain every action/handler without relying on the retired artwork rail.
+          mo2_source = Path("mo2_library_dialog.py").read_text(encoding="utf-8")
+          for required in (
+              'row.setMinimumHeight(94)',
+              'row_layout = QVBoxLayout(row)',
+              'row_layout.addLayout(identity_row)',
+              'row_layout.addLayout(action_row)',
+              'identity_row.addWidget(readiness',
+              'profile_picker.setMinimumWidth(112)',
+              'profile_picker.setMaximumWidth(150)',
+              'action_row.addWidget(profile_picker)',
+              'self.instances.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)',
+          ):
+              assert required in mo2_source, f"Missing compact MO2 card layout: {required}"
+          assert 'ArtworkFrame("nordic_instance.svg")' not in mo2_source
+          assert 'controls_rail.setObjectName("instanceControlsRail")' not in mo2_source
+          for required in (
+              'QPushButton("▶  Launch Modded Skyrim")',
+              'QPushButton("Open MO2 Mod List")',
+              'QPushButton("▱  Open Folder")',
+              'setObjectName("profilePicker")',
+              'style_combo_popup(profile_picker)',
+              'self._launch_instance(record, picker.currentText()',
+              'self._open_mo2(',
+              'self._open_instance_folder(record)',
+          ):
+              assert required in mo2_source, f"Missing MO2 card behavior: {required}"
+
+          # The Ready tooltip carries diagnostics, but non-blocking advisories
+          # must not make an otherwise-ready instance look blocked.
+          environment_source = Path("environment_workflow.py").read_text(encoding="utf-8")
+          assert 'return "Launch checks passed. Advisory: "' not in environment_source
+
+          window.close()
+          print("Nordic shell, rune, Launch page, session line and retained controls verified")
+          PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
       - name: Fast V1 contract tests
