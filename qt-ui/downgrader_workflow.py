@@ -24,7 +24,13 @@ from skyrim_downgrade_transaction import (
     restore_game_backup,
 )
 from skyrim_version import read_skyrim_runtime_version
-from steam_client_downloader import inspect_steam_client_depots, steam_console_commands
+from steam_client_downloader import (
+    STEAM_DEPOT_IDS,
+    initial_steam_depot_progress,
+    inspect_steam_client_depots,
+    steam_console_commands,
+    validate_steam_depot_progress,
+)
 from steam_client_launcher import launch_steam_client, steam_client_running
 
 
@@ -73,11 +79,17 @@ class DowngraderWorkflowMixin:
                 get_downgrade_target(value.get("target_key"))
             except (TypeError, ValueError) as error:
                 raise RuntimeError("The saved Steam Client download target is invalid.") from error
-            copied = value.get("commands_copied")
-            if type(copied) is not int or not 1 <= copied <= 3:
-                raise RuntimeError("The saved Steam Console command progress is invalid.")
             if not isinstance(value.get("game_directory"), str) or not value["game_directory"]:
                 raise RuntimeError("The saved Steam Client download has no verified game path.")
+            try:
+                value["depot_progress"] = validate_steam_depot_progress(
+                    value["target_key"],
+                    value.get("depot_progress"),
+                    legacy_commands_copied=value.get("commands_copied"),
+                )
+            except (TypeError, ValueError) as error:
+                raise RuntimeError(f"The saved Steam depot progress is invalid: {error}") from error
+            value.pop("commands_copied", None)
         return value
 
     def _save_downgrader_session(self, value: dict) -> None:
@@ -187,7 +199,6 @@ class DowngraderWorkflowMixin:
     def downgrader_actions_enabled(self, enabled: bool) -> None:
         for name in (
             "downgrader_download_button",
-            "downgrader_next_command_button",
             "downgrader_stage_button",
             "downgrader_apply_button",
             "downgrader_restore_button",
@@ -195,6 +206,12 @@ class DowngraderWorkflowMixin:
         ):
             control = getattr(self, name, None)
             if control is not None:
+                control.setEnabled(enabled)
+        for controls in (
+            getattr(self, "downgrader_depot_copy_buttons", {}).values(),
+            getattr(self, "downgrader_depot_complete_buttons", {}).values(),
+        ):
+            for control in controls:
                 control.setEnabled(enabled)
 
     def _open_steam_console_when_ready(self) -> None:
@@ -309,12 +326,21 @@ class DowngraderWorkflowMixin:
                     "Continue that session, or finish verification before starting another.",
                 )
                 return
-            copied = int(existing.get("commands_copied", 0))
+            progress = validate_steam_depot_progress(
+                target_key,
+                existing.get("depot_progress"),
+                legacy_commands_copied=existing.get("commands_copied"),
+            )
+            existing["depot_progress"] = progress
+            existing.pop("commands_copied", None)
+            self._save_downgrader_session(existing)
+            completed = sum(item["complete"] for item in progress.values())
             self._downgrader_set_status(
                 f"Resuming Skyrim {target.executable_version} depot download "
-                f"({copied}/3 commands copied). Opening Steam Console…"
+                f"({completed}/3 depots confirmed complete). Opening Steam Console…"
             )
             self._open_steam_console_when_ready()
+            self._refresh_downgrader_summary()
             return
 
         commands = steam_console_commands(target_key)
@@ -326,7 +352,9 @@ class DowngraderWorkflowMixin:
                 "target_key": target_key,
                 "target_version": target.executable_version,
                 "download_provider": "steam-client-console",
-                "commands_copied": 1,
+                "depot_progress": initial_steam_depot_progress(
+                    target_key, first_command_copied=True
+                ),
                 "stage_directory": None,
                 "backup_directory": None,
             })
@@ -343,7 +371,8 @@ class DowngraderWorkflowMixin:
         self._open_steam_console_when_ready()
         self._refresh_downgrader_summary()
 
-    def copy_next_skyrim_depot_command(self) -> None:
+    def copy_skyrim_depot_command(self, depot_id: str) -> None:
+        """Copy one visible depot command, enforcing previous-depot completion."""
         try:
             state = self._load_downgrader_session()
         except RuntimeError as error:
@@ -352,43 +381,138 @@ class DowngraderWorkflowMixin:
         if state.get("download_provider") != "steam-client-console":
             QMessageBox.information(
                 self, "Steam Client download",
-                "Start a Steam Console download session first.",
+                "Start / resume download first.",
             )
             return
 
-        commands = steam_console_commands(state.get("target_key", ""))
-        copied = int(state.get("commands_copied", 0))
-        if copied >= len(commands):
+        try:
+            commands = steam_console_commands(state.get("target_key", ""))
+            progress = validate_steam_depot_progress(
+                state["target_key"],
+                state.get("depot_progress"),
+                legacy_commands_copied=state.get("commands_copied"),
+            )
+        except (TypeError, ValueError) as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            return
+
+        command_by_id = {item["depot_id"]: item for item in commands}
+        if depot_id not in command_by_id:
+            QMessageBox.warning(self, "Steam Client download", f"Unknown Skyrim depot: {depot_id}")
+            return
+        index = STEAM_DEPOT_IDS.index(depot_id)
+        if index and not progress[STEAM_DEPOT_IDS[index - 1]]["complete"]:
+            QMessageBox.information(
+                self,
+                "Depot sequence",
+                f"Confirm depot {STEAM_DEPOT_IDS[index - 1]} is complete before copying depot {depot_id}.",
+            )
+            return
+        if progress[depot_id]["complete"]:
+            QMessageBox.information(
+                self, "Depot already complete",
+                f"Depot {depot_id} is already marked complete.",
+            )
+            return
+
+        progress[depot_id]["copied"] = True
+        state["depot_progress"] = progress
+        state.pop("commands_copied", None)
+        try:
+            self._save_downgrader_session(state)
+        except Exception as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            self._downgrader_set_status(str(error), error=True)
+            return
+
+        command = command_by_id[depot_id]["command"]
+        QGuiApplication.clipboard().setText(command)
+        self._downgrader_set_status(
+            f"Depot {depot_id} command copied. Paste it into Steam Console and wait "
+            "for 'Depot download complete', then mark this row complete."
+        )
+        self._open_steam_console_when_ready()
+        self._refresh_downgrader_summary()
+
+    def confirm_skyrim_depot_complete(self, depot_id: str) -> None:
+        """Record the user's confirmation that Steam completed one depot."""
+        try:
+            state = self._load_downgrader_session()
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            return
+        if state.get("download_provider") != "steam-client-console":
             QMessageBox.information(
                 self, "Steam Client download",
-                "All three depot commands have been copied. Wait for the final "
-                "'Depot download complete' message, then close Steam before verification.",
+                "Start / resume download first.",
             )
             return
 
-        previous = commands[copied - 1]
+        try:
+            commands = steam_console_commands(state.get("target_key", ""))
+            progress = validate_steam_depot_progress(
+                state["target_key"],
+                state.get("depot_progress"),
+                legacy_commands_copied=state.get("commands_copied"),
+            )
+        except (TypeError, ValueError) as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            return
+
+        depot_ids = [item["depot_id"] for item in commands]
+        if depot_id not in progress:
+            QMessageBox.warning(self, "Steam Client download", f"Unknown Skyrim depot: {depot_id}")
+            return
+        index = depot_ids.index(depot_id)
+        if index and not progress[depot_ids[index - 1]]["complete"]:
+            QMessageBox.information(
+                self,
+                "Depot sequence",
+                f"Confirm depot {depot_ids[index - 1]} is complete first.",
+            )
+            return
+        if not progress[depot_id]["copied"]:
+            QMessageBox.information(
+                self,
+                "Copy depot command first",
+                f"Copy and run the command for depot {depot_id} before marking it complete.",
+            )
+            return
+        if progress[depot_id]["complete"]:
+            QMessageBox.information(
+                self, "Depot already complete",
+                f"Depot {depot_id} is already marked complete.",
+            )
+            return
+
         answer = QMessageBox.question(
             self,
             "Confirm depot download",
-            f"Did Steam Console print 'Depot download complete' for depot "
-            f"{previous['depot_id']}? Wyrd cannot inspect Steam Console output. "
-            "Only continue after that message appears.",
+            f"Did Steam Console print 'Depot download complete' for depot {depot_id}? "
+            "Only confirm after the full depot download has finished.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        next_command = commands[copied]
-        QGuiApplication.clipboard().setText(next_command["command"])
-        state["commands_copied"] = copied + 1
-        self._save_downgrader_session(state)
+        progress[depot_id]["complete"] = True
+        state["depot_progress"] = progress
+        state.pop("commands_copied", None)
+        try:
+            self._save_downgrader_session(state)
+        except Exception as error:
+            QMessageBox.warning(self, "Steam Client download", str(error))
+            self._downgrader_set_status(str(error), error=True)
+            return
+
+        completed = sum(item["complete"] for item in progress.values())
         self._downgrader_set_status(
-            f"Depot command {copied + 1}/3 ({next_command['depot_id']}) copied. "
-            "Steam Console will open if needed; paste the command and wait for "
-            "'Depot download complete' before continuing."
+            f"Depot {depot_id} confirmed complete ({completed}/3). "
+            "The next numbered command is now available."
+            if completed < 3 else
+            "All three depots confirmed complete. Close Steam, then choose Verify depots & stage."
         )
-        self._open_steam_console_when_ready()
         self._refresh_downgrader_summary()
 
     def prepare_skyrim_downgrade(self) -> None:
@@ -402,17 +526,28 @@ class DowngraderWorkflowMixin:
             QMessageBox.warning(self, "Skyrim Downgrader", str(error))
             return
         target_key = state.get("target_key")
+        try:
+            progress = validate_steam_depot_progress(
+                target_key,
+                state.get("depot_progress"),
+                legacy_commands_copied=state.get("commands_copied"),
+            )
+        except (TypeError, ValueError) as error:
+            QMessageBox.warning(self, "Skyrim Downgrader", str(error))
+            return
+        incomplete = [depot_id for depot_id, item in progress.items() if not item["complete"]]
         if (
             state.get("download_provider") != "steam-client-console"
-            or int(state.get("commands_copied", 0)) != 3
             or not target_key
             or state.get("game_directory") != str(game)
+            or incomplete
         ):
+            missing = ", ".join(incomplete) if incomplete else "unknown depot state"
             QMessageBox.warning(
                 self,
                 "Skyrim Downgrader",
-                "Run all three Steam Console commands and wait for each 'Depot download complete' "
-                "message before preparing the downgrade.",
+                "Confirm that all three visible depot rows show Complete before preparing "
+                f"the downgrade. Still incomplete: {missing}.",
             )
             return
         if not self._downgrader_preflight():
@@ -597,8 +732,28 @@ class DowngraderWorkflowMixin:
         stage = session.get("stage_directory")
         stage_ready = bool(stage and Path(stage).is_dir() and not Path(stage).is_symlink())
         provider_ready = session.get("download_provider") == "steam-client-console"
-        commands_copied = int(session.get("commands_copied", 0))
         download_active = bool(provider_ready and session.get("target_key"))
+        progress = {}
+        commands = ()
+        if download_active:
+            try:
+                commands = steam_console_commands(session["target_key"])
+                progress = validate_steam_depot_progress(
+                    session["target_key"],
+                    session.get("depot_progress"),
+                    legacy_commands_copied=session.get("commands_copied"),
+                )
+            except (TypeError, ValueError) as error:
+                self._downgrader_set_status(
+                    f"Saved depot progress is invalid: {error}", error=True
+                )
+                download_active = False
+        if not download_active:
+            selected_target = self.downgrader_target_picker.currentData()
+            commands = steam_console_commands(selected_target)
+            progress = initial_steam_depot_progress(selected_target)
+        completed_count = sum(item["complete"] for item in progress.values())
+        all_depots_complete = bool(download_active and completed_count == len(commands))
         steam_waiting = bool(getattr(self, "_steam_console_pending", False))
 
         # Start / resume remains clickable even when detection failed. Its handler
