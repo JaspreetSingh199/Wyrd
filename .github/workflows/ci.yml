@@ -33,8 +33,10 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QPushButton, QWidget, QGridLayout
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QLineEdit, QPushButton, QWidget, QGridLayout
           from shiboken6 import isValid
+          from skyrim_depot_catalog import STEAM_DEPOT_IDS
+          from steam_client_downloader import steam_console_commands
           import main
 
           app = QApplication([])
@@ -91,6 +93,18 @@ jobs:
               "verify depots and stage": window.downgrader_stage_button,
               "apply verified downgrade": window.downgrader_apply_button,
               "restore original game": window.downgrader_restore_button,
+              **{
+                  f"depot {depot_id} command": window.downgrader_depot_command_fields[depot_id]
+                  for depot_id in STEAM_DEPOT_IDS
+              },
+              **{
+                  f"depot {depot_id} copy": window.downgrader_depot_copy_buttons[depot_id]
+                  for depot_id in STEAM_DEPOT_IDS
+              },
+              **{
+                  f"depot {depot_id} completion": window.downgrader_depot_complete_buttons[depot_id]
+                  for depot_id in STEAM_DEPOT_IDS
+              },
               "open MO2": window.mo2_library_widget.open_mo2_button,
               "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
           }
@@ -99,6 +113,46 @@ jobs:
           assert all(validity.values()), "One or more original page controls were destroyed"
           assert window.audio_panel.parentWidget() is not None
           assert window.findChild(QGridLayout, "maintenanceDiagnosticsGrid") is not None
+
+          # Three exact, numbered Steam commands remain visible in the UI.
+          # Each depot has its own copy and completion action.
+          selected_target = window.downgrader_target_picker.currentData()
+          expected_commands = {
+              item["depot_id"]: item["command"]
+              for item in steam_console_commands(selected_target)
+          }
+          assert tuple(window.downgrader_depot_command_fields) == STEAM_DEPOT_IDS
+          for depot_id in STEAM_DEPOT_IDS:
+              command_field = window.downgrader_depot_command_fields[depot_id]
+              assert isValid(command_field)
+              assert isinstance(command_field, QLineEdit)
+              assert command_field.isReadOnly()
+              assert command_field.text() == expected_commands[depot_id]
+              assert not command_field.isHidden()
+              assert window.downgrader_depot_copy_buttons[depot_id].text() == "Copy"
+              assert window.downgrader_depot_complete_buttons[depot_id].text() == "Mark complete"
+              assert not window.downgrader_depot_copy_buttons[depot_id].isEnabled()
+              assert not window.downgrader_depot_complete_buttons[depot_id].isEnabled()
+
+          # Changing the target refreshes every visible command's manifest.
+          original_target_index = window.downgrader_target_picker.currentIndex()
+          alternate_index = next(
+              index for index in range(window.downgrader_target_picker.count())
+              if window.downgrader_target_picker.itemData(index) != selected_target
+          )
+          window.downgrader_target_picker.setCurrentIndex(alternate_index)
+          app.processEvents()
+          alternate_target = window.downgrader_target_picker.currentData()
+          alternate_commands = {
+              item["depot_id"]: item["command"]
+              for item in steam_console_commands(alternate_target)
+          }
+          assert all(
+              window.downgrader_depot_command_fields[depot_id].text() == alternate_commands[depot_id]
+              for depot_id in STEAM_DEPOT_IDS
+          )
+          window.downgrader_target_picker.setCurrentIndex(original_target_index)
+          app.processEvents()
 
           # The primary download action must remain clickable before/when the
           # Skyrim scan is unavailable so the user receives a useful explanation.
@@ -132,6 +186,12 @@ jobs:
           for required in (
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
+              'STEAM CONSOLE COMMANDS',
+              'QLineEdit(command_info["command"])',
+              'QPushButton("Copy")',
+              'QPushButton("Mark complete")',
+              'self.downgrader_depot_copy_buttons[depot_id] = copy_button',
+              'self.downgrader_depot_complete_buttons[depot_id] = complete_button',
               'QLineEdit(command_info["command"])',
               'lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)',
               'lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)',
