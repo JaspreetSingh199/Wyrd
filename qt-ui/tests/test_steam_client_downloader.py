@@ -312,7 +312,7 @@ class SteamCefSharedContextInspectionTests(unittest.TestCase):
         self.assertIn("typeof consoleObject?.ExecCommand", expression)
         self.assertIn("typeof consoleObject?.RegisterForSpewOutput", expression)
         self.assertNotIn("ExecCommand(", expression)
-        self.assertFalse(fake_socket.closed is False)
+        self.assertTrue(fake_socket.closed)
 
     def test_refuses_websocket_target_outside_loopback(self):
         import sys
