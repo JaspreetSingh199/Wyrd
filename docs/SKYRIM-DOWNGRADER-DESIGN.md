@@ -122,3 +122,32 @@ https://github.com/Omni-guides/JackifyGameDowngrader/tree/v0.2.7/games/skyrim_se
 Manifest IDs are time-sensitive Steam metadata. They must be treated as a versioned
 catalogue, validated by downloaded executable version, and updated deliberately.
 The catalogue must never be trusted as proof that a downgrade succeeded.
+
+
+## Steam CEF capability investigation
+
+Wyrd includes an optional, read-only inspection path for an already-enabled Steam
+CEF remote-debugging endpoint.
+
+- Candidate HTTP endpoints are restricted to loopback and the configured candidate
+  ports (8080, 1337 and 9222).
+- Wyrd looks for a `SharedJSContext` target in the CEF target listing.
+- If found, Wyrd validates that the supplied WebSocket debugger URL uses the
+  same loopback host and port and the expected `/devtools/` path.
+- Wyrd uses the WebSocket client only to send one fixed Chrome DevTools Protocol
+  `Runtime.evaluate` request containing `typeof` checks for
+  `SteamClient.Console`, `ExecCommand` and `RegisterForSpewOutput`.
+- It does not call `ExecCommand`, register a spew callback, execute arbitrary
+  JavaScript supplied by a user, modify Steam files, enable debugging, or restart
+  Steam.
+- This is an experimental compatibility probe. The Steam CEF JavaScript API is
+  undocumented and version-dependent; detecting the methods does not prove that
+  a depot command can be executed or that completion output can be parsed reliably.
+- The regular numbered Copy / Mark complete workflow remains the supported
+  fallback. No automatic depot execution is enabled by this probe.
+
+The CDP endpoint exposes a powerful Steam UI context. Any future execution
+prototype must remain explicitly opt-in, loopback-only, constrained to the
+pinned Wyrd-generated depot commands, and must verify backend completion before
+advancing. Wyrd must not patch Steam's web-helper launcher or silently enable
+remote debugging.
