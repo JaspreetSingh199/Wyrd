@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea, QLineEdit,
+    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
     QTabWidget, QSizePolicy,
 )
 from mo2_library_dialog import Mo2LibraryDialog
@@ -240,9 +240,9 @@ class MainWindowPagesMixin:
         modding_layout.setSpacing(16)
 
         downgrader_intro = QLabel(
-            "Prepare a supported Skyrim runtime while keeping MO2 in charge of mods, "
-            "profiles and load order. The downgrader changes the base game installation, "
-            "not an MO2 mod."
+            "Prepare a supported Skyrim runtime using your already signed-in Steam client. "
+            "Wyrd copies Steam Console commands but never asks for or handles your Steam "
+            "password or Steam Guard code. MO2 remains in charge of mods, profiles and load order."
         )
         downgrader_intro.setObjectName("muted")
         downgrader_intro.setWordWrap(True)
@@ -260,7 +260,7 @@ class MainWindowPagesMixin:
 
         downgrader_panel = panel(
             "SKYRIM SE DOWNGRADER",
-            "Steam edition only · Full runtime downgrade · Initial targets: 1.5.97, 1.6.640 and 1.6.1170."
+            "Steam edition only · Uses the signed-in Steam client · Targets: 1.5.97, 1.6.640 and 1.6.1170."
         )
         downgrader_form = QGridLayout()
         downgrader_form.setHorizontalSpacing(14)
@@ -280,26 +280,18 @@ class MainWindowPagesMixin:
         downgrader_form.addWidget(target_label, 0, 0)
         downgrader_form.addWidget(self.downgrader_target_picker, 0, 1)
 
-        username_label = QLabel("Steam account username")
-        username_label.setObjectName("environmentEyebrow")
-        self.downgrader_username_input = QLineEdit()
-        self.downgrader_username_input.setObjectName("downgraderUsername")
-        self.downgrader_username_input.setPlaceholderText("Steam username (not password)")
-        self.downgrader_username_input.setClearButtonEnabled(True)
-        downgrader_form.addWidget(username_label, 1, 0)
-        downgrader_form.addWidget(self.downgrader_username_input, 1, 1)
         downgrader_form.setColumnStretch(1, 1)
         downgrader_panel.layout().addLayout(downgrader_form)
 
         install_row = QHBoxLayout()
-        self.downgrader_install_button = QPushButton("Install SteamCMD")
-        self.downgrader_install_button.setObjectName("secondaryAction")
-        self.downgrader_install_button.clicked.connect(self.install_downgrader_steamcmd)
-        install_row.addWidget(self.downgrader_install_button)
-        self.downgrader_download_button = QPushButton("Download target files")
+        self.downgrader_download_button = QPushButton("Open Steam Console")
         self.downgrader_download_button.setObjectName("primaryAction")
         self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
         install_row.addWidget(self.downgrader_download_button)
+        self.downgrader_next_command_button = QPushButton("Copy next depot command")
+        self.downgrader_next_command_button.setObjectName("secondaryAction")
+        self.downgrader_next_command_button.clicked.connect(self.copy_next_skyrim_depot_command)
+        install_row.addWidget(self.downgrader_next_command_button)
         self.downgrader_stage_button = QPushButton("Verify download & prepare")
         self.downgrader_stage_button.setObjectName("secondaryAction")
         self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)
@@ -319,7 +311,9 @@ class MainWindowPagesMixin:
         self.downgrader_progress.setValue(0)
         self.downgrader_progress.hide()
         downgrader_panel.layout().addWidget(self.downgrader_progress)
-        self.downgrader_status_label = QLabel("Ready. Install SteamCMD to begin.")
+        self.downgrader_status_label = QLabel(
+            "Steam must be running and signed in. Wyrd copies one depot command at a time."
+        )
         self.downgrader_status_label.setObjectName("muted")
         self.downgrader_status_label.setWordWrap(True)
         downgrader_panel.layout().addWidget(self.downgrader_status_label)
