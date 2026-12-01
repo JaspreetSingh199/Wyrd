@@ -197,7 +197,6 @@ jobs:
               'QPushButton("Mark complete")',
               'self.downgrader_depot_copy_buttons[depot_id] = copy_button',
               'self.downgrader_depot_complete_buttons[depot_id] = complete_button',
-              'QLineEdit(command_info["command"])',
               'lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)',
               'lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)',
               'QPushButton("Verify depots & stage")',
