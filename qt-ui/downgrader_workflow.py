@@ -579,6 +579,7 @@ class DowngraderWorkflowMixin:
             f"Detected runtime: {runtime or 'Unavailable'}"
             if game else "Skyrim SE has not been detected."
         )
+
         session = {}
         try:
             session = self._load_downgrader_session()
@@ -591,57 +592,120 @@ class DowngraderWorkflowMixin:
             saved_index = self.downgrader_target_picker.findData(saved_target_key)
             if saved_index >= 0 and self.downgrader_target_picker.currentIndex() != saved_index:
                 self.downgrader_target_picker.setCurrentIndex(saved_index)
+
         stage = session.get("stage_directory")
         stage_ready = bool(stage and Path(stage).is_dir() and not Path(stage).is_symlink())
         provider_ready = session.get("download_provider") == "steam-client-console"
         commands_copied = int(session.get("commands_copied", 0))
         download_active = bool(provider_ready and session.get("target_key"))
         steam_waiting = bool(getattr(self, "_steam_console_pending", False))
-        self.downgrader_download_button.setEnabled(
-            bool(game and not stage_ready and not steam_waiting)
-        )
-        self.downgrader_download_button.setToolTip(
-            "Starts Steam if needed, opens its Console automatically, and copies the first "
-            "depot command. During an existing session it reopens the Console without "
-            "resetting download progress."
-            if game and not stage_ready else
-            "A verified staging directory already exists. Apply the downgrade or restore a backup first."
-        )
+
+        # Start / resume remains clickable even when detection failed. Its handler
+        # explains the missing prerequisite instead of leaving a dead-looking button.
+        self.downgrader_download_button.setEnabled(bool(not stage_ready and not steam_waiting))
+        if not game:
+            download_tooltip = (
+                "Skyrim SE is not currently detected. Refresh Wyrd's environment scan "
+                "or check the Skyrim installation before downloading."
+            )
+        elif steam_waiting:
+            download_tooltip = "Steam is starting. Wyrd will open its Console automatically."
+        elif stage_ready:
+            download_tooltip = "A verified staging directory already exists. Apply it or restore a retained backup."
+        else:
+            download_tooltip = (
+                "Starts Steam if needed, opens its Console automatically, and copies the first "
+                "depot command. During an existing session it resumes without resetting progress."
+            )
+        self.downgrader_download_button.setToolTip(download_tooltip)
+
         self.downgrader_target_picker.setEnabled(bool(not download_active and not stage_ready))
-        self.downgrader_next_command_button.setEnabled(
-            bool(game and download_active and commands_copied < 3 and not steam_waiting)
+        next_enabled = bool(game and download_active and commands_copied < 3 and not steam_waiting)
+        self.downgrader_next_command_button.setEnabled(next_enabled)
+        if not game:
+            next_tooltip = "Requires a detected Skyrim SE installation."
+        elif not download_active:
+            next_tooltip = "Start / resume the download first."
+        elif commands_copied >= 3:
+            next_tooltip = "All three depot commands have been copied. Finish the final download and verify the depots."
+        elif steam_waiting:
+            next_tooltip = "Waiting for Steam to finish starting."
+        else:
+            next_tooltip = "Copies the next depot command after you confirm the previous depot completed."
+        self.downgrader_next_command_button.setToolTip(next_tooltip)
+
+        # Staging, applying and restoring all require Steam, MO2 and Skyrim to be
+        # closed. Make that prerequisite visible before the user presses a button.
+        quiescence = inspect_downgrade_quiescence()
+        safe_for_game_swap = bool(quiescence.get("ok"))
+        stage_enabled = bool(
+            game and download_active and commands_copied == 3
+            and not stage_ready and safe_for_game_swap
         )
-        self.downgrader_next_command_button.setToolTip(
-            "Copies the next depot command after you confirm the previous depot completed."
-            if game and download_active and commands_copied < 3 else
-            "Start or resume the download first. This becomes available while fewer than three depot commands have been copied."
-        )
-        self.downgrader_stage_button.setEnabled(
-            bool(game and download_active and commands_copied == 3 and not stage_ready)
-        )
-        self.downgrader_stage_button.setToolTip(
-            "Available after all three commands have been copied. Confirm every depot completed, then close Steam."
-            if game and download_active and commands_copied == 3 and not stage_ready else
-            "Copy all three depot commands first. Steam must be closed before verification and staging."
-        )
-        self.downgrader_apply_button.setEnabled(bool(game and stage_ready and target))
-        self.downgrader_apply_button.setToolTip(
-            "Replaces the complete game folder with the verified staged version. A full backup is retained."
-            if game and stage_ready and target else
-            "Verify and stage all three depot downloads before applying."
-        )
+        self.downgrader_stage_button.setEnabled(stage_enabled)
+        if not game:
+            stage_tooltip = "Requires a detected Skyrim SE installation."
+        elif not download_active or commands_copied < 3:
+            stage_tooltip = "Copy all three depot commands first."
+        elif stage_ready:
+            stage_tooltip = "A verified staging directory already exists."
+        elif not safe_for_game_swap:
+            stage_tooltip = quiescence.get("message", "Close Steam, MO2 and Skyrim before staging.")
+        else:
+            stage_tooltip = "Verifies all three depot folders and builds a separate staging directory."
+        self.downgrader_stage_button.setToolTip(stage_tooltip)
+
+        apply_enabled = bool(game and stage_ready and target and safe_for_game_swap)
+        self.downgrader_apply_button.setEnabled(apply_enabled)
+        if not game:
+            apply_tooltip = "Requires a detected Skyrim SE installation."
+        elif not stage_ready:
+            apply_tooltip = "Verify and stage all three depot downloads before applying."
+        elif not safe_for_game_swap:
+            apply_tooltip = quiescence.get("message", "Close Steam, MO2 and Skyrim before applying.")
+        else:
+            apply_tooltip = "Replaces the complete game folder with the verified staged version. A full backup is retained."
+        self.downgrader_apply_button.setToolTip(apply_tooltip)
+
         backups_exist = bool(game and any(
             not path.is_symlink() and path.is_dir()
             and path.name.startswith(f"{game.name} (Wyrd backup ")
             and read_skyrim_runtime_version(path)
             for path in game.parent.iterdir()
         ))
-        self.downgrader_restore_button.setEnabled(backups_exist)
-        self.downgrader_restore_button.setToolTip(
-            "Restores a previously retained original Skyrim game folder."
-            if backups_exist else
-            "No valid Wyrd game backup was detected."
-        )
+        self.downgrader_restore_button.setEnabled(bool(backups_exist and safe_for_game_swap))
+        if not backups_exist:
+            restore_tooltip = "No valid Wyrd game backup was detected."
+        elif not safe_for_game_swap:
+            restore_tooltip = quiescence.get("message", "Close Steam, MO2 and Skyrim before restoring.")
+        else:
+            restore_tooltip = "Restores a previously retained original Skyrim game folder."
+        self.downgrader_restore_button.setToolTip(restore_tooltip)
+
+        if not steam_waiting:
+            if stage_ready:
+                status = f"Verified staging directory ready for Skyrim {target or 'target runtime'}."
+            elif download_active and commands_copied >= 3:
+                status = (
+                    "All three depot commands have been copied. Finish the final Steam download, "
+                    "close Steam, then verify and stage."
+                )
+            elif download_active:
+                status = (
+                    f"Skyrim {target or 'target runtime'} download in progress: "
+                    f"{commands_copied}/3 depot commands copied. Run the current command in Steam Console."
+                )
+            elif game:
+                status = (
+                    f"Ready to download Skyrim {runtime or 'version unknown'}. "
+                    "Select a target and press Start / resume download."
+                )
+            else:
+                status = (
+                    "Skyrim SE was not detected. Refresh the environment scan or verify the game "
+                    "installation; Start / resume download will explain the detection failure."
+                )
+            self._downgrader_set_status(status, error=not bool(game) and not bool(download_active))
 
     def refresh_downgrader_state(self) -> None:
         self._refresh_downgrader_summary()
