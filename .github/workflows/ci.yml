@@ -168,6 +168,10 @@ jobs:
           )
           assert all(
               not button.isEnabled()
+              for button in window.downgrader_depot_copy_buttons.values()
+          )
+          assert all(
+              not button.isEnabled()
               for button in window.downgrader_depot_complete_buttons.values()
           )
           from unittest.mock import patch
@@ -179,6 +183,7 @@ jobs:
           with patch.object(window, "_load_downgrader_session", return_value={}), patch(
               "downgrader_workflow.QMessageBox.information"
           ) as depot_notice:
+              window.downgrader_depot_copy_buttons["489831"].setEnabled(True)
               window.downgrader_depot_copy_buttons["489831"].click()
               depot_notice.assert_called_once()
 
