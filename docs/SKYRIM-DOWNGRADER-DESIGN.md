@@ -13,18 +13,52 @@ This is a full depot downgrade. Best of Both Worlds patching is a separate opera
 and is not included in this first implementation. Creation Kit downgrades and GOG
 installations are out of scope.
 
-## Ownership
+## Ownership and authentication
 
-- Steam owns the installed game and its registered library.
-- SteamCMD authenticates with Valve and downloads the requested depots.
-- Wyrd orchestrates preflight, download staging, backup, verified deployment and
-  restore.
+- Steam owns the installed game, its registered library and its depot-download cache.
+- The signed-in Steam desktop client downloads the requested depots through its
+  built-in Console and `download_depot` command.
+- Wyrd prepares the commands, opens the Steam Console, copies one command at a time,
+  discovers and inspects the resulting depot folders, then orchestrates preflight,
+  staging, backup, verified deployment and restore.
 - MO2 continues to own profiles, mods, downloads, load order and virtual filesystem
   behaviour. A base-game downgrade is not an MO2 mod and must not be installed into
   an MO2 mod directory.
 
 Wyrd must never ask for, store, log or transmit a Steam password or Steam Guard code.
-Authentication must be performed directly in SteamCMD's interactive session.
+It does not run SteamCMD or create a separate Steam authentication session. Steam
+authentication stays entirely inside the user's already signed-in Steam client.
+
+## Steam Client download workflow
+
+1. Require the Steam client to be running. MO2 and Skyrim must be closed.
+2. Open the Steam Console using the Steam URI handler and copy the first pinned
+   `download_depot 489830 <depot> <manifest>` command to the clipboard.
+3. The user pastes and runs the command in Steam Console. Wyrd cannot read the
+   console output, so the user waits for Steam's `Depot download complete` message.
+4. The user returns to Wyrd and copies the next command. The three commands run
+   individually and in order; Wyrd tracks how many commands it has copied.
+5. After all three completion messages appear, the user closes Steam. Wyrd's
+   read-only process preflight requires Steam, MO2 and Skyrim to be closed before
+   it inspects and stages the depot content.
+6. Wyrd locates the Steam Client content folders under the detected Steam library
+   and common Linux Steam locations. The Console's completion message is the source
+   of truth for the exact path if the user's setup uses a non-standard location.
+   Wyrd fails closed if it cannot find one unambiguous content root or all three
+   non-empty depot folders.
+7. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
+   or partial cached depot folders are not silently modified by Wyrd.
+8. The files are copied into a separate Wyrd staging directory beside the game.
+   Duplicate relative paths are accepted only when their contents are byte-identical;
+   symlinks and special files are rejected.
+9. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
+   the selected target before any installed game file is changed.
+
+The Steam Console's completion output is not programmatically available to Wyrd.
+The workflow therefore combines the user's explicit completion confirmation,
+read-only depot-folder checks, and the authoritative staged executable-version
+check. Wyrd never interprets the presence of a folder alone as proof that a
+downgrade succeeded.
 
 ## Read-only detection
 
@@ -32,28 +66,27 @@ The installed runtime is read from the PE VERSIONINFO resource in
 `SkyrimSE.exe`. The Steam appmanifest is useful for identifying the install and
 build ID, but it is not the authority for the executable runtime version.
 
-Detection must not start Proton, Wine, SteamCMD or modify any files.
+Detection must not launch Proton or Wine, modify any files, or start an
+authentication session.
 
 ## Planned downgrade transaction
 
 1. Verify the detected game is the Steam AppID 489830 installation and the selected
    target has a known manifest set.
-2. Require the user to close Steam, MO2 and Skyrim. Wyrd does not kill or restart
-   these processes.
-3. Check available space for SteamCMD depot downloads and a complete staged game
+2. Require Steam, MO2 and Skyrim to be closed before staging, applying or restoring.
+   Wyrd does not kill or restart these processes.
+3. Check available space for the downloaded files plus a complete staged game
    directory. Check that the game directory and staging location are on the same
    filesystem for the final rename.
-4. Download the target's complete set of depots using Valve SteamCMD. Keep downloads
-   in Wyrd-owned storage and retain them after a failed operation for diagnosis or
-   retry.
-5. Assemble a clean staged game directory beside the installed game. Detect
-   conflicting depot paths and fail closed if conflicting files are not identical.
-6. Read the staged `SkyrimSE.exe` version and require an exact match for the
+4. Assemble a clean staged game directory from all three verified depot folders.
+   Detect conflicting depot paths and fail closed if conflicting files are not
+   identical.
+5. Read the staged `SkyrimSE.exe` version and require an exact match for the
    selected target before changing the installed game.
-7. Rename the current game directory to a unique, clearly named backup directory.
+6. Rename the current game directory to a unique, clearly named backup directory.
    Rename the verified staged directory into the original install path. If the
    second rename fails, attempt to put the original directory back immediately.
-8. Verify the installed executable version again. Keep the full original backup
+7. Verify the installed executable version again. Keep the full original backup
    until the user explicitly removes it or restores it.
 
 The UI must show the source version, target version, game path, backup path, free
@@ -70,6 +103,7 @@ confirms the deployment.
   The user will receive instructions to prevent Steam from automatically replacing
   the downgraded game.
 - Never delete the Proton `ContentCatalog.txt` or other prefix data.
+- Never delete or mutate Steam Client depot-cache directories.
 - Never run a partial downgrade after a failed download, failed verification,
   ambiguous path, symlink, active game process or insufficient disk space.
 - A downgrade changes the Steam game directory. Root-level third-party files in the
