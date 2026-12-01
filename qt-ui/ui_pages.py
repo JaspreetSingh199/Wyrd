@@ -286,6 +286,10 @@ class MainWindowPagesMixin:
         install_row = QHBoxLayout()
         self.downgrader_open_steam_button = QPushButton("Open Steam")
         self.downgrader_open_steam_button.setObjectName("secondaryAction")
+        self.downgrader_open_steam_button.setToolTip(
+            "Starts Steam when it is closed. When Steam is already running, "
+            "this button opens Steam's Console directly."
+        )
         self.downgrader_open_steam_button.clicked.connect(self.open_steam_client)
         install_row.addWidget(self.downgrader_open_steam_button)
         self.downgrader_download_button = QPushButton("Open Steam Console")
