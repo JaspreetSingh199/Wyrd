@@ -403,6 +403,7 @@ class SteamCefSpewCaptureTests(unittest.TestCase):
         *,
         events=(),
     ):
+        import json
         import sys
         from types import SimpleNamespace
 
