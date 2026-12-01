@@ -1,0 +1,67 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from downgrade_preflight import inspect_downgrade_quiescence
+
+
+class DowngradePreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.proc = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _process(self, pid, comm, command=b""):
+        process = self.proc / str(pid)
+        process.mkdir()
+        (process / "stat").write_text(f"{pid} ({comm}) S 1 0 0 0 0 0")
+        (process / "comm").write_text(comm + "\n")
+        (process / "cmdline").write_bytes(command or comm.encode())
+        return process
+
+    def test_empty_process_table_is_safe(self):
+        result = inspect_downgrade_quiescence(self.proc)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["blockers"], [])
+
+    def test_steam_and_steamwebhelper_block_the_swap(self):
+        self._process(100, "steam", b"/usr/bin/steam\0")
+        self._process(101, "steamwebhelper", b"./steamwebhelper\0")
+        result = inspect_downgrade_quiescence(self.proc)
+        self.assertFalse(result["ok"])
+        self.assertCountEqual([item["name"] for item in result["blockers"]], [
+            "steam", "steamwebhelper"
+        ])
+
+    def test_mo2_and_skyrim_block_the_swap(self):
+        self._process(200, "ModOrganizer.exe", b"Z:\\ModOrganizer.exe\0")
+        self._process(201, "SkyrimSE.exe", b"Z:\\SkyrimSE.exe\0")
+        result = inspect_downgrade_quiescence(self.proc)
+        self.assertFalse(result["ok"])
+        self.assertCountEqual([item["name"] for item in result["blockers"]], [
+            "modorganizer.exe", "skyrimse.exe"
+        ])
+
+    def test_unrelated_process_and_zombie_are_ignored(self):
+        self._process(300, "python", b"/usr/bin/python\0")
+        zombie = self._process(301, "steam", b"/usr/bin/steam\0")
+        (zombie / "stat").write_text("301 (steam) Z 1 0 0 0 0 0")
+        result = inspect_downgrade_quiescence(self.proc)
+        self.assertTrue(result["ok"], result)
+
+    def test_missing_or_symlinked_proc_root_fails_closed(self):
+        missing = self.proc / "missing"
+        self.assertFalse(inspect_downgrade_quiescence(missing)["ok"])
+        outside = self.proc / "outside"
+        outside.mkdir()
+        link = self.proc / "proc-link"
+        link.symlink_to(outside, target_is_directory=True)
+        self.assertFalse(inspect_downgrade_quiescence(link)["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()
