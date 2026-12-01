@@ -31,6 +31,7 @@ from steam_client_downloader import (
     steam_console_commands,
     validate_steam_depot_progress,
     inspect_steam_cef_shared_context,
+    capture_steam_cef_spew,
 )
 from steam_client_launcher import launch_steam_client, steam_client_running
 
@@ -153,6 +154,19 @@ class DowngraderWorkflowMixin:
             message + "\n\nNo Steam Console command was executed.",
         )
 
+
+    def test_steam_spew_listener(self) -> None:
+        """Temporarily observe output categories without retaining Steam log text."""
+        operation = "Listen for Steam output (15s)"
+        self._run_downgrader_worker(
+            operation,
+            lambda: capture_steam_cef_spew(duration_seconds=15),
+        )
+        self._downgrader_set_status(
+            "Listening for 15 seconds. Switch to Steam Console and run the read-only "
+            "query 'find download_depot'. Wyrd records event counts and categories only."
+        )
+
     def _downgrader_preflight(self) -> bool:
         result = inspect_downgrade_quiescence()
         if not result["ok"]:
@@ -222,6 +236,8 @@ class DowngraderWorkflowMixin:
     def downgrader_actions_enabled(self, enabled: bool) -> None:
         for name in (
             "downgrader_download_button",
+            "downgrader_automation_probe_button",
+            "downgrader_spew_probe_button",
             "downgrader_stage_button",
             "downgrader_apply_button",
             "downgrader_restore_button",
