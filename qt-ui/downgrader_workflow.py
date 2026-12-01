@@ -39,13 +39,13 @@ class DowngraderWorker(QThread):
 
     def run(self):
         try:
-            self.completed.emit({"ok": True, "result": self.operation()})
+            self.payload = {"ok": True, "result": self.operation()}
         except Exception as error:
-            self.completed.emit({
+            self.payload = {
                 "ok": False,
                 "message": str(error),
                 "error_type": type(error).__name__,
-            })
+            }
 
 
 class DowngraderWorkflowMixin:
@@ -136,11 +136,16 @@ class DowngraderWorkflowMixin:
         self.downgrader_actions_enabled(False)
         worker = DowngraderWorker(operation, self)
         self._downgrader_worker = worker
-        worker.completed.connect(self._downgrader_worker_completed)
+        worker.finished.connect(
+            lambda worker=worker: self._downgrader_worker_completed(worker)
+        )
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
-    def _downgrader_worker_completed(self, payload: dict) -> None:
+    def _downgrader_worker_completed(self, worker: DowngraderWorker) -> None:
+        payload = getattr(worker, "payload", {
+            "ok": False, "message": "The Downgrader worker ended without a result."
+        })
         self.downgrader_progress.setRange(0, 100)
         self.downgrader_progress.setValue(0)
         self.downgrader_progress.hide()
@@ -380,12 +385,24 @@ class DowngraderWorkflowMixin:
         if answer != QMessageBox.StandardButton.Yes:
             return
 
-        self._run_downgrader_worker(
-            "Restore Skyrim",
-            lambda: restore_game_backup(
+        def restore():
+            result = restore_game_backup(
                 game, backup, expected_version=version, confirmed=True
-            ),
-        )
+            )
+            try:
+                state = self._load_downgrader_session()
+            except RuntimeError:
+                state = {}
+            self._save_downgrader_session({
+                **state,
+                "stage_directory": None,
+                "backup_directory": None,
+                "restored_version": result["restored_version"],
+                "retained_current_directory": result["retained_current_directory"],
+            })
+            return result
+
+        self._run_downgrader_worker("Restore Skyrim", restore)
 
     def _refresh_downgrader_summary(self) -> None:
         if not hasattr(self, "downgrader_runtime_label"):
