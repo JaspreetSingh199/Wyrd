@@ -38,6 +38,7 @@ jobs:
           from skyrim_depot_catalog import STEAM_DEPOT_IDS
           from steam_client_downloader import (
               inspect_steam_cef_console_bridge,
+              inspect_steam_cef_shared_context,
               probe_steam_cef_console,
               steam_console_commands,
           )
@@ -195,7 +196,7 @@ jobs:
 
           ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
           for required in (
-              'QPushButton("Check Steam automation support")',
+              'QPushButton("Inspect Steam Console bridge")',
               'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
