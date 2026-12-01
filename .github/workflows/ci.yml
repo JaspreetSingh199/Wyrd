@@ -163,6 +163,7 @@ jobs:
           # Skyrim scan is unavailable so the user receives a useful explanation.
           # Later steps must stay disabled until their actual prerequisites exist.
           assert window.downgrader_automation_probe_button.isEnabled()
+          assert window.downgrader_download_button.isEnabled()
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
