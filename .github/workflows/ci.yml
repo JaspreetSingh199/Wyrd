@@ -193,7 +193,10 @@ jobs:
               },
           }
           window._downgrader_active_operation = "Listen for Steam output (15s)"
-          with patch.object(window, "_refresh_downgrader_summary") as refresh_summary, patch(
+          with patch.object(
+              window, "_refresh_downgrader_summary",
+              wraps=window._refresh_downgrader_summary,
+          ) as refresh_summary, patch(
               "downgrader_workflow.QMessageBox.information"
           ) as listener_result_dialog, patch.object(
               window, "_downgrader_set_status"
@@ -202,7 +205,7 @@ jobs:
               refresh_summary.assert_called_once()
               listener_result_dialog.assert_called_once()
               assert listener_result_dialog.call_args.args[2] == listener_message
-              assert set_status.call_args.args[0] == listener_message
+              assert set_status.call_args.args[-1][0] == listener_message
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
