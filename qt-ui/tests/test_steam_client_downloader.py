@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steam_client_downloader import (
     initial_steam_depot_progress,
     inspect_steam_cef_console_bridge,
+    inspect_steam_cef_shared_context,
     inspect_steam_client_depots,
     probe_steam_cef_console,
     steam_client_content_root_candidates,
@@ -239,3 +240,132 @@ class SteamCefProbeTests(unittest.TestCase):
         source = inspect.getsource(probe_steam_cef_console)
         self.assertNotIn("ExecCommand(", source)
         self.assertNotIn("subprocess", source)
+
+
+class SteamCefSharedContextInspectionTests(unittest.TestCase):
+    def _targets(self, websocket_url="ws://127.0.0.1:8080/devtools/page/shared"):
+        return [{
+            "type": "service_worker",
+            "title": "SharedJSContext",
+            "url": "steam://shared",
+            "webSocketDebuggerUrl": websocket_url,
+        }]
+
+    def _response(self, payload):
+        import json
+        class FakeResponse:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size): return json.dumps(payload).encode("utf-8")
+        return FakeResponse()
+
+    def _cdp_result(self, value):
+        import json
+        return json.dumps({
+            "id": 7401,
+            "result": {
+                "result": {
+                    "type": "object",
+                    "value": value,
+                }
+            },
+        })
+
+    def test_inspects_only_types_of_steam_console_bridge_members(self):
+        import sys
+        from types import SimpleNamespace
+        targets = self._targets()
+        result_value = {
+            "console_type": "object",
+            "exec_command_type": "function",
+            "register_spew_type": "function",
+        }
+
+        class FakeWebSocket:
+            def __init__(self):
+                self.sent = []
+                self.closed = False
+            def send(self, payload): self.sent.append(payload)
+            def recv(self): return self_test._cdp_result(result_value)
+            def settimeout(self, timeout): self.timeout = timeout
+            def close(self): self.closed = True
+
+        fake_socket = FakeWebSocket()
+        self_test = self
+        fake_module = SimpleNamespace(
+            create_connection=lambda *args, **kwargs: fake_socket
+        )
+        with patch("urllib.request.urlopen", side_effect=[
+            self._response(targets), self._response(targets)
+        ]), patch.dict(sys.modules, {"websocket": fake_module}):
+            result = inspect_steam_cef_shared_context(ports=(8080,))
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["state"], "bridge-detected")
+        self.assertEqual(result["exec_command_type"], "function")
+        self.assertEqual(result["register_spew_type"], "function")
+        self.assertEqual(len(fake_socket.sent), 1)
+        message = __import__("json").loads(fake_socket.sent[0])
+        self.assertEqual(message["method"], "Runtime.evaluate")
+        expression = message["params"]["expression"]
+        self.assertIn("typeof consoleObject?.ExecCommand", expression)
+        self.assertIn("typeof consoleObject?.RegisterForSpewOutput", expression)
+        self.assertNotIn("ExecCommand(", expression)
+        self.assertFalse(fake_socket.closed is False)
+
+    def test_refuses_websocket_target_outside_loopback(self):
+        import sys
+        from types import SimpleNamespace
+        targets = self._targets("ws://192.168.1.10:8080/devtools/page/shared")
+        fake_module = SimpleNamespace(
+            create_connection=lambda *args, **kwargs: self.fail("must not connect to non-loopback")
+        )
+        with patch("urllib.request.urlopen", side_effect=[
+            self._response(targets), self._response(targets)
+        ]), patch.dict(sys.modules, {"websocket": fake_module}):
+            result = inspect_steam_cef_shared_context(ports=(8080,))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "unsafe-websocket-url")
+
+    def test_reports_bridge_unavailable_when_exec_or_spew_is_missing(self):
+        import sys
+        from types import SimpleNamespace
+        targets = self._targets()
+        socket = type("FakeWebSocket", (), {
+            "send": lambda self, payload: None,
+            "recv": lambda self: self_test._cdp_result({
+                "console_type": "object",
+                "exec_command_type": "undefined",
+                "register_spew_type": "undefined",
+            }),
+            "settimeout": lambda self, timeout: None,
+            "close": lambda self: None,
+        })()
+        self_test = self
+        fake_module = SimpleNamespace(
+            create_connection=lambda *args, **kwargs: socket
+        )
+        with patch("urllib.request.urlopen", side_effect=[
+            self._response(targets), self._response(targets)
+        ]), patch.dict(sys.modules, {"websocket": fake_module}):
+            result = inspect_steam_cef_shared_context(ports=(8080,))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "bridge-unavailable")
+
+    def test_cdp_endpoint_must_match_discovered_loopback_port(self):
+        import sys
+        from types import SimpleNamespace
+        targets = self._targets("ws://127.0.0.1:8081/devtools/page/shared")
+        fake_module = SimpleNamespace(
+            create_connection=lambda *args, **kwargs: self.fail("must not connect to other port")
+        )
+        with patch("urllib.request.urlopen", side_effect=[
+            self._response(targets), self._response(targets)
+        ]), patch.dict(sys.modules, {"websocket": fake_module}):
+            result = inspect_steam_cef_shared_context(ports=(8080,))
+        self.assertEqual(result["state"], "unsafe-websocket-url")
+
+
+if __name__ == "__main__":
+    unittest.main()
