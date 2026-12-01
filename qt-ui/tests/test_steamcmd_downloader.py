@@ -112,6 +112,10 @@ class SteamCmdDownloaderTests(unittest.TestCase):
         steamcmd = self._steamcmd_install()
         session_dir = self.root / "sessions"
         username = "user'; touch /tmp/wyrd-injected; #"
+        content_root = steamcmd / "linux32" / "steamapps" / "content" / "app_489830"
+        stale_depot = content_root / "depot_489831"
+        stale_depot.mkdir(parents=True)
+        (stale_depot / "stale.bin").write_text("old target payload")
         fake_process = type("Process", (), {"pid": 12345})()
         with patch(
             "steamcmd_downloader._terminal_invocation",
@@ -132,6 +136,9 @@ class SteamCmdDownloaderTests(unittest.TestCase):
         self.assertEqual(result["terminal"], "test-terminal")
         self.assertEqual(result["terminal_pid"], 12345)
         self.assertTrue(Path(result["status_path"]).parent == session_dir)
+        self.assertTrue(Path(result["lock_path"]).is_file())
+        self.assertFalse(stale_depot.exists())
+        self.assertIn("rm -f --", script)
         self.assertNotIn("password", script.lower())
         self.assertNotIn("steam guard code", script.lower())
         popen.assert_called_once()
@@ -145,6 +152,8 @@ class SteamCmdDownloaderTests(unittest.TestCase):
             (depot / "payload.bin").write_bytes(b"data")
 
         status = self.root / "session.status"
+        lock = steamcmd / ".wyrd-skyrim-depot-download.lock"
+        lock.write_text("{\"session\":\"test\"}")
         self.assertEqual(
             inspect_depot_download(steamcmd, "1.6.1170", status)["state"],
             "running",
@@ -155,10 +164,42 @@ class SteamCmdDownloaderTests(unittest.TestCase):
             "failed",
         )
         status.write_text("0")
+        self.assertEqual(
+            inspect_depot_download(steamcmd, "1.6.1170", status)["state"],
+            "running",
+        )
+        lock.unlink()
         result = inspect_depot_download(steamcmd, "1.6.1170", status)
         self.assertTrue(result["ok"])
         self.assertEqual(result["state"], "complete")
         self.assertEqual(set(result["depot_directories"]), {"489831", "489832", "489833"})
+
+    def test_second_download_is_refused_while_the_first_session_holds_the_lock(self):
+        steamcmd = self._steamcmd_install()
+        session_dir = self.root / "sessions"
+        fake_process = type("Process", (), {"pid": 12345})()
+        with patch(
+            "steamcmd_downloader._terminal_invocation",
+            return_value=("test-terminal", ["/bin/true"]),
+        ), patch("steamcmd_downloader.subprocess.Popen", return_value=fake_process):
+            start_depot_download_terminal(steamcmd, session_dir, "user", "1.6.1170")
+            with self.assertRaisesRegex(RuntimeError, "already active or was interrupted"):
+                start_depot_download_terminal(steamcmd, session_dir, "user", "1.5.97")
+
+    def test_terminal_launch_failure_cleans_up_the_session_lock(self):
+        steamcmd = self._steamcmd_install()
+        with patch(
+            "steamcmd_downloader._terminal_invocation",
+            return_value=("test-terminal", ["/bin/true"]),
+        ), patch(
+            "steamcmd_downloader.subprocess.Popen",
+            side_effect=OSError("simulated terminal failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Could not open"):
+                start_depot_download_terminal(
+                    steamcmd, self.root / "sessions", "user", "1.6.1170"
+                )
+        self.assertFalse((steamcmd / ".wyrd-skyrim-depot-download.lock").exists())
 
     def test_depot_inspection_reports_missing_depots_after_successful_download(self):
         steamcmd = self._steamcmd_install()
