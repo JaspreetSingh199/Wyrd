@@ -176,6 +176,33 @@ jobs:
               window.downgrader_spew_probe_button.click()
               spew_worker.assert_called_once()
               assert spew_worker.call_args.args[0] == "Listen for Steam output (15s)"
+
+          # A completed listener must show an explicit result, including zero
+          # events, instead of having the routine summary overwrite its status.
+          listener_message = (
+              "Steam spew listener registered and unregistered successfully, but no output "
+              "events arrived during the capture window. Message text was not stored."
+          )
+          window._downgrader_pending_result = {
+              "ok": True,
+              "result": {
+                  "ok": True,
+                  "state": "no-events",
+                  "event_count": 0,
+                  "message": listener_message,
+              },
+          }
+          window._downgrader_active_operation = "Listen for Steam output (15s)"
+          with patch.object(window, "_refresh_downgrader_summary") as refresh_summary, patch(
+              "downgrader_workflow.QMessageBox.information"
+          ) as listener_result_dialog, patch.object(
+              window, "_downgrader_set_status"
+          ) as set_status:
+              window._downgrader_worker_finished()
+              refresh_summary.assert_called_once()
+              listener_result_dialog.assert_called_once()
+              assert listener_result_dialog.call_args.args[2] == listener_message
+              assert set_status.call_args.args[0] == listener_message
           assert not window.downgrader_stage_button.isEnabled()
           assert not window.downgrader_apply_button.isEnabled()
           assert not window.downgrader_restore_button.isEnabled()
@@ -211,6 +238,8 @@ jobs:
               'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
               'QPushButton("Test Steam output listener (15s)")',
               'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
+              'if operation == "Listen for Steam output (15s)":',
+              'QMessageBox.information(self, "Steam output listener result", message)',
               'QPushButton("Start / resume download")',
               'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
               'STEAM CONSOLE COMMANDS',
