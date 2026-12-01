@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
+    QProgressBar, QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea, QLineEdit,
     QTabWidget, QSizePolicy,
 )
 from mo2_library_dialog import Mo2LibraryDialog
@@ -233,6 +233,115 @@ class MainWindowPagesMixin:
         setup_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         setup_scroll.setWidget(setup_page)
         self.tabs.addTab(setup_scroll, "LAUNCH")
+
+        modding_page = QWidget()
+        modding_layout = QVBoxLayout(modding_page)
+        modding_layout.setContentsMargins(18, 18, 18, 18)
+        modding_layout.setSpacing(16)
+
+        downgrader_intro = QLabel(
+            "Prepare a supported Skyrim runtime while keeping MO2 in charge of mods, "
+            "profiles and load order. The downgrader changes the base game installation, "
+            "not an MO2 mod."
+        )
+        downgrader_intro.setObjectName("muted")
+        downgrader_intro.setWordWrap(True)
+        modding_layout.addWidget(downgrader_intro)
+
+        runtime_panel = panel(
+            "DETECTED SKYRIM RUNTIME",
+            "The version is read from SkyrimSE.exe without launching Proton or changing the game."
+        )
+        self.downgrader_runtime_label = QLabel("Waiting for the Steam library scan…")
+        self.downgrader_runtime_label.setObjectName("environmentPath")
+        self.downgrader_runtime_label.setWordWrap(True)
+        runtime_panel.layout().addWidget(self.downgrader_runtime_label)
+        modding_layout.addWidget(runtime_panel)
+
+        downgrader_panel = panel(
+            "SKYRIM SE DOWNGRADER",
+            "Steam edition only · Full runtime downgrade · Initial targets: 1.5.97, 1.6.640 and 1.6.1170."
+        )
+        downgrader_form = QGridLayout()
+        downgrader_form.setHorizontalSpacing(14)
+        downgrader_form.setVerticalSpacing(12)
+
+        target_label = QLabel("Target runtime")
+        target_label.setObjectName("environmentEyebrow")
+        self.downgrader_target_picker = QComboBox()
+        self.downgrader_target_picker.setObjectName("downgraderTargetPicker")
+        style_combo_popup(self.downgrader_target_picker)
+        from skyrim_depot_catalog import supported_downgrade_targets
+        for target in supported_downgrade_targets():
+            self.downgrader_target_picker.addItem(
+                f"{target.executable_version}  ·  ~{target.estimated_download_gb} GB download",
+                target.key,
+            )
+        downgrader_form.addWidget(target_label, 0, 0)
+        downgrader_form.addWidget(self.downgrader_target_picker, 0, 1)
+
+        username_label = QLabel("Steam account username")
+        username_label.setObjectName("environmentEyebrow")
+        self.downgrader_username_input = QLineEdit()
+        self.downgrader_username_input.setObjectName("downgraderUsername")
+        self.downgrader_username_input.setPlaceholderText("Steam username (not password)")
+        self.downgrader_username_input.setClearButtonEnabled(True)
+        downgrader_form.addWidget(username_label, 1, 0)
+        downgrader_form.addWidget(self.downgrader_username_input, 1, 1)
+        downgrader_form.setColumnStretch(1, 1)
+        downgrader_panel.layout().addLayout(downgrader_form)
+
+        install_row = QHBoxLayout()
+        self.downgrader_install_button = QPushButton("Install SteamCMD")
+        self.downgrader_install_button.setObjectName("secondaryAction")
+        self.downgrader_install_button.clicked.connect(self.install_downgrader_steamcmd)
+        install_row.addWidget(self.downgrader_install_button)
+        self.downgrader_download_button = QPushButton("Download target files")
+        self.downgrader_download_button.setObjectName("primaryAction")
+        self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
+        install_row.addWidget(self.downgrader_download_button)
+        self.downgrader_stage_button = QPushButton("Verify download & prepare")
+        self.downgrader_stage_button.setObjectName("secondaryAction")
+        self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)
+        install_row.addWidget(self.downgrader_stage_button)
+        self.downgrader_apply_button = QPushButton("Apply downgrade")
+        self.downgrader_apply_button.setObjectName("primaryAction")
+        self.downgrader_apply_button.clicked.connect(self.apply_skyrim_downgrade)
+        install_row.addWidget(self.downgrader_apply_button)
+        self.downgrader_restore_button = QPushButton("Restore backup")
+        self.downgrader_restore_button.setObjectName("secondaryAction")
+        self.downgrader_restore_button.clicked.connect(self.restore_skyrim_backup)
+        install_row.addWidget(self.downgrader_restore_button)
+        downgrader_panel.layout().addLayout(install_row)
+
+        self.downgrader_progress = QProgressBar()
+        self.downgrader_progress.setRange(0, 100)
+        self.downgrader_progress.setValue(0)
+        self.downgrader_progress.hide()
+        downgrader_panel.layout().addWidget(self.downgrader_progress)
+        self.downgrader_status_label = QLabel("Ready. Install SteamCMD to begin.")
+        self.downgrader_status_label.setObjectName("muted")
+        self.downgrader_status_label.setWordWrap(True)
+        downgrader_panel.layout().addWidget(self.downgrader_status_label)
+        modding_layout.addWidget(downgrader_panel)
+
+        safety_panel = panel(
+            "BEFORE APPLYING A DOWNGRADE",
+            "Wyrd requires Steam, MO2 and Skyrim to be closed. It will not terminate them. "
+            "The complete current game folder is retained as a sibling backup. The AppID "
+            "489830 Proton prefix, saves, MO2 instances and profiles are not modified. "
+            "Steam may update the game again unless you manage its update policy yourself."
+        )
+        modding_layout.addWidget(safety_panel)
+        modding_layout.addStretch(1)
+
+        modding_scroll = QScrollArea()
+        modding_scroll.setWidgetResizable(True)
+        modding_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        modding_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        modding_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        modding_scroll.setWidget(modding_page)
+        self.tabs.addTab(modding_scroll, "MODDING TOOLS")
 
         maintenance_page = QWidget()
         maintenance_layout = QVBoxLayout(maintenance_page)
