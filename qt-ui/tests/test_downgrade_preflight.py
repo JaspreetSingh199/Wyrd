@@ -60,6 +60,20 @@ class DowngradePreflightTests(unittest.TestCase):
         self.assertEqual(result["blockers"], [])
         self.assertEqual(len(result["steam_processes"]), 1)
 
+    def test_download_preflight_allows_steam_to_be_closed_or_running(self):
+        result = inspect_downgrade_quiescence(self.proc, allow_steam=True)
+        self.assertTrue(result["ok"], result)
+        self._process(450, "steam", b"/usr/bin/steam\\0")
+        result = inspect_downgrade_quiescence(self.proc, allow_steam=True)
+        self.assertTrue(result["ok"], result)
+
+    def test_download_preflight_still_blocks_mo2_when_steam_is_allowed(self):
+        self._process(451, "steam", b"/usr/bin/steam\\0")
+        self._process(452, "ModOrganizer.exe", b"Z:\\\\ModOrganizer.exe\\0")
+        result = inspect_downgrade_quiescence(self.proc, allow_steam=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual([item["name"] for item in result["blockers"]], ["modorganizer.exe"])
+
     def test_client_download_preflight_rejects_missing_steam(self):
         result = inspect_downgrade_quiescence(self.proc, require_steam_running=True)
         self.assertFalse(result["ok"])
