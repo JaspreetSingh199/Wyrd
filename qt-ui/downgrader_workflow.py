@@ -288,6 +288,19 @@ class DowngraderWorkflowMixin:
             )
             return
 
+        previous = commands[copied - 1]
+        answer = QMessageBox.question(
+            self,
+            "Confirm depot download",
+            f"Did Steam Console print 'Depot download complete' for depot "
+            f"{previous['depot_id']}? Wyrd cannot inspect Steam Console output. "
+            "Only continue after that message appears.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
         next_command = commands[copied]
         QGuiApplication.clipboard().setText(next_command["command"])
         state["commands_copied"] = copied + 1
