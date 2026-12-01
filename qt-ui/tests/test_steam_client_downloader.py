@@ -5,9 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from steam_client_downloader import (
+    initial_steam_depot_progress,
     inspect_steam_client_depots,
     steam_client_content_root_candidates,
     steam_console_commands,
+    validate_steam_depot_progress,
 )
 from skyrim_depot_catalog import STEAM_DEPOT_IDS, get_downgrade_target
 
@@ -90,6 +92,50 @@ class SteamClientDownloaderTests(unittest.TestCase):
         result = inspect_steam_client_depots(self.game, "1.6.1170", content)
         self.assertFalse(result["ok"])
         self.assertEqual(result["state"], "failed")
+
+
+    def test_initial_progress_marks_only_the_first_command_as_copied(self):
+        progress = initial_steam_depot_progress(
+            "1.6.1170", first_command_copied=True
+        )
+        self.assertEqual(
+            progress,
+            {
+                "489831": {"copied": True, "complete": False},
+                "489832": {"copied": False, "complete": False},
+                "489833": {"copied": False, "complete": False},
+            },
+        )
+
+    def test_legacy_command_counter_migrates_to_confirmed_per_depot_state(self):
+        progress = validate_steam_depot_progress(
+            "1.6.1170", legacy_commands_copied=2
+        )
+        self.assertEqual(progress["489831"], {"copied": True, "complete": True})
+        self.assertEqual(progress["489832"], {"copied": True, "complete": False})
+        self.assertEqual(progress["489833"], {"copied": False, "complete": False})
+
+    def test_progress_rejects_copying_later_depot_before_previous_is_complete(self):
+        progress = initial_steam_depot_progress(
+            "1.6.1170", first_command_copied=True
+        )
+        progress["489832"]["copied"] = True
+        with self.assertRaisesRegex(ValueError, "previous depot is confirmed complete"):
+            validate_steam_depot_progress("1.6.1170", progress)
+
+    def test_progress_rejects_completion_without_copying(self):
+        progress = initial_steam_depot_progress("1.6.1170")
+        progress["489831"]["complete"] = True
+        with self.assertRaisesRegex(ValueError, "before its command is copied"):
+            validate_steam_depot_progress("1.6.1170", progress)
+
+    def test_progress_requires_exact_depot_ids_and_boolean_state(self):
+        with self.assertRaisesRegex(ValueError, "does not match the selected target"):
+            validate_steam_depot_progress("1.6.1170", {"489831": {}})
+        progress = initial_steam_depot_progress("1.6.1170")
+        progress["489831"]["copied"] = 1
+        with self.assertRaisesRegex(ValueError, "is invalid"):
+            validate_steam_depot_progress("1.6.1170", progress)
 
     def test_inspection_rejects_multiple_candidate_roots(self):
         standard = self.library / "steamapps" / "content" / "app_489830"
