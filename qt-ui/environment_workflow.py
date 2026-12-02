@@ -19,6 +19,7 @@ from mo2_launch_preflight import inspect_instance_launch
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import _steam_root_for_game
 from steam_prefix import steam_compat_prefix
+from steam_drive_mapping import discover_wine_game_path, verify_wine_game_path
 from steam_game_registry import configure_skyrim_se_registry, repair_skyrim_se_registry
 
 
@@ -372,14 +373,23 @@ class EnvironmentWorkflowMixin:
             )
             return False
 
-        # Re-derive and verify the path with the runtime currently selected
-        # by the user. This service does not check or write the Bethesda key.
-        mapping = self._verify_mo2_game_mapping(game_path, str(proton_value))
-        self.mo2_discovery_state = mapping
-        if not mapping.get("ok") or not (mapping.get("proton_path_verification") or {}).get("ok"):
+        # Re-derive the drive mapping using the selected runtime without
+        # synchronizing or editing any MO2 instance INI files in this flow.
+        mapping = discover_wine_game_path(prefix_path, game_path, steam_root)
+        if not mapping.get("ok"):
             QMessageBox.warning(
                 self, "Skyrim Registry Path",
                 mapping.get("message", "The dynamic Proton drive mapping could not be verified."),
+            )
+            return False
+        proton_mapping = verify_wine_game_path(
+            Path(proton_value), prefix_path, steam_root,
+            mapping["windows_game_path"],
+        )
+        if not proton_mapping.get("ok"):
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                proton_mapping.get("message", "The selected Proton runtime did not verify the discovered path."),
             )
             return False
         windows_game_path = mapping.get("windows_game_path")
