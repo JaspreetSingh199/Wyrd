@@ -417,23 +417,23 @@ class EnvironmentWorkflowMixin:
     def _on_skyrim_registry_repair_completed(self, result: dict) -> None:
         self.repair_skyrim_registry_button.setEnabled(True)
         self._set_interaction_locked(False)
+        continuation = None
         if result.get("ok"):
             message = result.get("message", "Skyrim registry path repaired and verified.")
             self._log(message + " " + result.get("windows_path", ""))
             QMessageBox.information(self, "Registry Repair Complete", message)
             continuation = getattr(self, "_registry_repair_on_success", None)
-            self._registry_repair_on_success = None
-            if callable(continuation):
-                continuation()
         else:
-            self._registry_repair_on_success = None
             message = result.get("message", "Skyrim registry repair failed.")
             self._log("Skyrim registry repair failed: " + message)
             QMessageBox.warning(
                 self, "Registry Repair Failed",
                 message + "\n\nNo further changes were attempted.",
             )
+        self._registry_repair_on_success = None
         self.refresh_all()
+        if result.get("ok") and callable(continuation):
+            continuation()
 
     def _update_active_instance_from_scan(self) -> None:
         """Derive launch readiness exclusively from current Steam/MO2 filesystem scans."""
