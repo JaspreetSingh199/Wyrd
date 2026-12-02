@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QThread, Signal, QTimer, QUrl
 from PySide6.QtWidgets import QMessageBox, QInputDialog
 from PySide6.QtGui import QDesktopServices
 
@@ -25,6 +25,24 @@ from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
 from steam_mo2_launch import _persist_mo2_selected_profile
 
+
+class _Mo2RemovalWorker(QThread):
+    completed = Signal(dict)
+
+    def __init__(self, game_path: Path) -> None:
+        super().__init__()
+        self.game_path = Path(game_path)
+
+    def run(self) -> None:
+        try:
+            result = remove_mo2_and_instances(self.game_path)
+        except Exception as error:
+            result = {
+                "ok": False,
+                "removed": [],
+                "message": f"MO2 removal worker failed safely: {error}",
+            }
+        self.completed.emit(result)
 
 class Mo2ManagementWorkflowMixin:
     def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None) -> None:
@@ -132,6 +150,10 @@ class Mo2ManagementWorkflowMixin:
         if self.worker and self.worker.isRunning():
             QMessageBox.information(self, "MO2 is busy", "Wait for the current setup operation to finish before removing MO2.")
             return
+        current_removal = getattr(self, "_mo2_removal_worker", None)
+        if current_removal is not None and current_removal.isRunning():
+            QMessageBox.information(self, "MO2 removal running", "MO2 removal is already in progress.")
+            return
         if not self.game_state.get("found"):
             QMessageBox.warning(self, "MO2 removal unavailable", "Skyrim Special Edition must be detected before Wyrd can safely identify its MO2 data.")
             return
@@ -171,8 +193,24 @@ class Mo2ManagementWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        result = remove_mo2_and_instances(game_path)
-        self._log(result.get("message", "MO2 removal attempted."))
+        self._log("Starting complete MO2 removal after explicit confirmation.")
+        self._set_interaction_locked(True, "Removing MO2 program and instance data.")
+        self._show_launch_loader(
+            "Removing MO2…",
+            "Removing the MO2 program and discovered instance data. Skyrim's prefix and saves are being preserved.",
+        )
+        worker = _Mo2RemovalWorker(game_path)
+        self._mo2_removal_worker = worker
+        worker.completed.connect(self._on_mo2_removal_completed)
+        worker.start()
+
+    def _on_mo2_removal_completed(self, result: dict) -> None:
+        self._set_interaction_locked(False)
+        self._close_launch_loader(
+            "MO2 removed" if result.get("ok") else "MO2 removal stopped",
+            result.get("message", "MO2 removal finished."),
+        )
+        self._log(result.get("message", "MO2 removal completed."))
         if result.get("ok"):
             settings_result = reset_wyrd_settings()
             if settings_result.get("ok"):
@@ -188,8 +226,8 @@ class Mo2ManagementWorkflowMixin:
                 self._log("MO2 program and instances removed; Wyrd preferences reset.")
                 self.progress_label.setText("MO2 removed. Wyrd preferences reset.")
                 message = result.get("message", "MO2 was removed.")
-                if retained:
-                    message += "\n\nCustom storage outside MO2's dedicated folders was preserved; review the list in the removal confirmation if you also want to delete it manually."
+                if result.get("retained_custom_storage"):
+                    message += "\n\nCustom storage outside MO2's dedicated folders was preserved. Review the removal confirmation for its locations if you also want to delete it manually."
                 QMessageBox.information(
                     self, "MO2 Removed",
                     message + "\n\nWyrd preferences were also reset. Skyrim's AppID 489830 prefix and saves were preserved.",
