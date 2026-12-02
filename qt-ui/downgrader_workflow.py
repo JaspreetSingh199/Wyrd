@@ -21,6 +21,7 @@ from skyrim_depot_catalog import get_downgrade_target, supported_downgrade_targe
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
     inspect_download_space,
+    inspect_download_space_volumes,
     preview_backup_directory,
     prepare_staging_directory,
     restore_game_backup,
@@ -28,6 +29,7 @@ from skyrim_downgrade_transaction import (
 from skyrim_version import read_skyrim_runtime_version
 from steam_client_downloader import (
     STEAM_DEPOT_IDS,
+    steam_client_content_root_volumes,
     initial_steam_depot_progress,
     inspect_steam_client_depots,
     steam_console_commands,
@@ -440,6 +442,24 @@ class DowngraderWorkflowMixin:
                     "Continue that session, or finish verification before starting another.",
                 )
                 return
+            # Recheck current disk space on every resume. A previous session's
+            # successful preflight is not a reservation of filesystem blocks.
+            try:
+                volumes = steam_client_content_root_volumes(game)
+                space = inspect_download_space_volumes(
+                    game, target.estimated_download_gb, volumes,
+                )
+            except (OSError, RuntimeError, ValueError) as error:
+                space = {"ok": False, "message": str(error)}
+            if not space.get("ok"):
+                message = space.get(
+                    "message",
+                    "Current free space is insufficient to safely resume the depot download.",
+                )
+                self._downgrader_set_status(message, error=True)
+                QMessageBox.warning(self, "Steam download space check", message)
+                return
+
             progress = validate_steam_depot_progress(
                 target_key,
                 existing.get("depot_progress"),
@@ -460,7 +480,13 @@ class DowngraderWorkflowMixin:
         # Before starting a new Steam download, conservatively reserve the
         # estimated depot payload plus a full staging-copy proxy and safety margin.
         # A second exact depot-size check runs immediately before staging.
-        space = inspect_download_space(game, target.estimated_download_gb)
+        try:
+            volumes = steam_client_content_root_volumes(game)
+            space = inspect_download_space_volumes(
+                game, target.estimated_download_gb, volumes,
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            space = {"ok": False, "message": str(error)}
         if not space.get("ok"):
             message = space.get("message", "Disk-space preflight failed.")
             self._downgrader_set_status(message, error=True)
