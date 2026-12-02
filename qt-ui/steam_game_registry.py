@@ -91,7 +91,7 @@ def repair_skyrim_se_registry(
             return {
                 "ok": True,
                 "already_configured": True,
-                "registry_key": r"HKLM\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+                "registry_key": r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
                 "value": "Installed Path",
                 "windows_path": windows_path,
                 "message": "Skyrim's Bethesda Installed Path already matches the detected game; regedit was skipped.",
