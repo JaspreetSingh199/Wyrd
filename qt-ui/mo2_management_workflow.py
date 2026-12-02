@@ -208,19 +208,19 @@ class Mo2ManagementWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        proton_value = self.proton_combo.currentData()
+        if not proton_value:
+            QMessageBox.warning(
+                self, "MO2 removal unavailable",
+                "Select a valid Proton runtime before Wyrd can clear the MO2 registry entries.",
+            )
+            return
         self._log("Starting complete MO2 removal after explicit confirmation.")
         self._set_interaction_locked(True, "Removing MO2 program and instance data.")
         self._show_launch_loader(
             "Removing MO2…",
             "Removing the MO2 program and discovered instance data. Skyrim's prefix and saves are being preserved.",
         )
-        proton_value = self.proton_combo.currentData()
-        if not proton_value:
-            QMessageBox.warning(
-                self, "MO2 removal unavailable",
-                "Select a valid Proton runtime before Wyrd can clear MO2's current-instance registration.",
-            )
-            return
         worker = _Mo2RemovalWorker(game_path, Path(proton_value))
         self._mo2_removal_worker = worker
         worker.completed.connect(self._on_mo2_removal_completed)
