@@ -117,24 +117,37 @@ def repair_skyrim_se_registry(
                 + (" " + details[-2000:] if details else "")
             )
 
-        query = subprocess.run(
-            [str(proton / "proton"), "run", "reg", "query",
-             r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
-             "/v", "Installed Path"],
-            cwd=str(resolved_steam), env=env, capture_output=True,
-            text=True, timeout=120, check=False,
-        )
-        if query.returncode != 0:
-            details = (query.stdout + "\n" + query.stderr).strip()
-            raise RuntimeError(
-                "Registry repair ran, but the Installed Path read-back failed."
-                + (" " + details[-2000:] if details else "")
+        # Use regedit's native export operation for read-back. The Proton
+        # "reg query" command can exit successfully while emitting no value
+        # in some runtimes, which is not evidence that the registry is empty.
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", suffix=".reg", delete=False, newline="\n"
+        ) as export_handle:
+            export_path = Path(export_handle.name)
+        try:
+            exported = subprocess.run(
+                [
+                    str(proton / "proton"), "run", "regedit", "/E",
+                    str(export_path),
+                    r"HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+                ],
+                cwd=str(resolved_steam), env=env, capture_output=True,
+                text=True, timeout=120, check=False,
             )
-        if windows_path.casefold() not in query.stdout.casefold():
-            raise RuntimeError(
-                "Registry repair could not be verified. "
-                f"Expected {windows_path}; registry returned: {query.stdout.strip()[-1000:]}"
-            )
+            if exported.returncode != 0:
+                details = (exported.stdout + "\\n" + exported.stderr).strip()
+                raise RuntimeError(
+                    "Registry repair ran, but Proton regedit could not export the Installed Path for verification."
+                    + (" " + details[-2000:] if details else "")
+                )
+            exported_value = _read_installed_path(export_path)
+            if not exported_value or exported_value.casefold() != windows_path.casefold():
+                raise RuntimeError(
+                    "Registry repair could not be verified through Proton regedit. "
+                    f"Expected {windows_path}; exported value: {exported_value or '(missing)'}"
+                )
+        finally:
+            export_path.unlink(missing_ok=True)
 
         persisted = _read_installed_path(resolved_prefix / "pfx/system.reg")
         if not persisted or persisted.casefold() != windows_path.casefold():
