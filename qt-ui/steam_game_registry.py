@@ -129,13 +129,13 @@ def repair_skyrim_se_registry(
                 [
                     str(proton / "proton"), "run", "regedit", "/E",
                     str(export_path),
-                    r"HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+                    r"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
                 ],
                 cwd=str(resolved_steam), env=env, capture_output=True,
                 text=True, timeout=120, check=False,
             )
             if exported.returncode != 0:
-                details = (exported.stdout + "\\n" + exported.stderr).strip()
+                details = (exported.stdout + "\n" + exported.stderr).strip()
                 raise RuntimeError(
                     "Registry repair ran, but Proton regedit could not export the Installed Path for verification."
                     + (" " + details[-2000:] if details else "")
