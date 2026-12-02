@@ -30,30 +30,40 @@ Authentication stays entirely inside the user's already signed-in Steam client.
 
 ## Steam Client download workflow
 
-1. Require the Steam client to be running. MO2 and Skyrim must be closed.
-2. Wyrd displays all three pinned `download_depot 489830 <depot> <manifest>`
+1. Steam may already be running or closed. Wyrd starts it if needed and opens its
+   Console automatically. MO2 and Skyrim must remain closed.
+2. Before a new download session starts, Wyrd checks free space on the Skyrim
+   library filesystem. It reserves the pinned estimate for the depot download
+   (about 20 GB), a staging-copy proxy based on the current game-folder size,
+   and a safety margin. Resuming a saved session skips this initial estimate
+   because depot data may already have consumed the reserved space.
+3. Wyrd displays all three pinned `download_depot 489830 <depot> <manifest>`
    commands as numbered rows, each with its own Copy and Mark complete actions.
-3. Start / resume download opens Steam Console and copies depot 1 automatically.
+4. Start / resume download opens Steam Console and copies depot 1 automatically.
    The exact commands remain visible so any eligible row can be copied again.
-4. The user pastes and runs each command in Steam Console. Wyrd cannot read the
+5. The user pastes and runs each command in Steam Console. Wyrd cannot read the
    Console output; the user waits for Steam's `Depot download complete` message,
    then marks that numbered row complete in Wyrd.
-5. A later depot's Copy action remains locked until the previous depot is confirmed
+6. A later depot's Copy action remains locked until the previous depot is confirmed
    complete. Wyrd persists each row's copied and completed state independently,
    including across application restarts.
-6. The Verify depots & stage action stays unavailable until all three rows are
+7. The Verify depots & stage action stays unavailable until all three rows are
    confirmed complete and Steam, MO2 and Skyrim are closed.
-7. Wyrd locates the Steam Client content folders under the detected Steam library
+8. Wyrd locates the Steam Client content folders under the detected Steam library
    and common Linux Steam locations. The Console's completion message is the source
    of truth for the exact path if the user's setup uses a non-standard location.
    Wyrd fails closed if it cannot find one unambiguous content root or all three
    non-empty depot folders.
-8. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
+9. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
    or partial cached depot folders are not silently modified by Wyrd.
-9. The files are copied into a separate Wyrd staging directory beside the game.
-   Duplicate relative paths are accepted only when their contents are byte-identical;
-   symlinks and special files are rejected.
-10. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
+10. Before writing the stage, Wyrd measures the unique relative-file payload across
+    all three depots and checks free space on the target staging filesystem. It
+    requires the measured staged payload plus a safety reserve. Symlinks and
+    special files are rejected. The stage is created beside the game on the same
+    filesystem so final deployment can use directory renames.
+11. The files are copied into a separate Wyrd staging directory beside the game.
+    Duplicate relative paths are accepted only when their contents are byte-identical.
+12. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
     the selected target before any installed game file is changed.
 
 The Steam Console's completion output is not programmatically available to Wyrd.
@@ -77,23 +87,28 @@ authentication session.
    target has a known manifest set.
 2. Require Steam, MO2 and Skyrim to be closed before staging, applying or restoring.
    Wyrd does not kill or restart these processes.
-3. Check available space for the downloaded files plus a complete staged game
-   directory. Check that the game directory and staging location are on the same
-   filesystem for the final rename.
+3. Before staging, measure the exact unique depot payload and require free space
+   for that complete staged directory plus a safety reserve. Before download,
+   the initial estimate reserves the approximate depot download size plus a
+   staging-size proxy based on the installed game folder.
 4. Assemble a clean staged game directory from all three verified depot folders.
    Detect conflicting depot paths and fail closed if conflicting files are not
    identical.
 5. Read the staged `SkyrimSE.exe` version and require an exact match for the
    selected target before changing the installed game.
-6. Rename the current game directory to a unique, clearly named backup directory.
-   Rename the verified staged directory into the original install path. If the
-   second rename fails, attempt to put the original directory back immediately.
-7. Verify the installed executable version again. Keep the full original backup
+6. The Apply confirmation shows the source and target versions, installed game
+   path, verified stage path, staged payload size and file count, recorded free
+   space values from the staging preflight, and the exact sibling backup destination.
+7. Rename the current game directory to that backup directory. Rename the verified
+   staged directory into the original install path. If the second rename fails,
+   attempt to put the original directory back immediately.
+8. Verify the installed executable version again. Keep the full original backup
    until the user explicitly removes it or restores it.
 
-The UI must show the source version, target version, game path, backup path, free
-space estimate, files/depots to be applied, and the consequences before the user
-confirms the deployment.
+The deployment is a same-filesystem directory rename: the original game directory
+is retained as a full backup without making an additional copy at apply time. The
+confirmation explains that the original backup remains on disk until the user
+explicitly removes or restores it, and warns that Steam may later update the game.
 
 ## Explicit non-goals and safety constraints
 
