@@ -33,7 +33,10 @@ class _SkyrimRegistryRepairWorker(QThread):
         self.arguments = (prefix, game, steam, proton, windows_game_path)
 
     def run(self) -> None:
-        result = repair_skyrim_se_registry(*self.arguments)
+        try:
+            result = repair_skyrim_se_registry(*self.arguments)
+        except Exception as error:
+            result = {"ok": False, "message": f"Registry repair worker failed safely: {error}"}
         self.completed.emit(result)
 
 
