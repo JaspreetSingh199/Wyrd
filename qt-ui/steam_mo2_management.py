@@ -161,6 +161,10 @@ def install_mo2_into_skyrim_prefix(proton_path: Path, game_path: Path,
 
 
 
+_MO2_GLOBAL_SETTINGS_SECTION = r"Software\Mod Organizer Team\Mod Organizer"
+_BETHESDA_REGISTRY_SECTION = r"Software\Wow6432Node\Bethesda Softworks\Skyrim Special Edition"
+
+
 def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
     """Build a read-only plan for removing MO2 and all known in-prefix instances.
 
@@ -328,12 +332,10 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
 
 
 
-_MO2_GLOBAL_SETTINGS_SECTION = r"Software\Mod Organizer Team\Mod Organizer"
-_BETHESDA_REGISTRY_SECTION = r"Software\Wow6432Node\Bethesda Softworks\Skyrim Special Edition"
 
 
 def _read_wine_registry_value(registry_file: Path, section_name: str, value_name: str) -> str | None:
-    """Read one Wine registry string value from user.reg without launching Wine."""
+    """Read one Wine registry string value from user.reg or system.reg without launching Wine."""
     if registry_file.is_symlink() or not registry_file.is_file():
         raise RuntimeError("Skyrim's existing Proton user.reg is missing or unsafe.")
     try:
@@ -364,12 +366,13 @@ def _read_wine_registry_value(registry_file: Path, section_name: str, value_name
 
 
 def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Path) -> dict:
-    """Delete only MO2's stale CurrentInstance value from this Proton prefix.
+    """Clear only two registry values created/used by Wyrd's MO2 integration.
 
-    MO2 stores its last-selected global instance name in HKCU. Deleting the
-    instance directory alone leaves that pointer behind and MO2 then reports
-    'Instance at ... not found'. Other Mod Organizer Team settings are kept.
+    Removes MO2's last-selected CurrentInstance pointer from HKCU and the
+    Bethesda Installed Path value from HKLM. All other registry keys/values,
+    including the rest of Mod Organizer Team's preferences, are preserved.
     """
+
     proton = _reject_symlinked_path_components(Path(proton_path).expanduser(), "selected Proton runtime")
     if not proton.is_dir():
         raise RuntimeError("The selected Proton runtime is missing.")
