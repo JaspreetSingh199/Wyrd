@@ -370,13 +370,17 @@ class EnvironmentWorkflowMixin:
 
         game_path = Path(self.game_state["game_dir"]).expanduser()
         prefix_path = Path(self.mo2_state["prefix"]).expanduser()
-        steam_root = _steam_root_for_game(game_path, Path.home())
-        expected_prefix = steam_compat_prefix(steam_root).resolve(strict=True)
-        if prefix_path.resolve(strict=True) != expected_prefix:
+        try:
+            steam_root = _steam_root_for_game(game_path, Path.home())
+            expected_prefix = steam_compat_prefix(steam_root).resolve(strict=True)
+            if prefix_path.resolve(strict=True) != expected_prefix:
+                raise RuntimeError(
+                    "The detected prefix is not Skyrim AppID 489830's compatdata directory."
+                )
+        except (OSError, RuntimeError, ValueError) as error:
             QMessageBox.warning(
                 self, "Repair Skyrim Registry",
-                "Safety check failed: the detected prefix is not Skyrim AppID 489830's "
-                "compatdata directory. Nothing was changed.",
+                f"Safety check failed: {error} Nothing was changed.",
             )
             return
 
