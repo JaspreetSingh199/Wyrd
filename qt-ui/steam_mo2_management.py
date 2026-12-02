@@ -117,7 +117,7 @@ def install_mo2_into_skyrim_prefix(proton_path: Path, game_path: Path,
     except OSError as error:
         raise RuntimeError(f"Could not start MO2 installer under the Wine resource guard: {error}") from error
     if callback:
-        callback(45, "MO2 installer opened. Complete its wizard; Wyrd will verify the installation when it closes.")
+        callback(45, "MO2 installer process started. Waiting for its setup window; complete the wizard when it appears.")
         callback(46, f"Wine resource guard active: {guard_description}. Installer-only limits: 6 GiB memory and 256 tasks.")
     try:
         return_code = wait_for_wine_process(
