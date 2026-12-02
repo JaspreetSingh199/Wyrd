@@ -225,6 +225,7 @@ class OpenMo2ActionTests(unittest.TestCase):
             _show_launch_loader=Mock(),
             _update_launch_loader=Mock(),
             _close_launch_loader=Mock(),
+            ensure_skyrim_registry=Mock(side_effect=lambda on_success: on_success()),
             progress_label=SimpleNamespace(setText=Mock()),
         )
         # The real MainWindow inherits this method from the workflow mixin;
@@ -277,6 +278,7 @@ class OpenMo2ActionTests(unittest.TestCase):
             mo2_management_workflow.Mo2ManagementWorkflowMixin._poll_steam_before_mo2_open(window)
 
         self.assertTrue(window._mo2_steam_wait_timer.stopped)
+        window.ensure_skyrim_registry.assert_called_once()
         window.launch_mo2_gui.assert_called_once_with(instance_name=None, profile_name=None)
 
     def test_open_mo2_loader_closes_when_mo2_process_is_detected(self):
@@ -343,6 +345,7 @@ class SteamClientActivationTests(unittest.TestCase):
     def test_explicit_activation_opens_steam_without_launching_a_game(self):
         with (
             patch.object(steam_client.shutil, "which", return_value="/usr/bin/steam"),
+            patch.object(steam_client, "steam_client_status", return_value={"ok": True, "ready": False}),
             patch.object(steam_client.subprocess, "Popen") as popen,
         ):
             popen.return_value.pid = 1234
@@ -356,6 +359,7 @@ class SteamClientActivationTests(unittest.TestCase):
     def test_missing_steam_command_fails_without_starting_a_process(self):
         with (
             patch.object(steam_client.shutil, "which", return_value=None),
+            patch.object(steam_client, "steam_client_status", return_value={"ok": True, "ready": False}),
             patch.object(steam_client.subprocess, "Popen") as popen,
         ):
             result = steam_client.activate_steam_client()
@@ -613,7 +617,7 @@ class WyrdV1ContractTests(unittest.TestCase):
             ):
                 popen.return_value.pid = 4321
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
-                    proton, game, "Skyrim SE", "SKSE", binary,
+                    proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
                     steam_root_path=steam_root, home=home,
                 )
@@ -622,7 +626,7 @@ class WyrdV1ContractTests(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertEqual(command, [
                 str(proton / "proton"), "run", str(install / "ModOrganizer.exe"),
-                "--logs", "--instance", "Skyrim SE", "run", "--executable", "SKSE",
+                "--logs", "run", "--executable", "SKSE",
             ])
             env = popen.call_args.kwargs["env"]
             self.assertEqual(env["SteamAppId"], "489830")
