@@ -165,8 +165,8 @@ class Mo2ManagementWorkflowMixin:
             return
         targets = plan.get("targets", [])
         installer_targets = plan.get("installer_targets", [])
-        if not targets and not installer_targets:
-            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances or Wyrd MO2 installer cache were found in Skyrim's existing AppID 489830 environment.")
+        if not targets and not installer_targets and not plan.get("registry_cleanup_needed"):
+            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances, Wyrd MO2 installer cache or stale MO2 instance registration were found in Skyrim's existing AppID 489830 environment.")
             return
         target_lines = "\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
         installer_lines = "\n".join(f"  • {path}" for path in installer_targets)
@@ -181,11 +181,16 @@ class Mo2ManagementWorkflowMixin:
             "\n\nNo external custom storage paths were detected."
         )
         installer_note = "\n\nWyrd MO2 installer cache to remove:\n" + installer_lines if installer_lines else ""
+        registry_note = (
+            "\n\nStale MO2 current-instance reference to clear: "
+            + str(plan.get("current_instance_reference") or "(none)")
+            if plan.get("registry_cleanup_needed") else ""
+        )
         answer = QMessageBox.warning(
             self, "Remove MO2 Completely?",
             "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\n\n"
             f"Instances found: {plan.get('instance_count', 0)}\n"
-            "MO2 folders to remove:\n" + target_lines + installer_note + storage_note + "\n\n"
+            "MO2 folders to remove:\n" + target_lines + installer_note + registry_note + storage_note + "\n\n"
             "MO2 and Skyrim must be closed. Steam may remain open.\n\n"
             "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\n\n"
             "This operation cannot be undone. Continue?",
