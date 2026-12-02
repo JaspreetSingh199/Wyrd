@@ -158,12 +158,12 @@ def inspect_staging_space(
     if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
         return {"ok": False, "message": "The staging safety margin configuration is invalid."}
 
-    sources = {
-        depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
-        for depot_id in STEAM_DEPOT_IDS
-    }
-    unique_files: dict[str, int] = {}
     try:
+        sources = {
+            depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
+            for depot_id in STEAM_DEPOT_IDS
+        }
+        unique_files: dict[str, int] = {}
         for depot_id in STEAM_DEPOT_IDS:
             source_root = sources[depot_id]
             for source in sorted(source_root.rglob("*")):
@@ -176,7 +176,17 @@ def inspect_staging_space(
                 relative = source.relative_to(source_root)
                 if relative.is_absolute() or ".." in relative.parts:
                     raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
-                unique_files.setdefault(relative.as_posix(), source.stat(follow_symlinks=False).st_size)
+                size = source.stat(follow_symlinks=False).st_size
+                relative_key = relative.as_posix()
+                existing_size = unique_files.get(relative_key)
+                if existing_size is not None and existing_size != size:
+                    # Staging will hash both copies and reject conflicting data.
+                    # Since size-only comparison cannot prove identity, reserve
+                    # the larger possibility here; the authoritative staging
+                    # pass still verifies content hashes before writing duplicates.
+                    unique_files[relative_key] = max(existing_size, size)
+                else:
+                    unique_files[relative_key] = size
         stage_bytes = sum(unique_files.values())
         available = shutil.disk_usage(game.parent).free
     except (OSError, RuntimeError) as error:
@@ -239,6 +249,8 @@ def prepare_staging_directory(
         depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
         for depot_id in STEAM_DEPOT_IDS
     }
+    # Recheck immediately before allocating a stage. The earlier scan shown
+    # to the user is advisory because Steam/other applications may consume space.
     space = inspect_staging_space(game, sources)
     if not space.get("ok"):
         raise RuntimeError(space.get("message", "Staging disk-space preflight failed."))
@@ -351,6 +363,15 @@ def apply_staged_downgrade(
         raise RuntimeError("The backup destination is not a recognized Wyrd backup path.")
     if backup.exists() or backup.is_symlink():
         raise RuntimeError("The planned backup destination already exists; no game files were changed.")
+    # The preview and apply are separated by user interaction. Fail closed if
+    # the destination appeared or became a symlink before the directory swap.
+    try:
+        if backup.parent.resolve(strict=True) != game.parent.resolve(strict=True):
+            raise RuntimeError("The backup destination parent changed before apply.")
+        if backup.exists() or backup.is_symlink():
+            raise RuntimeError("The planned backup destination is no longer available.")
+    except OSError as error:
+        raise RuntimeError(f"Could not revalidate backup destination: {error}") from error
     try:
         game.rename(backup)
         stage.rename(game)
