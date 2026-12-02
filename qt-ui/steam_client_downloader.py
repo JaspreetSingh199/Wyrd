@@ -130,49 +130,41 @@ def steam_client_content_root_volumes(
     game_directory: Path,
     home: Path | None = None,
 ) -> tuple[Path, ...]:
-    """Return the actual Steam Client depot-cache parent for registered libraries.
+    """Resolve the known depot output volume without guessing across libraries.
 
-    Content output is expected under the Steam root that owns the detected game
-    library. If the app content directory already exists, it is authoritative.
-    No candidate roots from unrelated/unregistered Steam installations are used.
+    Existing app_489830 content is authoritative. Before the first download,
+    use the detected game's Steam library as the conservative expected cache
+    volume. Registered secondary libraries are not all charged the same 20 GiB
+    reservation because Steam does not download the same depot into all of them.
     """
     libraries = steam_library_roots(game_directory, home)
-    roots = []
+    game = Path(game_directory).expanduser().resolve(strict=True)
+    game_library = game.parents[2]
+    existing_roots: dict[str, Path] = {}
     for library in libraries:
-        candidates = (
+        for candidate in (
             library / "steamapps" / "content" / f"app_{STEAM_APP_ID}",
             library / "ubuntu12_32" / "steamapps" / "content" / f"app_{STEAM_APP_ID}",
-        )
-        for candidate in candidates:
+        ):
             if candidate.is_symlink():
                 raise RuntimeError(f"Steam depot content path is a symlink: {candidate}")
-            if candidate.exists():
-                parent = _reject_symlinked_path_components(candidate, "Steam depot content")
-                if not parent.is_dir():
-                    raise RuntimeError(f"Steam depot content is not a directory: {parent}")
-                roots.append(parent.resolve(strict=True))
-    if len({str(root) for root in roots}) > 1:
+            if not candidate.exists():
+                continue
+            safe = _reject_symlinked_path_components(candidate, "Steam depot content")
+            if not safe.is_dir():
+                raise RuntimeError(f"Steam depot content is not a directory: {safe}")
+            root = safe.resolve(strict=True)
+            existing_roots[str(root)] = root
+    if len(existing_roots) > 1:
         raise RuntimeError(
-            "Steam depot content is present in multiple registered Steam libraries. "
-            "Wyrd will not guess which cache Steam is using."
+            "Steam depot content exists in more than one registered library. "
+            "Wyrd will not guess which depot cache to use."
         )
-    if roots:
-        content_root = roots[0]
-        parent = content_root.parent
-        while not (parent / "steamapps").exists() and parent != parent.parent:
-            parent = parent.parent
-        return (parent.resolve(strict=True),)
+    if existing_roots:
+        content_root = next(iter(existing_roots.values()))
+        return (content_root.resolve(strict=True),)
 
-    # Before Steam has produced app_489830, the cache location is not inferable
-    # from the game folder alone. Use only the library that owns Skyrim.
-    game = Path(game_directory).expanduser().resolve(strict=True)
-    library = game.parents[2]
-    if len(libraries) == 1 and libraries[0] == library:
-        return (library.resolve(strict=True),)
-    raise RuntimeError(
-        "The active Steam depot-cache volume cannot be identified unambiguously "
-        "before the first depot download. Wyrd will not guess among registered libraries."
-    )
+    return (game_library.resolve(strict=True),)
 
 
 
