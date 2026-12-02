@@ -555,13 +555,16 @@ class MainWindowPagesMixin:
             "Rarely needed actions. Wyrd's Python packages are separate from MO2's Proton installation; reset actions do not remove Skyrim saves or Steam files."
         )
         maintenance_row = QHBoxLayout()
-        self.reset_mo2_button = QPushButton("Remove MO2")
+        self.reset_mo2_button = QPushButton("Remove MO2 Completely")
         self.reset_mo2_button.setToolTip(
-            "Removes only the verified Wyrd-installed MO2 program directory. Existing instances and Skyrim data are preserved."
+            "Removes the MO2 program and all discovered MO2 instances/data inside Skyrim's AppID 489830 prefix. Skyrim's prefix, game files and saves are preserved."
         )
         self.reset_mo2_button.clicked.connect(self.reset_managed_mo2)
         maintenance_row.addWidget(self.reset_mo2_button)
-        add_info_button(maintenance_row, self, "Remove MO2", "Removes only the verified Wyrd-installed MO2 program directory. Existing MO2 instances, profiles, mods, downloads, custom storage, Skyrim saves and the Steam prefix are preserved.")
+        add_info_button(
+            maintenance_row, self, "Remove MO2 Completely",
+            "Removes MO2 program files and all discovered instance folders in the existing Skyrim AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache stored inside those folders. Removes Wyrd's exact MO2 installer cache. Requires MO2 and Skyrim to be closed; Steam may remain open. External custom storage outside the listed MO2 folders is shown in the confirmation and left untouched. Skyrim's Steam prefix itself, game files and saves are never deleted."
+        )
         self.reset_settings_button = QPushButton("Reset Wyrd Settings")
         self.reset_settings_button.setToolTip(
             "Resets Wyrd preferences; MO2 files and existing instances are left untouched. First-launch setup appears on the next application launch."
