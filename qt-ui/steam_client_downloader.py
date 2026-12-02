@@ -68,9 +68,8 @@ def steam_library_roots(
 ) -> tuple[Path, ...]:
     """Resolve installed Steam library roots from the detected game's library.
 
-    The game's steamapps/libraryfolders.vdf is authoritative for its registered
-    libraries. Conventional roots are retained only when their libraryfolders
-    file identifies them. No VDF is written or modified.
+    The detected game's libraryfolders.vdf is read-only authority for registered
+    secondary libraries. No Steam configuration is written or modified.
     """
     roots = _steam_roots(game_directory, home)
     game = Path(game_directory).expanduser().resolve(strict=True)
@@ -88,14 +87,16 @@ def steam_library_roots(
             break
     if content is None:
         raise RuntimeError(
-            "Wyrd could not read Steam's libraryfolders.vdf to identify the active "
-            "Steam library roots. Depot download is blocked rather than guessing."
+            "Wyrd could not read Steam's libraryfolders.vdf to identify registered "
+            "Steam libraries. Depot download is blocked rather than guessing."
         )
 
     import re
     matches = re.findall(r'"path"\s*"([^"]+)"', content, flags=re.IGNORECASE)
-    libraries = {str(detected_library.resolve(strict=True)): detected_library.resolve(strict=True)}
-        candidate = Path(raw.replace("\\\\", "/")).expanduser()
+    libraries = {
+        str(detected_library.resolve(strict=True)): detected_library.resolve(strict=True)
+    }
+    for raw in matches:
         candidate = Path(raw.replace("\\\\", "/")).expanduser()
         if candidate.is_symlink():
             raise RuntimeError(f"Registered Steam library is a symlink: {candidate}")
@@ -104,6 +105,7 @@ def steam_library_roots(
         resolved = candidate.resolve(strict=True)
         libraries[str(resolved)] = resolved
     return tuple(libraries[key] for key in sorted(libraries))
+
 
 
 def steam_client_content_root_candidates(
