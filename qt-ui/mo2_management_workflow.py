@@ -641,6 +641,18 @@ class Mo2ManagementWorkflowMixin:
         else:
             title = "Verifying MO2 installation"
         self._update_launch_loader(title, message)
+        dialog = getattr(self, "_launch_progress_dialog", None)
+        if dialog is not None:
+            if 5 <= value <= 35:
+                # The worker reports real download progress only while bytes
+                # are being transferred. Show a determinate bar for this phase.
+                dialog.setRange(0, 100)
+                dialog.setValue(value)
+                dialog.setLabelText(self._launch_loader_label(message))
+            else:
+                # Download is complete; return to an indeterminate wait while
+                # Proton starts and the user completes the interactive wizard.
+                dialog.setRange(0, 0)
         self._log(message)
 
 
