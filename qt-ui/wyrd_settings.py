@@ -15,14 +15,13 @@ from proton_runtime import managed_paths
 
 def write_settings(home: Path | None, proton_path: Path, game_path: Path,
                    xaudio2_compat: bool = False,
-                   repair_registry_on_mo2_open: bool = True) -> None:
+) -> None:
     paths = managed_paths(home)
     paths["config"].mkdir(parents=True, exist_ok=True)
     temporary = paths["settings"].with_suffix(".tmp")
     temporary.write_text(json.dumps({
         "proton": str(proton_path.resolve()), "game_path": str(game_path.resolve()),
         "xaudio2_compat": bool(xaudio2_compat),
-        "repair_registry_on_mo2_open": bool(repair_registry_on_mo2_open),
         "selected_mo2_instance_id": read_settings(home).get("selected_mo2_instance_id", ""),
         "first_run_completed": read_settings(home).get("first_run_completed", False),
         "updated": datetime.now(timezone.utc).isoformat(),
@@ -46,7 +45,6 @@ def read_settings(home: Path | None = None) -> dict:
         if isinstance(value, str) and value.strip():
             result[key] = value
     result["xaudio2_compat"] = bool(payload.get("xaudio2_compat", False))
-    result["repair_registry_on_mo2_open"] = bool(payload.get("repair_registry_on_mo2_open", True))
     result["first_run_completed"] = bool(payload.get("first_run_completed", False))
     selected_instance = payload.get("selected_mo2_instance_id")
     if isinstance(selected_instance, str) and selected_instance.strip():
