@@ -124,13 +124,14 @@ class Mo2ManagementWorkflowMixin:
             self._mo2_steam_launch_pending = None
             instance_name = pending["instance_name"]
             profile_name = pending.get("profile_name")
-            self._log("Steam is ready. Opening MO2 without launching Skyrim.")
-            self.progress_label.setText("Steam is ready; opening MO2…")
-            self._close_launch_loader("Steam ready", "Opening Mod Organizer.")
-            QTimer.singleShot(
-                0,
-                lambda name=instance_name, profile=profile_name:
-                    self.launch_mo2_gui(instance_name=name, profile_name=profile),
+            self._log("Steam is ready. Checking Skyrim's Bethesda Installed Path before opening MO2.")
+            self.progress_label.setText("Steam is ready; checking Skyrim's registry path…")
+            self._close_launch_loader("Steam ready", "Checking Skyrim's registry path.")
+            self.ensure_skyrim_registry(
+                on_success=lambda name=instance_name, profile=profile_name: QTimer.singleShot(
+                    0,
+                    lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile),
+                )
             )
             return
 
