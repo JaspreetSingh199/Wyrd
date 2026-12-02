@@ -5,6 +5,7 @@ on:
     branches: [main, v1/mo2, v1/Please-god, feature/mo2-environments, v1-skyrim-ui, v1-extension, 'v1-extension-*']
   pull_request:
     branches: [main, v1-extension]
+  workflow_dispatch:
 
 jobs:
   tests:
