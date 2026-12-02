@@ -729,11 +729,15 @@ class DowngraderWorkflowMixin:
             if not inspected.get("ok"):
                 raise RuntimeError(inspected.get("message", "Steam Client depot download is incomplete."))
             content_root = Path(inspected["content_root"]).resolve(strict=True)
-            if not any(
-                content_root == candidate.resolve(strict=True)
-                for candidate in steam_client_content_root_candidates(game)
-                if candidate.exists() and not candidate.is_symlink()
-            ):
+            registered_candidates = steam_client_content_root_candidates(game)
+            matched_candidate = None
+            for candidate in registered_candidates:
+                if candidate.is_symlink() or not candidate.exists():
+                    continue
+                if candidate.resolve(strict=True) == content_root:
+                    matched_candidate = candidate
+                    break
+            if matched_candidate is None:
                 raise RuntimeError(
                     "The verified depot content root is not one of the registered Steam library candidates. "
                     "Wyrd will not stage from an unexpected location."
@@ -748,6 +752,7 @@ class DowngraderWorkflowMixin:
                 "stage_directory": staged["stage_directory"],
                 "target_version": staged["target_version"],
                 "verified_content_root": str(content_root),
+                "verified_content_candidate": str(matched_candidate),
                 "depot_space_preflight": space.get("download_volumes", {}),
                 "stage_size_bytes": staged["size_bytes"],
                 "stage_file_count": staged["file_count"],
