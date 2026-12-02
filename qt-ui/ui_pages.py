@@ -482,7 +482,7 @@ class MainWindowPagesMixin:
         self.repair_skyrim_registry_button.setObjectName("secondaryAction")
         self.repair_skyrim_registry_button.setToolTip(
             "Checks the existing Bethesda Installed Path first. If it already matches, regedit is skipped; otherwise uses the dynamically verified Proton drive mapping to update only Skyrim's Bethesda "
-            "Installed Path in AppID 489830 compatdata, then verifies the value through Proton."
+            "Installed Path in AppID 489830 compatdata, then verifies the persisted value directly in system.reg."
         )
         self.repair_skyrim_registry_button.clicked.connect(self.repair_skyrim_registry)
         registry_actions.addWidget(self.repair_skyrim_registry_button)
