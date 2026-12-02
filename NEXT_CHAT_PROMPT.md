@@ -5,7 +5,7 @@
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Active branch: `v1-extension-downgrader`
-Latest source checkpoint reviewed before this handover refresh: `5562254bfc8b40bf9161f27136a0c24b9fa1d59c`\n\nThe handover refresh is committed after that source checkpoint. Resolve the current branch HEAD from GitHub before editing; do not rely on this historical checkpoint as the live ref.
+Latest reviewed HEAD: `463a50fcb6a95320398c0d6b009fab662c788e17`\n\nThe handover refresh is committed after that source checkpoint. Resolve the current branch HEAD from GitHub before editing; do not rely on this historical checkpoint as the live ref.
 
 ## User's current direction
 
@@ -121,6 +121,45 @@ Optional diagnostics are experimental and read-only:
 - Full downgrade only; no Best of Both Worlds, Creation Kit or GOG in V1.
 - Keep registry writes explicit, narrowly scoped and read-back verified.
 - Remove this temporary prompt file before merge to `main`.
+
+## Latest static-review pass (continued)
+
+Reviewed the handover and then tightened downgrader transaction edge cases. User asked to keep this prompt file updated. Current source HEAD is `463a50fcb6a95320398c0d6b009fab662c788e17`.
+
+New commits after the prior disk-space pass:
+- `cf5343ab860a2e665432d15a3716322a6a137edc` — recheck staging capacity and backup destination before deployment.
+- `6937f21eed15f6dc250a0a70f54040762e6289a5` — fail closed on symlinks during initial game size estimate.
+- `9a00d456a0ad28f98b92f3327d9385245938e5ff` — hash duplicate depot entries during exact staging space preflight; conflicting same-relative-path contents block staging before stage allocation.
+- `4b3e126b453e223ed4c736fca7682e1382194ada` — verify staged destination hash and source content during staging copy.
+- `7db3575da5f495a951ebf1169ebc146aab0c5e1b` — verify that source content did not change during copy.
+- `463a50fcb6a95320398c0d6b009fab662c788e17` — revalidate retained-game destination before restore swap.
+
+### Current transaction protections
+- Initial new-download preflight estimates the target catalogue download (about 20 GB) plus current game-folder size as the stage proxy, plus max(1 GiB, 5% of combined estimate).
+- Initial installed-game size walk now refuses symlinks and special filesystem entries instead of silently underestimating.
+- Before stage allocation, the exact depot scan measures unique relative-path files, hashes duplicates, rejects conflicting content, checks regular-file/symlink/special-file safety, then checks actual free space plus max(1 GiB, 5% reserve).
+- Stage creation re-runs that exact check immediately before allocating the Wyrd-owned temp stage.
+- During copy, each unique source is hashed; identical duplicates count once; destination hash and source hash-after-copy must still match. Any mismatch cleans only the Wyrd-owned stage and leaves installed Skyrim untouched.
+- Staged executable version must exactly match selected target before Apply.
+- Apply confirmation displays current/target version, game/stage paths, stage size/file count, required/free space at last pre-stage check, exact sibling backup destination, rename behaviour and safety consequences.
+- Exact previewed backup path is passed to transaction; transaction validates sibling/name, checks destination absent and rechecks parent/destination immediately before renaming the game.
+- Restore retains current game in a distinct sibling directory; retained destination is validated for parent and collision/symlink before rename, including an immediate recheck.
+
+### Review scope and remaining caveats
+- Static source inspection only. No Python compile, unit tests, CI, GUI run, Steam download or end-to-end downgrade/restore was executed in this pass.
+- Existing transaction tests currently cover 9 named cases; they do not yet cover the new disk-space helpers, duplicate-content preflight, source mutation check, or destination collision races.
+- Consider adding focused tests for: insufficient initial free space; insufficient exact staging free space; identical duplicate relative paths counted once; conflicting duplicate paths rejected before stage allocation; symlinks/special entries rejected; source mutation/copy hash mismatch cleanup; backup/retained destination collision.
+- Exact stage preflight hashes each unique file, then staging hashes files again during copy; this is intentionally conservative but adds I/O for large depots.
+- Pre-download estimate checks free space on the detected Skyrim game library filesystem. The Steam content depot may be on a distinct filesystem if the user's Steam library/content configuration differs; detect and check the actual Steam depot filesystem too before calling the estimate comprehensive.
+- A free-space check cannot reserve disk blocks. A different process can consume space between check and write; stage failure cleans only Wyrd-owned stage.
+- Initial disk scan is currently synchronous in the UI-triggered action; if slow on a large game folder, move it to a worker without weakening its fail-closed gate.
+- Verify the full current source syntax before any tests are resumed. Do not infer correctness from successful GitHub writes alone.
+
+### Current branch comparison
+- Comparison base: `cfb4d6ea19c3157d89cf7a07d9e2d4fa3fbcefeb`.
+- Branch currently ahead by 80 commit(s), behind by 0.
+- Temporary `NEXT_CHAT_PROMPT.md` remains in this feature branch and must be deleted before merge to `main`.
+
 
 ## Next actions
 
