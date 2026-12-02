@@ -72,20 +72,21 @@ def repair_skyrim_se_registry(
             raise RuntimeError("SkyrimSE.exe is missing from the detected game directory.")
         if proton.is_symlink() or not (proton / "proton").is_file():
             raise RuntimeError("Selected Proton runtime is missing or unsafe.")
-        if not windows_game_path or not re.match(r"^[A-Za-z]:\\\\", windows_game_path):
+        if not re.match(r"^[A-Za-z]:\\", windows_game_path):
             raise RuntimeError("A dynamically discovered Windows game path is required.")
         mapped = _resolve_windows_path(windows_game_path, resolved_prefix)
         if mapped != resolved_game:
             raise RuntimeError("Discovered Windows path does not resolve to the detected Skyrim directory.")
 
-        windows_path = windows_game_path.rstrip("\\\\") + "\\\\"
+        windows_path = windows_game_path.rstrip("\\") + "\\"
+        escaped_path = windows_path.replace("\\", "\\\\")
         registry_text = (
-            "Windows Registry Editor Version 5.00\\n\\n"
-            "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
-            f'"Installed Path"="{windows_path.replace(chr(92), chr(92) * 2)}"\\n'
+            "Windows Registry Editor Version 5.00\n\n"
+            "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
+            f'"Installed Path"="{escaped_path}"\n'
         )
         with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", suffix=".reg", delete=False, newline="\\n"
+            "w", encoding="utf-8", suffix=".reg", delete=False, newline="\n"
         ) as handle:
             handle.write(registry_text)
             handle.flush()
@@ -103,7 +104,7 @@ def repair_skyrim_se_registry(
             text=True, timeout=120, check=False,
         )
         if imported.returncode != 0:
-            details = (imported.stdout + "\\n" + imported.stderr).strip()
+            details = (imported.stdout + "\n" + imported.stderr).strip()
             raise RuntimeError(
                 "Proton regedit failed to repair Skyrim's Installed Path."
                 + (" " + details[-2000:] if details else "")
@@ -111,13 +112,13 @@ def repair_skyrim_se_registry(
 
         query = subprocess.run(
             [str(proton / "proton"), "run", "reg", "query",
-             r"HKLM\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+             r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
              "/v", "Installed Path"],
             cwd=str(resolved_steam), env=env, capture_output=True,
             text=True, timeout=120, check=False,
         )
         if query.returncode != 0:
-            details = (query.stdout + "\\n" + query.stderr).strip()
+            details = (query.stdout + "\n" + query.stderr).strip()
             raise RuntimeError(
                 "Registry repair ran, but the Installed Path read-back failed."
                 + (" " + details[-2000:] if details else "")
@@ -128,13 +129,12 @@ def repair_skyrim_se_registry(
                 f"Expected {windows_path}; registry returned: {query.stdout.strip()[-1000:]}"
             )
 
-        # Independent filesystem read-back confirms the exact persisted value.
         persisted = _read_installed_path(resolved_prefix / "pfx/system.reg")
         if not persisted or persisted.casefold() != windows_path.casefold():
             raise RuntimeError("Registry repair did not persist the expected value in system.reg.")
         return {
             "ok": True, "already_configured": False,
-            "registry_key": r"HKLM\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+            "registry_key": r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
             "value": "Installed Path", "windows_path": windows_path,
             "message": "Repaired and verified Skyrim's Bethesda Installed Path in the existing Steam prefix.",
         }
