@@ -416,7 +416,7 @@ def _clear_mo2_current_instance(proton_path: Path, steam_root: Path, prefix: Pat
         if imported.returncode != 0:
             details = (imported.stdout + "\n" + imported.stderr).strip()
             raise RuntimeError(
-                "Could not clear the MO2/Bethesda registry values requested for removal."
+                "Could not clear MO2's stale CurrentInstance registry value."
                 + (" " + details[-2000:] if details else "")
             )
 
@@ -430,7 +430,7 @@ def _clear_mo2_current_instance(proton_path: Path, steam_root: Path, prefix: Pat
             )
         return {
             "ok": True, "already_clear": False,
-            "message": r"Cleared HKCU\\Software\\Mod Organizer Team\\Mod Organizer\\CurrentInstance; Bethesda Installed Path was preserved.",
+            "message": r"Cleared HKCU\Software\Mod Organizer Team\Mod Organizer\CurrentInstance; Bethesda Installed Path was preserved.",
         }
     finally:
         if reg_file is not None:
