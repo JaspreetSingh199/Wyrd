@@ -267,7 +267,18 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
             storage = instance.get("storage", {}) or {}
             for category in ("base", "profiles", "mods", "downloads", "cache", "overwrite"):
                 record = storage.get(category, {}) or {}
-                raw_path = record.get("path")
+                # Discovery returns dictionaries for base/profiles/mods/downloads,
+                # and (path, status) tuples for cache/overwrite.
+                if isinstance(record, dict):
+                    raw_path = record.get("path")
+                    storage_status = record.get("status", "unknown")
+                elif isinstance(record, (tuple, list)) and len(record) >= 2:
+                    raw_path, storage_status = record[0], record[1]
+                else:
+                    raise RuntimeError(
+                        "Unexpected MO2 storage inventory format for "
+                        f"{instance.get('name', 'unknown')} / {category}."
+                    )
                 if not raw_path:
                     continue
                 path = Path(raw_path).expanduser()
@@ -279,12 +290,12 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
                     resolved_path == target or target in resolved_path.parents
                     for target in targets
                 )
-                if not contained and record.get("status") in {"available", "missing", "symlink"}:
+                if not contained and storage_status in {"available", "missing", "symlink"}:
                     item = {
                         "instance": str(instance.get("name") or "Unnamed instance"),
                         "category": category,
                         "path": str(path),
-                        "status": record.get("status"),
+                        "status": storage_status,
                     }
                     if item not in retained_storage:
                         retained_storage.append(item)
