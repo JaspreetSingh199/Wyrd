@@ -481,14 +481,14 @@ class MainWindowPagesMixin:
         self.repair_skyrim_registry_button = QPushButton("Repair Skyrim Registry Path")
         self.repair_skyrim_registry_button.setObjectName("secondaryAction")
         self.repair_skyrim_registry_button.setToolTip(
-            "Uses the dynamically verified Proton drive mapping to update only Skyrim's Bethesda "
+            "Checks the existing Bethesda Installed Path first. If it already matches, regedit is skipped; otherwise uses the dynamically verified Proton drive mapping to update only Skyrim's Bethesda "
             "Installed Path in AppID 489830 compatdata, then verifies the value through Proton."
         )
         self.repair_skyrim_registry_button.clicked.connect(self.repair_skyrim_registry)
         registry_actions.addWidget(self.repair_skyrim_registry_button)
         add_info_button(
             registry_actions, self, "Repair Skyrim Registry Path",
-            "Requires Steam, MO2 and Skyrim to be closed. Updates only the Bethesda Installed Path "
+            "Requires Skyrim to be closed; Steam and MO2 may remain open. Checks the current value first and skips regedit when it already matches. Updates only the Bethesda Installed Path "
             "registry value in Skyrim's existing AppID 489830 prefix. Wyrd verifies it through Proton "
             "and system.reg. It does not reset the prefix or touch saves, MO2 data or game files."
         )
