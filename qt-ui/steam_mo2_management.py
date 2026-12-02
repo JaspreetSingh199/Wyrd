@@ -162,7 +162,6 @@ def install_mo2_into_skyrim_prefix(proton_path: Path, game_path: Path,
 
 
 _MO2_GLOBAL_SETTINGS_SECTION = r"Software\Mod Organizer Team\Mod Organizer"
-_BETHESDA_REGISTRY_SECTION = r"Software\Wow6432Node\Bethesda Softworks\Skyrim Special Edition"
 
 
 def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
@@ -198,11 +197,6 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
             resolved_prefix / "pfx/user.reg",
             _MO2_GLOBAL_SETTINGS_SECTION,
             "CurrentInstance",
-        )
-        bethesda_installed_path = _read_wine_registry_value(
-            resolved_prefix / "pfx/system.reg",
-            _BETHESDA_REGISTRY_SECTION,
-            "Installed Path",
         )
 
         inventory = inspect_any_skyrim_prefix_mo2_instances(game, home)
@@ -318,8 +312,6 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
             "skyrim_instance_count": len(inventory.get("skyrim_instances", [])),
             "registry_cleanup_needed": current_instance_value is not None,
             "current_instance_reference": current_instance_value or "",
-            "bethesda_registry_cleanup_needed": bethesda_installed_path is not None,
-            "bethesda_installed_path": bethesda_installed_path or "",
             "retained_custom_storage": retained_storage,
             "message": (
                 f"Found {len(inventory.get('instances', []))} MO2 instance(s) and "
@@ -365,12 +357,12 @@ def _read_wine_registry_value(registry_file: Path, section_name: str, value_name
     return None
 
 
-def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Path) -> dict:
-    """Clear only two registry values created/used by Wyrd's MO2 integration.
+def _clear_mo2_current_instance(proton_path: Path, steam_root: Path, prefix: Path) -> dict:
+    """Clear only MO2's stale CurrentInstance pointer from this Proton prefix.
 
-    Removes MO2's last-selected CurrentInstance pointer from HKCU and the
-    Bethesda Installed Path value from HKLM. All other registry keys/values,
-    including the rest of Mod Organizer Team's preferences, are preserved.
+    The Bethesda Installed Path is intentionally preserved: it is used by
+    Bethesda-launched workflows and is ensured separately on first launch and
+    before opening MO2. Other Mod Organizer Team registry preferences remain.
     """
 
     proton = _reject_symlinked_path_components(Path(proton_path).expanduser(), "selected Proton runtime")
@@ -385,32 +377,21 @@ def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Pa
     if resolved_prefix != steam_compat_prefix(resolved_steam).resolve(strict=True):
         raise RuntimeError("Refusing to clear MO2 state outside Skyrim's existing AppID 489830 prefix.")
     user_registry = resolved_prefix / "pfx/user.reg"
-    system_registry = resolved_prefix / "pfx/system.reg"
     existing_instance = _read_wine_registry_value(
         user_registry, _MO2_GLOBAL_SETTINGS_SECTION, "CurrentInstance"
     )
-    existing_bethesda_path = _read_wine_registry_value(
-        system_registry, _BETHESDA_REGISTRY_SECTION, "Installed Path"
-    )
-    if existing_instance is None and existing_bethesda_path is None:
+    if existing_instance is None:
         return {
             "ok": True,
             "already_clear": True,
-            "message": "MO2 CurrentInstance and Bethesda Installed Path registry values were already absent.",
+            "message": "MO2's CurrentInstance registry value was already absent; Bethesda Installed Path was preserved.",
         }
 
-    registry_parts = ["Windows Registry Editor Version 5.00\n\n"]
-    if existing_instance is not None:
-        registry_parts.extend([
-            r"[HKEY_CURRENT_USER\Software\Mod Organizer Team\Mod Organizer]" + "\n",
-            '"CurrentInstance"=-\n\n',
-        ])
-    if existing_bethesda_path is not None:
-        registry_parts.extend([
-            r"[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition]" + "\n",
-            '"Installed Path"=-\n',
-        ])
-    registry_text = "".join(registry_parts)
+    registry_text = (
+        "Windows Registry Editor Version 5.00\n\n"
+        + r"[HKEY_CURRENT_USER\Software\Mod Organizer Team\Mod Organizer]" + "\n"
+        + '"CurrentInstance"=-\n'
+    )
     reg_file: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -442,26 +423,14 @@ def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Pa
         remaining_instance = _read_wine_registry_value(
             user_registry, _MO2_GLOBAL_SETTINGS_SECTION, "CurrentInstance"
         )
-        remaining_bethesda_path = _read_wine_registry_value(
-            system_registry, _BETHESDA_REGISTRY_SECTION, "Installed Path"
-        )
-        if remaining_instance is not None or remaining_bethesda_path is not None:
-            details = []
-            if remaining_instance is not None:
-                details.append("CurrentInstance=" + remaining_instance)
-            if remaining_bethesda_path is not None:
-                details.append("Installed Path=" + remaining_bethesda_path)
+        if remaining_instance is not None:
             raise RuntimeError(
-                "Proton regedit completed, but a registry value remains: " + "; ".join(details)
+                "Proton regedit completed, but MO2's CurrentInstance value remains in user.reg: "
+                + remaining_instance
             )
-        cleared = []
-        if existing_instance is not None:
-            cleared.append(r"HKCU\Software\Mod Organizer Team\Mod Organizer\CurrentInstance")
-        if existing_bethesda_path is not None:
-            cleared.append(r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition\Installed Path")
         return {
             "ok": True, "already_clear": False,
-            "message": "Cleared " + " and ".join(cleared) + ".",
+            "message": r"Cleared HKCU\\Software\\Mod Organizer Team\\Mod Organizer\\CurrentInstance; Bethesda Installed Path was preserved.",
         }
     finally:
         if reg_file is not None:
@@ -488,8 +457,7 @@ def remove_mo2_and_instances(game_path: Path, proton_path: Path, home: Path | No
     targets = [Path(item) for item in plan.get("targets", [])]
     installer_targets = [Path(item) for item in plan.get("installer_targets", [])]
     if (not targets and not installer_targets
-            and not plan.get("registry_cleanup_needed")
-            and not plan.get("bethesda_registry_cleanup_needed")):
+            and not plan.get("registry_cleanup_needed")):
         return {
             "ok": False, "removed": [],
             "message": "No MO2 installation, known MO2 instance data or stale MO2 instance registration was found in Skyrim's AppID 489830 prefix.",
@@ -515,7 +483,7 @@ def remove_mo2_and_instances(game_path: Path, proton_path: Path, home: Path | No
     # Clear MO2's persisted current-instance pointer in this exact Skyrim
     # prefix before deleting instance directories.
     try:
-        registry_cleanup = _clear_mo2_registry_remnants(
+        registry_cleanup = _clear_mo2_current_instance(
             Path(proton_path), _steam_root_for_game(Path(game_path), home), resolved_prefix
         )
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
