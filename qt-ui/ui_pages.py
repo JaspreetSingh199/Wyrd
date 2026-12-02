@@ -489,8 +489,8 @@ class MainWindowPagesMixin:
         add_info_button(
             registry_actions, self, "Repair Skyrim Registry Path",
             "Requires Skyrim to be closed; Steam and MO2 may remain open. Checks the current value first and skips regedit when it already matches. Updates only the Bethesda Installed Path "
-            "registry value in Skyrim's existing AppID 489830 prefix. Wyrd verifies it through Proton "
-            "and system.reg. It does not reset the prefix or touch saves, MO2 data or game files."
+            "registry value in Skyrim's existing AppID 489830 prefix. Wyrd imports it through Proton "
+            "and verifies the persisted value in system.reg. It does not reset the prefix or touch saves, MO2 data or game files."
         )
         registry_actions.addStretch(1)
         registry_panel.layout().addLayout(registry_actions)
