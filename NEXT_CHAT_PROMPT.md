@@ -7,7 +7,7 @@ Repository: https://github.com/JaspreetSingh199/Wyrd
 
 Branch: `v1-extension-downgrader`
 
-Current branch head: `715675994ca055fbb7add0ecf72aae69c177dfc0`
+Current branch head at last handover update: `a022db50675398418814edd728d5feef2f54f44e` (CI trigger change was committed later as `fe95774562a86b203f6a06ac7511daaae4d34173`).
 
 Never work on `main`.
 
