@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal, QTimer, QUrl
-from PySide6.QtWidgets import QMessageBox, QInputDialog
+from PySide6.QtWidgets import QMessageBox
 from PySide6.QtGui import QDesktopServices
 
 from proton_runtime import _steam_root_for_game, _runtime_environment
@@ -47,31 +47,33 @@ class _Mo2RemovalWorker(QThread):
 
 class Mo2ManagementWorkflowMixin:
     def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None) -> None:
-        """Open a discovered Skyrim MO2 instance after Steam is ready."""
-        inventory = getattr(self, "instance_state", {}) or {}
-        instances = [item for item in inventory.get("instances", []) if item.get("is_skyrim_se")]
-        if not instances:
+        """Open MO2's native instance picker, or a specifically selected instance."""
+        # Header-level Open MO2 intentionally does not depend on Wyrd's instance
+        # scan. MO2's own Instance Manager is the authority for creating/selecting
+        # an instance, and must remain reachable even when Wyrd discovers none.
+        if instance_name is not None:
+            inventory = getattr(self, "instance_state", {}) or {}
             instances = list(inventory.get("skyrim_instances", []))
-        if not instances:
-            QMessageBox.warning(self, "MO2 unavailable", inventory.get("message", "No Skyrim Special Edition MO2 instance was discovered. Refresh the environment and try again."))
-            return
-        names = [str(item.get("name") or "Unnamed instance") for item in instances]
-        available_names = {str(item.get("name") or "") for item in instances}
-        if instance_name is None:
-            preferred = getattr(self.mo2_library_widget, "preferred_instance_id", "")
-            initial = next((i for i, item in enumerate(instances) if str(item.get("path") or "") == preferred or str(item.get("name") or "") == preferred), 0)
-            instance_name, accepted = QInputDialog.getItem(self, "Open Mod Organizer 2", "Choose a Skyrim SE MO2 instance:", names, initial, False)
-            if not accepted or not instance_name:
+            available_names = {str(item.get("name") or "") for item in instances}
+            if instance_name not in available_names:
+                QMessageBox.warning(
+                    self, "MO2 instance unavailable",
+                    "That instance is no longer in the current discovery results. Refresh the environment and try again.",
+                )
                 return
-        if instance_name not in available_names:
-            QMessageBox.warning(self, "MO2 instance unavailable", "That instance is no longer in the current discovery results. Refresh the environment and try again.")
-            return
-        selected = next((item for item in instances if str(item.get("name") or "") == instance_name), None)
-        if profile_name is not None and (selected is None or profile_name not in selected.get("profiles", [])):
-            QMessageBox.warning(self, "MO2 profile unavailable", "That profile is no longer present in the verified profile list. Refresh the environment and try again.")
-            return
+            selected = next((item for item in instances if str(item.get("name") or "") == instance_name), None)
+            if profile_name is not None and (selected is None or profile_name not in selected.get("profiles", [])):
+                QMessageBox.warning(
+                    self, "MO2 profile unavailable",
+                    "That profile is no longer present in the verified profile list. Refresh the environment and try again.",
+                )
+                return
+
         if getattr(self, "_steam_launch_pending", None) or getattr(self, "_mo2_steam_launch_pending", None):
-            QMessageBox.information(self, "Steam is starting", "Wyrd is already waiting for Steam to become ready. Please wait for that action to finish.")
+            QMessageBox.information(
+                self, "Steam is starting",
+                "Wyrd is already waiting for Steam to become ready. Please wait for that action to finish.",
+            )
             return
         steam_result = activate_steam_client()
         if not steam_result.get("ok"):
@@ -79,14 +81,30 @@ class Mo2ManagementWorkflowMixin:
             self._log("Open MO2 blocked: " + message)
             QMessageBox.warning(self, "Steam unavailable", message)
             return
-        self._mo2_steam_launch_pending = {"instance_name": instance_name, "profile_name": profile_name, "attempts": 0, "ready_streak": 0, "last_status": None}
-        self._show_launch_loader("Opening Steam…", "Waiting for Steam to finish starting before opening Mod Organizer.")
+        self._mo2_steam_launch_pending = {
+            "instance_name": instance_name,
+            "profile_name": profile_name,
+            "attempts": 0,
+            "ready_streak": 0,
+            "last_status": None,
+        }
+        self._show_launch_loader(
+            "Opening MO2…" if instance_name is None else "Opening MO2 instance…",
+            "Waiting for Steam to become ready before opening MO2's Instance Manager."
+            if instance_name is None else "Waiting for Steam to become ready before opening the selected MO2 instance.",
+        )
         if not hasattr(self, "_mo2_steam_wait_timer"):
             self._mo2_steam_wait_timer = QTimer(self)
             self._mo2_steam_wait_timer.setInterval(1000)
             self._mo2_steam_wait_timer.timeout.connect(self._poll_steam_before_mo2_open)
-        self._log("Steam client activation requested for Open MO2 (bootstrap PID %s); waiting for Steam UI readiness." % steam_result.get("pid", "unknown"))
-        self.progress_label.setText("Opening Steam… waiting for its client and UI helper before opening MO2.")
+        self._log(
+            "Steam client activation requested for Open MO2 "
+            f"(bootstrap PID {steam_result.get('pid', 'unknown')}); waiting for Steam UI readiness. "
+            + ("MO2 native Instance Manager will be opened." if instance_name is None else f"Instance: {instance_name}.")
+        )
+        self.progress_label.setText(
+            "Opening Steam… waiting for its client and UI helper before opening MO2."
+        )
         self._mo2_steam_wait_timer.start()
 
     def _poll_steam_before_mo2_open(self) -> None:
@@ -444,15 +462,24 @@ class Mo2ManagementWorkflowMixin:
                 "WYRD_LAUNCHED": "1",
                 "WYRD_LAUNCH_ID": launch_token,
             })
-            # Launch the selected discovered instance directly; do not use --pick.
-            inventory = self.instance_state.get("skyrim_instances", [])
-            selected_instance = next((item for item in inventory if str(item.get("name") or "") == instance_name), None)
-            if selected_instance is None:
-                raise RuntimeError("Choose a currently discovered Skyrim SE MO2 instance before opening its mod list.")
-            if profile_name is not None:
-                if profile_name not in selected_instance.get("profiles", []):
-                    raise RuntimeError("That MO2 profile is no longer in the verified profile list.")
-                _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
+            if instance_name is None:
+                # Header-level Open MO2 opens MO2's native Instance Manager.
+                # This remains available even when Wyrd has no discovered instances.
+                mo2_args = ["--pick"]
+            else:
+                # Per-instance actions continue to launch the exact verified instance.
+                inventory = self.instance_state.get("skyrim_instances", [])
+                selected_instance = next(
+                    (item for item in inventory if str(item.get("name") or "") == instance_name),
+                    None,
+                )
+                if selected_instance is None:
+                    raise RuntimeError("That MO2 instance is no longer in the current discovery results.")
+                if profile_name is not None:
+                    if profile_name not in selected_instance.get("profiles", []):
+                        raise RuntimeError("That MO2 profile is no longer in the verified profile list.")
+                    _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
+
             # Preserve Skyrim's established AppID 489830 Proton context.
             diagnostics = managed_paths()["root"] / "logs" / "skyrim-launch.log"
             diagnostics.parent.mkdir(parents=True, exist_ok=True)
@@ -486,17 +513,22 @@ class Mo2ManagementWorkflowMixin:
             self._show_launch_loader(
                 "Opening MO2…",
                 (
-                    f"Starting MO2 instance '{instance_name}' through Proton. Waiting for Mod Organizer to appear."
+                    "Opening MO2's native Instance Manager through Proton. Waiting for Mod Organizer to appear."
+                    if instance_name is None
+                    else f"Starting MO2 instance '{instance_name}' through Proton. Waiting for Mod Organizer to appear."
                 ),
             )
             self._mo2_session_timer.start()
             self._log(
                 (
-                    f"MO2 instance '{instance_name}' opened directly (PID {process.pid}); "
+                    f"MO2 Instance Manager opened (PID {process.pid}); "
+                    if instance_name is None
+                    else f"MO2 instance '{instance_name}' opened directly (PID {process.pid}); "
                 ) + "resource monitoring active."
             )
             self.progress_label.setText(
-                f"Opening MO2 mod list for {instance_name}…"
+                "Opening MO2 Instance Manager…" if instance_name is None
+                else f"Opening MO2 mod list for {instance_name}…"
             )
         except Exception as error:
             if getattr(self, "_mo2_session_loader_active", False):
