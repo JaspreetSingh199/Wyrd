@@ -148,22 +148,22 @@ def inspect_staging_space(
     safety_margin_ratio: float = 0.05,
     minimum_safety_margin_bytes: int = _GIB,
 ) -> dict:
-    """Measure the exact unique depot payload and check free space before staging."""
-    game = _safe_directory(game_directory, "Skyrim game")
-    if set(depot_directories) != set(STEAM_DEPOT_IDS):
-        return {
-            "ok": False,
-            "message": "A complete staging preflight requires all three Skyrim depots.",
-        }
-    if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
-        return {"ok": False, "message": "The staging safety margin configuration is invalid."}
-
+    """Hash and size the exact unique depot payload before allocating a stage."""
     try:
+        game = _safe_directory(game_directory, "Skyrim game")
+        if set(depot_directories) != set(STEAM_DEPOT_IDS):
+            return {
+                "ok": False,
+                "message": "A complete staging preflight requires all three Skyrim depots.",
+            }
+        if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
+            return {"ok": False, "message": "The staging safety margin configuration is invalid."}
+
         sources = {
             depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
             for depot_id in STEAM_DEPOT_IDS
         }
-        unique_files: dict[str, int] = {}
+        unique_files: dict[str, tuple[str, int]] = {}
         for depot_id in STEAM_DEPOT_IDS:
             source_root = sources[depot_id]
             for source in sorted(source_root.rglob("*")):
@@ -176,18 +176,18 @@ def inspect_staging_space(
                 relative = source.relative_to(source_root)
                 if relative.is_absolute() or ".." in relative.parts:
                     raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
+                key = relative.as_posix()
                 size = source.stat(follow_symlinks=False).st_size
-                relative_key = relative.as_posix()
-                existing_size = unique_files.get(relative_key)
-                if existing_size is not None and existing_size != size:
-                    # Staging will hash both copies and reject conflicting data.
-                    # Since size-only comparison cannot prove identity, reserve
-                    # the larger possibility here; the authoritative staging
-                    # pass still verifies content hashes before writing duplicates.
-                    unique_files[relative_key] = max(existing_size, size)
-                else:
-                    unique_files[relative_key] = size
-        stage_bytes = sum(unique_files.values())
+                digest = _sha256(source)
+                prior = unique_files.get(key)
+                if prior is not None and prior[0] != digest:
+                    raise RuntimeError(
+                        f"Steam depots contain conflicting files at {key}; "
+                        "the installed game was not changed."
+                    )
+                unique_files[key] = (digest, size)
+
+        stage_bytes = sum(size for _digest, size in unique_files.values())
         available = shutil.disk_usage(game.parent).free
     except (OSError, RuntimeError) as error:
         return {"ok": False, "message": str(error)}
