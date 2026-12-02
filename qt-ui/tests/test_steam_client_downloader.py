@@ -13,6 +13,8 @@ from steam_client_downloader import (
     inspect_steam_client_depots,
     probe_steam_cef_console,
     steam_client_content_root_candidates,
+    steam_client_content_root_volumes,
+    steam_library_roots,
     steam_console_commands,
     validate_steam_depot_progress,
 )
@@ -55,6 +57,75 @@ class SteamClientDownloaderTests(unittest.TestCase):
         expected = self.library / "ubuntu12_32" / "steamapps" / "content" / "app_489830"
         candidates = steam_client_content_root_candidates(self.game, self.home)
         self.assertIn(expected, candidates)
+
+    def _write_libraryfolders(self, *libraries):
+        lines = ['"libraryfolders"', "{'"]
+        lines = ['"libraryfolders"', "{"]
+        for index, library in enumerate(libraries):
+            lines.extend([
+                f'    "{index}"',
+                "    {",
+                f'        "path" "{Path(library)}"',
+                "    }",
+            ])
+        lines.append("}")
+        config = self.library / "steamapps" / "libraryfolders.vdf"
+        config.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        return config
+
+    def test_reads_multiple_registered_linux_steam_libraries(self):
+        second = self.root / "SteamLibraryTwo"
+        (second / "steamapps").mkdir(parents=True)
+        self._write_libraryfolders(self.library, second)
+
+        roots = steam_library_roots(self.game, self.home)
+
+        self.assertEqual(set(roots), {self.library.resolve(), second.resolve()})
+
+    def test_libraryfolders_without_path_entries_fail_closed(self):
+        config = self.library / "steamapps" / "libraryfolders.vdf"
+        config.write_text('"libraryfolders" { "0" { "apps" {} } }', encoding="utf-8")
+
+        with self.assertRaisesRegex(RuntimeError, "no readable registered library paths"):
+            steam_library_roots(self.game, self.home)
+
+    def test_registered_symlink_library_is_rejected(self):
+        outside = self.root / "outside-library"
+        (outside / "steamapps").mkdir(parents=True)
+        link = self.root / "linked-library"
+        link.symlink_to(outside, target_is_directory=True)
+        self._write_libraryfolders(self.library, link)
+
+        with self.assertRaisesRegex(RuntimeError, "is a symlink"):
+            steam_library_roots(self.game, self.home)
+
+    def test_download_volume_falls_back_to_detected_game_library(self):
+        self._write_libraryfolders(self.library)
+
+        volumes = steam_client_content_root_volumes(self.game, self.home)
+
+        self.assertEqual(volumes, (self.library.resolve(),))
+
+    def test_existing_content_root_selects_its_registered_library_volume(self):
+        second = self.root / "SteamLibraryTwo"
+        (second / "steamapps").mkdir(parents=True)
+        self._write_libraryfolders(self.library, second)
+        content = second / "steamapps" / "content" / "app_489830"
+        content.mkdir(parents=True)
+
+        volumes = steam_client_content_root_volumes(self.game, self.home)
+
+        self.assertEqual(volumes, (content.resolve(),))
+
+    def test_multiple_existing_registered_content_roots_are_ambiguous(self):
+        second = self.root / "SteamLibraryTwo"
+        (second / "steamapps").mkdir(parents=True)
+        self._write_libraryfolders(self.library, second)
+        (self.library / "steamapps" / "content" / "app_489830").mkdir(parents=True)
+        (second / "steamapps" / "content" / "app_489830").mkdir(parents=True)
+
+        with self.assertRaisesRegex(RuntimeError, "multiple registered libraries"):
+            steam_client_content_root_volumes(self.game, self.home)
 
     def _make_depots(self, root, depot_ids=STEAM_DEPOT_IDS):
         for depot_id in depot_ids:
