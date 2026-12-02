@@ -66,10 +66,11 @@ def steam_library_roots(
     game_directory: Path,
     home: Path | None = None,
 ) -> tuple[Path, ...]:
-    """Resolve installed Steam library roots from the detected game's library.
+    """Read Steam's registered libraryfolders.vdf without modifying it.
 
-    The detected game's libraryfolders.vdf is read-only authority for registered
-    secondary libraries. No Steam configuration is written or modified.
+    This deliberately supports the standard quoted path fields emitted by
+    Steam. If the file is malformed or cannot enumerate libraries, refuse to
+    guess rather than claiming that a disk-space check is authoritative.
     """
     roots = _steam_roots(game_directory, home)
     game = Path(game_directory).expanduser().resolve(strict=True)
@@ -78,32 +79,38 @@ def steam_library_roots(
         detected_library / "steamapps" / "libraryfolders.vdf",
         *[root / "steamapps" / "libraryfolders.vdf" for root in roots],
     ]
-    content = None
-    for vdf in vdf_candidates:
-        if vdf.is_symlink():
-            raise RuntimeError(f"Steam library configuration is a symlink: {vdf}")
-        if vdf.is_file():
-            content = vdf.read_text(encoding="utf-8", errors="replace")
-            break
-    if content is None:
+    vdf_path = next((path for path in vdf_candidates if path.is_file() and not path.is_symlink()), None)
+    if vdf_path is None:
         raise RuntimeError(
             "Wyrd could not read Steam's libraryfolders.vdf to identify registered "
             "Steam libraries. Depot download is blocked rather than guessing."
         )
 
+    try:
+        content = vdf_path.read_text(encoding="utf-8", errors="strict")
+    except (OSError, UnicodeError) as error:
+        raise RuntimeError(f"Could not read Steam library configuration: {error}") from error
+
     import re
     matches = re.findall(r'"path"\s*"([^"]+)"', content, flags=re.IGNORECASE)
-    libraries = {
-        str(detected_library.resolve(strict=True)): detected_library.resolve(strict=True)
-    }
+    if not matches:
+        raise RuntimeError(
+            "Steam libraryfolders.vdf contains no readable registered library paths. "
+            "Wyrd will not guess the depot-cache volume."
+        )
+
+    libraries = {str(detected_library.resolve(strict=True)): detected_library.resolve(strict=True)}
     for raw in matches:
-        candidate = Path(raw.replace("\\\\", "/")).expanduser()
+        normalized = raw.replace("\\\\", "/")
+        candidate = Path(normalized).expanduser()
         if candidate.is_symlink():
             raise RuntimeError(f"Registered Steam library is a symlink: {candidate}")
         if not candidate.is_dir():
             continue
         resolved = candidate.resolve(strict=True)
         libraries[str(resolved)] = resolved
+    if str(detected_library.resolve(strict=True)) not in libraries:
+        raise RuntimeError("The Skyrim installation's own Steam library was not resolved.")
     return tuple(libraries[key] for key in sorted(libraries))
 
 
