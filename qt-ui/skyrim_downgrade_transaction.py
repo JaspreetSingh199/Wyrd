@@ -294,14 +294,14 @@ def prepare_staging_directory(
                 destination = stage / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
+                staged_hash = _sha256(destination)
+                source_hash_after_copy = _sha256(source)
+                if staged_hash != source_hash or source_hash_after_copy != source_hash:
+                    raise RuntimeError(
+                        f"Depot file changed during copying or failed verification: {relative_key}"
+                    )
                 copied[relative_key] = (source_hash, source_size)
                 total_bytes += source_size
-
-                # Detect source mutation during copying before accepting the file.
-                if _sha256(destination) != source_hash:
-                    raise RuntimeError(
-                        f"Depot file changed or copied incorrectly during staging: {relative_key}"
-                    )
         staged_version = read_skyrim_runtime_version(stage)
         if staged_version != target.executable_version:
             raise RuntimeError(
