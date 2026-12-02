@@ -241,3 +241,40 @@ Current known concerns:
 4. After any code changes, update this file with the exact new HEAD, commit list, changed files, validation status, risks and next step.
 
 Continue hands-on GitHub work on `v1-extension-downgrader`; explain changes plainly and provide a fresh copy-paste handover prompt when closing a substantial session.
+
+## Test restart — 2026-12-03
+
+The user has now explicitly authorized testing; the previous pause on tests/CI is lifted.
+
+Latest branch HEAD at this handover refresh: `47d755abb76db9a896bb5427fd6ab10a1a14eaaa` on `v1-extension-downgrader`. This is a tree-identical CI-trigger commit whose parent contains the Steam library fixture tests. Never move to `main`.
+
+New regression tests were added in `qt-ui/tests/test_steam_client_downloader.py`:
+- Parse multiple registered Linux Steam libraries from `libraryfolders.vdf`.
+- Fail closed when no `path` entries are present.
+- Reject symlinked registered libraries.
+- Verify fallback to the detected Skyrim library when no app content exists.
+- Verify an existing app_489830 content root selects its registered library.
+- Reject ambiguous app_489830 roots across multiple libraries.
+
+Test-file commits:
+- `6094f9cee3fd85a8d02c562e972c2cda9610f7fb` — add Steam library/depot volume tests.
+- `4dcd97c54ef4a89a601e8ac863a1bb088d28576f` — fix fixture newline formatting.
+- `47d755abb76db9a896bb5427fd6ab10a1a14eaaa` — tree-identical commit intended to trigger a full CI run.
+
+CI investigation:
+- Workflow: `.github/workflows/ci.yml`; it runs Qt imports/window construction, `python3 -m compileall -q qt-ui`, all `qt-ui/tests/test_*.py`, and shell syntax checks.
+- Run `46942584070` on commit `096ede2b7a74302cb1f89c9602bc6b9d2ceaf4b3` failed at application import with `IndentationError` in `steam_client_downloader.py` around the VDF parser. The parser structure was subsequently repaired in commit `55e8acd18999c7e2eaca2fc5071d956b4b6c4d31`.
+- Run `46942906518` on commit `21bc26d46b485015275749826b9b1465934fbed0` passed the Qt application import step but was cancelled during window construction; compile and tests were skipped. A job-level rerun was requested, but the run remained queued with no job results when checked.
+- GitHub Actions has not yet produced a test result for current HEAD `47d755a...`. Do NOT say compile/tests passed. The new VDF regression tests have not yet executed.
+- The current branch tree is 9 commits ahead of `21bc26d...`, including parser hardening, depot-root persistence, workflow integration and the VDF tests. Prefer testing current HEAD, not treating the older rerun as definitive.
+
+Recommended local verification from the user's CachyOS checkout after pulling this branch:
+```bash
+git fetch origin
+git switch v1-extension-downgrader
+git pull --ff-only origin v1-extension-downgrader
+python3 -m compileall -q qt-ui
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -v -s qt-ui/tests -p 'test_*.py'
+```
+Do not run a real depot download, stage, apply or restore as part of automated tests. Those remain separate user-supervised integration steps. Preserve the existing AppID 489830 prefix, saves and MO2 data.
+
