@@ -70,8 +70,15 @@ def repair_skyrim_se_registry(
         resolved_game = game.resolve(strict=True)
         if not (resolved_game / "SkyrimSE.exe").is_file():
             raise RuntimeError("SkyrimSE.exe is missing from the detected game directory.")
-        if proton.is_symlink() or not (proton / "proton").is_file():
-            raise RuntimeError("Selected Proton runtime is missing or unsafe.")
+        proton_launcher = proton / "proton"
+        if proton.is_symlink() or proton_launcher.is_symlink() or not proton_launcher.is_file():
+            raise RuntimeError("Selected Proton runtime or launcher is missing or unsafe.")
+        pfx = resolved_prefix / "pfx"
+        system_registry = pfx / "system.reg"
+        if pfx.is_symlink() or not pfx.is_dir():
+            raise RuntimeError("Skyrim's existing Proton pfx directory is missing or unsafe.")
+        if system_registry.is_symlink() or not system_registry.is_file():
+            raise RuntimeError("Skyrim's existing system.reg is missing or unsafe; no registry repair was attempted.")
         if not re.match(r"^[A-Za-z]:\\", windows_game_path):
             raise RuntimeError("A dynamically discovered Windows game path is required.")
         mapped = _resolve_windows_path(windows_game_path, resolved_prefix)
