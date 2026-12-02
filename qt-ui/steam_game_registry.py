@@ -89,7 +89,7 @@ def repair_skyrim_se_registry(
         escaped_path = windows_path.replace("\\", "\\\\")
         registry_text = (
             "Windows Registry Editor Version 5.00\n\n"
-            "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\n"
+            "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
             f'"Installed Path"="{escaped_path}"\n'
         )
         with tempfile.NamedTemporaryFile(
