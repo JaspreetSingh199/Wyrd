@@ -385,16 +385,18 @@ class MainWindowPagesMixin:
         self.downgrader_download_button = QPushButton("Start / resume download")
         self.downgrader_download_button.setObjectName("primaryAction")
         self.downgrader_download_button.setToolTip(
-            "Starts Steam if needed, opens its Console automatically, and copies the first "
-            "depot command. During an existing session it reopens the Console without "
-            "resetting download progress."
+            "Checks free space for the estimated Steam depot download, a full staging-copy "
+            "proxy based on the current game folder, and a safety reserve before starting. "
+            "Then starts Steam if needed, opens its Console and copies the first command. "
+            "Existing sessions resume without resetting depot progress."
         )
         self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)
         install_row.addWidget(self.downgrader_download_button)
         self.downgrader_stage_button = QPushButton("Verify depots & stage")
         self.downgrader_stage_button.setObjectName("secondaryAction")
         self.downgrader_stage_button.setToolTip(
-            "Available after all three depot rows are marked complete and Steam is closed."
+            "After all three depots are confirmed and Steam is closed, checks the exact unique "
+            "staged payload size plus a safety reserve before writing the staging directory."
         )
         self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)
         install_row.addWidget(self.downgrader_stage_button)
@@ -429,7 +431,10 @@ class MainWindowPagesMixin:
 
         safety_panel = panel(
             "BEFORE APPLYING A DOWNGRADE",
-            "Wyrd requires Steam, MO2 and Skyrim to be closed. It will not terminate them. "
+            "Before downloading, Wyrd estimates room for the depot payload plus a full staging copy. "
+            "Before staging, it measures the actual unique depot payload and requires an additional safety reserve. "
+            "The Apply confirmation shows the staged size, file count and exact backup destination. "
+            "Wyrd requires Steam, MO2 and Skyrim to be closed for staging/apply/restore and will not terminate them. "
             "The complete current game folder is retained as a sibling backup. The AppID "
             "489830 Proton prefix, saves, MO2 instances and profiles are not modified. "
             "Steam may update the game again unless you manage its update policy yourself."
