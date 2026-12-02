@@ -96,14 +96,13 @@ def inspect_download_space(
     if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
         return {"ok": False, "message": "The disk-space safety margin configuration is invalid."}
 
-    game = _safe_directory(game_directory, "Skyrim game")
-    if not (game / "SkyrimSE.exe").is_file():
-        return {"ok": False, "message": "The detected Skyrim directory does not contain SkyrimSE.exe."}
-    parent = _safe_directory(game.parent, "Skyrim game parent")
-    if parent != game.parent.resolve(strict=True):
-        return {"ok": False, "message": "The Skyrim game parent directory could not be verified safely."}
-
     try:
+        game = _safe_directory(game_directory, "Skyrim game")
+        if not (game / "SkyrimSE.exe").is_file():
+            return {"ok": False, "message": "The detected Skyrim directory does not contain SkyrimSE.exe."}
+        parent = _safe_directory(game.parent, "Skyrim game parent")
+        if parent != game.parent.resolve(strict=True):
+            return {"ok": False, "message": "The Skyrim game parent directory could not be verified safely."}
         game_bytes, game_files = _regular_file_bytes(
             game, skip_symlinks=True, label="the current Skyrim installation"
         )
