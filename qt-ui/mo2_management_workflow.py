@@ -619,7 +619,12 @@ class Mo2ManagementWorkflowMixin:
         self.refresh_button.setEnabled(False)
         self.proton_combo.setEnabled(False)
         self.progress.setValue(0)
-        self.progress_label.setText("Installing MO2 into Skyrim's Steam prefix…")
+        self.progress_label.setText("Starting MO2 installation…")
+        self._show_launch_loader(
+            "Preparing MO2 installer",
+            "Wyrd is preparing the official installer in Skyrim's existing Proton prefix. "
+            "This can take a little while.",
+        )
         self._log("Starting MO2 installation in Skyrim's Steam prefix.")
         self.worker.start()
 
@@ -627,6 +632,15 @@ class Mo2ManagementWorkflowMixin:
     def _on_install_progress(self, value: int, message: str) -> None:
         self.progress.setValue(value)
         self.progress_label.setText(message)
+        if value < 40:
+            title = "Preparing MO2 installer"
+        elif value < 45:
+            title = "Starting MO2 installer"
+        elif value < 100:
+            title = "MO2 installer running"
+        else:
+            title = "Verifying MO2 installation"
+        self._update_launch_loader(title, message)
         self._log(message)
 
 
@@ -647,6 +661,10 @@ class Mo2ManagementWorkflowMixin:
                                + verified.get("message", "installation could not be verified."),
                 }
         if result.get("ok"):
+            self._close_launch_loader(
+                "MO2 installed",
+                "The installer has closed and Wyrd verified ModOrganizer.exe and its ownership marker.",
+            )
             self.progress.setValue(100)
             self.progress_label.setText("MO2 installed and verified.")
             self._log(result.get("message", "MO2 setup completed."))
@@ -656,6 +674,10 @@ class Mo2ManagementWorkflowMixin:
                 + "\n\nContinue by creating or connecting an MO2 instance.",
             )
         else:
+            self._close_launch_loader(
+                "MO2 installation stopped",
+                result.get("message", "Wyrd could not verify the MO2 installation."),
+            )
             self.progress_label.setText("Setup stopped. Review the log for details.")
             self._log("MO2 setup failed: " + result.get("message", "Unknown error"))
             QMessageBox.warning(self, "Wyrd setup failed", result.get("message", "MO2 setup failed."))
