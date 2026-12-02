@@ -381,3 +381,44 @@ Interpretation:
 - The bridge inspection button is labelled **Inspect Steam Console bridge**.
 - The passive listener button is labelled **Test Steam output listener (15s)**.
 - Prior assistant text called the first button “Check Steam automation support”; that label is wrong. Use the exact UI labels above.
+
+
+## Passive Steam output listener result — 2026-12-03
+
+The user ran **Test Steam output listener (15s)** and supplied a screenshot of the result dialog.
+
+Exact observed result:
+- `Backend spew: 2 (info: 1, input: 1)`
+- `CEF console events: 0`
+- `Event text was not stored.`
+- `Listener unregistered successfully.`
+- Detailed samples:
+  - sequence 1, 2297.653 ms, channel `backend`, category `input`
+  - sequence 2, 2300.224 ms, channel `backend`, category `info`
+- Samples truncated: no.
+- The user had run the read-only Steam Console query `find download_depot` during the listener test. No Steam depot command was executed.
+
+Interpretation:
+- The optional CEF/CDP integration has now passed bridge capability inspection on this Steam build: both `SteamClient.Console.ExecCommand` and `RegisterForSpewOutput` were found.
+- The bounded passive listener successfully received two backend spew events and explicitly unregistered.
+- Zero CEF Console events is a separate channel result and does not negate backend spew capture.
+- This does NOT prove that Wyrd can execute Steam commands, parse depot progress, detect `Depot download complete`, or safely automate downloads. No such automation should be enabled. Continue the supported manual Copy → paste/run in Steam Console → user confirms `Depot download complete` → Mark complete workflow.
+- CEF diagnostics should remain optional and bounded; no event text is retained.
+
+### Current integration status
+- Local compile passed before latest CEF startup commits; after the CEF commits the user's screenshot showed **120 tests passed in 4.077 seconds**.
+- Steam cold-start from Wyrd opened the Console successfully with the new startup flag.
+- SharedJSContext bridge inspection found `ExecCommand` and `RegisterForSpewOutput`.
+- Passive listener observed 2 backend events and confirmed unregister; CEF Console event count was 0.
+- Actual Steam depot cache path is still unverified because no `app_489830` output folders existed at the time of the read-only check.
+
+### Immediate next supervised step
+The user has Skyrim target `1.6.1170.0` selected in the screenshot context. Continue manually:
+1. Use Wyrd's first depot row (depot `489831`) Copy button.
+2. Paste the copied `download_depot 489830 489831 <pinned-manifest>` command into Steam Console and run it manually.
+3. Wait for Steam's literal `Depot download complete` confirmation. Do not mark complete based only on apparent progress or a created folder.
+4. Click Wyrd's **Mark complete** for depot 489831. Only then proceed to depot 489832; repeat for depot 489833.
+5. After the first depot completes, inspect the resulting `app_489830` content path read-only and compare it with the four registered-library candidates recorded above. Confirm which volume Steam actually used before proceeding. If the real output is outside known candidates or ambiguous, stop before staging and update resolver based on observed evidence.
+6. Once all three are manually confirmed complete, close Steam normally. Wyrd then performs read-only depot verification and exact staging/version checks. Applying is a separate explicit transaction and must not proceed until all validation is clear.
+
+Keep the Skyrim install, original game backup behaviour, AppID 489830 prefix, saves, and all MO2 data protected. Never kill Steam or run `ExecCommand`; the bridge inspection and passive listener are diagnostics only.
