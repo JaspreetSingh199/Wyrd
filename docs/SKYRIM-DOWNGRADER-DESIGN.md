@@ -32,39 +32,40 @@ Authentication stays entirely inside the user's already signed-in Steam client.
 
 1. Steam may already be running or closed. Wyrd starts it if needed and opens its
    Console automatically. MO2 and Skyrim must remain closed.
-2. Before a new download session starts, Wyrd checks free space on the Skyrim
-   library filesystem. It reserves the pinned estimate for the depot download
-   (about 20 GB), a staging-copy proxy based on the current game-folder size,
-   and a safety margin. Resuming a saved session skips this initial estimate
-   because depot data may already have consumed the reserved space.
-3. Wyrd displays all three pinned `download_depot 489830 <depot> <manifest>`
+2. Before a new download session, Wyrd reads Steam's registered
+   `steamapps/libraryfolders.vdf` without modifying it. It identifies the detected
+   Skyrim library and checks free space on that library filesystem for the pinned
+   depot download estimate (about 20 GB), a staging-copy proxy based on the current
+   game-folder size, and a safety margin. If the library configuration cannot be
+   read safely, Wyrd blocks the download rather than guessing.
+3. A saved download session repeats the current free-space check before Steam
+   Console is reopened. A prior check is not treated as a disk reservation.
+4. Wyrd displays all three pinned `download_depot 489830 <depot> <manifest>`
    commands as numbered rows, each with its own Copy and Mark complete actions.
-4. Start / resume download opens Steam Console and copies depot 1 automatically.
-   The exact commands remain visible so any eligible row can be copied again.
-5. The user pastes and runs each command in Steam Console. Wyrd cannot read the
-   Console output; the user waits for Steam's `Depot download complete` message,
-   then marks that numbered row complete in Wyrd.
-6. A later depot's Copy action remains locked until the previous depot is confirmed
-   complete. Wyrd persists each row's copied and completed state independently,
-   including across application restarts.
-7. The Verify depots & stage action stays unavailable until all three rows are
-   confirmed complete and Steam, MO2 and Skyrim are closed.
-8. Wyrd locates the Steam Client content folders under the detected Steam library
-   and common Linux Steam locations. The Console's completion message is the source
-   of truth for the exact path if the user's setup uses a non-standard location.
-   Wyrd fails closed if it cannot find one unambiguous content root or all three
-   non-empty depot folders.
-9. Wyrd does not delete, move, rename or clean Steam-owned depot directories. Old
-   or partial cached depot folders are not silently modified by Wyrd.
-10. Before writing the stage, Wyrd measures the unique relative-file payload across
-    all three depots and checks free space on the target staging filesystem. It
-    requires the measured staged payload plus a safety reserve. Symlinks and
-    special files are rejected. The stage is created beside the game on the same
-    filesystem so final deployment can use directory renames.
-11. The files are copied into a separate Wyrd staging directory beside the game.
-    Duplicate relative paths are accepted only when their contents are byte-identical.
-12. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
+5. Start / resume download opens Steam Console and copies depot 1 automatically.
+   The user pastes and runs each command. Wyrd cannot read Steam Console output;
+   the user waits for the exact `Depot download complete` message before marking
+   that row complete. Later commands remain locked until the preceding row is
+   confirmed complete.
+6. Once all three rows are confirmed, Steam must be closed before verification.
+   Wyrd locates the three non-empty depot folders under registered Steam library
+   content candidates, refuses ambiguous roots, and records the resolved root.
+   User confirmation is not represented as machine-verified download completion.
+7. Immediately before staging, Wyrd rechecks free space on the resolved depot
+   output volume and checks that the content root is a registered Steam library
+   candidate. If no unambiguous root can be resolved, staging is blocked.
+8. Before writing the stage, Wyrd hashes the unique relative-file payload across
+   all three depots and checks free space on the game's staging filesystem. It
+   requires the measured staged payload plus a reserve of max(1 GiB, 5%). Symlinks,
+   special files and conflicting duplicate paths are rejected.
+9. The files are copied into a separate Wyrd staging directory beside the game.
+   Identical duplicate paths count once. During copy, each destination hash and
+   source hash-after-copy must match the pre-copy source hash. A failed operation
+   removes only the Wyrd-owned stage.
+10. Wyrd reads the staged `SkyrimSE.exe` version and requires an exact match for
     the selected target before any installed game file is changed.
+11. Wyrd does not delete, move, rename or clean Steam-owned depot directories.
+
 
 The Steam Console's completion output is not programmatically available to Wyrd.
 The workflow therefore combines the user's explicit completion confirmation,
