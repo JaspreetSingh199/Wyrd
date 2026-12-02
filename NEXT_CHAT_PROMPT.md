@@ -203,6 +203,36 @@ Commits added in this continuation:
 5. Perform a real Steam download → depot verify → stage → apply → restore run before calling the downgrader user-ready.
 
 
+## Latest review checkpoint — Steam-volume preflight
+
+Latest source changes are through `d1fc9d9f6a5b46f14e82fa92e8b8f56d131819b3` (resolve the live branch ref before editing). The most recent handover-only update is after the code checkpoint; do not infer branch HEAD from older SHA lists.
+
+Additional code commits since the earlier volume-preflight work:
+- `d1fc9d9f6a5b46f14e82fa92e8b8f56d131819b3` — remove unused initial single-volume preflight import from the UI workflow.
+
+### Static review notes
+- New/resumed download flow now calls `steam_client_content_root_volumes()` and `inspect_download_space_volumes()`; resume no longer skips the current space check.
+- Steam library enumeration reads standard quoted `"path" "..."` entries from the detected game's `steamapps/libraryfolders.vdf`; it does not write the file.
+- Existing registered `app_489830` output is preferred when unique. Before it exists, the detected Skyrim library is used as the expected cache volume. This expectation has NOT been validated against the actual user's Steam Client installation/content layout yet.
+- Before staging, the workflow repeats the volume space check, inspects depot folders, requires the detected root to match a registered candidate and saves that root into the Wyrd session.
+- Existing manual user confirmation of Steam's `Depot download complete` messages remains required. Wyrd does not parse Steam Console output or execute commands automatically.
+- An unused direct `inspect_download_space` import was removed from `downgrader_workflow.py`.
+
+### Still required before user can safely downgrade
+1. Validate the exact Steam cache root assumption against the user's CachyOS Steam layout. Do not say this is proven by source inspection alone.
+2. Add unit fixtures/tests for VDF parsing (standard/escaped paths, missing/malformed file, multiple registered libraries, symlink path), actual content-root resolution, and separate filesystems. Also test resume/new-session space guards and partial depots. Tests remain paused unless the user explicitly permits them.
+3. Add depot stability checks so depot files cannot silently change while they are being inspected/hashed/copied; Steam is expected closed, but detect changes between verification and copy.
+4. Move long game-size/VDF/depot-hash scans to worker threads with loader and action lock, preserving fail-closed results.
+5. Validate syntax/imports once local execution is available; then, after permission, run focused tests and relevant CI.
+6. Run the real Steam Console download → depot verification → staging → apply → restore workflow. Verify the target runtime in Wyrd/Steam and confirm original backup restoration. Do not touch AppID 489830 prefix or saves.
+
+Current known concerns:
+- Steam content cache placement before the first app depot exists is inferred as the detected game's Steam library. That is a provisional assumption requiring machine-specific validation.
+- Resume currently reserves the full original estimated download again, rather than estimating remaining bytes. This is safe but can block a nearly-complete session unnecessarily.
+- The user asked that when returning, the downgrader should be fully ready so they can downgrade Skyrim. Be honest: do not claim completion until the real environment and end-to-end path have been verified.
+- Tests/CI remain paused. No tests, compile, GUI run, Steam download, apply or restore were executed during this review.
+
+
 ## Next actions
 
 1. Keep work focused. Review the disk-space implementation for edge cases without broad refactors.
