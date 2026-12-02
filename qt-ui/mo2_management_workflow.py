@@ -479,6 +479,9 @@ class Mo2ManagementWorkflowMixin:
                     if profile_name not in selected_instance.get("profiles", []):
                         raise RuntimeError("That MO2 profile is no longer in the verified profile list.")
                     _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
+                mo2_args = ["--instance", instance_name]
+                if profile_name is not None:
+                    mo2_args.extend(["--profile", profile_name])
 
             # Preserve Skyrim's established AppID 489830 Proton context.
             diagnostics = managed_paths()["root"] / "logs" / "skyrim-launch.log"
@@ -489,9 +492,6 @@ class Mo2ManagementWorkflowMixin:
                 log.write(f"instance: {instance_name or '<native instance manager>'}\n")
                 log.write("monitoring: session RSS, process/thread count, CPU, winedbg count, host RAM and swap\n")
                 log.flush()
-                mo2_args = ["--instance", instance_name]
-                if profile_name is not None:
-                    mo2_args.extend(["--profile", profile_name])
                 process = subprocess.Popen(
                     [str(proton / "proton"), "run", str(executable), *mo2_args],
                     cwd=str(executable.parent), env=env, stdin=subprocess.DEVNULL,
