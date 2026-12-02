@@ -9,7 +9,6 @@ from pathlib import Path
 
 from proton_runtime import _steam_root_for_game
 from steam_drive_mapping import discover_wine_game_path, verify_wine_game_path
-from steam_game_registry import configure_skyrim_se_registry
 from mo2_registry import synchronize_mo2_instance_game_paths
 
 
@@ -67,28 +66,6 @@ def verify_mo2_game_mapping(
                 )
                 failures.append(failure)
                 messages.append(failure)
-            if proton_value and state.get("ok"):
-                registry_state = configure_skyrim_se_registry(
-                    prefix_path, game_path, steam_root, Path(proton_value),
-                    state["windows_game_path"],
-                )
-                state["registry"] = registry_state
-                if registry_state.get("ok"):
-                    messages.append(
-                        "MO2 Bethesda registry: " + registry_state["windows_path"]
-                    )
-                else:
-                    state["ok"] = False
-                    failure = (
-                        "Read-only Skyrim registry verification failed: "
-                        + registry_state.get("message", "unknown error")
-                    )
-                    failures.append(failure)
-                    messages.append(failure)
-            elif not proton_value:
-                state["registry"] = {
-                    "ok": False, "message": "No Proton runtime is selected."
-                }
     except (OSError, RuntimeError, ValueError) as error:
         state = {"ok": False, "message": str(error)}
 
