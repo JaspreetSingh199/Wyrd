@@ -351,13 +351,18 @@ class MainWindow(
         if not proton or not game:
             return
         try:
-            write_settings(None, Path(proton), Path(game),
-                           xaudio2_compat=self.xaudio_override_checkbox.isChecked())
+            repair_prompt = self.registry_prompt_checkbox.isChecked()
+            write_settings(
+                None, Path(proton), Path(game),
+                xaudio2_compat=self.xaudio_override_checkbox.isChecked(),
+                repair_registry_on_mo2_open=repair_prompt,
+            )
             self._saved_settings = {
                 **self._saved_settings,
                 "proton": str(Path(proton).resolve()),
                 "game_path": str(Path(game).resolve()),
                 "xaudio2_compat": self.xaudio_override_checkbox.isChecked(),
+                "repair_registry_on_mo2_open": repair_prompt,
             }
         except OSError as error:
             self._log(f"Could not save Wyrd settings: {error}")
