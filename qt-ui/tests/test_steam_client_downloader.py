@@ -30,6 +30,8 @@ class SteamClientDownloaderTests(unittest.TestCase):
         self.library = self.home / ".local" / "share" / "Steam"
         self.game = self.library / "steamapps" / "common" / "Skyrim Special Edition"
         self.game.mkdir(parents=True)
+        # Content-root discovery requires a registered Steam library fixture.
+        self._write_libraryfolders(self.library)
 
     def tearDown(self):
         self.temp.cleanup()
