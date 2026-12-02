@@ -27,7 +27,10 @@ from steam_mo2_launch import _persist_mo2_selected_profile
 
 
 class Mo2ManagementWorkflowMixin:
-    def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None) -> None:
+    def open_mo2_instance(
+        self, instance_name: str | None = None, profile_name: str | None = None,
+        *, skip_registry_prompt: bool = False,
+    ) -> None:
         """Open MO2's native Instance Manager, or a named instance when requested."""
         # Header-level Open MO2 opens MO2's own Instance Manager, where users
         # create, remove and manage instances. Per-instance actions pass a name.
@@ -50,6 +53,33 @@ class Mo2ManagementWorkflowMixin:
                     "That profile is no longer present in the verified profile list. Refresh the environment and try again.",
                 )
                 return
+
+        prompt_checkbox = getattr(self, "registry_prompt_checkbox", None)
+        if (
+            not skip_registry_prompt
+            and prompt_checkbox is not None
+            and prompt_checkbox.isChecked()
+            and self.game_state.get("found")
+        ):
+            answer = QMessageBox.question(
+                self, "Repair Skyrim Registry Path?",
+                "Would you like Wyrd to repair Skyrim's Bethesda Installed Path before opening MO2?\n\n"
+                "Yes: update and verify only that registry value in the existing AppID 489830 prefix, then open MO2.\n"
+                "No: leave the registry unchanged and open MO2 now.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._log("Open MO2: user chose to repair Skyrim's Bethesda Installed Path first.")
+                self.repair_skyrim_registry(
+                    on_success=lambda name=instance_name, profile=profile_name:
+                        self.open_mo2_instance(
+                            instance_name=name, profile_name=profile,
+                            skip_registry_prompt=True,
+                        )
+                )
+                return
+            self._log("Open MO2: user declined registry repair; continuing without registry changes.")
 
         if getattr(self, "_steam_launch_pending", None) or getattr(self, "_mo2_steam_launch_pending", None):
             QMessageBox.information(
