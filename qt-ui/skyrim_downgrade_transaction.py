@@ -43,6 +43,177 @@ def _unique_sibling(game_directory: Path, label: str) -> Path:
     return candidate
 
 
+
+_GIB = 1024 ** 3
+
+
+def _format_size(byte_count: int) -> str:
+    value = float(max(0, byte_count))
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.2f} {unit}"
+        value /= 1024
+    return f"{value:.2f} TiB"
+
+
+def _regular_file_bytes(directory: Path, *, skip_symlinks: bool, label: str) -> tuple[int, int]:
+    """Count regular files without following symlinks."""
+    total = 0
+    count = 0
+    try:
+        for entry in directory.rglob("*"):
+            if entry.is_symlink():
+                if skip_symlinks:
+                    continue
+                raise RuntimeError(f"{label} contains a symlink: {entry}")
+            if entry.is_dir():
+                continue
+            if not entry.is_file():
+                raise RuntimeError(f"{label} contains a special filesystem entry: {entry}")
+            metadata = entry.stat(follow_symlinks=False)
+            total += metadata.st_size
+            count += 1
+    except OSError as error:
+        raise RuntimeError(f"Could not inspect {label} storage usage: {error}") from error
+    return total, count
+
+
+def inspect_download_space(
+    game_directory: Path,
+    estimated_download_gb: int,
+    *,
+    safety_margin_ratio: float = 0.05,
+    minimum_safety_margin_bytes: int = _GIB,
+) -> dict:
+    """Conservatively check room for Steam's depot download plus a full stage.
+
+    The installed game size is used as a conservative staging-size proxy before
+    Steam has downloaded the target depots. Once depots exist, the exact unique
+    staged payload is measured again by inspect_staging_space().
+    """
+    if type(estimated_download_gb) is not int or estimated_download_gb <= 0:
+        return {"ok": False, "message": "The target download-size estimate is invalid."}
+    if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
+        return {"ok": False, "message": "The disk-space safety margin configuration is invalid."}
+
+    game = _safe_directory(game_directory, "Skyrim game")
+    if not (game / "SkyrimSE.exe").is_file():
+        return {"ok": False, "message": "The detected Skyrim directory does not contain SkyrimSE.exe."}
+    parent = _safe_directory(game.parent, "Skyrim game parent")
+    if parent != game.parent.resolve(strict=True):
+        return {"ok": False, "message": "The Skyrim game parent directory could not be verified safely."}
+
+    try:
+        game_bytes, game_files = _regular_file_bytes(
+            game, skip_symlinks=True, label="the current Skyrim installation"
+        )
+        available = shutil.disk_usage(parent).free
+    except (OSError, RuntimeError) as error:
+        return {"ok": False, "message": str(error)}
+
+    download_bytes = estimated_download_gb * _GIB
+    combined = download_bytes + game_bytes
+    margin = max(minimum_safety_margin_bytes, int(combined * safety_margin_ratio))
+    required = combined + margin
+    enough = available >= required
+    return {
+        "ok": enough,
+        "download_estimate_bytes": download_bytes,
+        "staging_proxy_bytes": game_bytes,
+        "staging_proxy_file_count": game_files,
+        "safety_margin_bytes": margin,
+        "required_bytes": required,
+        "available_bytes": available,
+        "shortfall_bytes": max(0, required - available),
+        "message": (
+            "Disk-space preflight passed: approximately "
+            f"{_format_size(download_bytes)} for Steam downloads, "
+            f"{_format_size(game_bytes)} for the staged game, and "
+            f"{_format_size(margin)} reserved. "
+            f"{_format_size(available)} is currently free."
+            if enough else
+            "Not enough free space to safely download and stage Skyrim. "
+            f"Estimated requirement: {_format_size(required)} "
+            f"(download {_format_size(download_bytes)} + stage proxy "
+            f"{_format_size(game_bytes)} + reserve {_format_size(margin)}); "
+            f"available: {_format_size(available)}. Free at least "
+            f"{_format_size(required - available)} before starting."
+        ),
+    }
+
+
+def inspect_staging_space(
+    game_directory: Path,
+    depot_directories: dict[str, Path],
+    *,
+    safety_margin_ratio: float = 0.05,
+    minimum_safety_margin_bytes: int = _GIB,
+) -> dict:
+    """Measure the exact unique depot payload and check free space before staging."""
+    game = _safe_directory(game_directory, "Skyrim game")
+    if set(depot_directories) != set(STEAM_DEPOT_IDS):
+        return {
+            "ok": False,
+            "message": "A complete staging preflight requires all three Skyrim depots.",
+        }
+    if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
+        return {"ok": False, "message": "The staging safety margin configuration is invalid."}
+
+    sources = {
+        depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
+        for depot_id in STEAM_DEPOT_IDS
+    }
+    unique_files: dict[str, int] = {}
+    try:
+        for depot_id in STEAM_DEPOT_IDS:
+            source_root = sources[depot_id]
+            for source in sorted(source_root.rglob("*")):
+                if source.is_symlink():
+                    raise RuntimeError(f"Depot {depot_id} contains a symlink: {source}")
+                if source.is_dir():
+                    continue
+                if not source.is_file():
+                    raise RuntimeError(f"Depot {depot_id} contains a special filesystem entry: {source}")
+                relative = source.relative_to(source_root)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
+                unique_files.setdefault(relative.as_posix(), source.stat(follow_symlinks=False).st_size)
+        stage_bytes = sum(unique_files.values())
+        available = shutil.disk_usage(game.parent).free
+    except (OSError, RuntimeError) as error:
+        return {"ok": False, "message": str(error)}
+
+    margin = max(minimum_safety_margin_bytes, int(stage_bytes * safety_margin_ratio))
+    required = stage_bytes + margin
+    enough = available >= required
+    return {
+        "ok": enough,
+        "stage_bytes": stage_bytes,
+        "file_count": len(unique_files),
+        "safety_margin_bytes": margin,
+        "required_bytes": required,
+        "available_bytes": available,
+        "shortfall_bytes": max(0, required - available),
+        "message": (
+            f"Staging disk-space preflight passed: {_format_size(stage_bytes)} "
+            f"for {len(unique_files):,} unique files, plus {_format_size(margin)} reserve; "
+            f"{_format_size(available)} is free on the staging filesystem."
+            if enough else
+            "Not enough free space to create the verified staging directory. "
+            f"Required: {_format_size(required)} "
+            f"({_format_size(stage_bytes)} staged payload + {_format_size(margin)} reserve); "
+            f"available: {_format_size(available)}. Free at least "
+            f"{_format_size(required - available)} before staging."
+        ),
+    }
+
+
+def preview_backup_directory(game_directory: Path) -> Path:
+    """Return the exact unused sibling path that the apply confirmation will show."""
+    game = _safe_directory(game_directory, "Skyrim game")
+    return _unique_sibling(game, "backup")
+
+
 def prepare_staging_directory(
     game_directory: Path,
     depot_directories: dict[str, Path],
@@ -69,6 +240,9 @@ def prepare_staging_directory(
         depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
         for depot_id in STEAM_DEPOT_IDS
     }
+    space = inspect_staging_space(game, sources)
+    if not space.get("ok"):
+        raise RuntimeError(space.get("message", "Staging disk-space preflight failed."))
     stage = Path(tempfile.mkdtemp(
         prefix=f".{game.name}.wyrd-stage-",
         dir=str(game.parent),
@@ -121,7 +295,14 @@ def prepare_staging_directory(
             "target_version": target.executable_version,
             "file_count": len(copied),
             "size_bytes": total_bytes,
-            "message": f"Verified staging directory for Skyrim {target.executable_version}.",
+            "available_bytes_before_staging": space["available_bytes"],
+            "safety_margin_bytes": space["safety_margin_bytes"],
+            "required_bytes": space["required_bytes"],
+            "message": (
+                f"Verified staging directory for Skyrim {target.executable_version}. "
+                f"Copied {len(copied):,} unique files ({_format_size(total_bytes)}); "
+                f"disk-space preflight reserved {_format_size(space['safety_margin_bytes'])}."
+            ),
         }
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
@@ -134,6 +315,7 @@ def apply_staged_downgrade(
     target_key: str,
     *,
     confirmed: bool = False,
+    backup_directory: Path | None = None,
 ) -> dict:
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
@@ -159,7 +341,17 @@ def apply_staged_downgrade(
     if not prior_version:
         raise RuntimeError("The currently installed Skyrim executable version could not be verified.")
 
-    backup = _unique_sibling(game, "backup")
+    backup = (
+        Path(backup_directory).expanduser()
+        if backup_directory is not None
+        else _unique_sibling(game, "backup")
+    )
+    if backup.parent.resolve(strict=True) != game.parent.resolve(strict=True):
+        raise RuntimeError("The backup destination must be beside the installed game directory.")
+    if not backup.name.startswith(f"{game.name} (Wyrd backup "):
+        raise RuntimeError("The backup destination is not a recognized Wyrd backup path.")
+    if backup.exists() or backup.is_symlink():
+        raise RuntimeError("The planned backup destination already exists; no game files were changed.")
     try:
         game.rename(backup)
         stage.rename(game)
