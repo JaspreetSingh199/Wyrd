@@ -106,18 +106,6 @@ class MainWindowPagesMixin:
             readiness_grid.addWidget(checkbox, index // 3, index % 3)
             self.precheck_rows.append(checkbox)
         precheck_layout.addLayout(readiness_grid)
-        self.registry_prompt_checkbox = QCheckBox(
-            "Ask whether to repair Skyrim's registry path when opening MO2"
-        )
-        self.registry_prompt_checkbox.setChecked(
-            bool(self._saved_settings.get("repair_registry_on_mo2_open", True))
-        )
-        self.registry_prompt_checkbox.setToolTip(
-            "When enabled, Open MO2 asks whether to repair the Bethesda Installed Path first. "
-            "Choosing No opens MO2 without making registry changes. The separate Maintenance repair remains available."
-        )
-        self.registry_prompt_checkbox.toggled.connect(self._save_selection)
-        precheck_layout.addWidget(self.registry_prompt_checkbox)
         self.precheck_progress = QProgressBar()
         self.precheck_progress.setRange(0, len(self.precheck_rows))
         self.precheck_progress.setValue(0)
