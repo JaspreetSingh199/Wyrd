@@ -456,7 +456,13 @@ def restore_game_backup(
         raise RuntimeError("The currently installed Skyrim executable version could not be verified.")
 
     retained = _unique_sibling(game, f"before-restore-{current_version}")
+    if retained.parent.resolve(strict=True) != game.parent.resolve(strict=True):
+        raise RuntimeError("The retained-game destination must be beside the installed game directory.")
+    if retained.exists() or retained.is_symlink():
+        raise RuntimeError("The retained-game destination already exists; no files were changed.")
     try:
+        if retained.exists() or retained.is_symlink():
+            raise RuntimeError("The retained-game destination is no longer available.")
         game.rename(retained)
         backup.rename(game)
     except OSError as error:
