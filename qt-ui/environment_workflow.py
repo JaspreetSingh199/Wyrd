@@ -19,7 +19,7 @@ from mo2_launch_preflight import inspect_instance_launch
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import _steam_root_for_game
 from steam_prefix import steam_compat_prefix
-from steam_game_registry import repair_skyrim_se_registry
+from steam_game_registry import configure_skyrim_se_registry, repair_skyrim_se_registry
 
 
 
@@ -317,13 +317,123 @@ class EnvironmentWorkflowMixin:
         """Delegate Steam/MO2 path verification to the environment service."""
         from mo2_game_mapping import verify_mo2_game_mapping
 
+        prefix_value = self.mo2_state.get("prefix") or _steam_prefix_for_game_path(str(game_path))
+        if not prefix_value:
+            return {"ok": False, "message": "Skyrim's existing AppID 489830 prefix could not be resolved."}
         state, messages = verify_mo2_game_mapping(
-            game_path, Path(self.mo2_state["prefix"]), proton_value
+            game_path, Path(prefix_value), proton_value
         )
         for message in messages:
             self._log(message)
         return state
 
+
+    def ensure_skyrim_registry(self, on_success=None) -> bool:
+        """Ensure Bethesda Installed Path is correct, skipping regedit when already set."""
+        if self.worker and self.worker.isRunning():
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                "Wait for the current MO2 setup task to finish before checking the registry path.",
+            )
+            return False
+        repair_worker = getattr(self, "_registry_repair_worker", None)
+        if repair_worker is not None and repair_worker.isRunning():
+            QMessageBox.information(
+                self, "Skyrim Registry Path",
+                "The Skyrim registry operation is already running.",
+            )
+            return False
+        if not self.game_state.get("found"):
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                "Skyrim Special Edition must be detected before its registry path can be checked.",
+            )
+            return False
+
+        proton_value = self.proton_combo.currentData()
+        if not proton_value:
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                "Select a verified Proton runtime before checking Skyrim's registry path.",
+            )
+            return False
+
+        game_path = Path(self.game_state["game_dir"]).expanduser()
+        try:
+            steam_root = _steam_root_for_game(game_path, Path.home()).resolve(strict=True)
+            prefix_path = steam_compat_prefix(steam_root)
+            expected_prefix = prefix_path.resolve(strict=True)
+            if expected_prefix != steam_compat_prefix(steam_root).resolve(strict=True):
+                raise RuntimeError("The prefix is not Skyrim AppID 489830 compatdata.")
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                f"Safety check failed: {error}",
+            )
+            return False
+
+        # Re-derive and verify the path with the runtime currently selected
+        # by the user. This service does not check or write the Bethesda key.
+        mapping = self._verify_mo2_game_mapping(game_path, str(proton_value))
+        self.mo2_discovery_state = mapping
+        if not mapping.get("ok") or not (mapping.get("proton_path_verification") or {}).get("ok"):
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                mapping.get("message", "The dynamic Proton drive mapping could not be verified."),
+            )
+            return False
+        windows_game_path = mapping.get("windows_game_path")
+        if not windows_game_path:
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                "Wyrd did not derive a Windows game path from the existing Proton drive mappings.",
+            )
+            return False
+
+        already = configure_skyrim_se_registry(
+            prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
+        )
+        if already.get("ok"):
+            self._log(
+                "Bethesda Installed Path check: already correct; skipped regedit. "
+                + str(already.get("windows_path", windows_game_path))
+            )
+            if callable(on_success):
+                on_success()
+            return True
+
+        # A missing or stale value is repaired only in Skyrim's existing
+        # AppID 489830 prefix. Steam and MO2 may remain open; Skyrim may not.
+        quiescence = inspect_downgrade_quiescence(allow_steam=True, allow_mo2=True)
+        if not quiescence.get("ok"):
+            QMessageBox.warning(
+                self, "Skyrim Registry Path",
+                quiescence.get(
+                    "message",
+                    "Close Skyrim before setting the Bethesda Installed Path. Steam and MO2 may remain open.",
+                ),
+            )
+            return False
+
+        self._registry_repair_silent = True
+        self._registry_repair_on_success = on_success
+        self._registry_repair_button_owner = False
+        self._set_interaction_locked(True, "Checking Skyrim's Bethesda registry path.")
+        self._show_launch_loader(
+            "Checking Skyrim Registry…",
+            "The Installed Path is missing or incorrect. Wyrd is updating that one value in Skyrim's existing AppID 489830 prefix.",
+        )
+        self._log(
+            "Bethesda Installed Path is missing or incorrect; repairing "
+            + windows_game_path + " in the existing AppID 489830 prefix."
+        )
+        worker = _SkyrimRegistryRepairWorker(
+            prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
+        )
+        self._registry_repair_worker = worker
+        worker.completed.connect(self._on_skyrim_registry_repair_completed)
+        worker.start()
+        return True
 
     def repair_skyrim_registry(self, on_success=None) -> None:
         """Explicitly repair Skyrim's Bethesda Installed Path in its existing prefix."""
@@ -413,29 +523,37 @@ class EnvironmentWorkflowMixin:
         )
         self._registry_repair_worker = worker
         self._registry_repair_on_success = on_success
+        self._registry_repair_silent = False
+        self._registry_repair_button_owner = True
         worker.completed.connect(self._on_skyrim_registry_repair_completed)
         worker.start()
 
     def _on_skyrim_registry_repair_completed(self, result: dict) -> None:
-        self.repair_skyrim_registry_button.setEnabled(True)
+        if getattr(self, "_registry_repair_button_owner", True):
+            self.repair_skyrim_registry_button.setEnabled(True)
+        self._registry_repair_button_owner = False
         self._set_interaction_locked(False)
-        continuation = None
+        continuation = getattr(self, "_registry_repair_on_success", None)
+        silent = bool(getattr(self, "_registry_repair_silent", False))
+        self._registry_repair_on_success = None
+        self._registry_repair_silent = False
         if result.get("ok"):
             message = result.get("message", "Skyrim registry path repaired and verified.")
             self._log(message + " " + result.get("windows_path", ""))
-            QMessageBox.information(self, "Registry Repair Complete", message)
-            continuation = getattr(self, "_registry_repair_on_success", None)
+            self._close_launch_loader("Registry path ready", message)
+            if not silent:
+                QMessageBox.information(self, "Registry Repair Complete", message)
+            self.refresh_all()
+            if callable(continuation):
+                continuation()
         else:
             message = result.get("message", "Skyrim registry repair failed.")
-            self._log("Skyrim registry repair failed: " + message)
+            self._log("Skyrim registry operation failed: " + message)
+            self._close_launch_loader("Registry path not ready", message)
             QMessageBox.warning(
                 self, "Registry Repair Failed",
                 message + "\n\nNo further changes were attempted.",
             )
-        self._registry_repair_on_success = None
-        self.refresh_all()
-        if result.get("ok") and callable(continuation):
-            continuation()
 
     def _update_active_instance_from_scan(self) -> None:
         """Derive launch readiness exclusively from current Steam/MO2 filesystem scans."""
