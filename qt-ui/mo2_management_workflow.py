@@ -145,26 +145,26 @@ class Mo2ManagementWorkflowMixin:
         if not targets and not installer_targets:
             QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances or Wyrd MO2 installer cache were found in Skyrim's existing AppID 489830 environment.")
             return
-        target_lines = "\\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
-        installer_lines = "\\n".join(f"  • {path}" for path in installer_targets)
+        target_lines = "\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
+        installer_lines = "\n".join(f"  • {path}" for path in installer_targets)
         retained = plan.get("retained_custom_storage", [])
-        retained_lines = "\\n".join(
+        retained_lines = "\n".join(
             f"  • {item['instance']} — {item['category']}: {item['path']}"
             for item in retained
         )
         storage_note = (
-            "\\n\\nCUSTOM STORAGE LEFT IN PLACE (outside the dedicated MO2 folders):\\n" + retained_lines
+            "\n\nCUSTOM STORAGE LEFT IN PLACE (outside the dedicated MO2 folders):\n" + retained_lines
             if retained_lines else
-            "\\n\\nNo external custom storage paths were detected."
+            "\n\nNo external custom storage paths were detected."
         )
-        installer_note = "\\n\\nWyrd MO2 installer cache to remove:\\n" + installer_lines if installer_lines else ""
+        installer_note = "\n\nWyrd MO2 installer cache to remove:\n" + installer_lines if installer_lines else ""
         answer = QMessageBox.warning(
             self, "Remove MO2 Completely?",
-            "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\\n\\n"
-            f"Instances found: {plan.get('instance_count', 0)}\\n"
-            "MO2 folders to remove:\\n" + target_lines + installer_note + storage_note + "\\n\\n"
-            "MO2 and Skyrim must be closed. Steam may remain open.\\n\\n"
-            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\\n\\n"
+            "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\n\n"
+            f"Instances found: {plan.get('instance_count', 0)}\n"
+            "MO2 folders to remove:\n" + target_lines + installer_note + storage_note + "\n\n"
+            "MO2 and Skyrim must be closed. Steam may remain open.\n\n"
+            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\n\n"
             "This operation cannot be undone. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
@@ -189,16 +189,16 @@ class Mo2ManagementWorkflowMixin:
                 self.progress_label.setText("MO2 removed. Wyrd preferences reset.")
                 message = result.get("message", "MO2 was removed.")
                 if retained:
-                    message += "\\n\\nCustom storage outside MO2's dedicated folders was preserved; review the list in the removal confirmation if you also want to delete it manually."
+                    message += "\n\nCustom storage outside MO2's dedicated folders was preserved; review the list in the removal confirmation if you also want to delete it manually."
                 QMessageBox.information(
                     self, "MO2 Removed",
-                    message + "\\n\\nWyrd preferences were also reset. Skyrim's AppID 489830 prefix and saves were preserved.",
+                    message + "\n\nWyrd preferences were also reset. Skyrim's AppID 489830 prefix and saves were preserved.",
                 )
             else:
                 self._log("MO2 removed, but Wyrd settings could not be reset: " + settings_result.get("message", "Unknown error"))
                 QMessageBox.warning(
                     self, "MO2 removed; settings reset incomplete",
-                    result.get("message", "MO2 was removed.") + "\\n\\nWyrd preferences could not be reset: "
+                    result.get("message", "MO2 was removed.") + "\n\nWyrd preferences could not be reset: "
                     + settings_result.get("message", "Unknown error"),
                 )
             self._restoring_selection = False
@@ -206,7 +206,7 @@ class Mo2ManagementWorkflowMixin:
             details = result.get("message", "MO2 removal failed safely.")
             remaining = result.get("remaining_instances", [])
             if remaining:
-                details += "\\n\\nRemaining MO2 data:\\n" + "\\n".join(remaining)
+                details += "\n\nRemaining MO2 data:\n" + "\n".join(remaining)
             QMessageBox.warning(self, "MO2 removal incomplete", details)
         self.refresh_all()
         self._update_active_instance_from_scan()
