@@ -369,7 +369,7 @@ class EnvironmentWorkflowMixin:
         if not quiescence.get("ok"):
             QMessageBox.warning(
                 self, "Repair Skyrim Registry",
-                quiescence.get("message", "Close Steam, MO2 and Skyrim before repairing."),
+                quiescence.get("message", "Close Skyrim before repairing; Steam and MO2 may remain open."),
             )
             return
 
