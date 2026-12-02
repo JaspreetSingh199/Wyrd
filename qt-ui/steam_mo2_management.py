@@ -13,7 +13,12 @@ from proton_runtime import (
     _runtime_environment, _steam_root_for_game, inspect_proton_build, managed_paths,
 )
 from steam_prefix import APP_ID, steam_compat_prefix
-from steam_mo2_discovery import inspect_skyrim_prefix_mo2_installation
+from steam_mo2_discovery import (
+    inspect_skyrim_prefix_mo2_installation,
+    inspect_any_skyrim_prefix_mo2_instances,
+)
+from downgrade_preflight import inspect_downgrade_quiescence
+from mo2_registry import _reject_symlinked_path_components
 from wine_process_guard import build_guarded_wine_command, wait_for_wine_process
 
 
@@ -151,6 +156,226 @@ def install_mo2_into_skyrim_prefix(proton_path: Path, game_path: Path,
             "version": version, "proton": str(proton), "prefix": str(prefix),
             "install": str(install), "game_path": str(game),
             "message": f"MO2 {version} installed and verified in Skyrim's existing Steam prefix."}
+
+
+
+def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
+    """Build a read-only plan for removing MO2 and all known in-prefix instances.
+
+    Only dedicated MO2 roots discovered below Skyrim's existing AppID 489830
+    prefix are eligible. The prefix itself, Skyrim files and saves are never
+    targets. Custom storage outside those roots is reported, not traversed.
+    """
+    home = (home or Path.home()).expanduser()
+    try:
+        game = _reject_symlinked_path_components(Path(game_path).expanduser(), "Skyrim game")
+        if not game.is_dir() or not (game / "SkyrimSE.exe").is_file():
+            raise RuntimeError("A verified Skyrim Special Edition installation is required.")
+        steam_root = _steam_root_for_game(game, home).resolve(strict=True)
+        prefix = steam_compat_prefix(steam_root)
+        prefix = _reject_symlinked_path_components(prefix, "Skyrim AppID 489830 prefix")
+        resolved_prefix = prefix.resolve(strict=True)
+        if resolved_prefix != steam_compat_prefix(steam_root).resolve(strict=True):
+            raise RuntimeError("The detected directory is not Skyrim AppID 489830's existing compatdata prefix.")
+        pfx = resolved_prefix / "pfx"
+        drive_c = pfx / "drive_c"
+        users = drive_c / "users"
+        if any(path.is_symlink() for path in (pfx, drive_c, users)):
+            raise RuntimeError("Skyrim's Proton user-data path contains a symlink; MO2 removal was refused.")
+        if not users.is_dir():
+            raise RuntimeError("Skyrim's existing Proton user-data directory is missing.")
+
+        inventory = inspect_any_skyrim_prefix_mo2_instances(game, home)
+        if not inventory.get("ok"):
+            raise RuntimeError(inventory.get("message", "MO2 instance inventory could not be verified."))
+
+        candidates: list[Path] = []
+        for raw in inventory.get("scan_roots", []):
+            candidate = _reject_symlinked_path_components(Path(raw), "MO2 instance root")
+            if not candidate.is_dir():
+                continue
+            if candidate.name.casefold() not in {"modorganizer", "mo2"}:
+                continue
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(resolved_prefix)
+            candidates.append(resolved)
+
+        installation = inventory.get("installation", {}) or {}
+        install_value = installation.get("install")
+        if install_value:
+            install = _reject_symlinked_path_components(Path(install_value), "MO2 installation")
+            if install.exists():
+                if not install.is_dir():
+                    raise RuntimeError("The discovered MO2 installation path is not a directory.")
+                resolved_install = install.resolve(strict=True)
+                resolved_install.relative_to(resolved_prefix)
+                if resolved_install.name.casefold() != "mo2":
+                    raise RuntimeError("The discovered MO2 installation is not the dedicated MO2 directory.")
+                candidates.append(resolved_install)
+
+        # The conventional installation can contain MO2 program files even
+        # when a stale/missing ownership marker prevents normal registration.
+        conventional_install = drive_c / "Modding" / "MO2"
+        if conventional_install.exists():
+            conventional_install = _reject_symlinked_path_components(
+                conventional_install, "conventional MO2 installation"
+            )
+            if not conventional_install.is_dir():
+                raise RuntimeError("The conventional MO2 installation path is not a directory.")
+            candidates.append(conventional_install.resolve(strict=True))
+
+        # Remove nested duplicates by selecting only their highest MO2 root.
+        targets: list[Path] = []
+        for candidate in sorted(set(candidates), key=lambda item: (len(item.parts), str(item).casefold())):
+            if any(candidate == parent or parent in candidate.parents for parent in targets):
+                continue
+            if candidate == resolved_prefix or resolved_prefix not in candidate.parents:
+                raise RuntimeError(f"Refusing to remove a path outside the verified Skyrim prefix: {candidate}")
+            if candidate.name.casefold() not in {"modorganizer", "mo2"}:
+                raise RuntimeError(f"Refusing an unexpected MO2 removal target: {candidate}")
+            targets.append(candidate)
+
+        # The installer cache is a Wyrd-owned artifact, not Steam or MO2 user
+        # data. Remove only the exact installer filenames Wyrd downloads.
+        installer_targets: list[Path] = []
+        downloads = managed_paths(home)["root"] / "downloads"
+        for filename in ("Mod.Organizer-2.5.2.exe", "Mod.Organizer-2.5.2.exe.part"):
+            item = downloads / filename
+            if item.exists() or item.is_symlink():
+                item = _reject_symlinked_path_components(item, "Wyrd MO2 installer cache")
+                if item.is_file():
+                    installer_targets.append(item.resolve(strict=True))
+                else:
+                    raise RuntimeError(f"MO2 installer cache entry is not a regular file: {item}")
+
+        # Custom storage outside the roots above may be shared with other games
+        # or applications. Report it explicitly rather than deleting arbitrary
+        # user-selected directories.
+        retained_storage = []
+        for instance in inventory.get("instances", []):
+            storage = instance.get("storage", {}) or {}
+            for category in ("base", "profiles", "mods", "downloads", "cache", "overwrite"):
+                record = storage.get(category, {}) or {}
+                raw_path = record.get("path")
+                if not raw_path:
+                    continue
+                path = Path(raw_path).expanduser()
+                try:
+                    resolved_path = path.resolve(strict=False)
+                except (OSError, RuntimeError):
+                    resolved_path = path
+                contained = any(
+                    resolved_path == target or target in resolved_path.parents
+                    for target in targets
+                )
+                if not contained and record.get("status") in {"available", "missing", "symlink"}:
+                    item = {
+                        "instance": str(instance.get("name") or "Unnamed instance"),
+                        "category": category,
+                        "path": str(path),
+                        "status": record.get("status"),
+                    }
+                    if item not in retained_storage:
+                        retained_storage.append(item)
+
+        return {
+            "ok": True,
+            "prefix": str(resolved_prefix),
+            "targets": [str(path) for path in targets],
+            "installer_targets": [str(path) for path in installer_targets],
+            "instance_count": len(inventory.get("instances", [])),
+            "skyrim_instance_count": len(inventory.get("skyrim_instances", [])),
+            "retained_custom_storage": retained_storage,
+            "message": (
+                f"Found {len(inventory.get('instances', []))} MO2 instance(s) and "
+                f"{len(targets)} dedicated MO2 data/program root(s) to remove."
+            ),
+        }
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "targets": [], "installer_targets": [],
+                "retained_custom_storage": [], "message": str(error)}
+
+
+def remove_mo2_and_instances(game_path: Path, home: Path | None = None) -> dict:
+    """Remove MO2 program files and all discovered MO2 instance roots.
+
+    Requires MO2 and Skyrim to be stopped. Steam may remain open. The Steam
+    AppID 489830 prefix, game files and saves are never deleted. Custom storage
+    outside dedicated MO2 roots is returned as retained data.
+    """
+    home = (home or Path.home()).expanduser()
+    quiescence = inspect_downgrade_quiescence(allow_steam=True)
+    if not quiescence.get("ok"):
+        return {"ok": False, "removed": [], "message": quiescence.get(
+            "message", "Close MO2 and Skyrim before removing MO2."
+        )}
+    plan = inspect_mo2_removal_plan(game_path, home)
+    if not plan.get("ok"):
+        return {"ok": False, "removed": [], "message": plan.get("message", "MO2 removal preflight failed safely.")}
+    targets = [Path(item) for item in plan.get("targets", [])]
+    installer_targets = [Path(item) for item in plan.get("installer_targets", [])]
+    if not targets and not installer_targets:
+        return {
+            "ok": False, "removed": [],
+            "message": "No MO2 installation or known MO2 instance data was found in Skyrim's AppID 489830 prefix.",
+        }
+
+    prefix = Path(plan["prefix"])
+    resolved_prefix = prefix.resolve(strict=True)
+    # Revalidate every target immediately before deleting anything. No target
+    # may be the prefix itself, an ancestor of it, or outside the prefix.
+    for target in targets:
+        checked = _reject_symlinked_path_components(target, "MO2 removal target")
+        resolved = checked.resolve(strict=True)
+        if resolved == resolved_prefix or resolved_prefix not in resolved.parents:
+            return {"ok": False, "removed": [], "message": f"MO2 removal target escaped Skyrim's prefix: {target}"}
+        if resolved.name.casefold() not in {"modorganizer", "mo2"} or not resolved.is_dir():
+            return {"ok": False, "removed": [], "message": f"MO2 removal target changed or is unsafe: {target}"}
+    for target in installer_targets:
+        checked = _reject_symlinked_path_components(target, "MO2 installer cache")
+        if checked.is_symlink() or not checked.is_file():
+            return {"ok": False, "removed": [], "message": f"MO2 installer cache changed or is unsafe: {target}"}
+
+    removed = []
+    try:
+        for target in targets:
+            shutil.rmtree(target)
+            removed.append({"path": str(target), "kind": "MO2 installation/instance data"})
+        for target in installer_targets:
+            target.unlink()
+            removed.append({"path": str(target), "kind": "Wyrd MO2 installer cache"})
+    except OSError as error:
+        return {
+            "ok": False, "removed": removed,
+            "retained_custom_storage": plan.get("retained_custom_storage", []),
+            "message": f"MO2 removal stopped after a partial cleanup: {error}",
+        }
+
+    # Verify the known MO2 roots are gone before reporting completion.
+    followup = inspect_any_skyrim_prefix_mo2_instances(Path(game_path), home)
+    remaining = followup.get("instances", []) if followup.get("ok") else []
+    installation = followup.get("installation", {}) if followup.get("ok") else {}
+    if remaining or installation.get("installed"):
+        return {
+            "ok": False, "removed": removed,
+            "retained_custom_storage": plan.get("retained_custom_storage", []),
+            "message": (
+                "MO2 cleanup ran, but a follow-up scan still detects MO2 data. "
+                "Review the remaining inventory before trying again."
+            ),
+            "remaining_instances": [item.get("path", item.get("name", "unknown")) for item in remaining],
+        }
+
+    return {
+        "ok": True,
+        "removed": removed,
+        "instance_count": plan.get("instance_count", 0),
+        "retained_custom_storage": plan.get("retained_custom_storage", []),
+        "message": (
+            f"Removed MO2 program/data roots and {plan.get('instance_count', 0)} discovered instance(s). "
+            "Skyrim's Steam compatdata/489830 prefix, Skyrim game files and saves were preserved."
+        ),
+    }
 
 
 def reset_wyrd_mo2(home: Path | None = None, game_path: Path | None = None) -> dict:
