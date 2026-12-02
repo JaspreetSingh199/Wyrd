@@ -524,7 +524,7 @@ class EnvironmentWorkflowMixin:
             self, "Repair Skyrim Registry",
             "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
             "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
-            "then read it back through Proton and verify system.reg.\n\n"
+            "then verify the persisted value directly in the existing system.reg.\n\n"
             "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
             "Saves, MO2 instances, profiles, mods and game files will not be touched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
