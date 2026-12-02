@@ -86,6 +86,17 @@ def repair_skyrim_se_registry(
             raise RuntimeError("Discovered Windows path does not resolve to the detected Skyrim directory.")
 
         windows_path = windows_game_path.rstrip("\\") + "\\"
+        current_path = _read_installed_path(system_registry)
+        if current_path and current_path.casefold() == windows_path.casefold():
+            return {
+                "ok": True,
+                "already_configured": True,
+                "registry_key": r"HKLM\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+                "value": "Installed Path",
+                "windows_path": windows_path,
+                "message": "Skyrim's Bethesda Installed Path already matches the detected game; regedit was skipped.",
+            }
+
         escaped_path = windows_path.replace("\\", "\\\\")
         registry_text = (
             "Windows Registry Editor Version 5.00\n\n"
