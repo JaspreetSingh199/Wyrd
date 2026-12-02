@@ -15,7 +15,7 @@ from steam_mo2_discovery import (
     inspect_skyrim_prefix_mo2_installation,
     inspect_external_skyrim_prefix_mo2_installation,
 )
-from steam_mo2_management import reset_wyrd_mo2
+from steam_mo2_management import inspect_mo2_removal_plan, remove_mo2_and_instances
 from wyrd_settings import reset_wyrd_settings
 from steam_prefix import APP_ID, steam_compat_prefix
 from ui_path_helpers import _steam_prefix_for_game_path
@@ -128,38 +128,52 @@ class Mo2ManagementWorkflowMixin:
             self.progress_label.setText("Steam startup timed out; MO2 was not launched.")
 
     def reset_managed_mo2(self) -> None:
-        """Remove only Wyrd-owned MO2 files; never reset Steam's Skyrim prefix."""
+        """Remove MO2 program files and all discovered instances, but not Skyrim's prefix or saves."""
         if self.worker and self.worker.isRunning():
-            QMessageBox.information(self, "MO2 is busy", "Wait for the current setup operation to finish before resetting MO2.")
+            QMessageBox.information(self, "MO2 is busy", "Wait for the current setup operation to finish before removing MO2.")
             return
-        state = (
-            inspect_skyrim_prefix_mo2_installation(Path(self.game_state["game_dir"]))
-            if self.game_state.get("found")
-            else {"installed": False}
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "MO2 removal unavailable", "Skyrim Special Edition must be detected before Wyrd can safely identify its MO2 data.")
+            return
+        game_path = Path(self.game_state["game_dir"]).expanduser()
+        plan = inspect_mo2_removal_plan(game_path)
+        if not plan.get("ok"):
+            QMessageBox.warning(self, "MO2 removal refused", plan.get("message", "Wyrd could not safely identify MO2 files to remove."))
+            return
+        targets = plan.get("targets", [])
+        installer_targets = plan.get("installer_targets", [])
+        if not targets and not installer_targets:
+            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances or Wyrd MO2 installer cache were found in Skyrim's existing AppID 489830 environment.")
+            return
+        target_lines = "\\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
+        installer_lines = "\\n".join(f"  • {path}" for path in installer_targets)
+        retained = plan.get("retained_custom_storage", [])
+        retained_lines = "\\n".join(
+            f"  • {item['instance']} — {item['category']}: {item['path']}"
+            for item in retained
         )
-        if not state.get("installed") or not state.get("managed", True):
-            QMessageBox.information(
-                self, "MO2 cannot be removed",
-                "Wyrd could not verify a Wyrd-managed MO2 installation. External or unverified installations will not be removed.",
-            )
-            return
-        install = state.get("install", "Wyrd-managed MO2 directory")
+        storage_note = (
+            "\\n\\nCUSTOM STORAGE LEFT IN PLACE (outside the dedicated MO2 folders):\\n" + retained_lines
+            if retained_lines else
+            "\\n\\nNo external custom storage paths were detected."
+        )
+        installer_note = "\\n\\nWyrd MO2 installer cache to remove:\\n" + installer_lines if installer_lines else ""
         answer = QMessageBox.warning(
-            self, "Remove Wyrd-managed MO2?",
-            "This removes only the verified Wyrd-installed MO2 program directory. Existing MO2 instances and their profiles, mods, downloads and custom storage are preserved.\n\n"
-            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix, Skyrim/game files, saves, external MO2 installations, "
-            "and custom storage outside the managed instance folders.\n\n"
-            f"Installation: {install}\n\nThis cannot be undone. Continue?",
+            self, "Remove MO2 Completely?",
+            "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\\n\\n"
+            f"Instances found: {plan.get('instance_count', 0)}\\n"
+            "MO2 folders to remove:\\n" + target_lines + installer_note + storage_note + "\\n\\n"
+            "MO2 and Skyrim must be closed. Steam may remain open.\\n\\n"
+            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\\n\\n"
+            "This operation cannot be undone. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        result = reset_wyrd_mo2(game_path=Path(self.game_state["game_dir"]))
+        result = remove_mo2_and_instances(game_path)
         self._log(result.get("message", "MO2 removal attempted."))
         if result.get("ok"):
-            # Removing MO2 is a full environment reset from Wyrd's perspective:
-            # clear Wyrd preferences only after the verified MO2 removal succeeds.
             settings_result = reset_wyrd_settings()
             if settings_result.get("ok"):
                 self._saved_settings = {"first_run_completed": False}
@@ -171,22 +185,29 @@ class Mo2ManagementWorkflowMixin:
                 self.proton_combo.blockSignals(False)
                 self.mo2_library_widget.preferred_instance_id = ""
                 self._saved_settings["first_run_completed"] = False
-                self._log("MO2 removed; Wyrd preferences reset. First-launch setup will run next time Wyrd starts.")
-                self.progress_label.setText("MO2 removed. Wyrd settings reset.")
+                self._log("MO2 program and instances removed; Wyrd preferences reset.")
+                self.progress_label.setText("MO2 removed. Wyrd preferences reset.")
+                message = result.get("message", "MO2 was removed.")
+                if retained:
+                    message += "\\n\\nCustom storage outside MO2's dedicated folders was preserved; review the list in the removal confirmation if you also want to delete it manually."
                 QMessageBox.information(
-                    self, "MO2 removed",
-                    result["message"] + "\n\nWyrd preferences were also reset. First-launch setup will appear the next time you start Wyrd."
+                    self, "MO2 Removed",
+                    message + "\\n\\nWyrd preferences were also reset. Skyrim's AppID 489830 prefix and saves were preserved.",
                 )
             else:
                 self._log("MO2 removed, but Wyrd settings could not be reset: " + settings_result.get("message", "Unknown error"))
                 QMessageBox.warning(
                     self, "MO2 removed; settings reset incomplete",
-                    result["message"] + "\n\nMO2 was removed, but Wyrd preferences could not be reset: "
-                    + settings_result.get("message", "Unknown error")
+                    result.get("message", "MO2 was removed.") + "\\n\\nWyrd preferences could not be reset: "
+                    + settings_result.get("message", "Unknown error"),
                 )
             self._restoring_selection = False
         else:
-            QMessageBox.warning(self, "MO2 removal incomplete", result.get("message", "Reset failed safely."))
+            details = result.get("message", "MO2 removal failed safely.")
+            remaining = result.get("remaining_instances", [])
+            if remaining:
+                details += "\\n\\nRemaining MO2 data:\\n" + "\\n".join(remaining)
+            QMessageBox.warning(self, "MO2 removal incomplete", details)
         self.refresh_all()
         self._update_active_instance_from_scan()
 
