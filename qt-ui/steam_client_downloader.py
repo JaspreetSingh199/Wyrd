@@ -82,6 +82,32 @@ def steam_client_content_root_candidates(
     return tuple(candidates)
 
 
+def steam_client_content_root_volumes(
+    game_directory: Path,
+    home: Path | None = None,
+) -> tuple[Path, ...]:
+    """Return unique existing parent volumes for all supported depot-cache candidates.
+
+    Candidate paths are never created or mutated. Returning the parent volume
+    lets callers check its free space even before Steam creates app_489830.
+    """
+    volumes: dict[str, Path] = {}
+    for candidate in steam_client_content_root_candidates(game_directory, home):
+        parent = candidate
+        while not parent.exists() and parent != parent.parent:
+            parent = parent.parent
+        if not parent.exists():
+            continue
+        if parent.is_symlink():
+            raise RuntimeError(f"Steam depot content parent is a symlink: {parent}")
+        safe = _reject_symlinked_path_components(parent, "Steam depot content parent")
+        resolved = safe.resolve(strict=True)
+        if not resolved.is_dir():
+            raise RuntimeError(f"Steam depot content parent is not a directory: {resolved}")
+        volumes[str(resolved)] = resolved
+    return tuple(volumes[key] for key in sorted(volumes))
+
+
 def inspect_steam_client_depots(
     game_directory: Path,
     target_key: str,
