@@ -396,16 +396,16 @@ def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Pa
             "message": "MO2 CurrentInstance and Bethesda Installed Path registry values were already absent.",
         }
 
-    registry_parts = ["Windows Registry Editor Version 5.00\\n\\n"]
+    registry_parts = ["Windows Registry Editor Version 5.00\n\n"]
     if existing_instance is not None:
         registry_parts.extend([
-            r"[HKEY_CURRENT_USER\Software\Mod Organizer Team\Mod Organizer]" + "\\n",
-            '"CurrentInstance"=-\\n\\n',
+            r"[HKEY_CURRENT_USER\Software\Mod Organizer Team\Mod Organizer]" + "\n",
+            '"CurrentInstance"=-\n\n',
         ])
     if existing_bethesda_path is not None:
         registry_parts.extend([
-            r"[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition]" + "\\n",
-            '"Installed Path"=-\\n',
+            r"[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition]" + "\n",
+            '"Installed Path"=-\n',
         ])
     registry_text = "".join(registry_parts)
     reg_file: Path | None = None
@@ -432,7 +432,7 @@ def _clear_mo2_registry_remnants(proton_path: Path, steam_root: Path, prefix: Pa
         if imported.returncode != 0:
             details = (imported.stdout + "\n" + imported.stderr).strip()
             raise RuntimeError(
-                "Could not clear MO2's stale CurrentInstance registry value."
+                "Could not clear the MO2/Bethesda registry values requested for removal."
                 + (" " + details[-2000:] if details else "")
             )
 
