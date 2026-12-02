@@ -325,7 +325,7 @@ class EnvironmentWorkflowMixin:
         return state
 
 
-    def repair_skyrim_registry(self) -> None:
+    def repair_skyrim_registry(self, on_success=None) -> None:
         """Explicitly repair Skyrim's Bethesda Installed Path in its existing prefix."""
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(
@@ -410,6 +410,7 @@ class EnvironmentWorkflowMixin:
             prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
         )
         self._registry_repair_worker = worker
+        self._registry_repair_on_success = on_success
         worker.completed.connect(self._on_skyrim_registry_repair_completed)
         worker.start()
 
@@ -420,7 +421,12 @@ class EnvironmentWorkflowMixin:
             message = result.get("message", "Skyrim registry path repaired and verified.")
             self._log(message + " " + result.get("windows_path", ""))
             QMessageBox.information(self, "Registry Repair Complete", message)
+            continuation = getattr(self, "_registry_repair_on_success", None)
+            self._registry_repair_on_success = None
+            if callable(continuation):
+                continuation()
         else:
+            self._registry_repair_on_success = None
             message = result.get("message", "Skyrim registry repair failed.")
             self._log("Skyrim registry repair failed: " + message)
             QMessageBox.warning(
