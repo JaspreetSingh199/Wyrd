@@ -179,6 +179,14 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
         resolved_prefix = prefix.resolve(strict=True)
         if resolved_prefix != steam_compat_prefix(steam_root).resolve(strict=True):
             raise RuntimeError("The detected directory is not Skyrim AppID 489830's existing compatdata prefix.")
+        # MO2's instance manager stores its last selected instance separately
+        # from the instance directory. Include this registry pointer in the
+        # plan so a registry-only remnant can still be cleaned up.
+        current_instance_value = _read_wine_registry_value(
+            resolved_prefix / "pfx/user.reg",
+            _MO2_GLOBAL_SETTINGS_SECTION,
+            "CurrentInstance",
+        )
         pfx = resolved_prefix / "pfx"
         drive_c = pfx / "drive_c"
         users = drive_c / "users"
@@ -287,6 +295,8 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
             "installer_targets": [str(path) for path in installer_targets],
             "instance_count": len(inventory.get("instances", [])),
             "skyrim_instance_count": len(inventory.get("skyrim_instances", [])),
+            "registry_cleanup_needed": current_instance_value is not None,
+            "current_instance_reference": current_instance_value or "",
             "retained_custom_storage": retained_storage,
             "message": (
                 f"Found {len(inventory.get('instances', []))} MO2 instance(s) and "
@@ -423,10 +433,10 @@ def remove_mo2_and_instances(game_path: Path, proton_path: Path, home: Path | No
         return {"ok": False, "removed": [], "message": plan.get("message", "MO2 removal preflight failed safely.")}
     targets = [Path(item) for item in plan.get("targets", [])]
     installer_targets = [Path(item) for item in plan.get("installer_targets", [])]
-    if not targets and not installer_targets:
+    if not targets and not installer_targets and not plan.get("registry_cleanup_needed"):
         return {
             "ok": False, "removed": [],
-            "message": "No MO2 installation or known MO2 instance data was found in Skyrim's AppID 489830 prefix.",
+            "message": "No MO2 installation, known MO2 instance data or stale MO2 instance registration was found in Skyrim's AppID 489830 prefix.",
         }
 
     prefix = Path(plan["prefix"])
