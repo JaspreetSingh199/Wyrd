@@ -32,6 +32,7 @@ Historical commit review established that the intended approach is dynamic Proto
 - `c40e79f` Maintenance UI action
 - `e162980` hardened prefix and Proton checks
 - `90bd301` safe UI preflight error handling
+- `b950372` ensure the repair worker always reports completion
 
 ## Important next steps
 1. Review the current branch diff carefully before adding anything.
