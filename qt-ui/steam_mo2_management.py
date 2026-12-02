@@ -179,6 +179,14 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
         resolved_prefix = prefix.resolve(strict=True)
         if resolved_prefix != steam_compat_prefix(steam_root).resolve(strict=True):
             raise RuntimeError("The detected directory is not Skyrim AppID 489830's existing compatdata prefix.")
+        pfx = resolved_prefix / "pfx"
+        drive_c = pfx / "drive_c"
+        users = drive_c / "users"
+        if any(path.is_symlink() for path in (pfx, drive_c, users)):
+            raise RuntimeError("Skyrim's Proton user-data path contains a symlink; MO2 removal was refused.")
+        if not users.is_dir():
+            raise RuntimeError("Skyrim's existing Proton user-data directory is missing.")
+
         # MO2's instance manager stores its last selected instance separately
         # from the instance directory. Include this registry pointer in the
         # plan so a registry-only remnant can still be cleaned up.
@@ -187,13 +195,6 @@ def inspect_mo2_removal_plan(game_path: Path, home: Path | None = None) -> dict:
             _MO2_GLOBAL_SETTINGS_SECTION,
             "CurrentInstance",
         )
-        pfx = resolved_prefix / "pfx"
-        drive_c = pfx / "drive_c"
-        users = drive_c / "users"
-        if any(path.is_symlink() for path in (pfx, drive_c, users)):
-            raise RuntimeError("Skyrim's Proton user-data path contains a symlink; MO2 removal was refused.")
-        if not users.is_dir():
-            raise RuntimeError("Skyrim's existing Proton user-data directory is missing.")
 
         inventory = inspect_any_skyrim_prefix_mo2_instances(game, home)
         if not inventory.get("ok"):
