@@ -1,4 +1,4 @@
-"""Launch Steam, or open its Console when the desktop client is already running."""
+"""Launch Steam with CEF debugging, or open its Console if already running."""
 from __future__ import annotations
 
 import shutil
@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 STEAM_CONSOLE_URI = "steam://open/console"
+STEAM_CEF_DEBUGGING_FLAG = "-cef-enable-debugging"
 _STEAM_PROCESS_NAMES = {"steam"}
 
 
@@ -53,10 +54,12 @@ def steam_client_running(proc_root: Path = Path("/proc")) -> bool:
 
 
 def launch_steam_client(proc_root: Path = Path("/proc")) -> dict:
-    """Start Steam if closed; open the Steam Console if already running.
+    """Start Steam with CEF debugging if closed; open Console if already running.
 
-    When Steam is already running, passing the Console URI to its normal
-    desktop launcher forwards navigation to that active client instance.
+    The CEF flag is a startup-only option. Wyrd never kills or restarts an
+    existing Steam process to apply it. When Steam is already running, the
+    Console URI is forwarded to that client and the user is told that CEF
+    debugging may require a normal Steam exit followed by a Wyrd relaunch.
     Wyrd never passes credentials, reads Steam login data, or edits Steam config.
     """
     executable = shutil.which("steam")
@@ -67,7 +70,11 @@ def launch_steam_client(proc_root: Path = Path("/proc")) -> dict:
         )
 
     already_running = steam_client_running(proc_root)
-    arguments = [executable, STEAM_CONSOLE_URI] if already_running else [executable]
+    arguments = (
+        [executable, STEAM_CONSOLE_URI]
+        if already_running
+        else [executable, STEAM_CEF_DEBUGGING_FLAG]
+    )
     try:
         process = subprocess.Popen(
             arguments,
@@ -81,12 +88,18 @@ def launch_steam_client(proc_root: Path = Path("/proc")) -> dict:
         raise RuntimeError(f"Could not {action}: {error}") from error
 
     if already_running:
-        message = "Steam is already running. The Steam Console has been requested."
+        message = (
+            "Steam is already running. The Steam Console has been requested. "
+            "The CEF debugging flag is startup-only and cannot be applied to this "
+            "existing process. To use Wyrd's CEF diagnostics, exit Steam normally "
+            "and start it again from Wyrd."
+        )
         action = "open-console"
     else:
         message = (
-            "Steam launch requested. Sign in through the Steam client if needed, "
-            "then click Open Steam again to go straight to its Console."
+            f"Steam launch requested with {STEAM_CEF_DEBUGGING_FLAG}. "
+            "Sign in through the Steam client if needed; Wyrd will open its Console "
+            "when the client is ready."
         )
         action = "launch"
 
@@ -95,5 +108,6 @@ def launch_steam_client(proc_root: Path = Path("/proc")) -> dict:
         "action": action,
         "executable": executable,
         "pid": process.pid,
+        "cef_debugging_requested": not already_running,
         "message": message,
     }
