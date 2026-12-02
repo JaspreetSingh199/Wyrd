@@ -38,6 +38,15 @@ from steam_client_downloader import (
 from steam_client_launcher import launch_steam_client, steam_client_running
 
 
+def _format_downgrader_bytes(byte_count: int) -> str:
+    value = float(max(0, byte_count))
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.2f} {unit}"
+        value /= 1024
+    return f"{value:.2f} TiB"
+
+
 def format_steam_spew_event_report(result: dict) -> str:
     """Format only allowlisted event metadata; never expose event payload text."""
     samples = result.get("event_samples", [])
@@ -755,11 +764,19 @@ class DowngraderWorkflowMixin:
             if isinstance(stage_files, int) and stage_files >= 0
             else "Not recorded"
         )
-        backup_bytes = 0
-        if isinstance(stage_bytes, int) and stage_bytes >= 0:
-            # Rename swap does not duplicate the staged files; the old game is
-            # retained as a sibling backup on the same filesystem.
-            backup_bytes = None
+        stage_space_required = state.get("stage_space_required_bytes")
+        stage_space_available = state.get("stage_space_available_bytes")
+        if (
+            isinstance(stage_space_required, int) and stage_space_required >= 0
+            and isinstance(stage_space_available, int) and stage_space_available >= 0
+        ):
+            space_text = (
+                f"Staging preflight: {_format_downgrader_bytes(stage_space_required)} required "
+                f"(payload plus safety reserve); "
+                f"{_format_downgrader_bytes(stage_space_available)} was free before staging.\n"
+            )
+        else:
+            space_text = "Staging preflight: exact depot payload and a safety reserve were checked before staging.\n"
 
         answer = QMessageBox.warning(
             self,
@@ -769,7 +786,8 @@ class DowngraderWorkflowMixin:
             f"TARGET RUNTIME: {target.executable_version}\n\n"
             f"GAME FOLDER:\n{game}\n\n"
             f"VERIFIED STAGING FOLDER:\n{stage}\n"
-            f"Staged payload: {size_text} across {file_text} files\n\n"
+            f"Staged payload: {size_text} across {file_text} files\n"
+            f"{space_text}\n"
             f"FULL BACKUP DESTINATION:\n{backup_preview}\n"
             "The entire current game folder, including root-level third-party files, will be retained there.\n\n"
             "The deployment uses same-filesystem directory renames; it does not make another copy of the staged payload. "
