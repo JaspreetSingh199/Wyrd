@@ -141,6 +141,75 @@ def inspect_download_space(
     }
 
 
+def inspect_download_space_volumes(
+    game_directory: Path,
+    estimated_download_gb: int,
+    download_volumes: tuple[Path, ...] | list[Path],
+    *,
+    safety_margin_ratio: float = 0.05,
+    minimum_safety_margin_bytes: int = _GIB,
+) -> dict:
+    """Check download and stage capacity on every known filesystem.
+
+    The depot download estimate is reserved on each distinct candidate cache
+    filesystem because discovery may locate the cache on any of those volumes.
+    The staging proxy is reserved only on the game filesystem. Unknown/unmounted
+    candidate volumes fail closed instead of being silently ignored.
+    """
+    base = inspect_download_space(
+        game_directory,
+        estimated_download_gb,
+        safety_margin_ratio=safety_margin_ratio,
+        minimum_safety_margin_bytes=minimum_safety_margin_bytes,
+    )
+    if not base.get("ok"):
+        return base
+    if not download_volumes:
+        return {
+            "ok": False,
+            "message": "Wyrd could not identify any Steam depot-cache filesystem to check. Download is blocked.",
+        }
+
+    download_bytes = base["download_estimate_bytes"]
+    margin = max(minimum_safety_margin_bytes, int(download_bytes * safety_margin_ratio))
+    checked: dict[str, dict] = {}
+    try:
+        for value in download_volumes:
+            candidate = Path(value).expanduser()
+            safe = _safe_directory(candidate, "Steam depot-cache filesystem")
+            usage = shutil.disk_usage(safe)
+            checked[str(safe)] = {
+                "available_bytes": usage.free,
+                "required_bytes": download_bytes + margin,
+                "shortfall_bytes": max(0, download_bytes + margin - usage.free),
+                "ok": usage.free >= download_bytes + margin,
+            }
+    except (OSError, RuntimeError) as error:
+        return {"ok": False, "message": f"Could not safely inspect a Steam depot-cache filesystem: {error}"}
+
+    failed = [
+        f"{path}: {_format_size(item['available_bytes'])} free; "
+        f"{_format_size(item['required_bytes'])} required"
+        for path, item in checked.items()
+        if not item["ok"]
+    ]
+    enough = not failed
+    return {
+        **base,
+        "ok": enough,
+        "download_volumes": checked,
+        "message": (
+            base["message"]
+            + " Steam depot-cache volume checks passed for "
+            + ", ".join(sorted(checked))
+            if enough else
+            "Steam depot-cache disk-space preflight failed. "
+            + "; ".join(failed)
+            + ". Free space on the listed volume(s) before downloading."
+        ),
+    }
+
+
 def inspect_staging_space(
     game_directory: Path,
     depot_directories: dict[str, Path],
