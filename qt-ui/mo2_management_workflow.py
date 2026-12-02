@@ -462,12 +462,17 @@ class Mo2ManagementWorkflowMixin:
                 "WYRD_LAUNCHED": "1",
                 "WYRD_LAUNCH_ID": launch_token,
             })
-            if instance_name is None:
+            open_instance_picker = instance_name is None
+            selected_instance = None
+            if open_instance_picker:
                 # Header-level Open MO2 opens MO2's native Instance Manager.
                 # This remains available even when Wyrd has no discovered instances.
                 mo2_args = ["--pick"]
             else:
-                # Per-instance actions continue to launch the exact verified instance.
+                # Resolve the exact scanned instance. A portable instance lives
+                # beside ModOrganizer.exe; passing its folder name to --instance
+                # makes MO2 look for a global instance under AppData/Local and
+                # produces the "Instance ... not found" error.
                 inventory = self.instance_state.get("skyrim_instances", [])
                 selected_instance = next(
                     (item for item in inventory if str(item.get("name") or "") == instance_name),
@@ -479,9 +484,18 @@ class Mo2ManagementWorkflowMixin:
                     if profile_name not in selected_instance.get("profiles", []):
                         raise RuntimeError("That MO2 profile is no longer in the verified profile list.")
                     _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
-                mo2_args = ["--instance", instance_name]
-                if profile_name is not None:
-                    mo2_args.extend(["--profile", profile_name])
+
+                if selected_instance.get("is_portable"):
+                    # MO2's CLI --instance option only addresses global
+                    # instances. There is no portable-name argument; use the
+                    # supported picker so selecting Portable and pressing Next
+                    # follows MO2's own portable-instance launch path.
+                    open_instance_picker = True
+                    mo2_args = ["--pick"]
+                else:
+                    mo2_args = ["--instance", instance_name]
+                    if profile_name is not None:
+                        mo2_args.extend(["--profile", profile_name])
 
             # Preserve Skyrim's established AppID 489830 Proton context.
             diagnostics = managed_paths()["root"] / "logs" / "skyrim-launch.log"
@@ -513,22 +527,33 @@ class Mo2ManagementWorkflowMixin:
             self._show_launch_loader(
                 "Opening MO2…",
                 (
-                    "Opening MO2's native Instance Manager through Proton. Waiting for Mod Organizer to appear."
-                    if instance_name is None
+                    "Opening MO2's Instance Manager through Proton. Select Portable and click Next."
+                    if open_instance_picker and instance_name is not None
+                    else "Opening MO2's native Instance Manager through Proton. Waiting for Mod Organizer to appear."
+                    if open_instance_picker
                     else f"Starting MO2 instance '{instance_name}' through Proton. Waiting for Mod Organizer to appear."
                 ),
             )
             self._mo2_session_timer.start()
             self._log(
                 (
-                    f"MO2 Instance Manager opened (PID {process.pid}); "
-                    if instance_name is None
+                    (
+                        f"MO2 portable instance picker opened (PID {process.pid}); "
+                        if instance_name is not None
+                        else f"MO2 Instance Manager opened (PID {process.pid}); "
+                    )
+                    if open_instance_picker
                     else f"MO2 instance '{instance_name}' opened directly (PID {process.pid}); "
                 ) + "resource monitoring active."
             )
             self.progress_label.setText(
-                "Opening MO2 Instance Manager…" if instance_name is None
-                else f"Opening MO2 mod list for {instance_name}…"
+                (
+                    "Opening MO2 portable instance picker…"
+                    if open_instance_picker and instance_name is not None
+                    else "Opening MO2 Instance Manager…"
+                    if open_instance_picker
+                    else f"Opening MO2 mod list for {instance_name}…"
+                )
             )
         except Exception as error:
             if getattr(self, "_mo2_session_loader_active", False):
