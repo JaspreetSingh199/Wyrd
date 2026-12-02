@@ -363,7 +363,9 @@ class EnvironmentWorkflowMixin:
                 "No registry changes were made.",
             )
             return
-        quiescence = inspect_downgrade_quiescence()
+        # Registry repair only requires Skyrim to be stopped. Steam and MO2
+        # may stay open; Wyrd never terminates either application.
+        quiescence = inspect_downgrade_quiescence(allow_steam=True, allow_mo2=True)
         if not quiescence.get("ok"):
             QMessageBox.warning(
                 self, "Repair Skyrim Registry",
@@ -392,7 +394,7 @@ class EnvironmentWorkflowMixin:
             "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
             "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
             "then read it back through Proton and verify system.reg.\n\n"
-            "Steam, MO2 and Skyrim must remain closed. The prefix will not be reset. "
+            "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
             "Saves, MO2 instances, profiles, mods and game files will not be touched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
