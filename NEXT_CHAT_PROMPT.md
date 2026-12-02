@@ -161,6 +161,48 @@ New commits after the prior disk-space pass:
 - Temporary `NEXT_CHAT_PROMPT.md` remains in this feature branch and must be deleted before merge to `main`.
 
 
+## Latest work — Steam depot volume-aware disk preflight
+
+Current code checkpoint: `eb510874ced0c51be69277a770298ec1a867f2ad`. Resolve live HEAD from the branch before further edits.
+
+Commits added in this continuation:
+- `6b9e102c85198ec0fb785025257c23a83955295c` — expose existing Steam depot candidate volumes.
+- `940351ca83f1adc03f99bff0eea6f9c13bdcea44` — check both game/stage and depot-cache filesystem capacity.
+- `7371ab91c0165b115adcf226a52721913ee34edb` — repeat multi-volume disk preflight before new and resumed downloads.
+- `df2c2d76e850dc1346c6daa89b4a88255a7a3667` — parse Steam registered library roots from read-only libraryfolders.vdf.
+- `2fd271f9dc2f6a29326863837eda485b43851018` — resolve known depot content volume from registered libraries.
+- `55e8acd18999c7e2eaca2fc5071d956b4b6c4d31` — repair Steam VDF parser structure.
+- `096ede2b7a74302cb1f89c9602bc6b9d2ceaf4b3` — constrain cache volume resolution to the detected game library or unique existing cache.
+- `21bc26d46b485015275749826b9b1465934fbed0` — consolidate Steam content candidates around registered library roots.
+- `26af89234d0a624d234736fbd4d599771939acfe` — harden VDF parsing and fail closed on unreadable/malformed library config.
+- `a39a4ae7267451f821d4a9dd84d31358f74254a0` — repeat depot volume check before staging and persist verified content root.
+- `d2583a319210a1045312de05de904dfdadfa4e58` — persist exact registered content candidate.
+- `eb510874ced0c51be69277a770298ec1a867f2ad` — update design workflow with current space-check semantics.
+
+### Current volume preflight behaviour
+- Steam library paths are read from `steamapps/libraryfolders.vdf`; Wyrd does not modify Steam VDF/configuration files.
+- Before first depot output exists, the detected Skyrim library is used as the expected download-cache volume. The current free space on that volume is checked along with the game's staging filesystem.
+- If existing `app_489830` content output exists in a registered library, the actual output root takes precedence. Multiple existing output roots block as ambiguous.
+- Download preflight runs for both new and resumed sessions; prior checks are not treated as disk reservations.
+- Immediately before staging, Wyrd rechecks depot-volume free space, validates that the content root matches a registered Steam library candidate, and persists the root and space report in session state.
+- Exact staging preflight still hashes unique relative files, rejects symlinks/special files/conflicting duplicates and checks the game filesystem before creating the stage.
+
+### Important unresolved validation
+- The pre-download cache-volume assumption is based on the detected Skyrim library before any app_489830 output exists. This still needs comparison with the actual Steam Client content-output behaviour on the user's CachyOS/Linux install and any separately configured Steam root.
+- Current parser supports standard quoted `"path" "..." ` fields. It should be exercised against the actual user's `libraryfolders.vdf` and fixture tests before declaring volume resolution done.
+- If Steam puts app content under a client-global root rather than the game's library root, update the resolver using observed, read-only evidence; do not guess or scan every mounted filesystem.
+- Resume currently requires the full original target estimate on the depot volume, not just the remaining estimated bytes. This is conservative and may block a nearly completed download with less than the full estimate free. Improve only after we have reliable per-depot remaining-size accounting.
+- Depot “Complete” state is still explicit user confirmation. Wyrd does not capture Steam Console output. Directory checks and final staged executable version remain authoritative checks.
+- No tests, syntax compilation, CI, GUI, actual depot download, apply or restore were run. Tests/CI remain paused unless user explicitly permits them.
+
+### Next implementation items
+1. Compare the read-only Steam library resolver with the actual user libraryfolders.vdf and actual Steam depot output path. Do not ask user for details already in handover; use local machine access only if available or request a single diagnostic output when necessary.
+2. Add fixture tests for VDF parsing, multiple libraries, malformed config, symlinked library paths, unique/ambiguous content roots, free-space on separate filesystems, and new/resume checks once tests are permitted.
+3. Add depot content mutation/incomplete detection so depot folders are not changing while Wyrd hashes and stages them.
+4. Move long VDF/file-size/hash scans into QThreads while keeping fail-closed results and UI loader/interaction lock.
+5. Perform a real Steam download → depot verify → stage → apply → restore run before calling the downgrader user-ready.
+
+
 ## Next actions
 
 1. Keep work focused. Review the disk-space implementation for edge cases without broad refactors.
