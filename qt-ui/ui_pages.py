@@ -563,7 +563,7 @@ class MainWindowPagesMixin:
         maintenance_row.addWidget(self.reset_mo2_button)
         add_info_button(
             maintenance_row, self, "Remove MO2 Completely",
-            "Removes MO2 program files and all discovered instance folders in the existing Skyrim AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache stored inside those folders. Removes Wyrd's exact MO2 installer cache. Requires MO2 and Skyrim to be closed; Steam may remain open. External custom storage outside the listed MO2 folders is shown in the confirmation and left untouched. Skyrim's Steam prefix itself, game files and saves are never deleted."
+            "Removes MO2 program files and all discovered instance folders in the existing Skyrim AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache stored inside those folders. Removes Wyrd's exact MO2 installer cache. Requires MO2 and Skyrim to be closed; Steam may remain open. Also clears only MO2's stale CurrentInstance registry pointer; other MO2 registry preferences are preserved. External custom storage outside the listed MO2 folders is shown in the confirmation and left untouched. Skyrim's Steam prefix itself, game files and saves are never deleted."
         )
         self.reset_settings_button = QPushButton("Reset Wyrd Settings")
         self.reset_settings_button.setToolTip(
