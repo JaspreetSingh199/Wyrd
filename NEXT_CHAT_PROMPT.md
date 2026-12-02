@@ -12,6 +12,7 @@ The user paused tests/CI work and wants the Skyrim Downgrader working. The lates
 Historical commit review established that the intended approach is dynamic Proton drive discovery (not hardcoded S:) and a Bethesda registry Installed Path value inside Skyrim's existing Steam AppID 489830 prefix.
 
 ## Latest work on this branch
+- Added an Environment Checks preference: **Ask whether to repair Skyrim's registry path when opening MO2** (enabled by default, persisted in Wyrd settings). When enabled, Open MO2 asks Yes/No. Yes runs the explicit verified repair, refreshes checks, then continues opening MO2; No opens MO2 without changing the registry. The separate Maintenance repair action remains.
 - Added `repair_skyrim_se_registry()` in `qt-ui/steam_game_registry.py`.
   - Explicitly invoked only; normal refresh remains read-only.
   - Requires the existing AppID 489830 compatdata prefix, existing pfx/system.reg, safe Proton launcher, real SkyrimSE.exe and dynamically verified Windows path.
@@ -33,6 +34,7 @@ Historical commit review established that the intended approach is dynamic Proto
 - `e162980` hardened prefix and Proton checks
 - `90bd301` safe UI preflight error handling
 - `b950372` ensure the repair worker always reports completion
+- Follow-up commits add the optional Yes/No prompt, persist its checkbox setting, and continue the MO2 launch only after a successful repair
 
 ## Important next steps
 1. Review the current branch diff carefully before adding anything.
