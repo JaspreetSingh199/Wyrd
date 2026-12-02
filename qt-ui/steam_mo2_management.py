@@ -1,4 +1,4 @@
-"""Wyrd-managed MO2 installation and narrowly scoped removal."""
+"""Wyrd MO2 installation and safe, complete removal of known in-prefix MO2 data."""
 from __future__ import annotations
 
 import json
