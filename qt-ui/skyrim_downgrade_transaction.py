@@ -104,7 +104,7 @@ def inspect_download_space(
         if parent != game.parent.resolve(strict=True):
             return {"ok": False, "message": "The Skyrim game parent directory could not be verified safely."}
         game_bytes, game_files = _regular_file_bytes(
-            game, skip_symlinks=True, label="the current Skyrim installation"
+            game, skip_symlinks=False, label="the current Skyrim installation"
         )
         available = shutil.disk_usage(parent).free
     except (OSError, RuntimeError) as error:
