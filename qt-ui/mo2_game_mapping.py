@@ -1,7 +1,8 @@
 """Verify and synchronize Skyrim's existing Steam/MO2 game-path mapping.
 
 This service is deliberately UI-independent. It verifies the Proton drive
-mapping before updating MO2 instance metadata or Bethesda registry values.
+mapping before synchronizing Skyrim instances' MO2 game-path metadata. Bethesda
+registry provisioning is handled separately and is never a launch-readiness gate.
 """
 from __future__ import annotations
 
