@@ -29,13 +29,14 @@ from steam_mo2_launch import _persist_mo2_selected_profile
 class _Mo2RemovalWorker(QThread):
     completed = Signal(dict)
 
-    def __init__(self, game_path: Path) -> None:
+    def __init__(self, game_path: Path, proton_path: Path) -> None:
         super().__init__()
         self.game_path = Path(game_path)
+        self.proton_path = Path(proton_path)
 
     def run(self) -> None:
         try:
-            result = remove_mo2_and_instances(self.game_path)
+            result = remove_mo2_and_instances(self.game_path, self.proton_path)
         except Exception as error:
             result = {
                 "ok": False,
@@ -199,7 +200,14 @@ class Mo2ManagementWorkflowMixin:
             "Removing MO2…",
             "Removing the MO2 program and discovered instance data. Skyrim's prefix and saves are being preserved.",
         )
-        worker = _Mo2RemovalWorker(game_path)
+        proton_value = self.proton_combo.currentData()
+        if not proton_value:
+            QMessageBox.warning(
+                self, "MO2 removal unavailable",
+                "Select a valid Proton runtime before Wyrd can clear MO2's current-instance registration.",
+            )
+            return
+        worker = _Mo2RemovalWorker(game_path, Path(proton_value))
         self._mo2_removal_worker = worker
         worker.completed.connect(self._on_mo2_removal_completed)
         worker.start()
