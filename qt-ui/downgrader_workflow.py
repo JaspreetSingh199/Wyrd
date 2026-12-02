@@ -20,6 +20,8 @@ from proton_runtime import managed_paths
 from skyrim_depot_catalog import get_downgrade_target, supported_downgrade_targets
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
+    inspect_download_space,
+    preview_backup_directory,
     prepare_staging_directory,
     restore_game_backup,
 )
@@ -446,6 +448,17 @@ class DowngraderWorkflowMixin:
             self._refresh_downgrader_summary()
             return
 
+        # Before starting a new Steam download, conservatively reserve the
+        # estimated depot payload plus a full staging-copy proxy and safety margin.
+        # A second exact depot-size check runs immediately before staging.
+        space = inspect_download_space(game, target.estimated_download_gb)
+        if not space.get("ok"):
+            message = space.get("message", "Disk-space preflight failed.")
+            self._downgrader_set_status(message, error=True)
+            QMessageBox.warning(self, "Insufficient disk space", message)
+            return
+        self._downgrader_set_status(space.get("message", "Disk-space preflight passed."))
+
         commands = steam_console_commands(target_key)
         first_command = commands[0]["command"]
         try:
@@ -681,6 +694,10 @@ class DowngraderWorkflowMixin:
                 **state,
                 "stage_directory": staged["stage_directory"],
                 "target_version": staged["target_version"],
+                "stage_size_bytes": staged["size_bytes"],
+                "stage_file_count": staged["file_count"],
+                "stage_space_required_bytes": staged.get("required_bytes"),
+                "stage_space_available_bytes": staged.get("available_bytes_before_staging"),
             }
             self._save_downgrader_session(updated)
             return staged
@@ -704,19 +721,61 @@ class DowngraderWorkflowMixin:
         if not target_key or not stage_value or state.get("game_directory") != str(game):
             QMessageBox.warning(self, "Skyrim Downgrader", "Prepare and verify the target files before applying the downgrade.")
             return
+        stage = Path(stage_value).expanduser()
+        if stage.is_symlink() or not stage.is_dir():
+            QMessageBox.warning(
+                self, "Skyrim Downgrader",
+                "The verified Wyrd staging directory is missing or unsafe. Prepare the depot files again.",
+            )
+            return
         target = get_downgrade_target(target_key)
         current_version = read_skyrim_runtime_version(game)
+        staged_version = read_skyrim_runtime_version(stage)
+        if staged_version != target.executable_version:
+            QMessageBox.warning(
+                self, "Skyrim Downgrader",
+                f"The staged executable reports {staged_version or 'unknown'}, not {target.executable_version}. Apply is blocked.",
+            )
+            return
+        try:
+            backup_preview = preview_backup_directory(game)
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "Skyrim Downgrader", f"Could not determine a safe backup destination: {error}")
+            return
+
+        stage_bytes = state.get("stage_size_bytes")
+        stage_files = state.get("stage_file_count")
+        size_text = (
+            f"{stage_bytes / (1024 ** 3):.2f} GiB"
+            if isinstance(stage_bytes, int) and stage_bytes >= 0
+            else "Not recorded (the executable version will still be re-verified)"
+        )
+        file_text = (
+            f"{stage_files:,}"
+            if isinstance(stage_files, int) and stage_files >= 0
+            else "Not recorded"
+        )
+        backup_bytes = 0
+        if isinstance(stage_bytes, int) and stage_bytes >= 0:
+            # Rename swap does not duplicate the staged files; the old game is
+            # retained as a sibling backup on the same filesystem.
+            backup_bytes = None
+
         answer = QMessageBox.warning(
             self,
-            "Replace Skyrim game files?",
-            "Wyrd is about to replace the complete Skyrim Special Edition game folder.\n\n"
-            f"Current runtime: {current_version or 'Unknown'}\n"
-            f"Target runtime: {target.executable_version}\n"
-            f"Game folder: {game}\n"
-            "A complete backup will be kept beside the game folder.\n\n"
-            "Steam, MO2 and Skyrim must remain closed. This does not modify the "
-            "AppID 489830 Proton prefix or saves. Steam may later update the game "
-            "unless you manage its update policy yourself.\n\n"
+            "Apply Skyrim Downgrade?",
+            "Wyrd is ready to replace the complete Skyrim Special Edition game folder.\n\n"
+            f"CURRENT RUNTIME: {current_version or 'Unknown'}\n"
+            f"TARGET RUNTIME: {target.executable_version}\n\n"
+            f"GAME FOLDER:\n{game}\n\n"
+            f"VERIFIED STAGING FOLDER:\n{stage}\n"
+            f"Staged payload: {size_text} across {file_text} files\n\n"
+            f"FULL BACKUP DESTINATION:\n{backup_preview}\n"
+            "The entire current game folder, including root-level third-party files, will be retained there.\n\n"
+            "The deployment uses same-filesystem directory renames; it does not make another copy of the staged payload. "
+            "The original backup remains on disk until you explicitly remove or restore it.\n\n"
+            "Steam, MO2 and Skyrim must remain closed. This does not modify the AppID 489830 Proton prefix or saves. "
+            "Steam may later replace the downgraded files unless you manage its update policy yourself.\n\n"
             "Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -727,9 +786,10 @@ class DowngraderWorkflowMixin:
         def apply():
             result = apply_staged_downgrade(
                 game,
-                Path(stage_value),
+                stage,
                 target_key,
                 confirmed=True,
+                backup_directory=backup_preview,
             )
             self._save_downgrader_session({
                 **state,
