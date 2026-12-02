@@ -59,7 +59,6 @@ class SteamClientDownloaderTests(unittest.TestCase):
         self.assertIn(expected, candidates)
 
     def _write_libraryfolders(self, *libraries):
-        lines = ['"libraryfolders"', "{'"]
         lines = ['"libraryfolders"', "{"]
         for index, library in enumerate(libraries):
             lines.extend([
@@ -70,7 +69,7 @@ class SteamClientDownloaderTests(unittest.TestCase):
             ])
         lines.append("}")
         config = self.library / "steamapps" / "libraryfolders.vdf"
-        config.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        config.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return config
 
     def test_reads_multiple_registered_linux_steam_libraries(self):
