@@ -1,57 +1,132 @@
-# Temporary Next-Chat Prompt — Wyrd Downgrader and MO2 Registry Repair
+# Temporary Next-Chat Prompt — Wyrd Downgrader / MO2
 
 > Temporary handover file. Remove before merging this branch into `main`.
-> Never work on `main`.
+> NEVER work on `main`.
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-downgrader`
+Active branch: `v1-extension-downgrader`
+Latest reviewed HEAD: `5562254bfc8b40bf9161f27136a0c24b9fa1d59c`
 
-## Current focus
-The user paused tests/CI work and wants the Skyrim Downgrader working. The latest reported regression is MO2's instance creation wizard showing Skyrim at an outdated `S:/steamapps/common/Skyrim Special Edition` path with Next disabled.
+## User's current direction
 
-Historical commit review established that the intended approach is dynamic Proton drive discovery (not hardcoded S:) and a Bethesda registry Installed Path value inside Skyrim's existing Steam AppID 489830 prefix.
+The user has accepted the current MO2 implementation and asked to leave it alone. The immediate focus is the Skyrim SE full-depot downgrader. They asked that this handover file be kept updated as development continues.
 
-## Latest work on this branch
-- Added an Environment Checks preference: **Ask whether to repair Skyrim's registry path when opening MO2** (enabled by default, persisted in Wyrd settings). When enabled, Open MO2 asks Yes/No. Yes runs the explicit verified repair, refreshes checks, then continues opening MO2; No opens MO2 without changing the registry. The separate Maintenance repair action remains.
-- Added `repair_skyrim_se_registry()` in `qt-ui/steam_game_registry.py`.
-  - Explicitly invoked only; normal refresh remains read-only.
-  - Requires the existing AppID 489830 compatdata prefix, existing pfx/system.reg, safe Proton launcher, real SkyrimSE.exe and dynamically verified Windows path.
-  - Imports a .reg file containing only the Bethesda Skyrim SE `Installed Path` value.
-  - Reads the value back through Proton `reg query` and independently checks `pfx/system.reg`.
-  - Does not reset the prefix or touch saves, MO2 data or game files.
-- Added a QThread workflow and explicit confirmation in `qt-ui/environment_workflow.py`.
-  - Requires Steam, MO2 and Skyrim closed (read-only process scan; never terminates anything).
-  - Confirms detected prefix is exactly AppID 489830 compatdata.
-  - Requires dynamic mapping and Proton path verification before repair.
-- Added **Maintenance → Skyrim Game-Path Repair → Repair Skyrim Registry Path** in `qt-ui/ui_pages.py`.
-- Updated this handover.
+Do not add new side quests or refactor unrelated areas. Keep V1 small and maintainable.
 
-## Commits
-- `d854fc6` initial explicit registry repair service
-- `2c0ebd2` corrected registry file/path escaping
-- `fbf273f` guarded repair workflow
-- `c40e79f` Maintenance UI action
-- `e162980` hardened prefix and Proton checks
-- `90bd301` safe UI preflight error handling
-- `b950372` ensure the repair worker always reports completion
-- Follow-up commits add the optional Yes/No prompt, persist its checkbox setting, and continue the MO2 launch only after a successful repair
+## Latest downgrader work (current session)
 
-## Important next steps
-1. Review the current branch diff carefully before adding anything.
-2. Do a syntax/import/static review of the three changed Python files. User asked to pause tests and CI; do not run the test suite or CI unless asked.
-3. Verify the repair .reg formatting and Proton command semantics against the historical working implementation.
-4. Check that `mo2_state["prefix"]` is the actual Skyrim AppID 489830 prefix for both Wyrd-managed and external MO2 detection.
-5. User should pull this branch, close Steam/MO2/Skyrim, use the Maintenance repair action, then reopen MO2 and test creating/selecting Skyrim SE instance. Do not claim this has been tested on their machine.
-6. If repair reports success but MO2 still rejects Skyrim, inspect the actual drive mapping and MO2 wizard path; do not assume registry was the only issue.
+Implemented a disk-space preflight and richer Apply confirmation:
 
-## Safety
+- `qt-ui/skyrim_downgrade_transaction.py`
+  - Added `inspect_download_space()`: before a new Steam download session, checks free space on the Skyrim game-library filesystem for:
+    - the target catalogue's approximate depot download size (20 GB);
+    - a staging-copy proxy based on the current Skyrim game-folder regular-file size;
+    - a reserve of max(1 GiB, 5% of combined estimate).
+  - Symlinks are not followed while estimating the current installed game size.
+  - Added `inspect_staging_space()`: immediately before creating the stage, measures unique relative depot files and checks exact staging payload size plus max(1 GiB, 5%) free-space reserve on the staging filesystem. Symlinks/special files are refused.
+  - `prepare_staging_directory()` calls the exact staging preflight before creating the temporary staging directory and returns staged size, file count and space metadata.
+  - Added `preview_backup_directory()` and optional `backup_directory` argument to `apply_staged_downgrade()`. Apply validates the sibling path/name and rechecks that it does not exist before renaming anything.
+- `qt-ui/downgrader_workflow.py`
+  - New download sessions run the approximate download+stage disk check before saving session state or opening Steam Console. Existing sessions resume without repeating the new-download estimate.
+  - Saves exact stage byte count, file count and space preflight values in the Wyrd session.
+  - Apply confirmation now shows source/target runtime, game path, verified staging path, staged payload size and file count, required/available space from the staging preflight, and exact backup destination.
+  - Passes that same previewed backup destination into the transaction.
+- `qt-ui/ui_pages.py`
+  - Updated Start/Resume and Verify/Stage tooltips and safety text to explain disk-space checks and backup details.
+- `docs/SKYRIM-DOWNGRADER-DESIGN.md`
+  - Updated workflow and transaction requirements to match the implemented disk-space checks and Apply confirmation.
+
+Commits in this work:
+- `3209d19f8b521c03230b08a71bab80ac8d3423cf` — add disk-space preflight and backup path planning
+- `422c922b9cf7918b17d90170d8c6df29f6efe608` — wire download preflight and detailed Apply confirmation
+- `11820a678b23636f7edf6cb55f0237e92f613893` — fail closed on unsafe disk-space paths
+- `7f02624b60475327cc098ac50945655b1a290e76` — include space details in Apply confirmation
+- `f43dc7629ae9d08579433d759f746350ced69d49` — update UI tooltips
+- `5562254bfc8b40bf9161f27136a0c24b9fa1d59c` — update downgrader design document
+
+## Downgrader V1 scope and current implementation
+
+Steam Skyrim Special Edition AppID: `489830`
+
+Supported full-depot targets:
+- `1.5.97.0`
+- `1.6.640.0`
+- `1.6.1170.0`
+
+Manifest source is Jackify Game Downgrader v0.2.7 (released 2026-11-30):
+https://github.com/Omni-guides/JackifyGameDowngrader/blob/v0.2.7/games/skyrim_se.json
+
+The pinned nine depot manifest IDs were compared with that upstream JSON and matched.
+
+Core files:
+- `qt-ui/downgrader_workflow.py`: session persistence, Steam startup/Console workflow, per-depot UI state, prepare/apply/restore.
+- `qt-ui/skyrim_depot_catalog.py`: pinned full-downgrade catalogue.
+- `qt-ui/steam_client_downloader.py`: command generation, Steam depot discovery, per-depot completion validation, loopback-only CEF inspection and bounded passive spew listener.
+- `qt-ui/downgrade_preflight.py`: read-only /proc checks for Steam, MO2 and Skyrim process state.
+- `qt-ui/skyrim_downgrade_transaction.py`: disk-space checks, staging, content conflict checks, executable version validation, directory swap, full backup, rollback and restore.
+- `docs/SKYRIM-DOWNGRADER-DESIGN.md`: scope and safety rules.
+- Tests exist in `qt-ui/tests/test_downgrade_preflight.py`, `test_skyrim_depot_catalog.py`, `test_skyrim_downgrade_transaction.py`, and `test_steam_client_downloader.py`.
+
+Workflow:
+1. Select target.
+2. For a new session, disk-space estimate checks approximate depot download + current-game-size stage proxy + reserve.
+3. Wyrd starts Steam if needed, opens Steam Console, and copies depot command 1.
+4. User manually runs each pinned command and confirms Steam's `Depot download complete` message using Mark complete. Later commands stay locked until the previous depot is confirmed.
+5. After all three depots complete, user closes Steam; Wyrd validates one unambiguous Steam content root and all three non-empty depot folders.
+6. Exact stage-size preflight runs before creating the stage. Staging merges unique files, accepts duplicate paths only when byte-identical, rejects symlinks/special files, and verifies staged `SkyrimSE.exe` is exactly the requested version.
+7. Apply requires Steam/MO2/Skyrim closed and explicit confirmation. It shows current/target version, source game path, stage path, staged bytes/file count, pre-stage free-space figures and exact backup path. It renames the original full game folder to a sibling backup and renames the stage into place; the transaction verifies installed version and attempts rollback on failure.
+8. Restore can restore a retained Wyrd backup and retains the currently installed version as another sibling.
+
+## Steam CEF investigation
+
+Optional diagnostics are experimental and read-only:
+- Loopback-only ports 8080, 1337, 9222.
+- Read-only inspection of `SharedJSContext`, `SteamClient.Console.ExecCommand` and `RegisterForSpewOutput` type availability.
+- A bounded 15-second listener counts allowlisted backend/CEF event categories and explicitly unregisters.
+- No event text stored.
+- **No Steam Console ExecCommand is called.** The supported download workflow remains manual Copy → run → confirm.
+- Do not implement automatic Steam command execution without explicit user direction and robust backend completion proof.
+
+## Known limitations / remaining work
+
+1. No actual end-to-end Steam download → depot verify → stage → apply → restore run has been performed by the user yet.
+2. Tests and CI are paused by user request. Do NOT run tests or CI unless asked. Do not claim they passed.
+3. The pre-download estimate uses the current installed game size as a proxy for stage size and the catalogue's approximate 20 GB download estimate. The exact depot payload is checked again before staging. If a Steam setup stores the content depot on a different filesystem from the detected Skyrim library, revisit the initial estimate to check that volume too.
+4. The disk-space estimate currently executes synchronously from Start/Resume; if it causes noticeable UI delay on large installations, move the estimate into a worker without weakening the fail-closed gate.
+5. No free-space guarantee can prevent another process consuming disk during copying; failed staging cleans up only the Wyrd-owned stage and leaves the installed game untouched.
+
+## Current MO2 implementation — user accepted; leave it alone
+
+- Header Open MO2 uses MO2's native `--pick` Instance Manager and does not require Wyrd to discover an instance first.
+- Per-instance actions:
+  - global instances use `--instance`;
+  - portable instances are identified from the MO2 executable directory and use the native picker, because passing their basename to `--instance` made MO2 look for a missing global instance under AppData.
+- Steam readiness wait and AppID 489830 Proton context are preserved.
+- Before first-launch completion and before opening MO2, Wyrd checks the Bethesda Skyrim SE `Installed Path` value. If it already matches the dynamically discovered Proton Windows path, regedit is skipped. If missing/incorrect, it repairs only that value in the existing prefix and verifies `system.reg`.
+- Launch readiness and MO2 game-mapping checks no longer depend on the Bethesda registry value.
+- Remove MO2 Completely targets only known dedicated MO2 install/instance roots and Wyrd's exact MO2 installer cache. It clears MO2's stale HKCU `CurrentInstance` pointer only; it preserves Bethesda `Installed Path`, the AppID 489830 prefix itself, Skyrim game files and saves. External custom storage is reported and left alone.
+- Do not add changes to the above unless the user reports a regression or asks.
+
+## Non-negotiable safety rules
+
 - Never work on `main`.
-- Never reset or recreate AppID 489830 compatdata.
-- Never touch Skyrim saves, MO2 profiles/mods/downloads/load order, or game files.
+- Never reset/recreate/replace Steam compatdata/AppID 489830.
+- Never touch Skyrim saves, migrate/copy/symlink saves, or modify MO2 profiles/mods/downloads/load order/custom storage.
 - Never kill Steam, MO2 or Skyrim.
-- Never use hardcoded S:; use verified dynamic Proton mapping.
-- Do not invoke Steam Console ExecCommand or start depot downloads through Wyrd.
-- Keep all registry writes explicit, narrowly scoped, and read-back verified.
-- Do not claim tests/CI passed; user asked to pause them.
+- Never silently select a Proton compatibility tool.
+- Never hardcode S: or Z:; use verified dynamic Proton drive mapping.
+- Never use Steam ExecCommand or automate depot downloads in Wyrd.
+- Never edit Steam appmanifest/localconfig/update-policy files silently.
+- Never delete or mutate Steam-owned depot-cache folders.
+- Full downgrade only; no Best of Both Worlds, Creation Kit or GOG in V1.
+- Keep registry writes explicit, narrowly scoped and read-back verified.
+- Remove this temporary prompt file before merge to `main`.
 
-Continue hands-on GitHub work on this branch, explain changes plainly, and provide a fresh copy-paste handover prompt at the end.
+## Next actions
+
+1. Keep work focused. Review the disk-space implementation for edge cases without broad refactors.
+2. When the user is ready, resume the paused tests/CI only with permission.
+3. Ask the user to run the real workflow only after static checks and any requested test work are complete; never claim machine validation from repository inspection alone.
+4. After any code changes, update this file with the exact new HEAD, commit list, changed files, validation status, risks and next step.
+
+Continue hands-on GitHub work on `v1-extension-downgrader`; explain changes plainly and provide a fresh copy-paste handover prompt when closing a substantial session.
