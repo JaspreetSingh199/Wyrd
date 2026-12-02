@@ -5,7 +5,7 @@
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Active branch: `v1-extension-downgrader`
-Latest reviewed HEAD: `5562254bfc8b40bf9161f27136a0c24b9fa1d59c`
+Latest source checkpoint reviewed before this handover refresh: `5562254bfc8b40bf9161f27136a0c24b9fa1d59c`\n\nThe handover refresh is committed after that source checkpoint. Resolve the current branch HEAD from GitHub before editing; do not rely on this historical checkpoint as the live ref.
 
 ## User's current direction
 
