@@ -509,6 +509,17 @@ class EnvironmentWorkflowMixin:
             )
             return
 
+        existing_registry = configure_skyrim_se_registry(
+            prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
+        )
+        if existing_registry.get("ok"):
+            message = existing_registry.get(
+                "message", "Skyrim's Bethesda Installed Path already matches the detected game."
+            )
+            self._log("Manual registry repair skipped: " + message)
+            QMessageBox.information(self, "Registry Path Already Correct", message)
+            return
+
         answer = QMessageBox.question(
             self, "Repair Skyrim Registry",
             "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
