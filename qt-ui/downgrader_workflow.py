@@ -20,7 +20,6 @@ from proton_runtime import managed_paths
 from skyrim_depot_catalog import get_downgrade_target, supported_downgrade_targets
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
-    inspect_download_space,
     inspect_download_space_volumes,
     preview_backup_directory,
     prepare_staging_directory,
