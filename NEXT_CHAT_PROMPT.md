@@ -311,3 +311,20 @@ Python version on the user's CachyOS system: 3.14.10. GitHub Actions workflow co
 
 No actual Steam depot download, staging, Apply, or Restore has been attempted. Do not proceed to any destructive action. After tests pass, continue with read-only validation of the actual Steam libraryfolders.vdf and actual depot-cache output path, then the supervised download and stage workflow. Preserve AppID 489830 prefix, saves, and MO2 data.
 
+
+
+## Steam CEF startup flag — 2026-12-03
+
+The user reminded us that Steam must start with its Chromium remote-debugging flag for Wyrd's optional CEF/CDP SharedJSContext inspection and passive spew-listener diagnostics.
+
+- Exact Linux Steam startup flag: `-cef-enable-debugging`.
+- The endpoint normally appears on loopback port `8080`; Wyrd's read-only probe also checks its existing fallback ports.
+- `qt-ui/steam_client_launcher.py` now starts a closed Steam client as `steam -cef-enable-debugging`.
+- If Steam is already running, Wyrd still forwards `steam://open/console` to that client, but does not kill/restart it and does not claim the CEF flag was applied. The result message explains that CEF is startup-only; the user must exit Steam normally and restart through Wyrd to enable it.
+- The ordinary manual depot Copy → paste → run → Mark complete flow does not depend on CEF. CEF is required for the optional SharedJSContext/spew diagnostics.
+- Regression tests were updated to assert the startup flag on cold launch and ensure a running Steam process is never restarted.
+- Commits:
+  - `357f8940b06929114b681ec86c3a492fcd7c9a9b` — launch Steam with CEF debugging enabled.
+  - `a8d949de7bcbc0a8d03300157ceeb502605746fd` — test CEF startup flag and already-running behaviour.
+- The user's successful local compile and 120/120 unit tests were on the prior code head `08ae675ca9c8dd1749a61901fdd10534218b7fb5`. These two new commits have NOT yet been tested locally or by CI. Ask the user to fast-forward and rerun compile plus the complete unittest suite before relying on this launcher change.
+- Never kill Steam. If it is running without CEF, tell the user to exit it normally; Wyrd's next cold start will include the flag.
