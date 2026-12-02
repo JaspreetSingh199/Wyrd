@@ -471,6 +471,31 @@ class MainWindowPagesMixin:
         mo2_tools_actions.addStretch(1)
         mo2_tools_panel.layout().addLayout(mo2_tools_actions)
         maintenance_layout.addWidget(mo2_tools_panel)
+
+        registry_panel = panel(
+            "SKYRIM GAME-PATH REPAIR",
+            "Repair the Bethesda Installed Path in Skyrim's existing Steam prefix when MO2 "
+            "shows an outdated drive path. This is an explicit, verified action; refresh remains read-only."
+        )
+        registry_actions = QHBoxLayout()
+        self.repair_skyrim_registry_button = QPushButton("Repair Skyrim Registry Path")
+        self.repair_skyrim_registry_button.setObjectName("secondaryAction")
+        self.repair_skyrim_registry_button.setToolTip(
+            "Uses the dynamically verified Proton drive mapping to update only Skyrim's Bethesda "
+            "Installed Path in AppID 489830 compatdata, then verifies the value through Proton."
+        )
+        self.repair_skyrim_registry_button.clicked.connect(self.repair_skyrim_registry)
+        registry_actions.addWidget(self.repair_skyrim_registry_button)
+        add_info_button(
+            registry_actions, self, "Repair Skyrim Registry Path",
+            "Requires Steam, MO2 and Skyrim to be closed. Updates only the Bethesda Installed Path "
+            "registry value in Skyrim's existing AppID 489830 prefix. Wyrd verifies it through Proton "
+            "and system.reg. It does not reset the prefix or touch saves, MO2 data or game files."
+        )
+        registry_actions.addStretch(1)
+        registry_panel.layout().addLayout(registry_actions)
+        maintenance_layout.addWidget(registry_panel)
+
         diagnostics_grid = QGridLayout()
         diagnostics_grid.setHorizontalSpacing(18)
         diagnostics_grid.setVerticalSpacing(18)
