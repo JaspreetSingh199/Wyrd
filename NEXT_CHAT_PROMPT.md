@@ -278,3 +278,36 @@ QT_QPA_PLATFORM=offscreen python3 -m unittest discover -v -s qt-ui/tests -p 'tes
 ```
 Do not run a real depot download, stage, apply or restore as part of automated tests. Those remain separate user-supervised integration steps. Preserve the existing AppID 489830 prefix, saves and MO2 data.
 
+## Local test results and fixes — 2026-12-03
+
+The user ran local validation on CachyOS with Python 3.14.10.
+
+### Local validation before the latest fixes
+- `python3 -m compileall -q -x '(^|/)\.venv(/|$)' qt-ui` completed successfully. The first unfiltered compile command had walked into `qt-ui/.venv` and attempted to compile a Jinja template; this was an environment traversal issue, not Wyrd source syntax.
+- `QT_QPA_PLATFORM=offscreen python3 -m unittest discover -v -s qt-ui/tests -p 'test_*.py'` ran 120 tests in 4.1 seconds.
+- Six tests failed: 4 errors and 2 assertion failures:
+  1. `test_finds_standard_linux_steam_content_root` and `test_finds_ubuntu32_nested_steam_content_root`: test setup omitted `libraryfolders.vdf`, while discovery now correctly requires registered Steam library config.
+  2. `test_open_mo2_uses_native_manager_when_multiple_instances_exist`: lightweight test double lacked the now-required `ensure_skyrim_registry` handler.
+  3. Steam activation tests called the live `steam_client_status()` rather than isolating readiness; on a host with Steam already ready, activation correctly short-circuits and does not call Popen, contradicting the tests' expectations.
+  4. `test_skyrim_launch_uses_mo2_and_existing_steamcompat_context`: fixture models a portable installation beside `ModOrganizer.exe`; inventory correctly names that instance `Portable`, not `Skyrim SE`. Review also revealed that launch adapter supplied `--instance Portable`, which makes MO2 look for a global instance rather than use the portable config.
+- The other 114 tests passed in that run. Do not describe those 120 tests as passing; the run failed as shown.
+
+### Fixes committed after the user's failing run
+- `ed5e2ccd5acc486189c0614c95703c321930c546` — Steam library discovery tests now create a valid `libraryfolders.vdf` by default; malformed/symlink-specific fixtures still overwrite it where required.
+- `ef706e53b64d462d7f8f05ca77f53fcd2a362104` — MO2 workflow test double now provides `ensure_skyrim_registry` and invokes its success callback; Steam activation tests mock the Steam readiness probe so results are deterministic; portable launch contract fixture now selects the correctly discovered `Portable` instance and expects the portable command form.
+- `9ccc9800eda0050cb3bf69443cd3ac299a989157` — actual launch adapter now omits `--instance <name>` for a verified portable instance, relying on the `ModOrganizer.ini` adjacent to the executable. Named/global instances still receive `--instance <name>`. This is a targeted portable launch correctness fix; AppID 489830 environment remains unchanged.
+- Latest known branch HEAD at time of this update: `9ccc9800eda0050cb3bf69443cd3ac299a989157` on `v1-extension-downgrader`. Re-fetch HEAD before editing.
+
+### Required next verification
+The user has NOT rerun the suite after the above fixes yet. Ask them to pull the latest feature branch and rerun:
+```bash
+git fetch origin
+git switch v1-extension-downgrader
+git pull --ff-only origin v1-extension-downgrader
+python3 -m compileall -q -x '(^|/)\.venv(/|$)' qt-ui
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -v -s qt-ui/tests -p 'test_*.py'
+```
+Python version on the user's CachyOS system: 3.14.10. GitHub Actions workflow config uses Python 3.12. Confirm user-side suite result after latest fixes; do not claim tests/CI pass in advance.
+
+No actual Steam depot download, staging, Apply, or Restore has been attempted. Do not proceed to any destructive action. After tests pass, continue with read-only validation of the actual Steam libraryfolders.vdf and actual depot-cache output path, then the supervised download and stage workflow. Preserve AppID 489830 prefix, saves, and MO2 data.
+
