@@ -169,9 +169,8 @@ class Mo2ManagementWorkflowMixin:
         if (
             not targets and not installer_targets
             and not plan.get("registry_cleanup_needed")
-            and not plan.get("bethesda_registry_cleanup_needed")
         ):
-            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances, Wyrd MO2 installer cache or related registry entries were found in Skyrim's existing AppID 489830 environment.")
+            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances, Wyrd MO2 installer cache or stale MO2 instance registration was found in Skyrim's existing AppID 489830 environment.")
             return
         target_lines = "\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
         installer_lines = "\n".join(f"  • {path}" for path in installer_targets)
