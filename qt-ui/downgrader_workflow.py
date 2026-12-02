@@ -717,9 +717,27 @@ class DowngraderWorkflowMixin:
             return
 
         def prepare():
+            # Recheck free space on the resolved depot output filesystem after
+            # Steam is closed and before hashing/copying any Steam-owned files.
+            volumes = steam_client_content_root_volumes(game)
+            space = inspect_download_space_volumes(
+                game, target.estimated_download_gb, volumes,
+            )
+            if not space.get("ok"):
+                raise RuntimeError(space.get("message", "Steam depot-cache volume preflight failed."))
             inspected = inspect_steam_client_depots(game, target_key)
             if not inspected.get("ok"):
                 raise RuntimeError(inspected.get("message", "Steam Client depot download is incomplete."))
+            content_root = Path(inspected["content_root"]).resolve(strict=True)
+            if not any(
+                content_root == candidate.resolve(strict=True)
+                for candidate in steam_client_content_root_candidates(game)
+                if candidate.exists() and not candidate.is_symlink()
+            ):
+                raise RuntimeError(
+                    "The verified depot content root is not one of the registered Steam library candidates. "
+                    "Wyrd will not stage from an unexpected location."
+                )
             depot_paths = {
                 key: Path(value)
                 for key, value in inspected["depot_directories"].items()
@@ -729,6 +747,8 @@ class DowngraderWorkflowMixin:
                 **state,
                 "stage_directory": staged["stage_directory"],
                 "target_version": staged["target_version"],
+                "verified_content_root": str(content_root),
+                "depot_space_preflight": space.get("download_volumes", {}),
                 "stage_size_bytes": staged["size_bytes"],
                 "stage_file_count": staged["file_count"],
                 "stage_space_required_bytes": staged.get("required_bytes"),
