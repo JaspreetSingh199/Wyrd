@@ -328,3 +328,56 @@ The user reminded us that Steam must start with its Chromium remote-debugging fl
   - `a8d949de7bcbc0a8d03300157ceeb502605746fd` — test CEF startup flag and already-running behaviour.
 - The user's successful local compile and 120/120 unit tests were on the prior code head `08ae675ca9c8dd1749a61901fdd10534218b7fb5`. These two new commits have NOT yet been tested locally or by CI. Ask the user to fast-forward and rerun compile plus the complete unittest suite before relying on this launcher change.
 - Never kill Steam. If it is running without CEF, tell the user to exit it normally; Wyrd's next cold start will include the flag.
+
+
+## Live CachyOS Steam CEF integration checkpoint — 2026-12-03
+
+The user pulled the CEF-startup changes, reran the full suite, and launched Wyrd's integrated Steam workflow.
+
+### Local validation visible in the user's screenshot
+
+- `QT_QPA_PLATFORM=offscreen python3 -m unittest discover -v -s qt-ui/tests -p 'test_*.py'` completed: **120 tests passed in 4.077 seconds**.
+- Wyrd launched Steam and Steam opened on its Console tab. This confirms the cold-start path worked on the user's machine after the startup-flag change.
+- The user clicked **Inspect Steam Console bridge** (not “Check Steam automation support”; that was an inaccurate label used in prior assistant guidance).
+- Wyrd displayed: `SteamClient.Console.ExecCommand and RegisterForSpewOutput exist. This undocumented interface is build-dependent; Wyrd has not executed a command. No Steam Console command was executed.`
+- This confirms the bridge inspection found the two expected methods in the current Steam build. It does NOT prove command execution, event parsing, or download completion recognition.
+- The separate button is **Test Steam output listener (15s)**. It has not yet been run / its result has not yet been reported. This is a bounded passive listener, not a depot download command.
+
+### Actual Steam library discovery on the user's CachyOS machine
+
+The user ran the read-only Python diagnostic successfully. Output:
+
+```text
+Skyrim detected: True
+Registered Steam libraries:
+  /home/jaspreets/.local/share/Steam
+  /mnt/2tB/SteamLibrary
+Depot output candidates:
+  /home/jaspreets/.local/share/Steam/steamapps/content/app_489830 (exists=False)
+  /home/jaspreets/.local/share/Steam/ubuntu12_32/steamapps/content/app_489830 (exists=False)
+  /mnt/2tB/SteamLibrary/steamapps/content/app_489830 (exists=False)
+  /mnt/2tB/SteamLibrary/ubuntu12_32/steamapps/content/app_489830 (exists=False)
+Expected download-volume roots:
+  /home/jaspreets/.local/share/Steam
+```
+
+Interpretation:
+- Both the primary and secondary Steam libraries are correctly discovered from `libraryfolders.vdf`.
+- Skyrim is installed in the primary Steam root.
+- No `app_489830` output root exists yet, as no depot has been downloaded.
+- Before the first depot exists, current Wyrd logic provisionally expects downloads on the detected game's primary library volume (`/home/jaspreets/.local/share/Steam`). This is not yet proven against actual Steam output; confirm the real location after the first depot is downloaded before staging or applying.
+- Do not assume the secondary `/mnt/2tB/SteamLibrary` is the depot cache simply because it is registered.
+
+### Current next actions
+
+1. Run **Test Steam output listener (15s)** from the Skyrim Downgrader page. During the 15-second window, switch to Steam Console and run only the documented read-only query shown by Wyrd in its status message: `find download_depot`. Report the listener summary (backend/console event counts and unregister status). Do not use `download_depot` as part of this diagnostic.
+2. If listener cleanup is confirmed, bridge detection + passive event observation are validated for this Steam build. They still do not authorize or enable automatic command execution; the supported workflow remains manual command copy/paste and explicit completion confirmation.
+3. Select the intended Skyrim target and start the supervised manual depot workflow. After the first depot completes, inspect the actual `app_489830` path read-only and compare it with the registered candidates. If Steam writes to a different location, stop before staging and correct the resolver based on observed evidence.
+4. Keep Steam closed before Verify depots / Stage, per Wyrd's safety gate. Do not Apply until all three depots are present, verified, staged, and the staged `SkyrimSE.exe` has the exact selected version.
+5. Preserve the existing AppID 489830 prefix, saves, MO2 instances, profiles, mods, downloads and storage. Do not kill Steam or automatically execute Steam Console commands.
+
+### Important UI naming correction
+
+- The bridge inspection button is labelled **Inspect Steam Console bridge**.
+- The passive listener button is labelled **Test Steam output listener (15s)**.
+- Prior assistant text called the first button “Check Steam automation support”; that label is wrong. Use the exact UI labels above.
