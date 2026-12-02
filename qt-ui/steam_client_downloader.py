@@ -93,9 +93,9 @@ def steam_library_roots(
         )
 
     import re
-    matches = re.findall(r'"path"\\s*"([^"]+)"', content, flags=re.IGNORECASE)
+    matches = re.findall(r'"path"\s*"([^"]+)"', content, flags=re.IGNORECASE)
     libraries = {str(detected_library.resolve(strict=True)): detected_library.resolve(strict=True)}
-    for raw in matches:
+        candidate = Path(raw.replace("\\\\", "/")).expanduser()
         candidate = Path(raw.replace("\\\\", "/")).expanduser()
         if candidate.is_symlink():
             raise RuntimeError(f"Registered Steam library is a symlink: {candidate}")
