@@ -185,11 +185,6 @@ class Mo2ManagementWorkflowMixin:
             "\n\nNo external custom storage paths were detected."
         )
         installer_note = "\n\nWyrd MO2 installer cache to remove:\n" + installer_lines if installer_lines else ""
-        bethesda_note = (
-            "\n\nBethesda Installed Path registry value to clear: "
-            + str(plan.get("bethesda_installed_path") or "(none)")
-            if plan.get("bethesda_registry_cleanup_needed") else ""
-        )
         registry_note = (
             "\n\nStale MO2 current-instance reference to clear: "
             + str(plan.get("current_instance_reference") or "(none)")
@@ -199,7 +194,7 @@ class Mo2ManagementWorkflowMixin:
             self, "Remove MO2 Completely?",
             "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\n\n"
             f"Instances found: {plan.get('instance_count', 0)}\n"
-            "MO2 folders to remove:\n" + target_lines + installer_note + registry_note + bethesda_note + storage_note + "\n\n"
+            "MO2 folders to remove:\n" + target_lines + installer_note + registry_note + storage_note + "\n\n"
             "MO2 and Skyrim must be closed. Steam may remain open.\n\n"
             "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\n\n"
             "This operation cannot be undone. Continue?",
@@ -212,7 +207,7 @@ class Mo2ManagementWorkflowMixin:
         if not proton_value:
             QMessageBox.warning(
                 self, "MO2 removal unavailable",
-                "Select a valid Proton runtime before Wyrd can clear the MO2 registry entries.",
+                "Select a valid Proton runtime before Wyrd can clear MO2's stale instance registration.",
             )
             return
         self._log("Starting complete MO2 removal after explicit confirmation.")
