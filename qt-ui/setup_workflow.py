@@ -78,30 +78,30 @@ class SetupWorkflowMixin:
 
     def _continue_first_launch_after_registry(self) -> None:
         """Continue first-run onboarding after Bethesda Installed Path is ready."""
-            self.manage_mo2_library()
-            self.progress_label.setText("Wyrd environment configured.")
-            self._log(
-                "First-launch setup: selected Proton "
-                + str(self.proton_combo.currentText())
-                + " for Skyrim."
-            )
+        self.manage_mo2_library()
+        self.progress_label.setText("Wyrd environment configured.")
+        self._log(
+            "First-launch setup: selected Proton "
+            + str(self.proton_combo.currentText())
+            + " for Skyrim."
+        )
     
-            if self.mo2_state.get("installed"):
-                # MO2 is only entered through the modded Skyrim launch action.
-                return
+        if self.mo2_state.get("installed"):
+            # MO2 is only entered through the modded Skyrim launch action.
+            return
     
-            answer = QMessageBox.question(
-                self, "Set up Mod Organizer 2?",
-                "Would you like Wyrd to download and install the official Mod Organizer 2 "
-                "into Skyrim's existing Steam compatdata prefix now?\n\n"
-                "You can skip this and launch unmodded Skyrim instead. MO2 can be installed later.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
-            )
-            if answer == QMessageBox.StandardButton.Yes:
-                self.install_mo2(confirm=False)
-            else:
-                self.progress_label.setText("MO2 setup skipped. You can launch unmodded Skyrim.")
+        answer = QMessageBox.question(
+            self, "Set up Mod Organizer 2?",
+            "Would you like Wyrd to download and install the official Mod Organizer 2 "
+            "into Skyrim's existing Steam compatdata prefix now?\n\n"
+            "You can skip this and launch unmodded Skyrim instead. MO2 can be installed later.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.install_mo2(confirm=False)
+        else:
+            self.progress_label.setText("MO2 setup skipped. You can launch unmodded Skyrim.")
     
 
     def test_selected_proton(self) -> None:
