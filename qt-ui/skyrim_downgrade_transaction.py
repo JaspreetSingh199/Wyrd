@@ -1,7 +1,8 @@
 """Safe staging, deployment and restore operations for Skyrim downgrades.
 
-Steam Client downloading and UI confirmation are deliberately separate. This module
-never starts Steam/Proton, modifies Steam settings or touches compatdata/saves.
+Downloader output is treated as untrusted input. This module owns only the
+Wyrd staging directory and explicit game-folder swap; it never touches
+Steam settings, compatdata or saves.
 """
 from __future__ import annotations
 
@@ -56,160 +57,6 @@ def _format_size(byte_count: int) -> str:
     return f"{value:.2f} TiB"
 
 
-def _regular_file_bytes(directory: Path, *, skip_symlinks: bool, label: str) -> tuple[int, int]:
-    """Count regular files without following symlinks."""
-    total = 0
-    count = 0
-    try:
-        for entry in directory.rglob("*"):
-            if entry.is_symlink():
-                if skip_symlinks:
-                    continue
-                raise RuntimeError(f"{label} contains a symlink: {entry}")
-            if entry.is_dir():
-                continue
-            if not entry.is_file():
-                raise RuntimeError(f"{label} contains a special filesystem entry: {entry}")
-            metadata = entry.stat(follow_symlinks=False)
-            total += metadata.st_size
-            count += 1
-    except OSError as error:
-        raise RuntimeError(f"Could not inspect {label} storage usage: {error}") from error
-    return total, count
-
-
-def inspect_download_space(
-    game_directory: Path,
-    estimated_download_gb: int,
-    *,
-    safety_margin_ratio: float = 0.05,
-    minimum_safety_margin_bytes: int = _GIB,
-) -> dict:
-    """Conservatively check room for Steam's depot download plus a full stage.
-
-    The installed game size is used as a conservative staging-size proxy before
-    Steam has downloaded the target depots. Once depots exist, the exact unique
-    staged payload is measured again by inspect_staging_space().
-    """
-    if type(estimated_download_gb) is not int or estimated_download_gb <= 0:
-        return {"ok": False, "message": "The target download-size estimate is invalid."}
-    if not 0 <= safety_margin_ratio <= 0.5 or minimum_safety_margin_bytes < 0:
-        return {"ok": False, "message": "The disk-space safety margin configuration is invalid."}
-
-    try:
-        game = _safe_directory(game_directory, "Skyrim game")
-        if not (game / "SkyrimSE.exe").is_file():
-            return {"ok": False, "message": "The detected Skyrim directory does not contain SkyrimSE.exe."}
-        parent = _safe_directory(game.parent, "Skyrim game parent")
-        if parent != game.parent.resolve(strict=True):
-            return {"ok": False, "message": "The Skyrim game parent directory could not be verified safely."}
-        game_bytes, game_files = _regular_file_bytes(
-            game, skip_symlinks=False, label="the current Skyrim installation"
-        )
-        available = shutil.disk_usage(parent).free
-    except (OSError, RuntimeError) as error:
-        return {"ok": False, "message": str(error)}
-
-    download_bytes = estimated_download_gb * _GIB
-    combined = download_bytes + game_bytes
-    margin = max(minimum_safety_margin_bytes, int(combined * safety_margin_ratio))
-    required = combined + margin
-    enough = available >= required
-    return {
-        "ok": enough,
-        "download_estimate_bytes": download_bytes,
-        "staging_proxy_bytes": game_bytes,
-        "staging_proxy_file_count": game_files,
-        "safety_margin_bytes": margin,
-        "required_bytes": required,
-        "available_bytes": available,
-        "shortfall_bytes": max(0, required - available),
-        "message": (
-            "Disk-space preflight passed: approximately "
-            f"{_format_size(download_bytes)} for Steam downloads, "
-            f"{_format_size(game_bytes)} for the staged game, and "
-            f"{_format_size(margin)} reserved. "
-            f"{_format_size(available)} is currently free."
-            if enough else
-            "Not enough free space to safely download and stage Skyrim. "
-            f"Estimated requirement: {_format_size(required)} "
-            f"(download {_format_size(download_bytes)} + stage proxy "
-            f"{_format_size(game_bytes)} + reserve {_format_size(margin)}); "
-            f"available: {_format_size(available)}. Free at least "
-            f"{_format_size(required - available)} before starting."
-        ),
-    }
-
-
-def inspect_download_space_volumes(
-    game_directory: Path,
-    estimated_download_gb: int,
-    download_volumes: tuple[Path, ...] | list[Path],
-    *,
-    safety_margin_ratio: float = 0.05,
-    minimum_safety_margin_bytes: int = _GIB,
-) -> dict:
-    """Check download and stage capacity on every known filesystem.
-
-    The depot download estimate is reserved on each distinct candidate cache
-    filesystem because discovery may locate the cache on any of those volumes.
-    The staging proxy is reserved only on the game filesystem. Unknown/unmounted
-    candidate volumes fail closed instead of being silently ignored.
-    """
-    base = inspect_download_space(
-        game_directory,
-        estimated_download_gb,
-        safety_margin_ratio=safety_margin_ratio,
-        minimum_safety_margin_bytes=minimum_safety_margin_bytes,
-    )
-    if not base.get("ok"):
-        return base
-    if not download_volumes:
-        return {
-            "ok": False,
-            "message": "Wyrd could not identify any Steam depot-cache filesystem to check. Download is blocked.",
-        }
-
-    download_bytes = base["download_estimate_bytes"]
-    margin = max(minimum_safety_margin_bytes, int(download_bytes * safety_margin_ratio))
-    checked: dict[str, dict] = {}
-    try:
-        for value in download_volumes:
-            candidate = Path(value).expanduser()
-            safe = _safe_directory(candidate, "Steam depot-cache filesystem")
-            usage = shutil.disk_usage(safe)
-            checked[str(safe)] = {
-                "available_bytes": usage.free,
-                "required_bytes": download_bytes + margin,
-                "shortfall_bytes": max(0, download_bytes + margin - usage.free),
-                "ok": usage.free >= download_bytes + margin,
-            }
-    except (OSError, RuntimeError) as error:
-        return {"ok": False, "message": f"Could not safely inspect a Steam depot-cache filesystem: {error}"}
-
-    failed = [
-        f"{path}: {_format_size(item['available_bytes'])} free; "
-        f"{_format_size(item['required_bytes'])} required"
-        for path, item in checked.items()
-        if not item["ok"]
-    ]
-    enough = not failed
-    return {
-        **base,
-        "ok": enough,
-        "download_volumes": checked,
-        "message": (
-            base["message"]
-            + " Steam depot-cache volume checks passed for "
-            + ", ".join(sorted(checked))
-            if enough else
-            "Steam depot-cache disk-space preflight failed. "
-            + "; ".join(failed)
-            + ". Free space on the listed volume(s) before downloading."
-        ),
-    }
-
-
 def inspect_staging_space(
     game_directory: Path,
     depot_directories: dict[str, Path],
@@ -229,7 +76,7 @@ def inspect_staging_space(
             return {"ok": False, "message": "The staging safety margin configuration is invalid."}
 
         sources = {
-            depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
+            depot_id: _safe_directory(depot_directories[depot_id], f"download depot {depot_id}")
             for depot_id in STEAM_DEPOT_IDS
         }
         unique_files: dict[str, tuple[str, int]] = {}
@@ -251,7 +98,7 @@ def inspect_staging_space(
                 prior = unique_files.get(key)
                 if prior is not None and prior[0] != digest:
                     raise RuntimeError(
-                        f"Steam depots contain conflicting files at {key}; "
+                        f"Downloaded depots contain conflicting files at {key}; "
                         "the installed game was not changed."
                     )
                 unique_files[key] = (digest, size)
@@ -310,12 +157,12 @@ def prepare_staging_directory(
 
     if set(depot_directories) != set(STEAM_DEPOT_IDS):
         raise RuntimeError(
-            "A complete Skyrim downgrade requires depot directories "
+            "A complete Skyrim downgrade requires downloaded depot directories "
             + ", ".join(STEAM_DEPOT_IDS) + ". No staging was created."
         )
 
     sources = {
-        depot_id: _safe_directory(depot_directories[depot_id], f"Steam depot {depot_id}")
+        depot_id: _safe_directory(depot_directories[depot_id], f"download depot {depot_id}")
         for depot_id in STEAM_DEPOT_IDS
     }
     # Recheck immediately before allocating a stage. The earlier scan shown
@@ -355,7 +202,7 @@ def prepare_staging_directory(
                 if previous is not None:
                     if previous != (source_hash, source_size):
                         raise RuntimeError(
-                            f"Steam depots contain conflicting files at {relative_key}; "
+                            f"Downloaded depots contain conflicting files at {relative_key}; "
                             "the game was not changed."
                         )
                     continue
