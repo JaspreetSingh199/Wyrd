@@ -239,7 +239,12 @@ class DepotDownloaderWorkflowMixin:
         # explain the exact missing step instead of presenting a dead-looking button.
         self._downgrader_stage_button.setEnabled(not running)
 
-        if not staged and not applied and downloaded:
+        if applied:
+            self._downgrader_stage_button.setToolTip(
+                "Rebuild the install-ready folder for the current Skyrim installation using the saved depot files. "
+                "This does not download again."
+            )
+        elif not staged and downloaded:
             self._downgrader_stage_button.setToolTip(
                 "Recheck all three saved depot outputs, then build the install-ready folder. "
                 "This reuses the existing download and does not download anything again."
@@ -604,14 +609,37 @@ class DepotDownloaderWorkflowMixin:
             )
             return
         record = self._downgrade_job_record
-        if record.get("status") == "staged":
-            QMessageBox.information(
-                self, "Install folder already prepared",
-                "This download already has a staged install folder. "
-                "Next action: select Backup Current Skyrim.",
+        status = record.get("status")
+        if status in {"staged", "applied"}:
+            existing_stage_value = record.get("stage_directory")
+            existing_stage = Path(str(existing_stage_value)) if existing_stage_value else None
+            has_source_snapshot = bool(
+                record.get("stage_source_game_sha256")
+                and record.get("stage_creation_club_manifest_sha256")
+                and existing_stage is not None
+                and not existing_stage.is_symlink()
+                and existing_stage.is_dir()
+                and (existing_stage / "SkyrimSE.exe").is_file()
             )
-            return
-        if record.get("status") not in {"downloaded", "staged"}:
+            title = "Rebuild install folder"
+            description = (
+                "The current job already has a verified stage. Rebuild it from the same saved depot "
+                "downloads against the currently detected Skyrim installation? This refreshes the "
+                "Creation Club inventory and source snapshot; it does not download any files again. "
+                "The old stage is retained until a new stage is successfully recorded."
+                if has_source_snapshot else
+                "This stage was created by an older depot-only workflow and does not include the new "
+                "Creation Club/source-snapshot checks. Rebuild it from the same saved depot downloads "
+                "against the currently detected Skyrim installation. No new download will be started."
+            )
+            answer = QMessageBox.question(
+                self, title, description,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        if status not in {"downloaded", "staged", "applied"}:
             QMessageBox.information(
                 self, "Completed download required",
                 "Wyrd needs a completed, validated depot download before it can prepare the install folder.\n\n"
