@@ -371,6 +371,16 @@ class MainWindow(
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(self, "Reset Wyrd Settings", "Wait for the current task to finish first.")
             return
+        downgrader_workers = (
+            getattr(self, "_downgrader_worker", None),
+            getattr(self, "_downgrader_stage_worker", None),
+        )
+        if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
+            QMessageBox.warning(
+                self, "Reset Wyrd Settings",
+                "Wait for the current Skyrim downgrader operation to finish before resetting preferences.",
+            )
+            return
         answer = QMessageBox.question(
             self, "Reset Wyrd Settings",
             "Reset Wyrd's preferences to their defaults?\n\n"
@@ -406,6 +416,9 @@ class MainWindow(
             self._saved_settings["depotdownloader_remember_login"] = False
             self._saved_settings["depotdownloader_remembered_session_ready"] = False
             self._saved_settings.pop("depotdownloader_latest_job", None)
+            self._downgrade_job_directory = None
+            self._downgrade_job_record = None
+            self._update_downgrader_controls()
         self._log(result.get("message", "Wyrd preferences reset to defaults."))
         self.refresh_all()
         self._restoring_selection = False

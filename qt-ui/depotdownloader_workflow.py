@@ -298,9 +298,14 @@ class DepotDownloaderWorkflowMixin:
         if not self.game_state.get("found"):
             QMessageBox.warning(self, "Skyrim unavailable", "Refresh Wyrd and detect Skyrim before staging.")
             return
-        quiescence = inspect_downgrade_quiescence(allow_steam=True)
+        # Staging operates beside the live game installation; require all
+        # Steam, MO2 and Skyrim processes to be closed at this boundary.
+        quiescence = inspect_downgrade_quiescence()
         if not quiescence.get("ok"):
-            QMessageBox.warning(self, "Close MO2 and Skyrim", quiescence.get("message", "Close MO2 and Skyrim before staging."))
+            QMessageBox.warning(
+                self, "Close Steam, MO2 and Skyrim",
+                quiescence.get("message", "Close Steam, MO2 and Skyrim before staging."),
+            )
             return
         answer = QMessageBox.question(
             self, "Verify and stage Skyrim",
