@@ -324,7 +324,8 @@ Tests and CI remain paused.
 
 ## Wyrd-owned deployment transaction
 
-The downloader and deployment are separate stages:
+The download, staging, backup, manifest protection and game swap are separate,
+explicit steps:
 
 1. Detect the Skyrim game directory and read the installed
    `SkyrimSE.exe` runtime version.
@@ -332,23 +333,65 @@ The downloader and deployment are separate stages:
 3. Run DepotDownloader in a unique Wyrd-owned workspace. Keep the three depot
    outputs separate and capture exit status plus sanitized diagnostics.
 4. Validate all expected depot outputs and their filesystem types.
-5. Pass only validated per-depot directories to
-   `skyrim_downgrade_transaction.prepare_staging_directory()`.
-6. Wyrd merges unique files into a separate sibling staging directory. Identical
-   overlapping files are accepted; differing duplicates, symlinks and special
-   files are rejected. The staged `SkyrimSE.exe` must report the exact selected
-   runtime version before Apply is enabled.
-7. Apply requires explicit confirmation and Steam, MO2 and Skyrim to be closed.
-   The complete current game folder is retained as a sibling backup. The
-   directory swap verifies the installed executable and attempts rollback if
-   verification fails.
-8. Restore remains an explicit operation and retains the currently installed
-   game folder as well.
+5. **Verify Downloads & Prepare Install** revalidates the depot trees, checks
+   space beside the game, and combines unique files into a separate sibling
+   staging directory. Identical overlaps are accepted; differing duplicates,
+   symlinks and special files are rejected. The staged `SkyrimSE.exe` must
+   report the exact selected runtime version. Steam may remain open for this
+   step; MO2 and Skyrim must be closed.
+6. **Backup Current Skyrim** creates an additional full copy of the currently
+   installed game beside it. Wyrd hashes the source and copied tree, compares
+   file counts/bytes/digests, and checks the backup executable version. This
+   separate copy costs approximately one additional game-folder worth of free
+   space. Apply will also keep its own immediate atomic rollback folder.
+7. **Protect Steam Manifest** backs up the original
+   `appmanifest_489830.acf`, updates its build/depot metadata to the current
+   public branch metadata, sets `AutoUpdateBehavior=1`, and makes the patched
+   ACF read-only. This is an unofficial best-effort workaround, not a
+   guaranteed update lock. It requires Steam, MO2 and Skyrim closed. The
+   patcher refuses if a Steam download/temp workspace or pending-update byte
+   counters exist, or if the appmanifest includes depots outside the three
+   standard English depots.
+8. **Apply downgrade** requires explicit confirmation and Steam, MO2 and Skyrim
+   closed. The complete current game folder is moved to a separate sibling
+   rollback folder; the staged folder is swapped into place and its executable
+   version is verified. If verification fails, Wyrd attempts to restore the
+   original folder.
+9. **Restore game backup** restores the separately created game copy while
+   retaining the currently installed folder. **Restore original manifest**
+   restores the exact original ACF bytes and original file mode. Restoring the
+   original manifest may allow Steam to detect and schedule an update.
 
 The stage/apply/backup/rollback/restore implementation in
-`qt-ui/skyrim_downgrade_transaction.py` is retained. It is downloader-agnostic
-and must remain isolated from the AppID 489830 Proton prefix, saves, MO2
-instances, profiles and Steam settings.
+`qt-ui/skyrim_downgrade_transaction.py` is downloader-agnostic and must remain
+isolated from the AppID 489830 Proton prefix, saves, MO2 instances and profiles.
+
+### Steam manifest update protection
+
+The patcher is `qt-ui/steam_manifest_patcher.py`. Its current public metadata
+was checked against SteamDB on 2026-12-03: [Skyrim SE public branch and depot
+catalogue](https://steamdb.info/app/489830/depots/), [depot 489831](https://steamdb.info/depot/489831/),
+[depot 489832](https://steamdb.info/depot/489832/) and
+[depot 489833](https://steamdb.info/depot/489833/). The public build ID is
+`24914197`; the three standard English depot manifest IDs are
+`4940892828028256588`, `5728778377666085157` and
+`4886117324142477814`.
+
+The patcher keeps a timestamped exact-byte ACF backup and metadata under
+`$XDG_DATA_HOME/wyrd/downgrader/manifest-backups/`. It does not modify
+`localconfig.vdf`, Steam depot cache, game payload, compatdata or saves. It
+fails closed if Steam/MO2/Skyrim are running, a `downloading/489830` or
+`temp/489830` workspace exists, pending-update byte counters are nonzero,
+the manifest is not fully installed, or extra/missing depots are present.
+
+The patched ACF is made read-only, but this is not a security boundary: Steam
+runs as the same user and may override it. Steam's official documentation says
+the supported “Only update this game when I launch it” setting temporarily
+defers updates and that launching the game can force the update
+([Steam Support](https://help.steampowered.com/en/faqs/view/71AB-698D-57EB-178C)).
+Do not claim that the patcher can permanently block all future updates. Never
+launch Skyrim through Steam or use Verify Integrity while relying on this
+best-effort protection without first considering that Steam may update it.
 
 ## Proof gates after source implementation
 

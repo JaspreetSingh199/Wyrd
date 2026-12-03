@@ -371,9 +371,21 @@ class MainWindow(
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(self, "Reset Wyrd Settings", "Wait for the current task to finish first.")
             return
+        protection = (
+            getattr(self, "_downgrade_job_record", {}) or {}
+        ).get("steam_manifest_protection", {})
+        if isinstance(protection, dict) and protection.get("active"):
+            QMessageBox.warning(
+                self, "Restore the Steam manifest first",
+                "Wyrd currently has an active Skyrim appmanifest update-protection patch. "
+                "Use Restore original manifest before resetting Wyrd settings, otherwise the "
+                "job's recovery reference would be cleared while Steam's manifest remains patched.",
+            )
+            return
         downgrader_workers = (
             getattr(self, "_downgrader_worker", None),
             getattr(self, "_downgrader_stage_worker", None),
+            getattr(self, "_downgrader_backup_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
@@ -442,11 +454,12 @@ class MainWindow(
         downgrader_workers = (
             getattr(self, "_downgrader_worker", None),
             getattr(self, "_downgrader_stage_worker", None),
+            getattr(self, "_downgrader_backup_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
                 self, "Downgrader operation is running",
-                "Cancel the DepotDownloader transfer or wait for staging to finish before closing Wyrd. "
+                "Cancel the DepotDownloader transfer or wait for staging/backup creation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()

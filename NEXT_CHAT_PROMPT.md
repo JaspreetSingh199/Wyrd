@@ -93,15 +93,23 @@ executable version remains authoritative.
   strict per-depot output validation, metadata exclusion and backup discovery.
 - `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
   QRCoder 1.6.0 fixed-width row parser, QR-free transfer console, per-depot
-  completed-file progress events, cancellation, validation and staging worker.
-- `qt-ui/depotdownloader_workflow.py`: download, stage, explicit Apply and
-  Restore actions, per-depot progress display, remembered-login preference and
-  session fallback.
-- `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader navigation page,
-  target picker, live transfer console, in-page QR image overlay over the login
-  controls with × cancellation, remember-login checkbox,
-  staging and restore UI.
+  progress, cancellation, staging and separate verified game-backup worker.
+- `qt-ui/depotdownloader_workflow.py`: download, stage, verified pre-Apply
+  backup, Steam-manifest protection/restore, explicit Apply and game Restore.
+- `qt-ui/steam_manifest_patcher.py`: VDF parser/serializer, exact-byte ACF
+  backup/restore, current public build/depot metadata and best-effort read-only
+  update protection. It requires Steam, MO2 and Skyrim closed and refuses
+  pending updates or non-standard extra depots.
+- `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader page with the
+  ordered Verify Downloads & Prepare Install → Backup Current Skyrim →
+  Protect Steam Manifest → Apply downgrade workflow; separate game/manifest
+  restore actions.
 - `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
+- `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
+  standalone one-file application.
+- `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
+  `.DepotDownloader` bookkeeping from the game stage and creates verified
+  full-game backups before Apply.
 - `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
   standalone one-file application.
 - `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
@@ -116,35 +124,49 @@ readiness marker so the next checked run prompts for a fresh QR.
 
 ## Next proof sequence
 
-1. Pull this branch and launch Wyrd from the source checkout.
-2. Open **Skyrim Downgrader**, choose `1.5.97`, and start the full download.
-   The UI checks download filesystem capacity and stores outputs under a fresh
-   `$XDG_DATA_HOME/wyrd/downgrader/jobs/<job-id>/` directory. Leave Steam's depot
-   cache, the installed game directory, compatdata and saves untouched.
-3. Re-test the QR overlay after commit `ef8c140`. An earlier runtime attempt
-   reported "QR unavailable"; the latest parser correction matches the pinned
-   QRCoder 1.6.0 output (two characters per module, one line per module row),
-   but a visible/scannable QR has NOT yet been confirmed after that fix. The ×
-   button and Cancel download both ask for confirmation, then stop only the
-   DepotDownloader process. Raw QR block art stays out of the text console.
-4. When the download completes and all three trees validate, click **Verify &
-   Stage**. The installed game remains unchanged during both steps.
-5. Only after staging confirms the exact executable version should Apply be
-   considered. Verify & Stage only creates a separate staging directory, so
-   Steam may remain open; MO2 and Skyrim must be closed. Apply and Restore still
-   require Steam, MO2 and Skyrim closed. The complete previous game folder is
-   retained as a sibling backup.
+1. Pull this branch and launch Wyrd from the source checkout. The current Bessy
+   job already completed a 1.6.1170 download/validation (46 files, 14.99 GiB)
+   and produced a verified 46-file, 14.99-GiB stage; do not download it again
+   unless Wyrd reports the job unavailable.
+2. Confirm the UI sequence for a staged job is **Verify Downloads & Prepare
+   Install → Backup Current Skyrim → Protect Steam Manifest → Apply downgrade**.
+   Verify Downloads & Prepare Install can run with Steam open; MO2 and Skyrim
+   must be closed.
+3. Re-test the QR overlay after commit `ef8c140`. The user previously saw
+   "QR unavailable"; the parser now matches pinned QRCoder 1.6.0 (two
+   characters per module, one line per module row), but a visible/scannable QR
+   has NOT yet been confirmed after that fix.
+4. Run **Backup Current Skyrim** with Steam, MO2 and Skyrim closed. Verify that
+   the separate copy is made beside the game and that file count, bytes, SHA-256
+   and executable version all match. This is an extra full copy; Apply also
+   keeps its own immediate rollback folder.
+5. Run **Protect Steam Manifest** only after reviewing the confirmation. The
+   patcher uses current public SteamDB metadata checked 2026-12-03 (build
+   `24914197`, standard English depots 489831/489832/489833), backs up exact
+   ACF bytes/mode, refuses pending Steam update workspaces/counters and extra
+   depots, then marks the patched ACF read-only. It is best-effort, not a
+   guaranteed update lock. Steam, MO2 and Skyrim must be closed.
+6. Test **Restore original manifest** against a copied/test Steam library
+   manifest before relying on live patch/restore. Confirm exact bytes and mode
+   are restored. Do not test with Steam open.
+7. Only after separate backup and manifest protection succeed should Apply be
+   enabled. Apply and game Restore require Steam, MO2 and Skyrim closed.
 
-The downloader UI now displays the active depot's payload percentage from DepotDownloader's completed-file output lines. This is a per-depot percentage, not a weighted overall three-depot percentage; it can pause while a large file is downloading.
+The downloader UI displays per-depot completed-file progress, not a weighted
+three-depot percentage; it may pause while a large file is being downloaded.
+Tests and CI remain paused by user request.
 
-The desktop Steam client stayed working after the independent manifest probe,
-per the user's observation. The user reported 184 GiB free on the relevant
-`/home` filesystem. The actual full payload download and staging handoff are
-not yet proven. Tests and CI remain paused.
+## New feature status: Steam update protection
 
-## New requested feature: Steam update protection
-
-The user also wants an explicit manifest-protection/patcher feature to reduce future Skyrim updates after a downgrade. It is NOT implemented. Research the current Steam `appmanifest_489830.acf` schema and Steam client behavior before changing anything. Design it as a separate, explicit action with a timestamped original-manifest backup and a Restore original manifest action. Do not assume changing `AutoUpdateBehavior`, `InstalledDepots`, `buildid`, `TargetBuildID`, read-only permissions, or pending-update fields independently is sufficient; verify each field against the actual installed appmanifest and current Steam behavior. Never patch while Steam, MO2 or Skyrim is active or while an update is pending. Never touch compatdata/prefixes/saves. Do not claim absolute update blocking.
+Implemented in source but NOT yet runtime verified. Review
+`qt-ui/steam_manifest_patcher.py`, especially its VDF parsing/serialization,
+pending-update checks, backup/restore and read-only handling, before live use.
+Steam's supported "Only update this game when I launch it" mode merely defers
+updates; launching can still force the update. Wyrd's ACF patch is unofficial
+and best-effort, not an absolute update blocker. Preserve the original ACF
+backup reference in the job record; do not reset Wyrd settings while protection
+is active. Restore the original manifest before resetting the relevant job
+record.
 
 ## Non-negotiable safety constraints
 

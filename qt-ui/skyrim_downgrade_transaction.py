@@ -7,6 +7,7 @@ Steam settings, compatdata or saves.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import tempfile
 from datetime import datetime, timezone
@@ -55,6 +56,119 @@ def _format_size(byte_count: int) -> str:
             return f"{value:.2f} {unit}"
         value /= 1024
     return f"{value:.2f} TiB"
+
+
+
+def _raise_game_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _game_tree_digest(root: Path) -> tuple[str, int, int]:
+    """Hash a complete game tree while rejecting links and special files."""
+    root = _safe_directory(root, "Skyrim backup source")
+    digest = hashlib.sha256()
+    file_count = 0
+    total_bytes = 0
+    for current, directory_names, file_names in os.walk(
+        root, topdown=True, followlinks=False, onerror=_raise_game_walk_error
+    ):
+        current_path = Path(current)
+        directory_names.sort()
+        file_names.sort()
+        for name in directory_names:
+            item = current_path / name
+            info = item.lstat()
+            if item.is_symlink() or not item.is_dir():
+                raise RuntimeError(f"Unsupported directory entry in Skyrim backup source: {item}")
+        for name in file_names:
+            item = current_path / name
+            info = item.lstat()
+            if not item.is_file() or item.is_symlink():
+                raise RuntimeError(f"Unsupported file entry in Skyrim backup source: {item}")
+            if info.st_nlink != 1:
+                raise RuntimeError(f"Hard-linked game file is not accepted in a backup: {item}")
+            relative = item.relative_to(root).as_posix()
+            file_hash = _sha256(item)
+            digest.update(relative.encode("utf-8", errors="surrogateescape"))
+            digest.update(b"\\0")
+            digest.update(str(info.st_size).encode("ascii"))
+            digest.update(b"\\0")
+            digest.update(file_hash.encode("ascii"))
+            digest.update(b"\\n")
+            file_count += 1
+            total_bytes += info.st_size
+    if file_count == 0:
+        raise RuntimeError("The Skyrim backup source contains no regular files.")
+    return digest.hexdigest(), file_count, total_bytes
+
+
+def create_verified_game_backup(game_directory: Path) -> dict:
+    """Copy the installed Skyrim directory to a separate, verified Wyrd backup.
+
+    This is an explicit pre-Apply snapshot. Apply still performs its own atomic
+    directory move as the immediate rollback/backup during installation.
+    """
+    game = _safe_directory(game_directory, "Skyrim game")
+    if not (game / "SkyrimSE.exe").is_file():
+        raise RuntimeError("The installed Skyrim directory does not contain SkyrimSE.exe.")
+    version = read_skyrim_runtime_version(game)
+    if not version:
+        raise RuntimeError("The installed Skyrim executable version could not be verified.")
+
+    source_digest, source_files, source_bytes = _game_tree_digest(game)
+    safety_margin = max(_GIB, int(source_bytes * 0.05))
+    available = shutil.disk_usage(game.parent).free
+    required = source_bytes + safety_margin
+    if available < required:
+        raise RuntimeError(
+            f"Not enough free space for a complete Skyrim backup. "
+            f"Required: {_format_size(required)}; available: {_format_size(available)}."
+        )
+
+    backup = _unique_sibling(game, "pre-Apply backup")
+    temporary = Path(tempfile.mkdtemp(
+        prefix=f".{game.name}.wyrd-backup-",
+        dir=str(game.parent),
+    ))
+    try:
+        shutil.rmtree(temporary)
+        shutil.copytree(game, temporary, copy_function=shutil.copy2, symlinks=True)
+        copied_digest, copied_files, copied_bytes = _game_tree_digest(temporary)
+        source_digest_after, source_files_after, source_bytes_after = _game_tree_digest(game)
+        if (
+            copied_digest != source_digest
+            or copied_files != source_files
+            or copied_bytes != source_bytes
+            or source_digest_after != source_digest
+            or source_files_after != source_files
+            or source_bytes_after != source_bytes
+        ):
+            raise RuntimeError(
+                "The installed game or backup copy changed during backup verification. "
+                "The incomplete backup will be removed."
+            )
+        backup_version = read_skyrim_runtime_version(temporary)
+        if backup_version != version:
+            raise RuntimeError(
+                f"Backup executable version mismatch: expected {version}, "
+                f"found {backup_version or 'unknown'}."
+            )
+        temporary.rename(backup)
+        return {
+            "ok": True,
+            "backup_directory": str(backup),
+            "backup_version": version,
+            "file_count": copied_files,
+            "size_bytes": copied_bytes,
+            "sha256": copied_digest,
+            "message": (
+                f"Verified backup of Skyrim {version}: {copied_files:,} files "
+                f"({_format_size(copied_bytes)}) at {backup}."
+            ),
+        }
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
 
 
 def inspect_staging_space(
@@ -366,7 +480,11 @@ def restore_game_backup(
     backup = _safe_directory(backup_directory, "Wyrd Skyrim backup")
     if backup.parent != game.parent:
         raise RuntimeError("The backup must be beside the installed Skyrim directory.")
-    if not backup.name.startswith(f"{game.name} (Wyrd backup "):
+    recognized_prefixes = (
+        f"{game.name} (Wyrd backup ",
+        f"{game.name} (Wyrd pre-Apply backup ",
+    )
+    if not backup.name.startswith(recognized_prefixes):
         raise RuntimeError("The selected directory is not a recognized Wyrd Skyrim backup.")
 
     backup_version = read_skyrim_runtime_version(backup)

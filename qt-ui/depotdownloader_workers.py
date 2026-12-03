@@ -23,7 +23,7 @@ from depotdownloader import (
     write_job_record,
 )
 from skyrim_depot_catalog import STEAM_APP_ID, STEAM_DEPOT_IDS, get_downgrade_target
-from skyrim_downgrade_transaction import prepare_staging_directory
+from skyrim_downgrade_transaction import create_verified_game_backup, prepare_staging_directory
 
 STEAM_USERNAME = "jasper180001"
 _ANSI = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))")
@@ -332,7 +332,7 @@ class DepotDownloadWorker(QThread):
                 return
 
             self.status.emit(
-                "Waiting for Steam authentication. The QR will appear over the login controls."
+                "Waiting for Steam authentication. Listening for DepotDownloader's QR challenge."
                 if "-qr" in command else
                 "Using the saved DepotDownloader Steam session…"
             )
@@ -498,6 +498,29 @@ class DepotDownloadWorker(QThread):
                         self._process.stdout.close()
                 except OSError:
                     pass
+
+
+
+class DowngradeBackupWorker(QThread):
+    """Create and verify a separate pre-Apply copy of the installed game."""
+
+    status = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(self, game_directory: Path) -> None:
+        super().__init__()
+        self.game_directory = Path(game_directory)
+
+    def run(self) -> None:
+        try:
+            self.status.emit("Hashing the installed Skyrim folder and checking backup space…")
+            result = create_verified_game_backup(self.game_directory)
+            self.completed.emit(result)
+        except Exception as error:
+            self.completed.emit({
+                "ok": False,
+                "message": f"Skyrim backup failed safely: {error}",
+            })
 
 
 class DowngradeStageWorker(QThread):

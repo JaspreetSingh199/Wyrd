@@ -603,31 +603,56 @@ class MainWindowPagesMixin:
         qr_text_column.addStretch(1)
         qr_overlay_layout.addLayout(qr_text_column, 1)
 
-        action_row = QHBoxLayout()
+        download_row = QHBoxLayout()
         self._downgrader_download_button = QPushButton("Download 3 depots")
         self._downgrader_download_button.setObjectName("primaryAction")
         self._downgrader_download_button.clicked.connect(self._start_depot_download)
-        action_row.addWidget(self._downgrader_download_button)
+        download_row.addWidget(self._downgrader_download_button)
 
         self._downgrader_cancel_button = QPushButton("Cancel download")
         self._downgrader_cancel_button.setObjectName("secondaryAction")
         self._downgrader_cancel_button.setEnabled(False)
         self._downgrader_cancel_button.clicked.connect(self._cancel_depot_download)
-        action_row.addWidget(self._downgrader_cancel_button)
+        download_row.addWidget(self._downgrader_cancel_button)
+        download_row.addStretch(1)
+        downloader_layout.addLayout(download_row)
 
-        self._downgrader_stage_button = QPushButton("Verify & Stage")
+        install_row = QHBoxLayout()
+        self._downgrader_stage_button = QPushButton("Verify Downloads & Prepare Install")
         self._downgrader_stage_button.setObjectName("secondaryAction")
+        self._downgrader_stage_button.setToolTip(
+            "Revalidate all three downloaded depots and build a separate install-ready Skyrim folder. "
+            "Steam may remain open; MO2 and Skyrim must be closed."
+        )
         self._downgrader_stage_button.setEnabled(False)
         self._downgrader_stage_button.clicked.connect(self._start_downgrade_staging)
-        action_row.addWidget(self._downgrader_stage_button)
+        install_row.addWidget(self._downgrader_stage_button)
+
+        self._downgrader_backup_button = QPushButton("Backup Current Skyrim")
+        self._downgrader_backup_button.setObjectName("secondaryAction")
+        self._downgrader_backup_button.setToolTip(
+            "Create and verify a separate full copy of the currently installed Skyrim folder."
+        )
+        self._downgrader_backup_button.setEnabled(False)
+        self._downgrader_backup_button.clicked.connect(self._start_pre_apply_backup)
+        install_row.addWidget(self._downgrader_backup_button)
+
+        self._downgrader_manifest_button = QPushButton("Protect Steam Manifest")
+        self._downgrader_manifest_button.setObjectName("secondaryAction")
+        self._downgrader_manifest_button.setToolTip(
+            "Back up appmanifest_489830.acf, set it to the current public build metadata, and make it read-only."
+        )
+        self._downgrader_manifest_button.setEnabled(False)
+        self._downgrader_manifest_button.clicked.connect(self._protect_skyrim_manifest)
+        install_row.addWidget(self._downgrader_manifest_button)
 
         self._downgrader_apply_button = QPushButton("Apply downgrade")
         self._downgrader_apply_button.setObjectName("primaryAction")
         self._downgrader_apply_button.setEnabled(False)
         self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
-        action_row.addWidget(self._downgrader_apply_button)
-        action_row.addStretch(1)
-        downloader_layout.addLayout(action_row)
+        install_row.addWidget(self._downgrader_apply_button)
+        install_row.addStretch(1)
+        downloader_layout.addLayout(install_row)
 
         self._downgrader_progress = QProgressBar()
         self._downgrader_progress.setRange(0, 1)
@@ -641,8 +666,8 @@ class MainWindowPagesMixin:
         downgrader_layout.addWidget(downloader_panel)
 
         restore_panel = panel(
-            "RESTORE A PREVIOUS GAME BACKUP",
-            "Wyrd retains the entire previous game directory beside Skyrim when an Apply succeeds. Restore also retains the currently installed game."
+            "RESTORE A GAME BACKUP",
+            "Lists both the separate pre-Apply snapshot and the automatic rollback folder retained by Apply. Restoring either keeps the currently installed game as another sibling folder."
         )
         restore_row = QHBoxLayout()
         self._downgrader_backup_combo = QComboBox()
@@ -653,17 +678,25 @@ class MainWindowPagesMixin:
         self._downgrader_backup_combo.setPlaceholderText("No Wyrd game backups found")
         style_combo_popup(self._downgrader_backup_combo)
         restore_row.addWidget(self._downgrader_backup_combo, 1)
-        self._downgrader_restore_button = QPushButton("Restore backup")
+        self._downgrader_restore_button = QPushButton("Restore game backup")
         self._downgrader_restore_button.setObjectName("secondaryAction")
         self._downgrader_restore_button.setEnabled(False)
         self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
         restore_row.addWidget(self._downgrader_restore_button)
+        self._downgrader_restore_manifest_button = QPushButton("Restore original manifest")
+        self._downgrader_restore_manifest_button.setObjectName("secondaryAction")
+        self._downgrader_restore_manifest_button.setEnabled(False)
+        self._downgrader_restore_manifest_button.setToolTip(
+            "Restore the exact original appmanifest_489830.acf backup and its previous file permissions."
+        )
+        self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
+        restore_row.addWidget(self._downgrader_restore_manifest_button)
         restore_panel.layout().addLayout(restore_row)
         downgrader_layout.addWidget(restore_panel)
 
         output_panel = panel(
             "LIVE DOWNLOADER OUTPUT",
-            "QR is shown as a scannable image over the login controls. This console contains transfer output only and is not written to Wyrd's persistent logs."
+            "Wyrd attempts to render DepotDownloader's Steam QR challenge over the login controls; QR scanning still needs runtime confirmation. This console contains transfer output only and is not written to Wyrd's persistent logs."
         )
         self._downgrader_output = QPlainTextEdit()
         self._downgrader_output.setReadOnly(True)
@@ -673,7 +706,7 @@ class MainWindowPagesMixin:
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
         self._downgrader_output.setPlaceholderText(
-            "DepotDownloader transfer output will appear here. Steam QR codes are displayed over the login controls above."
+            "DepotDownloader transfer output will appear here. Wyrd attempts to render Steam QR challenges over the login controls above."
         )
         output_panel.layout().addWidget(self._downgrader_output, 1)
         downgrader_layout.addWidget(output_panel, 1)

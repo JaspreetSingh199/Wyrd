@@ -268,56 +268,75 @@ connected on the target environment; do not assume this without testing.
 7. Check the three expected output roots, file types, symlinks, special files,
    path traversal, unexpected metadata, duplicate paths and partial files. A
    successful exit code alone is not proof of complete usable content.
-8. Pass only validated per-depot roots to prepare_staging_directory(). Verify
-   identical duplicate paths and exact staged SkyrimSE.exe target version.
-9. Require Steam, MO2 and Skyrim closed before explicit Apply. The existing
-   transaction preserves the full original game folder and rolls back if
-   installed-version verification fails.
-10. Keep the job workspace if download, staging or Apply fails. After a
-    successful Apply, offer explicit cleanup of large depot payloads while
-    retaining a small non-secret job summary. Never auto-delete the game backup.
+8. **Verify Downloads & Prepare Install** revalidates all three depots and builds
+   a separate sibling stage. Steam may remain open; MO2 and Skyrim must be
+   closed.
+9. **Backup Current Skyrim** creates an additional full copy beside the game,
+   re-hashes the source and copy, and verifies file counts, size and executable
+   version. This costs another game-folder worth of free space. Apply retains
+   its own immediate rollback folder too.
+10. **Protect Steam Manifest** creates an exact-byte backup of
+    `appmanifest_489830.acf`, applies the current public build/depot metadata,
+    sets `AutoUpdateBehavior=1`, and makes the patched ACF read-only. This is
+    best-effort, not a guaranteed update lock. Steam, MO2 and Skyrim must be
+    closed. Refuse to patch if pending update counters/workspaces or extra
+    depots are present. The current public build metadata (checked 2026-12-03)
+    is build `24914197`; source: [SteamDB app depots](https://steamdb.info/app/489830/depots/).
+11. **Apply downgrade** still requires Steam, MO2 and Skyrim closed. The full
+    original game folder is moved to an immediate rollback sibling and the
+    staged game is installed and version-verified. The extra pre-Apply backup
+    remains separate.
+12. Provide separate **Restore game backup** and **Restore original manifest**
+    actions. Restoring the ACF restores its exact original bytes and file mode;
+    Steam may then detect a mismatch and schedule an update. Never auto-delete
+    game or manifest backups.
 
 ## 7. Stage, backup and restore locations
 
-The existing transaction builds the verified stage as a temporary sibling of
-the Skyrim game folder so Apply can use same-filesystem directory renames. The
-original entire game folder is retained as a timestamped sibling Wyrd backup.
-Restore moves the backup back into place while retaining the currently installed
-folder. These locations remain outside the AppID 489830 Proton prefix and never
-include saves, MO2 instances or profiles.
+The verified stage is a temporary sibling of the Skyrim game folder so Apply
+can use same-filesystem directory renames. The explicit pre-Apply backup is a
+separate full copy named `Skyrim Special Edition (Wyrd pre-Apply backup ...)`;
+Apply retains the original game directory as its own immediate rollback folder
+named `Skyrim Special Edition (Wyrd backup ...)`. The restore picker labels
+these separately as **Pre-Apply snapshot** and **Apply rollback backup**.
+The Steam manifest backup lives under
+`$XDG_DATA_HOME/wyrd/downgrader/manifest-backups/`, not the Steam library.
+Restore game backup and Restore original manifest are distinct operations.
+Neither path includes or touches the AppID 489830 Proton prefix, saves, MO2
+instances or profiles.
 
 ## 8. Proof gates
 
 Completed on Bessy (2026-12-03):
 - The pinned 3.4.0 Linux x64 asset passed its size/SHA-256, executable-version
   and ELF architecture checks and was installed under Wyrd's data directory.
-- One QR-authenticated `-manifest-only` invocation enumerated 798 account
-  licences, fetched AppInfo for AppID 489830 on the `public` branch, obtained
-  `OK` depot keys for all three depots, and returned all three pinned 1.5.97
-  manifests: 7848722008564294070, 8702665189575304780 and
-  2289561010626853674.
-- The probe confirmed distinct default output roots for all three depots and
-  reported `Total downloaded: 0 bytes`. Its temporary HOME and job workspace
-  were removed by the helper.
+- One QR-authenticated `-manifest-only` invocation returned the three pinned
+  1.5.97 manifests and confirmed separate default output roots without
+  downloading payload bytes.
+- A full 1.6.1170 run downloaded and validated all three depots: 46 files,
+  14.99 GiB total. The subsequent Verify Downloads & Prepare Install step
+  produced a verified staging directory containing 46 unique files
+  (14.99 GiB). This was confirmed by the user's Wyrd UI screenshots on
+  2026-12-03.
 
-Remaining proof gates after the UI implementation:
-1. Download the full three-depot 1.5.97 payload into a new Wyrd-owned job
-   workspace (catalogue estimate: about 20 GB). Bessy previously reported
-   184 GiB free on the relevant `/home` filesystem. The UI repeats a
-   pre-download capacity check and reserves an additional 25%; do not use
-   Steam's depot cache or the installed game directory.
-2. Validate the complete payload trees and pass them through the retained
-   staging transaction. Confirm duplicate-path checks and exact staged
-   `SkyrimSE.exe` version `1.5.97.0`.
-3. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
+Remaining proof gates:
+1. The last observed QR runtime attempt displayed "QR unavailable". The parser
+   was corrected to the pinned QRCoder 1.6.0 output, but a visible/scannable QR
+   after that correction has not yet been confirmed.
+2. Exercise the new separate game-backup action, including its copy/hash/version
+   verification and cleanup on failure.
+3. Exercise Steam manifest protection and exact ACF restoration against a real
+   copied/test Steam library manifest before relying on it on the live library.
+   Never test patch/restore while Steam, MO2 or Skyrim is running.
+4. Exercise Apply and game-backup Restore, including injected swap/rollback
+   failures. Confirm the manifest patch remains recoverable.
+5. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
    output, disk exhaustion, output mutation and unsafe filesystem entries.
-4. Verify the standalone PyInstaller build contains the verifier and release
-   pin when a standalone build is next performed. The source launcher resolves
-   them from the repository checkout.
+6. Verify the standalone PyInstaller build contains the new manifest patcher
+   module and existing verifier/release-pin resources when a standalone build
+   is next performed.
 
-The user has confirmed the desktop Steam client remained working after the
-manifest probe; this is accepted as the user's observation. Tests and CI remain
-paused.
+Tests and CI remain paused by user request.
 
 Tests and CI remain paused by user request. Do not run them without permission.
 

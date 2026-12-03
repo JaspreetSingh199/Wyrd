@@ -334,7 +334,15 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
     from skyrim_version import read_skyrim_runtime_version
 
     results = []
-    for candidate in game.parent.glob(f"{game.name} (Wyrd backup *"):
+    candidates = {
+        item
+        for pattern in (
+            f"{game.name} (Wyrd backup *",
+            f"{game.name} (Wyrd pre-Apply backup *",
+        )
+        for item in game.parent.glob(pattern)
+    }
+    for candidate in candidates:
         if candidate.is_symlink() or not candidate.is_dir():
             continue
         try:
@@ -342,5 +350,14 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
         except (OSError, RuntimeError):
             continue
         if version:
-            results.append({"path": str(candidate), "version": version})
+            kind = (
+                "Pre-Apply snapshot"
+                if candidate.name.startswith(f"{game.name} (Wyrd pre-Apply backup ")
+                else "Apply rollback backup"
+            )
+            results.append({
+                "path": str(candidate),
+                "version": version,
+                "kind": kind,
+            })
     return sorted(results, key=lambda item: item["path"], reverse=True)
