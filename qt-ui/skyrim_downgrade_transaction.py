@@ -60,6 +60,206 @@ def _format_size(byte_count: int) -> str:
 
 
 
+def _creation_club_inventory(game_directory: Path) -> dict:
+    """Inventory CC-prefixed Data files and Skyrim.ccc without following links."""
+    game = Path(game_directory)
+    data = game / "Data"
+    files: list[dict] = []
+    ccc = game / "Skyrim.ccc"
+    if data.is_symlink():
+        raise RuntimeError(f"Skyrim Data directory is symlinked: {data}")
+    if data.exists() and not data.is_dir():
+        raise RuntimeError(f"Skyrim Data path is not a directory: {data}")
+    if data.is_dir():
+        for item in sorted(data.rglob("*"), key=lambda value: value.relative_to(data).as_posix().casefold()):
+            relative = item.relative_to(data)
+            is_cc_path = any(part.casefold().startswith("cc") for part in relative.parts)
+            if not is_cc_path:
+                continue
+            if item.is_symlink():
+                raise RuntimeError(f"Creation Club content contains a symlink: {item}")
+            if item.is_dir():
+                continue
+            if not item.is_file():
+                raise RuntimeError(f"Creation Club content contains a special filesystem entry: {item}")
+            files.append({
+                "source": item,
+                "relative": Path("Data") / relative,
+                "sha256": _sha256(item),
+                "size_bytes": item.stat(follow_symlinks=False).st_size,
+            })
+
+    ccc_record = None
+    ccc_entries: list[str] = []
+    if ccc.is_symlink():
+        raise RuntimeError(f"Skyrim.ccc is symlinked: {ccc}")
+    if ccc.exists():
+        if not ccc.is_file():
+            raise RuntimeError(f"Skyrim.ccc is not a regular file: {ccc}")
+        raw = ccc.read_bytes()
+        try:
+            ccc_text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise RuntimeError(f"Skyrim.ccc is not valid UTF-8: {error}") from error
+        ccc_entries = [
+            line.strip() for line in ccc_text.splitlines()
+            if line.strip() and not line.lstrip().startswith(("#", ";"))
+        ]
+        for entry in ccc_entries:
+            if Path(entry).name != entry or "/" in entry or "\\" in entry or entry in {".", ".."}:
+                raise RuntimeError(f"Skyrim.ccc contains an unsafe plugin entry: {entry!r}")
+        ccc_record = {
+            "source": ccc,
+            "relative": Path("Skyrim.ccc"),
+            "sha256": _sha256(ccc),
+            "size_bytes": len(raw),
+        }
+
+    digest = hashlib.sha256()
+    for record in sorted(files, key=lambda value: value["relative"].as_posix().casefold()):
+        encoded = record["relative"].as_posix().encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        digest.update(bytes.fromhex(record["sha256"]))
+        digest.update(int(record["size_bytes"]).to_bytes(8, "big"))
+    if ccc_record is not None:
+        encoded = b"Skyrim.ccc"
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+        digest.update(bytes.fromhex(ccc_record["sha256"]))
+        digest.update(int(ccc_record["size_bytes"]).to_bytes(8, "big"))
+
+    return {
+        "files": files,
+        "ccc": ccc_record,
+        "ccc_entries": ccc_entries,
+        "file_count": len(files),
+        "size_bytes": sum(item["size_bytes"] for item in files) + (
+            ccc_record["size_bytes"] if ccc_record else 0
+        ),
+        "sha256": digest.hexdigest(),
+        "plugin_count": sum(
+            1 for item in ccc_entries
+            if Path(item).suffix.casefold() in {".esm", ".esp", ".esl"}
+        ),
+    }
+
+
+def _validate_ccc_plugins(stage_directory: Path, entries: list[str]) -> None:
+    """Require every registered Creation Club plugin to exist in staged Data."""
+    data = stage_directory / "Data"
+    available = {
+        item.name.casefold()
+        for item in data.rglob("*")
+        if item.is_file() and not item.is_symlink()
+        and item.suffix.casefold() in {".esm", ".esp", ".esl"}
+    } if data.is_dir() else set()
+    missing = [
+        entry for entry in entries
+        if Path(entry).suffix.casefold() in {".esm", ".esp", ".esl"}
+        and entry.casefold() not in available
+    ]
+    if missing:
+        sample = ", ".join(missing[:8])
+        remainder = f" (and {len(missing) - 8} more)" if len(missing) > 8 else ""
+        raise RuntimeError(
+            f"Skyrim.ccc registers {len(missing)} plugin(s) missing from staged Data: "
+            f"{sample}{remainder}. The stage was discarded; no game files were changed."
+        )
+
+
+def inspect_skyrim_content_catalog(game_directory: Path) -> dict:
+    """Read-only inspection of the AppID 489830 ContentCatalog.txt file."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim directory is missing or symlinked.")
+    steamapps = game.resolve(strict=True).parent.parent
+    prefix = steamapps / "compatdata" / "489830"
+    users = prefix / "pfx" / "drive_c" / "users"
+    if prefix.is_symlink() or users.is_symlink():
+        raise RuntimeError("The Skyrim AppID 489830 prefix path is symlinked; catalog inspection was refused.")
+    if not users.is_dir():
+        return {"found": False, "path": None, "new_format": False}
+    matches: list[Path] = []
+    for user_dir in sorted(users.iterdir(), key=lambda value: value.name.casefold()):
+        if user_dir.is_symlink() or not user_dir.is_dir():
+            continue
+        appdata = next((p for p in user_dir.iterdir()
+                        if p.name.casefold() == "appdata" and p.is_dir() and not p.is_symlink()), None)
+        if appdata is None:
+            continue
+        local = next((p for p in appdata.iterdir()
+                      if p.name.casefold() == "local" and p.is_dir() and not p.is_symlink()), None)
+        if local is None:
+            continue
+        skyrim_data = next((p for p in local.iterdir()
+                            if p.name.casefold() == "skyrim special edition"
+                            and p.is_dir() and not p.is_symlink()), None)
+        if skyrim_data is None:
+            continue
+        catalog = next((p for p in skyrim_data.iterdir()
+                        if p.name.casefold() == "contentcatalog.txt"), None)
+        if catalog is not None:
+            if catalog.is_symlink() or not catalog.is_file():
+                raise RuntimeError(f"ContentCatalog path is not a regular file: {catalog}")
+            matches.append(catalog)
+    if len(matches) > 1:
+        raise RuntimeError("More than one ContentCatalog.txt was found in AppID 489830 compatdata.")
+    if not matches:
+        return {"found": False, "path": None, "new_format": False}
+    catalog = matches[0]
+    try:
+        sample = catalog.read_bytes()[:1024 * 1024].decode("utf-8-sig", errors="replace")
+    except OSError as error:
+        raise RuntimeError(f"Could not inspect ContentCatalog.txt: {error}") from error
+    newer = "achievementsafe" in sample.casefold()
+    return {
+        "found": True,
+        "path": str(catalog),
+        "new_format": newer,
+        "message": (
+            "Post-1.7 ContentCatalog format detected; older 1.6.x runtimes may crash when reading it."
+            if newer else "ContentCatalog.txt exists; the post-1.7 format marker was not identified."
+        ),
+    }
+
+
+def verify_game_backup_snapshot(
+    backup_directory: Path,
+    expected_sha256: str,
+    *,
+    expected_version: str | None = None,
+    expected_creation_club_manifest_sha256: str | None = None,
+) -> dict:
+    """Revalidate the complete pre-Apply backup before trusting it."""
+    backup = _safe_directory(Path(backup_directory), "pre-Apply Skyrim backup")
+    digest, file_count, symlink_count, size_bytes = _game_tree_digest(backup)
+    if digest != expected_sha256:
+        raise RuntimeError("The pre-Apply backup no longer matches its recorded SHA-256.")
+    version = read_skyrim_runtime_version(backup)
+    if not version or (expected_version and version != expected_version):
+        raise RuntimeError(
+            f"The pre-Apply backup runtime is {version or 'unknown'}, "
+            f"not the expected {expected_version or 'verified runtime'}."
+        )
+    content = _creation_club_inventory(backup)
+    if (
+        expected_creation_club_manifest_sha256
+        and content["sha256"] != expected_creation_club_manifest_sha256
+    ):
+        raise RuntimeError("The pre-Apply backup's Creation Club inventory has changed.")
+    return {
+        "ok": True,
+        "sha256": digest,
+        "version": version,
+        "file_count": file_count,
+        "symlink_count": symlink_count,
+        "size_bytes": size_bytes,
+        "creation_club_manifest_sha256": content["sha256"],
+    }
+
+
+
 def _raise_game_walk_error(error: OSError) -> None:
     raise error
 
