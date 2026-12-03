@@ -622,16 +622,25 @@ class DepotDownloaderWorkflowMixin:
                 and (existing_stage / "SkyrimSE.exe").is_file()
             )
             title = "Rebuild install folder"
-            description = (
-                "The current job already has a verified stage. Rebuild it from the same saved depot "
-                "downloads against the currently detected Skyrim installation? This refreshes the "
-                "Creation Club inventory and source snapshot; it does not download any files again. "
-                "The old stage is retained until a new stage is successfully recorded."
-                if has_source_snapshot else
-                "This stage was created by an older depot-only workflow and does not include the new "
-                "Creation Club/source-snapshot checks. Rebuild it from the same saved depot downloads "
-                "against the currently detected Skyrim installation. No new download will be started."
-            )
+            if status == "applied":
+                description = (
+                    "This download was previously applied. Rebuild a fresh install stage from its saved "
+                    "depot files against the currently detected Skyrim installation. This refreshes the "
+                    "Creation Club inventory and full source snapshot; it does not download anything again."
+                )
+            elif has_source_snapshot:
+                description = (
+                    "The current job already has a verified stage. Rebuild it from the same saved depot "
+                    "downloads against the currently detected Skyrim installation? This refreshes the "
+                    "Creation Club inventory and source snapshot; it does not download any files again. "
+                    "The old stage is retained until a new stage is successfully recorded."
+                )
+            else:
+                description = (
+                    "This stage was created by an older depot-only workflow and does not include the new "
+                    "Creation Club/source-snapshot checks. Rebuild it from the same saved depot downloads "
+                    "against the currently detected Skyrim installation. No new download will be started."
+                )
             answer = QMessageBox.question(
                 self, title, description,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
