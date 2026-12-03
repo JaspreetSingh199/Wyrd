@@ -22,6 +22,7 @@ from depotdownloader_workers import (
     DowngradeStageWorker,
 )
 from downgrade_preflight import inspect_downgrade_quiescence
+from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
     inspect_skyrim_content_catalog,
@@ -847,6 +848,69 @@ class DepotDownloaderWorkflowMixin:
                 self, "Skyrim backup failed",
                 result.get("message", "The backup was not verified."),
             )
+
+
+    def _deactivate_content_catalog(self) -> None:
+        if not self.game_state.get("found") or not self.game_state.get("game_dir"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Refresh Wyrd and detect Skyrim first.")
+            return
+        quiescence = inspect_downgrade_quiescence()
+        if not quiescence.get("ok"):
+            QMessageBox.warning(self, "Close Steam, MO2 and Skyrim",
+                                quiescence.get("message", "Close Steam, MO2 and Skyrim before changing ContentCatalog."))
+            return
+        try:
+            catalog = inspect_skyrim_content_catalog(Path(self.game_state["game_dir"]))
+        except Exception as error:
+            QMessageBox.critical(self, "ContentCatalog inspection failed", str(error))
+            return
+        if not catalog.get("found"):
+            QMessageBox.information(self, "No ContentCatalog", "No ContentCatalog.txt was found in the Skyrim AppID 489830 prefix.")
+            return
+        answer = QMessageBox.warning(
+            self, "Back up and deactivate ContentCatalog?",
+            f"{catalog.get('message', '')}\\n\\nWyrd will copy the exact file into its recovery storage, verify SHA-256, "
+            "then rename the active file out of the way. The original will remain recoverable. "
+            "Any newly generated catalog will be preserved separately during restore.\\n\\n"
+            "Steam, MO2 and Skyrim must be closed. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = deactivate_catalog(Path(catalog["path"]))
+            QMessageBox.information(self, "ContentCatalog deactivated", result["message"] + "\\n\\n"
+                                    + (f"Recovery copy: {result['backup_path']}" if result.get("backup_path") else ""))
+            self._downgrader_status_label.setText(result["message"])
+        except Exception as error:
+            QMessageBox.critical(self, "ContentCatalog recovery failed", str(error))
+
+    def _restore_content_catalog(self) -> None:
+        quiescence = inspect_downgrade_quiescence()
+        if not quiescence.get("ok"):
+            QMessageBox.warning(self, "Close Steam, MO2 and Skyrim",
+                                quiescence.get("message", "Close Steam, MO2 and Skyrim before restoring ContentCatalog."))
+            return
+        try:
+            transaction = latest_recovery_transaction()
+            if transaction is None:
+                QMessageBox.information(self, "No recovery available", "Wyrd has no deactivated ContentCatalog transaction to restore.")
+                return
+            answer = QMessageBox.warning(
+                self, "Restore original ContentCatalog?",
+                "Wyrd will restore the exact original file and verify its SHA-256. "
+                "If Steam generated a new ContentCatalog.txt meanwhile, it will be moved into Wyrd recovery storage, not overwritten. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            result = restore_catalog(transaction)
+            QMessageBox.information(self, "ContentCatalog restored", result["message"])
+            self._downgrader_status_label.setText(result["message"])
+        except Exception as error:
+            QMessageBox.critical(self, "ContentCatalog restore failed", str(error))
 
     def _protect_skyrim_manifest(self) -> None:
         record = self._downgrade_job_record or {}
