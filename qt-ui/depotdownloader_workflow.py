@@ -12,14 +12,18 @@ from PySide6.QtWidgets import QMessageBox
 
 from depotdownloader import (
     discover_game_backups,
+    discover_latest_completed_job,
+    inspect_saved_download,
     read_job_record,
     write_job_record,
 )
-from depotdownloader_workers import DepotDownloadWorker, DowngradeBackupWorker, DowngradeStageWorker
+from depotdownloader_workers import (
+    DepotDownloadWorker, DowngradeApplyWorker, DowngradeBackupWorker,
+    DowngradeStageWorker,
+)
 from downgrade_preflight import inspect_downgrade_quiescence
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
-    apply_staged_downgrade,
     preview_backup_directory,
     restore_game_backup,
 )
@@ -32,6 +36,7 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_worker: DepotDownloadWorker | None = None
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
+        self._downgrader_apply_worker: DowngradeApplyWorker | None = None
         self._downgrade_job_directory: Path | None = None
         self._downgrade_job_record: dict | None = None
         self._downgrader_remember_checkbox.setChecked(
@@ -42,14 +47,46 @@ class DepotDownloaderWorkflowMixin:
             try:
                 self._downgrade_job_directory = Path(latest)
                 self._downgrade_job_record = read_job_record(self._downgrade_job_directory)
-                self._downgrader_status_label.setText(
-                    f"Last job: {self._downgrade_job_record.get('target_key')} · "
-                    f"{self._downgrade_job_record.get('status', 'unknown')}"
+            except (OSError, RuntimeError, ValueError):
+                self._downgrade_job_directory = None
+                self._downgrade_job_record = None
+        if self._downgrade_job_record is None:
+            # Recover a completed download if the saved settings pointer was
+            # lost/stale while Wyrd was closed for an update.
+            recovered = discover_latest_completed_job()
+            if recovered is not None:
+                self._downgrade_job_directory = recovered
+                self._downgrade_job_record = read_job_record(recovered)
+                try:
+                    update_settings_fields({"depotdownloader_latest_job": str(recovered)})
+                    self._saved_settings["depotdownloader_latest_job"] = str(recovered)
+                except OSError:
+                    pass
+        if self._downgrade_job_record:
+            record = self._downgrade_job_record
+            try:
+                if record.get("status") in {"downloaded", "staged"}:
+                    ready = inspect_saved_download(self._downgrade_job_directory)
+                    self._downgrader_readiness_label.setText(ready["message"])
+                    self._downgrader_status_label.setText(
+                        f"Saved download recovered · Skyrim {ready['target_key']}"
+                    )
+                    for index in range(self._downgrader_target_combo.count()):
+                        if self._downgrader_target_combo.itemData(index) == ready["target_key"]:
+                            self._downgrader_target_combo.setCurrentIndex(index)
+                            break
+                else:
+                    self._downgrader_readiness_label.setText(
+                        f"Last job: Skyrim {record.get('target_key')} · {record.get('status', 'unknown')}"
+                    )
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+                self._downgrader_readiness_label.setText(
+                    f"Saved download needs attention: {error}"
                 )
-            except (OSError, RuntimeError, ValueError) as error:
-                self._downgrader_status_label.setText(
-                    f"Previous job unavailable: {error}"
-                )
+        else:
+            self._downgrader_readiness_label.setText(
+                "No completed Skyrim download was found. Existing incomplete jobs are retained."
+            )
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
@@ -167,22 +204,44 @@ class DepotDownloaderWorkflowMixin:
         download_worker = self._downgrader_worker
         stage_worker = self._downgrader_stage_worker
         backup_worker = self._downgrader_backup_worker
+        apply_worker = self._downgrader_apply_worker
         running = bool(
             (download_worker is not None and download_worker.isRunning())
             or (stage_worker is not None and stage_worker.isRunning())
             or (backup_worker is not None and backup_worker.isRunning())
+            or (apply_worker is not None and apply_worker.isRunning())
         )
         record = self._downgrade_job_record or {}
-        staged = record.get("status") == "staged" and bool(record.get("stage_directory"))
+        stage_value = record.get("stage_directory")
+        stage_path = Path(str(stage_value)) if stage_value else None
+        staged = bool(
+            record.get("status") == "staged"
+            and stage_path is not None
+            and not stage_path.is_symlink()
+            and stage_path.is_dir()
+            and (stage_path / "SkyrimSE.exe").is_file()
+        )
         applied = record.get("status") == "applied"
         downloaded = record.get("status") in {"downloaded", "staged", "applied"}
+        game_available = bool(self.game_state.get("found"))
         self._downgrader_download_button.setEnabled(
             not running and bool(self.game_state.get("found"))
         )
         self._downgrader_cancel_button.setEnabled(
             download_worker is not None and download_worker.isRunning()
         )
-        self._downgrader_stage_button.setEnabled(not running and downloaded and not staged and not applied)
+        self._downgrader_stage_button.setEnabled(
+            not running and downloaded and not staged and not applied and game_available
+        )
+        if not staged and not applied and downloaded:
+            self._downgrader_stage_button.setToolTip(
+                "Recheck all three saved depot outputs, then build the install-ready folder. "
+                "This reuses the existing download and does not download anything again."
+            )
+        elif staged:
+            self._downgrader_stage_button.setToolTip("The install-ready folder has already been built.")
+        else:
+            self._downgrader_stage_button.setToolTip("Complete a depot download before preparing the install folder.")
         pre_backup = record.get("pre_apply_backup") if isinstance(record.get("pre_apply_backup"), dict) else {}
         pre_backup_path = Path(str(pre_backup.get("directory", ""))) if pre_backup.get("directory") else None
         backup_ready = bool(
@@ -214,11 +273,33 @@ class DepotDownloaderWorkflowMixin:
             and manifest_backup_metadata.is_file()
         )
         manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
-        self._downgrader_backup_button.setEnabled(not running and staged and not backup_ready and not applied)
-        self._downgrader_manifest_button.setEnabled(
-            not running and staged and backup_ready and not manifest_backup_exists and not applied
+        self._downgrader_backup_button.setEnabled(
+            not running and staged and not backup_ready and not applied and game_available
         )
-        self._downgrader_apply_button.setEnabled(not running and staged and backup_ready and manifest_ready and not applied)
+        self._downgrader_manifest_button.setEnabled(
+            not running and staged and backup_ready and not manifest_backup_exists and not applied and game_available
+        )
+        apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
+        self._downgrader_apply_button.setEnabled(not running and apply_ready)
+        if applied:
+            apply_reason = "This download job has already been applied."
+        elif not game_available:
+            apply_reason = "Refresh Wyrd and detect the installed Skyrim folder before continuing."
+        elif not staged:
+            apply_reason = "Next: build the install-ready folder."
+        elif not backup_ready:
+            apply_reason = "Next: create and verify the separate Skyrim backup."
+        elif not manifest_ready:
+            apply_reason = "Next: protect Steam's appmanifest and retain its original backup."
+        else:
+            apply_reason = "Ready to apply. Steam, MO2 and Skyrim must be closed."
+        self._downgrader_apply_button.setToolTip(apply_reason)
+        if not running and not applied:
+            self._downgrader_readiness_label.setToolTip(apply_reason)
+        if hasattr(self, "_downgrader_next_step_label"):
+            self._downgrader_next_step_label.setText(
+                "Next step: " + ("Apply downgrade" if apply_ready else apply_reason)
+            )
         self._downgrader_remember_checkbox.setEnabled(not running)
         self._downgrader_target_combo.setEnabled(not running)
         self._downgrader_restore_button.setEnabled(
@@ -292,6 +373,25 @@ class DepotDownloaderWorkflowMixin:
         if target is None:
             QMessageBox.warning(self, "Unsupported target", "Select one of Wyrd's supported Skyrim versions.")
             return
+        if (
+            self._downgrade_job_directory
+            and self._downgrade_job_record
+            and self._downgrade_job_record.get("target_key") == target.key
+            and self._downgrade_job_record.get("status") in {"downloaded", "staged"}
+        ):
+            try:
+                ready = inspect_saved_download(self._downgrade_job_directory)
+                self._downgrader_readiness_label.setText(
+                    ready["message"] + " No second download was started."
+                )
+                QMessageBox.information(
+                    self, "Download already ready",
+                    ready["message"] + "\n\nUse Prepare Install Folder to continue. "
+                    "Wyrd will reuse these files; it will not download them again.",
+                )
+                return
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+                pass
         data_root = Path(os.environ.get(
             "XDG_DATA_HOME", str(Path.home() / ".local/share")
         )).expanduser() / "wyrd"
@@ -429,6 +529,14 @@ class DepotDownloaderWorkflowMixin:
         else:
             self._downgrader_progress.setFormat("Download incomplete")
         self._downgrader_status_label.setText(result.get("message", "DepotDownloader finished."))
+        if result.get("ok") and self._downgrade_job_directory:
+            try:
+                ready = inspect_saved_download(self._downgrade_job_directory)
+                self._downgrader_readiness_label.setText(ready["message"])
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+                self._downgrader_readiness_label.setText(
+                    f"Download completed, but the saved files need attention: {error}"
+                )
         self._update_downgrader_controls()
         if result.get("ok"):
             self._append_downgrader_output(
@@ -502,6 +610,11 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_progress.setValue(1 if result.get("ok") else 0)
         self._downgrader_progress.setFormat("Stage ready" if result.get("ok") else "Stage refused")
         self._downgrader_status_label.setText(result.get("message", "Staging finished."))
+        if result.get("ok"):
+            self._downgrader_readiness_label.setText(
+                f"Skyrim {self._downgrade_job_record.get('target_key')} is downloaded, validated, "
+                "and its install-ready folder is built."
+            )
         self._update_downgrader_controls()
         if result.get("ok"):
             QMessageBox.information(self, "Staging ready", result.get("message", "Verified staging is ready."))
@@ -882,31 +995,49 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            result = apply_staged_downgrade(
-                game,
-                Path(record["stage_directory"]),
-                str(record["target_key"]),
-                confirmed=True,
-                backup_directory=backup,
+        worker = DowngradeApplyWorker(
+            self._downgrade_job_directory,
+            game,
+            backup,
+        )
+        worker.status.connect(self._downgrader_status_label.setText)
+        worker.completed.connect(self._apply_skyrim_downgrade_completed)
+        worker.started.connect(self._update_downgrader_controls)
+        worker.finished.connect(self._downgrader_thread_finished)
+        self._downgrader_apply_worker = worker
+        self._downgrader_progress.setRange(0, 0)
+        self._downgrader_progress.setFormat("Applying verified game folder…")
+        self._downgrader_status_label.setText(
+            "Applying the verified Skyrim folder. Wyrd is retaining the original game for rollback…"
+        )
+        worker.start()
+        self._update_downgrader_controls()
+
+    def _apply_skyrim_downgrade_completed(self, result: dict) -> None:
+        self._downgrader_progress.setRange(0, 1)
+        self._downgrader_progress.setValue(1 if result.get("ok") else 0)
+        self._downgrader_progress.setFormat(
+            "Downgrade applied" if result.get("ok") else "Apply failed"
+        )
+        self._downgrader_status_label.setText(result.get("message", "Apply finished."))
+        if result.get("ok"):
+            if isinstance(result.get("job_record"), dict):
+                self._downgrade_job_record = result["job_record"]
+            else:
+                try:
+                    self._downgrade_job_record = read_job_record(self._downgrade_job_directory)
+                except (OSError, RuntimeError, ValueError):
+                    record = self._downgrade_job_record or {}
+                    record["status"] = "applied"
+                    self._downgrade_job_record = record
+            self._downgrader_readiness_label.setText(
+                f"Installed Skyrim {result.get('installed_version', 'target version')}. "
+                "The previous game is retained in the restore list."
             )
-            record["status"] = "applied"
-            record["backup_directory"] = result["backup_directory"]
-            record["applied_at"] = datetime.now(timezone.utc).isoformat()
-            self._downgrade_job_record = record
-            self._downgrader_status_label.setText(result["message"])
             self._log("Skyrim downgrade applied and installed executable version verified.")
-            try:
-                write_job_record(self._downgrade_job_directory, record)
-            except (OSError, RuntimeError) as metadata_error:
-                result["message"] += (
-                    "\n\nThe game swap succeeded, but Wyrd could not update the job record: "
-                    + str(metadata_error)
-                )
             QMessageBox.information(self, "Skyrim downgrade complete", result["message"])
-        except (OSError, RuntimeError, ValueError) as error:
-            self._downgrader_status_label.setText(f"Apply failed safely: {error}")
-            QMessageBox.critical(self, "Skyrim downgrade failed", str(error))
+        else:
+            QMessageBox.critical(self, "Skyrim downgrade failed safely", result.get("message", "Apply failed."))
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
@@ -972,4 +1103,6 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_stage_worker = None
         elif sender is self._downgrader_backup_worker:
             self._downgrader_backup_worker = None
+        elif sender is self._downgrader_apply_worker:
+            self._downgrader_apply_worker = None
         self._update_downgrader_controls()

@@ -90,10 +90,13 @@ executable version remains authoritative.
 ## Implemented on this branch
 
 - `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
-  strict per-depot output validation, metadata exclusion and backup discovery.
+  strict per-depot output validation, metadata exclusion, saved-download
+  revalidation and recovery of the newest completed job after a settings-pointer
+  loss.
 - `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
   QRCoder 1.6.0 fixed-width row parser, QR-free transfer console, per-depot
-  progress, cancellation, staging and separate verified game-backup worker.
+  progress, cancellation, staging, verified game-backup worker and background
+  Apply worker so the game-folder swap does not block the Qt interface.
 - `qt-ui/depotdownloader_workflow.py`: download, stage, verified pre-Apply
   backup, Steam-manifest protection/restore, explicit Apply and game Restore.
 - `qt-ui/steam_manifest_patcher.py`: VDF parser/serializer, exact-byte ACF
@@ -101,9 +104,10 @@ executable version remains authoritative.
   update protection. It requires Steam, MO2 and Skyrim closed and refuses
   pending updates or non-standard extra depots.
 - `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader page with the
-  ordered Verify Downloads & Prepare Install → Backup Current Skyrim →
-  Protect Steam Manifest → Apply downgrade workflow; separate game/manifest
-  restore actions.
+  ordered Prepare Install Folder → Backup Current Skyrim → Protect Steam
+  Manifest → Apply downgrade workflow; visible readiness/next-step labels and
+  separate game/manifest restore actions. The Apply worker is included in close
+  and reset guards.
 - `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
 - `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
   standalone one-file application.
@@ -128,38 +132,49 @@ readiness marker so the next checked run prompts for a fresh QR.
 
 ## Next proof sequence
 
-1. Pull this branch and launch Wyrd from the source checkout. The current Bessy
-   job already completed a 1.6.1170 download/validation (46 files, 14.99 GiB)
-   and produced a verified 46-file, 14.99-GiB stage; do not download it again
-   unless Wyrd reports the job unavailable.
-2. Confirm the UI sequence for a staged job is **Verify Downloads & Prepare
-   Install → Backup Current Skyrim → Protect Steam Manifest → Apply downgrade**.
-   Verify Downloads & Prepare Install can run with Steam open; MO2 and Skyrim
-   must be closed.
-3. Re-test the QR overlay after commit `ef8c140`. The user previously saw
+1. Pull this branch and launch Wyrd from the source checkout. The user's
+   existing Bessy job contains the completed Skyrim 1.6.1170 download
+   (46 files, 14.99 GiB) and a previously verified stage. Wyrd was closed to
+   pull updates; preserve this job and its payload. Do not download it again.
+2. On startup, Wyrd now inspects the saved completed job, reports
+   **"Skyrim 1.6.1170 is already downloaded and validated"** with file count and
+   size, and confirms whether its install-ready stage also remains present.
+   If the settings pointer is missing or stale, Wyrd scans its managed job
+   folders and recovers the newest structurally valid completed job.
+3. The former Verify Downloads & Prepare Install button is now **Prepare Install
+   Folder**. It revalidates/reuses the existing depots and builds a stage only
+   when one is not already ready. It never starts a second download. Clicking
+   Download for the same target detects the ready job and directs the user to
+   reuse it instead of creating a duplicate.
+4. Apply now runs in a QThread, with visible progress/status and an explicit
+   completion/failure message; it no longer performs the directory swap on the
+   UI thread. The close/reset guards include the Apply worker.
+5. Re-test the QR overlay after commit `ef8c140`. The user previously saw
    "QR unavailable"; the parser now matches pinned QRCoder 1.6.0 (two
    characters per module, one line per module row), but a visible/scannable QR
    has NOT yet been confirmed after that fix.
-4. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
+6. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
    open because this action only reads the game folder. Verify that the separate
    copy is made beside the game and that file count, bytes, SHA-256 and executable
    version all match. If the source changes during copying, Wyrd rejects it.
    This is an extra full copy; Apply also keeps its own immediate rollback folder.
-5. Run **Protect Steam Manifest** only after reviewing the confirmation. The
+7. Run **Protect Steam Manifest** only after reviewing the confirmation. The
    patcher uses current public SteamDB metadata checked 2026-12-03 (build
    `24914197`, standard English depots 489831/489832/489833), backs up exact
    ACF bytes/mode, refuses pending Steam update workspaces/counters and extra
    depots, then marks the patched ACF read-only. It is best-effort, not a
    guaranteed update lock. Steam, MO2 and Skyrim must be closed.
-6. Test **Restore original manifest** against a copied/test Steam library
+8. Test **Restore original manifest** against a copied/test Steam library
    manifest before relying on live patch/restore. Confirm exact bytes and mode
    are restored. Do not test with Steam open.
-7. Only after separate backup and manifest protection succeed should Apply be
+9. Only after separate backup and manifest protection succeed should Apply be
    enabled. Apply and game Restore require Steam, MO2 and Skyrim closed.
 
 The downloader UI displays per-depot completed-file progress, not a weighted
 three-depot percentage; it may pause while a large file is being downloaded.
-Tests and CI remain paused by user request.
+The saved-download recovery, stage readiness inspection and background Apply
+changes are source-committed but NOT runtime-verified yet. Tests and CI remain
+paused by user request.
 
 ## New feature status: Steam update protection
 

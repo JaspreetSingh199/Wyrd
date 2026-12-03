@@ -333,7 +333,7 @@ explicit steps:
 3. Run DepotDownloader in a unique Wyrd-owned workspace. Keep the three depot
    outputs separate and capture exit status plus sanitized diagnostics.
 4. Validate all expected depot outputs and their filesystem types.
-5. **Verify Downloads & Prepare Install** revalidates the depot trees, checks
+5. **Prepare Install Folder** revalidates the depot trees, checks
    space beside the game, and combines unique files into a separate sibling
    staging directory. Identical overlaps are accepted; differing duplicates,
    symlinks and special files are rejected. The staged `SkyrimSE.exe` must

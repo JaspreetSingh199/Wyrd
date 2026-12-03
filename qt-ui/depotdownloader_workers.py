@@ -583,3 +583,63 @@ class DowngradeStageWorker(QThread):
                 "message": f"Staging was refused; the installed game was not changed: {error}",
                 "job_directory": str(self.job_directory),
             })
+
+
+class DowngradeApplyWorker(QThread):
+    """Perform the confirmed game-folder swap away from the Qt UI thread."""
+
+    status = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(
+        self,
+        job_directory: Path,
+        game_directory: Path,
+        backup_directory: Path,
+    ) -> None:
+        super().__init__()
+        self.job_directory = Path(job_directory)
+        self.game_directory = Path(game_directory)
+        self.backup_directory = Path(backup_directory)
+
+    def run(self) -> None:
+        try:
+            from datetime import datetime, timezone
+            from depotdownloader import read_job_record, write_job_record
+            from skyrim_downgrade_transaction import apply_staged_downgrade
+
+            record = read_job_record(self.job_directory)
+            stage_value = record.get("stage_directory")
+            if not stage_value:
+                raise RuntimeError("The saved job has no verified install stage.")
+            self.status.emit("Applying the verified Skyrim folder. Do not close Wyrd…")
+            result = apply_staged_downgrade(
+                self.game_directory,
+                Path(str(stage_value)),
+                str(record["target_key"]),
+                confirmed=True,
+                backup_directory=self.backup_directory,
+            )
+            record["status"] = "applied"
+            record["backup_directory"] = result["backup_directory"]
+            record["applied_at"] = datetime.now(timezone.utc).isoformat()
+            message = result["message"]
+            try:
+                write_job_record(self.job_directory, record)
+            except (OSError, RuntimeError, ValueError) as metadata_error:
+                message += (
+                    "\n\nThe game swap succeeded, but Wyrd could not update the job record: "
+                    + str(metadata_error)
+                )
+            self.completed.emit({
+                "ok": True,
+                "message": message,
+                "backup_directory": result["backup_directory"],
+                "installed_version": result["installed_version"],
+                "job_record": record,
+            })
+        except (OSError, RuntimeError, ValueError, KeyError) as error:
+            self.completed.emit({
+                "ok": False,
+                "message": f"Apply failed safely: {error}",
+            })

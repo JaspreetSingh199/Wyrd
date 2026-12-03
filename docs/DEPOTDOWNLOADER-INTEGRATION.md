@@ -268,7 +268,7 @@ connected on the target environment; do not assume this without testing.
 7. Check the three expected output roots, file types, symlinks, special files,
    path traversal, unexpected metadata, duplicate paths and partial files. A
    successful exit code alone is not proof of complete usable content.
-8. **Verify Downloads & Prepare Install** revalidates all three depots and builds
+8. **Prepare Install Folder** revalidates all three depots and builds
    a separate sibling stage. Steam may remain open; MO2 and Skyrim must be
    closed.
 9. **Backup Current Skyrim** creates an additional full copy beside the game,
@@ -319,7 +319,7 @@ Completed on Bessy (2026-12-03):
   1.5.97 manifests and confirmed separate default output roots without
   downloading payload bytes.
 - A full 1.6.1170 run downloaded and validated all three depots: 46 files,
-  14.99 GiB total. The subsequent Verify Downloads & Prepare Install step
+  14.99 GiB total. The subsequent Prepare Install Folder step
   produced a verified staging directory containing 46 unique files
   (14.99 GiB). This was confirmed by the user's Wyrd UI screenshots on
   2026-12-03.

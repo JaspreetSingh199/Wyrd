@@ -618,11 +618,11 @@ class MainWindowPagesMixin:
         downloader_layout.addLayout(download_row)
 
         install_row = QHBoxLayout()
-        self._downgrader_stage_button = QPushButton("Verify Downloads & Prepare Install")
+        self._downgrader_stage_button = QPushButton("Prepare Install Folder")
         self._downgrader_stage_button.setObjectName("secondaryAction")
         self._downgrader_stage_button.setToolTip(
-            "Revalidate all three downloaded depots and build a separate install-ready Skyrim folder. "
-            "Steam may remain open; MO2 and Skyrim must be closed."
+            "Recheck all three already-downloaded depots and build a separate install-ready Skyrim folder. "
+            "This does not download again. Steam may remain open; MO2 and Skyrim must be closed."
         )
         self._downgrader_stage_button.setEnabled(False)
         self._downgrader_stage_button.clicked.connect(self._start_downgrade_staging)
@@ -653,6 +653,18 @@ class MainWindowPagesMixin:
         install_row.addWidget(self._downgrader_apply_button)
         install_row.addStretch(1)
         downloader_layout.addLayout(install_row)
+
+        self._downgrader_readiness_label = QLabel(
+            "Checking for previously downloaded Skyrim files…"
+        )
+        self._downgrader_readiness_label.setObjectName("muted")
+        self._downgrader_readiness_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_readiness_label)
+
+        self._downgrader_next_step_label = QLabel("Next step: waiting for download check…")
+        self._downgrader_next_step_label.setObjectName("muted")
+        self._downgrader_next_step_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_next_step_label)
 
         self._downgrader_progress = QProgressBar()
         self._downgrader_progress.setRange(0, 1)

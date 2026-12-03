@@ -327,6 +327,87 @@ def get_output_roots(job_directory: Path) -> dict[str, Path]:
     return result
 
 
+def inspect_saved_download(job_directory: Path) -> dict:
+    """Revalidate a completed saved download without starting DepotDownloader."""
+    job = _safe_job_directory(job_directory)
+    record = read_job_record(job)
+    if record.get("status") not in {"downloaded", "staged"}:
+        raise RuntimeError(
+            f"Saved job is not marked as a completed download (status: {record.get('status', 'unknown')})."
+        )
+    roots = get_output_roots(job)
+    synthetic_output = f"Total downloaded: {int(record.get('downloader_downloaded_bytes', 0))} bytes"
+    validation = validate_downloaded_depots(job, synthetic_output)
+    validated_roots = {
+        depot_id: Path(path).resolve(strict=True)
+        for depot_id, path in validation["output_roots"].items()
+    }
+    if validated_roots != {
+        depot_id: path.resolve(strict=True)
+        for depot_id, path in roots.items()
+    }:
+        raise RuntimeError("The saved depot output paths no longer match the completed-download record.")
+    if (
+        int(validation["payload_file_count"]) != int(record.get("payload_file_count", -1))
+        or int(validation["payload_size_bytes"]) != int(record.get("payload_size_bytes", -1))
+    ):
+        raise RuntimeError(
+            "The saved depot payload no longer matches its completed-download record."
+        )
+    stage_path = Path(str(record.get("stage_directory", ""))) if record.get("stage_directory") else None
+    stage_ready = False
+    if record.get("status") == "staged":
+        if (
+            stage_path is None
+            or stage_path.is_symlink()
+            or not stage_path.is_dir()
+            or not (stage_path / "SkyrimSE.exe").is_file()
+        ):
+            raise RuntimeError("The job says it is staged, but its verified staging directory is missing.")
+        from skyrim_version import read_skyrim_runtime_version
+        staged_version = read_skyrim_runtime_version(stage_path)
+        if staged_version != str(record.get("target_executable_version", "")):
+            raise RuntimeError(
+                "The saved install stage no longer matches its recorded target executable version."
+            )
+        stage_ready = True
+    return {
+        "ok": True,
+        "target_key": str(record["target_key"]),
+        "file_count": int(validation["payload_file_count"]),
+        "size_bytes": int(validation["payload_size_bytes"]),
+        "stage_ready": stage_ready,
+        "job_directory": str(job),
+        "message": (
+            f"Skyrim {record['target_key']} is already downloaded and validated: "
+            f"{validation['payload_file_count']:,} files "
+            f"({int(validation['payload_size_bytes']) / (1024 ** 3):.2f} GiB). "
+            + ("Its install stage is also ready." if stage_ready else "Ready to prepare the install folder.")
+        ),
+    }
+
+
+def discover_latest_completed_job() -> Path | None:
+    """Find the newest completed, structurally valid Wyrd Skyrim download job."""
+    jobs_root = _safe_job_root(create=False)
+    if not jobs_root.is_dir():
+        return None
+    candidates = sorted(
+        (item for item in jobs_root.iterdir() if item.is_dir() and not item.is_symlink()),
+        key=lambda item: item.name,
+        reverse=True,
+    )
+    for candidate in candidates:
+        try:
+            record = read_job_record(candidate)
+            if record.get("status") in {"downloaded", "staged"}:
+                inspect_saved_download(candidate)
+                return candidate
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 def discover_game_backups(game_directory: Path) -> list[dict]:
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
