@@ -499,3 +499,95 @@ Evaluate in this order:
 4. Preserve the existing Wyrd safety boundary regardless of provider: downloads go to Wyrd-owned temp staging areas, existing Steam depot-cache directories are never mutated, no Steam prefix/AppID 489830 or saves/MO2 data are touched, and only Wyrd's existing validated stage + full backup + atomic apply/rollback can change the game directory.
 
 No provider has yet been implemented or real depot downloaded. User is on Bessy now and says Bessy and Pauline have the same environment; do not ask them to re-verify basic OS/runtime setup. The user explicitly wants Wyrd to submit/coordinate the downloads automatically rather than requiring them to paste three commands manually.
+
+## Latest investigation — DepotDownloader as an alternative download backend
+
+User explicitly asked to investigate SteamRE/DepotDownloader and update this handover. This is research only: no Wyrd source code or download workflow was changed in this investigation.
+
+Official project:
+- Repository: https://github.com/SteamRE/DepotDownloader
+- README / CLI usage: https://github.com/SteamRE/DepotDownloader#readme
+- License: GPL-2.0.
+- Built on SteamKit2; cross-platform .NET console application, not a GUI.
+- The repository/release notes show .NET 9 in the 2.7.4 line; verify the exact release/runtime requirement when selecting a pinned binary. Linux x64 is a supported target.
+- Current release notes surfaced 3.0.0 changes including Steam-format manifest files, Lancache support, using `depotfromapp` for manifest request codes, and not aborting the whole operation if one depot key cannot be obtained. Pin a tested release rather than tracking an unpinned latest binary.
+
+### What it does
+
+DepotDownloader is a genuine independent Steam content downloader, not a wrapper around Steam Console's `download_depot` command:
+1. Connects to Steam's network using SteamKit2 (anonymous or a separately authenticated Steam account).
+2. Resolves app/depot metadata and obtains the required depot key and time-limited manifest request code.
+3. Fetches the selected manifest and downloads encrypted/compressed content chunks from Steam CDN servers.
+4. Decrypts/reassembles files, verifies chunk/file integrity, and supports validating an existing download.
+5. Writes the reconstructed files to a caller-selected output directory.
+
+Relevant CLI options confirmed in source/docs:
+- `-app <id>`
+- `-depot <id> [<id> ...]`
+- `-manifest <id> [<id> ...]` — one manifest ID per depot, in matching order.
+- `-dir <directory>` — output directory.
+- `-os windows` — important on Wyrd's Linux host because Skyrim's target payload is Windows game content; default OS selection follows the host.
+- `-validate` — validate existing downloaded files.
+- `-manifest-only` — retrieve/read manifest metadata without downloading content.
+- `-max-downloads <n>` — concurrent chunk downloads (default 8).
+- `-username <account>`, interactive password/2FA, `-qr`, `-no-mobile`, `-remember-password` — separate Steam authentication options.
+
+Source details reviewed:
+- `Program.cs`: parses lists of depot IDs and manifest IDs and requires the lists to have equal lengths when explicit manifests are supplied.
+- `ContentDownloader.cs`: obtains manifest request codes and CDN auth tokens, downloads manifest/chunks, performs parallel chunk work, and has validation/retry handling.
+- `CreateDirectories()`: default output separates depots under `depots/<depot>/<manifest>`; with explicit `-dir`, all selected depots use the same install directory.
+- When multiple depots share one explicit `-dir`, the current implementation deduplicates overlapping file paths in last-depot-wins order. This is a major integration consideration for Wyrd's existing per-depot collision checks.
+
+### Important integration finding — do NOT combine Wyrd's three depots into one output folder
+
+Wyrd currently expects three separately identifiable depot directories, then independently inspects them, detects duplicate relative paths, rejects conflicting bytes, and stages only verified files.
+
+DepotDownloader's custom `-dir` mode merges all selected depots into one install directory and resolves duplicate paths internally (later depot wins). That would hide cross-depot conflicts from Wyrd's own transaction checks.
+
+Therefore, the first Wyrd prototype should run **one DepotDownloader process per depot**, each with:
+- the same pinned AppID `489830`;
+- exactly one depot ID and its paired pinned manifest ID from `skyrim_depot_catalog.py`;
+- explicit `-os windows`;
+- a distinct Wyrd-owned output directory, e.g. a unique workspace's `depot_489831`, `depot_489832`, and `depot_489833` directories;
+- bounded `-max-downloads` and captured process exit code/output.
+
+Do not pass all three depots to one `-dir` invocation. Do not download into the installed Skyrim folder, Steam's `steamapps/content` output, or the AppID 489830 compatdata prefix.
+
+The three per-depot outputs can then enter the existing Wyrd verification and staging path, preserving independent duplicate-path comparison and the existing executable-version check. Before coding, confirm that DepotDownloader's per-depot custom output contains only payload plus its own `.DepotDownloader` metadata/staging directories, and define a safe explicit exclusion/handling policy for those internal files. Do not silently stage tool metadata as game content.
+
+### Authentication and access constraints
+
+- DepotDownloader authenticates independently. It does not reuse the already signed-in Steam desktop client's session, and it does not call Steam Console.
+- Anonymous access may work for some content, but old manifests can require an authenticated account. Steam can deny historical manifest request codes even when the IDs are correct; this is an access restriction, not proof that the manifest catalogue is wrong.
+- Do not assume every historical Skyrim manifest is downloadable until each of the three pinned manifests is successfully tested with the user's licensed account.
+- Do not pass the user's Steam password as a command-line argument or store it in Wyrd settings/logs.
+- Do not enable `-remember-password` in the first prototype. It persists a login token in DepotDownloader's own config; any credential/session persistence must remain outside Wyrd and be explicitly understood by the user.
+- A QR/interactive login flow needs a usable terminal/console. If launched from Qt, ensure the child process has a real interactive terminal for QR/2FA/password prompts; do not fake or swallow interactive input. A separate terminal launch may be the simplest initial proof.
+- Do not run multiple simultaneous instances under the same Steam LoginID. DepotDownloader documents a distinct `-loginid` for concurrent instances; initially run depot jobs sequentially to avoid session collisions and simplify failure recovery.
+
+### Suggested proof-of-concept sequence — research recommendation, not yet implemented
+
+1. Pin a specific official DepotDownloader release and verify its checksum/signature/release provenance; do not download arbitrary third-party repacks.
+2. On a test copy / isolated workspace, confirm the binary starts on CachyOS and record its runtime requirements.
+3. Run `-manifest-only` for one pinned Skyrim depot/manifest with explicit `-os windows`; verify that the account can obtain the manifest.
+4. Download one depot into a Wyrd-owned temporary directory, with one depot per invocation. Record exit code, stdout/stderr, output tree, byte count, and whether `-validate` succeeds on a second pass.
+5. Repeat for all three target depots and verify that Wyrd's existing independent depot inspection, duplicate-path conflict detection, staging, and exact `SkyrimSE.exe` version validation can consume the outputs without weakening safety.
+6. Test interruption/resume and failure cases: authentication denied, manifest request code unavailable, CDN timeout, partial output, non-zero exit, missing depot key, disk full, cancellation, and output mutation during verification.
+7. Only after that proof should the manual Steam Console backend be considered for replacement or retained as a fallback.
+
+### Wyrd architecture recommendation
+
+- Keep `skyrim_depot_catalog.py` as the source of pinned AppID/depot/manifest mappings; do not let the downloader resolve a different "latest" manifest.
+- Introduce a narrow downloader adapter/provider boundary rather than embedding SteamKit2 or rewriting the Steam protocol in Python.
+- The provider should accept an immutable, validated list of (AppID, depot ID, manifest ID, target OS, output directory) jobs and return per-depot status, exit code, output path, and sanitized diagnostics.
+- Use `QProcess`/worker integration with cancellation and loader state; never block the Qt UI.
+- Keep all downloads in a Wyrd-owned workspace. Never mutate Steam-owned content directories.
+- Treat tool output as untrusted: validate the exact expected paths, regular files only, no symlinks/special files, no path traversal, and no unexpected metadata before handing payload to the existing transaction.
+- Preserve the existing staging/apply/backup/restore transaction unchanged. Downloader success alone is not proof of a valid Skyrim runtime.
+- Do not automatically install or update DepotDownloader without user consent. Decide whether to bundle it or require a user-provided binary only after reviewing GPL-2.0 distribution obligations and release packaging.
+
+### Current decision
+
+DepotDownloader is the strongest candidate so far for replacing the manual Steam Console copy/run/confirm workflow because it already implements Steam authentication, historical manifest retrieval, CDN chunk download, reconstruction, and validation. It is not yet approved as the production backend: the one-depot-per-output prototype and actual licensed-account access test are mandatory first.
+
+No Wyrd source files were edited, no tests or CI were run, no Steam download was attempted, and no game files or Steam data were touched during this investigation.
