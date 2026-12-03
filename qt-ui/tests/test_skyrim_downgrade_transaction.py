@@ -103,7 +103,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual(result["creation_club_conflict_count"], 0)
         self.assertEqual((stage / "Data" / plugin.name).read_bytes(), b"creation plugin")
         self.assertEqual((stage / "Data" / archive.name).read_bytes(), b"creation archive")
-        self.assertEqual((stage / "Skyrim.ccc").read_text(encoding="utf-8"), "ccbgssse001-fish.esm\\n")
+        self.assertEqual((stage / "Skyrim.ccc").read_text(encoding="utf-8"), "ccbgssse001-fish.esm\n")
 
     def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
         (self.game / "Skyrim.ccc").write_text(
