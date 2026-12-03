@@ -416,6 +416,7 @@ def protect_skyrim_manifest(game_directory: Path) -> dict:
             "build_id": CURRENT_PUBLIC_BUILD_ID,
             "build_checked": CURRENT_PUBLIC_BUILD_CHECKED,
             "read_only": True,
+            "protected_sha256": _sha256_bytes(patched_bytes),
             "message": (
                 f"Steam manifest protected on a best-effort basis. Steam now sees public build "
                 f"{CURRENT_PUBLIC_BUILD_ID}; the original ACF is backed up at {backup_directory}. "
@@ -432,6 +433,115 @@ def protect_skyrim_manifest(game_directory: Path) -> dict:
                 f"({restore_error}). Original backup: {backup_directory}"
             ) from restore_error
         raise
+
+
+
+def verify_skyrim_manifest_protection(game_directory: Path, protection: dict) -> dict:
+    """Revalidate active Steam update protection immediately before Apply.
+
+    Checks the live manifest contents, expected public build/depot metadata,
+    read-only mode, absence of pending Steam update work, and the exact original
+    ACF backup. This remains best-effort; it cannot stop Steam from overriding
+    or replacing files after Wyrd exits.
+    """
+    _verify_all_closed()
+    if not isinstance(protection, dict) or not protection.get("active"):
+        raise RuntimeError("No active Steam manifest protection is recorded for this job.")
+    steamapps, manifest_path = _steamapps_for_game(game_directory)
+    recorded_path = Path(str(protection.get("manifest_path", ""))).expanduser()
+    if not recorded_path or recorded_path.resolve(strict=False) != manifest_path.resolve(strict=False):
+        raise RuntimeError("The protected Steam appmanifest path no longer matches this Skyrim installation.")
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        raise RuntimeError("Steam's Skyrim appmanifest is missing or symlinked.")
+    mode = stat.S_IMODE(manifest_path.stat(follow_symlinks=False).st_mode)
+    if mode & 0o222:
+        raise RuntimeError("Steam's appmanifest is writable again; update protection is no longer active.")
+    live_bytes = manifest_path.read_bytes()
+    expected_hash = str(protection.get("protected_sha256", "")).strip()
+    if expected_hash and _sha256_bytes(live_bytes) != expected_hash:
+        raise RuntimeError(
+            "Steam's appmanifest changed after Wyrd protected it. Steam may have updated or rewritten "
+            "the installation metadata; re-check Steam before applying."
+        )
+    try:
+        document = _parse_vdf(live_bytes.decode("utf-8-sig"))
+    except (UnicodeDecodeError, RuntimeError) as error:
+        raise RuntimeError(f"Could not verify the protected Steam appmanifest: {error}") from error
+    app_state = document.get("AppState")
+    if not isinstance(app_state, dict):
+        raise RuntimeError("The protected appmanifest has no AppState object.")
+    if str(app_state.get("appid", "")) != STEAM_APP_ID:
+        raise RuntimeError("The protected appmanifest does not identify Skyrim AppID 489830.")
+    if str(app_state.get("installdir", "")) != Path(game_directory).name:
+        raise RuntimeError("The protected appmanifest no longer points at the detected Skyrim directory.")
+    if str(app_state.get("StateFlags", "")) != "4":
+        raise RuntimeError("Steam's appmanifest no longer reports a fully installed game.")
+    build_id = str(protection.get("build_id", "")).strip()
+    if build_id != CURRENT_PUBLIC_BUILD_ID:
+        raise RuntimeError(
+            "The recorded protection uses a stale public build identifier. Restore the original manifest "
+            "and refresh Wyrd's public-build catalog before applying."
+        )
+    if (
+        str(app_state.get("buildid", "")) != build_id
+        or str(app_state.get("TargetBuildID", "")) != build_id
+        or str(app_state.get("AutoUpdateBehavior", "")) != "1"
+    ):
+        raise RuntimeError("The live appmanifest no longer matches Wyrd's protected build settings.")
+    _validate_no_pending_update(steamapps, app_state)
+    installed_depots = app_state.get("InstalledDepots")
+    if not isinstance(installed_depots, dict) or set(installed_depots) != set(STEAM_DEPOT_IDS):
+        raise RuntimeError("The live appmanifest's installed depot set changed after protection.")
+    for depot_id, expected in CURRENT_PUBLIC_DEPOTS.items():
+        entry = installed_depots.get(depot_id)
+        if (
+            not isinstance(entry, dict)
+            or str(entry.get("manifest", "")) != expected["manifest"]
+            or str(entry.get("size", "")) != expected["size"]
+        ):
+            raise RuntimeError(f"Steam depot {depot_id} no longer matches the protected manifest state.")
+
+    backup_value = protection.get("backup_directory")
+    if not backup_value:
+        raise RuntimeError("The original Steam appmanifest backup path is missing.")
+    backup_directory = Path(str(backup_value)).expanduser()
+    if backup_directory.is_symlink() or not backup_directory.is_dir():
+        raise RuntimeError("The original Steam appmanifest backup directory is missing or symlinked.")
+    backup_directory = backup_directory.resolve(strict=True)
+    try:
+        backup_directory.relative_to(_backup_root())
+    except ValueError as error:
+        raise RuntimeError("The original Steam appmanifest backup is outside Wyrd's managed backup directory.") from error
+    backup_file = backup_directory / manifest_path.name
+    metadata_file = backup_directory / "backup.json"
+    if (
+        backup_file.is_symlink() or metadata_file.is_symlink()
+        or not backup_file.is_file() or not metadata_file.is_file()
+    ):
+        raise RuntimeError("The original Steam appmanifest backup is incomplete.")
+    try:
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        original_bytes = backup_file.read_bytes()
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"Could not read the original appmanifest backup: {error}") from error
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("schema_version") != 1
+        or metadata.get("app_id") != STEAM_APP_ID
+        or Path(str(metadata.get("manifest_path", ""))).resolve() != manifest_path.resolve()
+        or _sha256_bytes(original_bytes) != metadata.get("original_sha256")
+    ):
+        raise RuntimeError("The original Steam appmanifest backup failed its metadata or SHA-256 check.")
+
+    return {
+        "ok": True,
+        "manifest_path": str(manifest_path),
+        "build_id": build_id,
+        "protected_sha256": _sha256_bytes(live_bytes),
+        "backup_directory": str(backup_directory),
+        "message": "Steam manifest protection is still intact and no pending update work was detected.",
+    }
+
 
 
 def restore_original_skyrim_manifest(
