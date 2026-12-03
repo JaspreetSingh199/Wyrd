@@ -180,11 +180,27 @@ PY
         printf '%s\n' "$VERSION_OUTPUT" >&2
         exit 1
     fi
-    if ! grep -Fq "on Linux" <<<"$VERSION_OUTPUT"; then
-        echo "The extracted executable did not identify its runtime as Linux:" >&2
-        printf '%s\n' "$VERSION_OUTPUT" >&2
-        exit 1
-    fi
+    # .NET reports the distribution's OSDescription (for example,
+    # "CachyOS") rather than necessarily including the word "Linux".
+    # Validate the native ELF header and x86-64 machine type instead.
+    python3 - "$EXTRACTED_BINARY" <<'PY'
+import struct
+import sys
+
+path = sys.argv[1]
+with open(path, "rb") as stream:
+    header = stream.read(64)
+
+if len(header) < 20 or header[:4] != b"\x7fELF":
+    raise SystemExit("DepotDownloader asset is not an ELF executable.")
+if header[4] != 2:
+    raise SystemExit("DepotDownloader ELF is not 64-bit.")
+if header[5] != 1:
+    raise SystemExit("DepotDownloader ELF is not little-endian.")
+machine = struct.unpack_from("<H", header, 18)[0]
+if machine != 62:
+    raise SystemExit(f"DepotDownloader ELF machine is {machine}, expected x86-64 (62).")
+PY
 
     mkdir -p "$TOOL_PARENT"
     STAGE_DIR="$TOOL_PARENT/.$VERSION.install.$"
