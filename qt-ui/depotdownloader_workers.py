@@ -631,12 +631,14 @@ class DowngradeApplyWorker(QThread):
         backup_directory: Path,
         *,
         allow_new_content_catalog: bool = False,
+        allow_creation_club_conflicts: bool = False,
     ) -> None:
         super().__init__()
         self.job_directory = Path(job_directory)
         self.game_directory = Path(game_directory)
         self.backup_directory = Path(backup_directory)
         self.allow_new_content_catalog = bool(allow_new_content_catalog)
+        self.allow_creation_club_conflicts = bool(allow_creation_club_conflicts)
 
     def run(self) -> None:
         try:
@@ -694,6 +696,8 @@ class DowngradeApplyWorker(QThread):
                 expected_creation_club_manifest_sha256=stage_cc_sha256,
                 expected_source_version=str(record.get("stage_source_game_version", "")) or None,
                 allow_new_content_catalog=self.allow_new_content_catalog,
+                creation_club_conflicts=record.get("staged_creation_club_conflicts", []),
+                allow_creation_club_conflicts=self.allow_creation_club_conflicts,
             )
             record["status"] = "applied"
             record["backup_directory"] = result["backup_directory"]
