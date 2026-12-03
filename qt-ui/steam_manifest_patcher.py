@@ -458,7 +458,12 @@ def verify_skyrim_manifest_protection(game_directory: Path, protection: dict) ->
         raise RuntimeError("Steam's appmanifest is writable again; update protection is no longer active.")
     live_bytes = manifest_path.read_bytes()
     expected_hash = str(protection.get("protected_sha256", "")).strip()
-    if expected_hash and _sha256_bytes(live_bytes) != expected_hash:
+    if not expected_hash:
+        raise RuntimeError(
+            "The saved protection record has no protected-manifest fingerprint. "
+            "Restore the original appmanifest and run Protect Steam Manifest again before Apply."
+        )
+    if _sha256_bytes(live_bytes) != expected_hash:
         raise RuntimeError(
             "Steam's appmanifest changed after Wyrd protected it. Steam may have updated or rewritten "
             "the installation metadata; re-check Steam before applying."
