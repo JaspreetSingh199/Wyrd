@@ -1142,6 +1142,31 @@ class DepotDownloaderWorkflowMixin:
             if answer != QMessageBox.StandardButton.Yes:
                 return
             allow_new_content_catalog = True
+        cc_conflicts = record.get("staged_creation_club_conflicts", [])
+        if not isinstance(cc_conflicts, list):
+            cc_conflicts = []
+        if cc_conflicts:
+            preview = "\\n".join(str(item) for item in cc_conflicts[:12])
+            more = (
+                f"\\n…and {len(cc_conflicts) - 12} more"
+                if len(cc_conflicts) > 12 else ""
+            )
+            answer = QMessageBox.warning(
+                self,
+                "Creation Club files differ from downgrade depots",
+                f"{len(cc_conflicts)} Creation Club file(s) exist in both your current installation "
+                "and the selected historical Steam depots, but their hashes differ.\\n\\n"
+                "To preserve your installed Creation Club content, Wyrd will use the current "
+                "installation's versions for these paths:\\n\\n"
+                f"{preview}{more}\\n\\n"
+                "This is a preservation choice, not a compatibility test. Wyrd cannot guarantee "
+                "that these newer file versions are compatible with the selected Skyrim runtime. "
+                "Continue only if you accept that risk.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         try:
             backup = preview_backup_directory(game)
         except (OSError, RuntimeError) as error:
