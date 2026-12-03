@@ -129,6 +129,48 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual((stage / "Data" / archive.name).read_bytes(), b"installed CC archive")
         self.assertEqual((stage / "Data" / plugin.name).read_bytes(), b"installed CC plugin")
 
+
+    def test_apply_requires_acknowledgement_for_conflicting_cc_depot_files(self):
+        data = self.game / "Data"
+        data.mkdir()
+        plugin = data / "ccbgssse001-fish.esm"
+        archive = data / "ccbgssse001-fish.bsa"
+        plugin.write_bytes(b"installed CC plugin")
+        archive.write_bytes(b"installed CC archive")
+        (self.game / "Skyrim.ccc").write_text(
+            "ccbgssse001-fish.esm\\n",
+            encoding="utf-8",
+        )
+        depot_archive = self.depot_directories["489832"] / "Data" / archive.name
+        depot_archive.parent.mkdir(parents=True, exist_ok=True)
+        depot_archive.write_bytes(b"historical depot archive")
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
+        expected = {
+            "expected_source_game_sha256": result["source_game_sha256"],
+            "expected_creation_club_manifest_sha256": result["creation_club_manifest_sha256"],
+            "expected_source_version": result["source_game_version"],
+            "creation_club_conflicts": result["creation_club_conflicts"],
+        }
+
+        with self.assertRaisesRegex(RuntimeError, "explicitly acknowledge"):
+            apply_staged_downgrade(
+                self.game, stage, "1.6.1170", confirmed=True, **expected
+            )
+
+        self.assertTrue(stage.is_dir())
+        self.assertTrue((self.game / "SkyrimSE.exe").is_file())
+        applied = apply_staged_downgrade(
+            self.game,
+            stage,
+            "1.6.1170",
+            confirmed=True,
+            allow_creation_club_conflicts=True,
+            **expected,
+        )
+        self.assertEqual(applied["installed_version"], "1.6.1170.0")
+        self.assertEqual((self.game / "Data" / archive.name).read_bytes(), b"installed CC archive")
+
     def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
         (self.game / "Skyrim.ccc").write_text(
             "ccbgssse099-not-installed.esl\\n",
