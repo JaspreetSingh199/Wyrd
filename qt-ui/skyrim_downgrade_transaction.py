@@ -85,13 +85,18 @@ def inspect_staging_space(
             for source in sorted(source_root.rglob("*")):
                 if source.is_symlink():
                     raise RuntimeError(f"Depot {depot_id} contains a symlink: {source}")
+                relative = source.relative_to(source_root)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
                 if source.is_dir():
                     continue
                 if not source.is_file():
                     raise RuntimeError(f"Depot {depot_id} contains a special filesystem entry: {source}")
-                relative = source.relative_to(source_root)
-                if relative.is_absolute() or ".." in relative.parts:
-                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
+                # DepotDownloader's own manifests/resume metadata is not game
+                # content. It is validated by the adapter and excluded from
+                # both the stage-space estimate and the deployed game tree.
+                if relative.parts and relative.parts[0] == ".DepotDownloader":
+                    continue
                 key = relative.as_posix()
                 size = source.stat(follow_symlinks=False).st_size
                 digest = _sha256(source)
@@ -185,16 +190,20 @@ def prepare_staging_directory(
                     raise RuntimeError(
                         f"Depot {depot_id} contains a symlink; refusing to stage it: {source}"
                     )
+                relative = source.relative_to(source_root)
+                if relative.is_absolute() or ".." in relative.parts:
+                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
                 if source.is_dir():
                     continue
                 if not source.is_file():
                     raise RuntimeError(
                         f"Depot {depot_id} contains an unsupported filesystem entry: {source}"
                     )
-
-                relative = source.relative_to(source_root)
-                if relative.is_absolute() or ".." in relative.parts:
-                    raise RuntimeError(f"Depot {depot_id} contains an unsafe path: {relative}")
+                # This is DepotDownloader bookkeeping, not a Skyrim payload.
+                # The download adapter independently checks this tree for
+                # symlinks and special files before staging is offered.
+                if relative.parts and relative.parts[0] == ".DepotDownloader":
+                    continue
                 relative_key = relative.as_posix()
                 source_hash = _sha256(source)
                 source_size = source.stat(follow_symlinks=False).st_size

@@ -70,11 +70,12 @@ Recommended initial invocation shape:
   counts; DepotDownloader 3.4.0 pairs them by position.
 - Omit shared `-dir`; run with cwd set to a unique Wyrd-owned workspace so
   default per-depot output directories remain separate.
-- Use `-qr` **without** `-username` (they are mutually exclusive in 3.4.0).
-- Generate a fresh random nonzero `-loginid` so the downloader does not use its
-  default `0x534B32` LoginID and risk colliding with desktop Steam.
-- Keep `-remember-password` off unless the user explicitly opts into
-  persistent session reuse.
+- QR mode uses `-qr` **without** `-username` (they are mutually exclusive in 3.4.0).
+- Generate a fresh random nonzero `-loginid` for every process.
+- The explicit Remember Steam login checkbox is off by default. When checked,
+  the first QR login adds `-remember-password`; after successful AppInfo,
+  subsequent runs use `-username jasper180001 -remember-password`.
+- When unchecked, Wyrd uses QR and clears only its own readiness marker.
 - Never pass a password or Steam Guard secret in process arguments or logs.
 
 The pinned release is now documented in qt-ui/depotdownloader_release.json.
@@ -86,28 +87,48 @@ preserve separate per-depot outputs for Wyrd's conflict checker. A nonzero
 exit, partial output or successful exit alone must not unlock Apply; the staged
 executable version remains authoritative.
 
-## Next implementation sequence
+## Implemented on this branch
 
-1. **Completed on Bessy (2026-12-03):** `--binary` passed archive size/SHA-256,
-   version and ELF x86-64 checks; DepotDownloader 3.4.0 is installed under
-   `~/.local/share/wyrd/tools/depotdownloader/3.4.0/`.
-2. **Completed on Bessy (2026-12-03):** `--manifest-probe` authenticated via QR,
-   enumerated 798 licences, fetched AppInfo for Skyrim AppID 489830 on `public`,
-   obtained all three depot keys, and returned the exact three pinned 1.5.97
-   manifests. It confirmed separate output roots and downloaded 0 bytes. The
-   probe's temporary HOME/workspace were removed.
-3. Next, verify the desktop Steam session remains connected, then perform a
-   full three-depot 1.5.97 payload download into a fresh Wyrd-owned job workspace.
-   Check disk space first (catalogue estimate: about 20 GB); preserve the
-   separate default output roots and do not pass shared `-dir`.
-4. Inspect and validate all output trees, then run the real depots through the
-   retained staging transaction. Confirm duplicate-path checks and exact staged
-   SkyrimSE.exe version `1.5.97.0`.
-5. Only after full download and staging proof works, build the new UI around a
-   small state machine: target → QR/authentication/download → output verification
-   → stage → explicit apply → restore. Keep the upstream Isolated Storage
-   disclosure and QR surface explicit; never copy DepotDownloader credentials
-   into Wyrd.
+- `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
+  strict per-depot output validation, metadata exclusion and backup discovery.
+- `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
+  streamed QR/output view, cancellation, validation and staging worker.
+- `qt-ui/depotdownloader_workflow.py`: download, stage, explicit Apply and
+  Restore actions, remembered-login preference and session fallback.
+- `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader navigation page,
+  target picker, live console, remember-login checkbox, staging and restore UI.
+- `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
+- `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
+  standalone one-file application.
+- `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
+  `.DepotDownloader` bookkeeping from the game stage.
+
+The checkbox defaults off. Checked: first login uses QR plus
+`-remember-password`; after successful AppInfo, future jobs use
+`-username jasper180001 -remember-password`. Unchecked: QR is used each time;
+Wyrd clears only its own reuse marker and never manages DepotDownloader's
+Isolated Storage. A remembered-session run that exits nonzero resets Wyrd's
+readiness marker so the next checked run prompts for a fresh QR.
+
+## Next proof sequence
+
+1. Pull this branch and launch Wyrd from the source checkout.
+2. Open **Skyrim Downgrader**, choose `1.5.97`, and start the full download.
+   The UI checks download filesystem capacity and stores outputs under a fresh
+   `$XDG_DATA_HOME/wyrd/downgrader/jobs/<job-id>/` directory. Leave Steam's depot
+   cache, the installed game directory, compatdata and saves untouched.
+3. Approve QR in Steam mobile if the checkbox is off or no remembered session
+   has been established. The UI console displays the QR and live transfer text.
+4. When the download completes and all three trees validate, click **Verify &
+   Stage**. The installed game remains unchanged during both steps.
+5. Only after staging confirms the exact executable version should Apply be
+   considered. Apply and Restore require Steam, MO2 and Skyrim closed, and the
+   entire previous game folder is retained as a sibling backup.
+
+The desktop Steam client stayed working after the independent manifest probe,
+per the user's observation. The user reported 184 GiB free on the relevant
+`/home` filesystem. The actual full payload download and staging handoff are
+not yet proven. Tests and CI remain paused.
 
 ## Non-negotiable safety constraints
 
@@ -239,13 +260,11 @@ equal counts. Add -os windows. Use a random nonzero -loginid; default is
 0x534B32 and sharing a Steam LoginID can disconnect another connection.
 
 **Current state (2026-12-03):** Bessy passed the pinned binary verification and
-all-three-manifest QR probe. The successful probe returned the three pinned
-1.5.97 manifests, confirmed distinct depot output roots, and downloaded zero
-payload bytes. The probe's throwaway HOME and workspace were removed. The next
-proof is a full three-depot 1.5.97 payload download into a fresh Wyrd-owned
-workspace (about 20 GB estimated), followed by output validation and staging
-transaction handoff. Desktop Steam-session continuity still needs an explicit
-check. Tests/CI remain paused.
+all-three-manifest QR probe. The source Wyrd integration and Remember Steam
+login checkbox have been implemented in this branch. The desktop Steam client
+was observed to remain working after the manifest probe. The next proof is a
+full three-depot 1.5.97 download (about 20 GB estimate), output validation and
+staging transaction handoff. Tests/CI remain paused.
 
 ## Upstream caveats checked on 2026-12-03
 

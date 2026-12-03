@@ -28,6 +28,7 @@ from environment_workflow import EnvironmentWorkflowMixin
 from audio_workflow import AudioWorkflowMixin
 from mo2_management_workflow import Mo2ManagementWorkflowMixin
 from setup_workflow import SetupWorkflowMixin
+from depotdownloader_workflow import DepotDownloaderWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -42,6 +43,7 @@ class MainWindow(
     AudioWorkflowMixin,
     Mo2ManagementWorkflowMixin,
     SetupWorkflowMixin,
+    DepotDownloaderWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
 ):
@@ -126,9 +128,14 @@ class MainWindow(
         self.logs_nav.setObjectName("navButton")
         self.logs_nav.setCheckable(True)
         self.environment_nav.clicked.connect(lambda: self._select_page(0))
+        self.downgrader_nav = QPushButton("⇩   Skyrim Downgrader")
+        self.downgrader_nav.setObjectName("navButton")
+        self.downgrader_nav.setCheckable(True)
+        self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
         self.maintenance_nav.clicked.connect(lambda: self._select_page(1))
         self.logs_nav.clicked.connect(lambda: self._select_page(2))
         sidebar_layout.addWidget(self.environment_nav)
+        sidebar_layout.addWidget(self.downgrader_nav)
         sidebar_layout.addWidget(self.maintenance_nav)
         sidebar_layout.addWidget(self.logs_nav)
         sidebar_layout.addStretch(1)
@@ -162,6 +169,7 @@ class MainWindow(
         root_layout.addWidget(content_root, 1)
 
         self._build_pages(outer)
+        self._load_downgrader_state()
         self._session_ui_timer.start()
         QTimer.singleShot(0, self._refresh_session_ui_status)
 
@@ -248,8 +256,11 @@ class MainWindow(
     def _select_page(self, index: int) -> None:
         self.tabs.setCurrentIndex(index)
         self.environment_nav.setChecked(index == 0)
+        self.downgrader_nav.setChecked(index == 3)
         self.maintenance_nav.setChecked(index == 1)
         self.logs_nav.setChecked(index == 2)
+        if index == 3:
+            self._refresh_downgrader_backups()
         if index == 2:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
@@ -388,6 +399,13 @@ class MainWindow(
         # Do not schedule onboarding in this session. Leave the completion flag
         # clear so normal startup offers setup on the next app launch.
         self._saved_settings["first_run_completed"] = False
+        if hasattr(self, "_downgrader_remember_checkbox"):
+            self._downgrader_remember_checkbox.blockSignals(True)
+            self._downgrader_remember_checkbox.setChecked(False)
+            self._downgrader_remember_checkbox.blockSignals(False)
+            self._saved_settings["depotdownloader_remember_login"] = False
+            self._saved_settings["depotdownloader_remembered_session_ready"] = False
+            self._saved_settings.pop("depotdownloader_latest_job", None)
         self._log(result.get("message", "Wyrd preferences reset to defaults."))
         self.refresh_all()
         self._restoring_selection = False
@@ -405,6 +423,18 @@ class MainWindow(
             QMessageBox.information(
                 self, "Setup is running",
                 "MO2 installation is still running. Wait for it to finish before closing Wyrd."
+            )
+            event.ignore()
+            return
+        downgrader_workers = (
+            getattr(self, "_downgrader_worker", None),
+            getattr(self, "_downgrader_stage_worker", None),
+        )
+        if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
+            QMessageBox.information(
+                self, "Downgrader operation is running",
+                "Cancel the DepotDownloader transfer or wait for staging to finish before closing Wyrd. "
+                "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()
             return

@@ -1,0 +1,346 @@
+"""Wyrd-owned DepotDownloader job lifecycle and payload validation.
+
+Steam authentication and depot transfer are delegated to the pinned upstream
+DepotDownloader executable. This module owns only Wyrd job metadata and strict
+validation of the resulting per-depot trees.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from proton_runtime import managed_paths
+from skyrim_depot_catalog import STEAM_APP_ID, STEAM_DEPOT_IDS, get_downgrade_target
+
+PARTIAL_SUFFIXES = (".part", ".partial", ".download", ".tmp")
+TOOL_VERSION = "3.4.0"
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    fd = os.open(
+        temporary,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def write_job_record(job_directory: Path, payload: dict) -> None:
+    job = _safe_job_directory(job_directory)
+    record = dict(payload)
+    record["updated_at"] = _utc_now()
+    _write_json_atomic(job / "job.json", record)
+
+
+def _safe_job_root(create: bool = False) -> Path:
+    root = managed_paths()["root"]
+    if root.is_symlink():
+        raise RuntimeError("Wyrd data root is a symlink; refusing to create a downgrader job.")
+    downgrader = root / "downgrader"
+    jobs = downgrader / "jobs"
+    for path in (downgrader, jobs):
+        if path.is_symlink():
+            raise RuntimeError(f"Wyrd job path is symlinked: {path}")
+        if create:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.exists() and not path.is_dir():
+            raise RuntimeError(f"Wyrd job path is not a directory: {path}")
+    if create:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        downgrader.mkdir(mode=0o700, exist_ok=True)
+        jobs.mkdir(mode=0o700, exist_ok=True)
+    resolved_jobs = jobs.resolve(strict=create)
+    resolved_root = root.resolve(strict=create)
+    try:
+        resolved_jobs.relative_to(resolved_root)
+    except ValueError as error:
+        raise RuntimeError("Wyrd job storage resolves outside the Wyrd data directory.") from error
+    return resolved_jobs
+
+
+def _safe_job_directory(path: Path) -> Path:
+    candidate = Path(path).expanduser()
+    if candidate.is_symlink():
+        raise RuntimeError("The selected Wyrd job directory is a symlink.")
+    root = _safe_job_root(create=False)
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(root)
+    except ValueError as error:
+        raise RuntimeError("The selected job is outside Wyrd's managed jobs directory.") from error
+    if not resolved.is_dir():
+        raise RuntimeError("The selected Wyrd job path is not a directory.")
+    return resolved
+
+
+def create_download_job(target_key: str) -> tuple[Path, dict]:
+    target = get_downgrade_target(target_key)
+    jobs_root = _safe_job_root(create=True)
+    required = int(target.estimated_download_gb * (1024 ** 3) * 1.25)
+    available = shutil.disk_usage(jobs_root).free
+    if available < required:
+        raise RuntimeError(
+            f"Not enough free space for the estimated {target.estimated_download_gb} GB depot download "
+            f"plus reserve. Available: {available // (1024 ** 3)} GiB; "
+            f"required: {required // (1024 ** 3)} GiB."
+        )
+
+    job_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:10]
+    job_directory = jobs_root / job_id
+    job_directory.mkdir(mode=0o700, parents=False, exist_ok=False)
+    record = {
+        "schema_version": 1,
+        "job_id": job_id,
+        "status": "preparing",
+        "app_id": STEAM_APP_ID,
+        "target_key": target.key,
+        "target_executable_version": target.executable_version,
+        "depots": [
+            {"depot_id": depot, "manifest_id": manifest}
+            for depot, manifest in target.manifests
+        ],
+        "depotdownloader_version": TOOL_VERSION,
+        "workspace_relative_output_roots": [],
+        "remember_session_requested": False,
+        "authenticated": False,
+        "created_at": _utc_now(),
+        "updated_at": _utc_now(),
+    }
+    write_job_record(job_directory, record)
+    return job_directory, record
+
+
+def read_job_record(job_directory: Path) -> dict:
+    job = _safe_job_directory(job_directory)
+    path = job / "job.json"
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("The selected job does not contain a regular Wyrd job record.")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"Could not read Wyrd job metadata: {error}") from error
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise RuntimeError("The Wyrd job record has an unsupported format.")
+    if payload.get("app_id") != STEAM_APP_ID:
+        raise RuntimeError("The selected job does not belong to Skyrim Special Edition.")
+    get_downgrade_target(str(payload.get("target_key", "")))
+    return payload
+
+
+def _scan_tree(root: Path, *, payload: bool) -> tuple[int, int]:
+    """Reject unsafe entries and count regular payload files/bytes.
+
+    DepotDownloader's .DepotDownloader directory is validated but excluded from
+    the game payload. It contains upstream resume/manifest metadata, not Skyrim
+    files, and must never be copied into the installed game.
+    """
+    file_count = 0
+    total_bytes = 0
+    for current, directory_names, file_names in os.walk(
+        root, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
+        current_path = Path(current)
+        for name in list(directory_names):
+            item = current_path / name
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                raise RuntimeError(f"Unsafe directory entry in DepotDownloader output: {item}")
+        for name in file_names:
+            item = current_path / name
+            relative = item.relative_to(root)
+            if relative.is_absolute() or ".." in relative.parts:
+                raise RuntimeError(f"Unsafe path in DepotDownloader output: {relative}")
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                raise RuntimeError(f"Unsupported filesystem entry in DepotDownloader output: {item}")
+            if info.st_nlink != 1:
+                raise RuntimeError(f"Hard-linked output file is not accepted: {item}")
+            under_metadata = bool(relative.parts and relative.parts[0] == ".DepotDownloader")
+            if under_metadata:
+                continue
+            if not payload:
+                continue
+            if item.name.lower().endswith(PARTIAL_SUFFIXES):
+                raise RuntimeError(f"Incomplete download artifact remains: {item}")
+            file_count += 1
+            total_bytes += info.st_size
+    return file_count, total_bytes
+
+
+def validate_downloaded_depots(job_directory: Path, downloader_output: str) -> dict:
+    """Validate the three complete, separate DepotDownloader output roots."""
+    job = _safe_job_directory(job_directory)
+    depots_root = job / "depots"
+    if depots_root.is_symlink() or not depots_root.is_dir():
+        raise RuntimeError("DepotDownloader did not create the expected depots directory.")
+
+    expected = set(STEAM_DEPOT_IDS)
+    children = {item.name: item for item in depots_root.iterdir()}
+    unexpected = set(children) - expected - {".DepotDownloader"}
+    missing = expected - set(children)
+    if unexpected or missing:
+        raise RuntimeError(
+            "Depot output layout mismatch. "
+            f"Missing depots: {sorted(missing)}; unexpected entries: {sorted(unexpected)}."
+        )
+
+    metadata_root = children.get(".DepotDownloader")
+    if metadata_root is not None:
+        if metadata_root.is_symlink() or not metadata_root.is_dir():
+            raise RuntimeError("DepotDownloader metadata root is unsafe.")
+        _scan_tree(metadata_root, payload=False)
+
+    output_roots: dict[str, Path] = {}
+    total_files = 0
+    total_bytes = 0
+    for depot_id in STEAM_DEPOT_IDS:
+        depot_parent = children[depot_id]
+        if depot_parent.is_symlink() or not depot_parent.is_dir():
+            raise RuntimeError(f"Depot {depot_id} output directory is unsafe.")
+        candidates = list(depot_parent.iterdir())
+        depot_metadata = next(
+            (item for item in candidates if item.name == ".DepotDownloader"),
+            None,
+        )
+        if depot_metadata is not None:
+            if depot_metadata.is_symlink() or not depot_metadata.is_dir():
+                raise RuntimeError(f"Depot {depot_id} metadata directory is unsafe.")
+            _scan_tree(depot_metadata, payload=False)
+        build_roots = [
+            item for item in candidates
+            if item.name != ".DepotDownloader" and item.is_dir() and not item.is_symlink()
+        ]
+        unexpected_items = [
+            item.name for item in candidates
+            if item.name != ".DepotDownloader" and item not in build_roots
+        ]
+        if len(build_roots) != 1 or unexpected_items:
+            raise RuntimeError(
+                f"Depot {depot_id} must have exactly one default app-build output root; "
+                f"found {len(build_roots)} roots and unexpected entries {unexpected_items}."
+            )
+        build_root = build_roots[0]
+        if build_root.is_symlink() or not build_root.name.isdigit():
+            raise RuntimeError(
+                f"Depot {depot_id} output root must be a real numeric Steam app-build directory."
+            )
+        metadata = build_root / ".DepotDownloader"
+        if metadata.exists() or metadata.is_symlink():
+            if metadata.is_symlink() or not metadata.is_dir():
+                raise RuntimeError(f"Depot {depot_id} metadata directory is unsafe.")
+            _scan_tree(metadata, payload=False)
+
+        count, size = _scan_tree(build_root, payload=True)
+        if count == 0 or size == 0:
+            raise RuntimeError(f"Depot {depot_id} contains no downloaded payload files.")
+        total_files += count
+        total_bytes += size
+        output_roots[depot_id] = build_root
+
+    import re
+    matches = re.findall(r"Total downloaded:\s*([0-9,]+)\s+bytes", downloader_output, flags=re.IGNORECASE)
+    if not matches:
+        raise RuntimeError("DepotDownloader did not report a final downloaded-byte total.")
+    downloaded_bytes = int(matches[-1].replace(",", ""))
+    if downloaded_bytes <= 0:
+        raise RuntimeError("DepotDownloader reported zero downloaded bytes; no complete payload was accepted.")
+
+    return {
+        "ok": True,
+        "output_roots": {key: str(value) for key, value in output_roots.items()},
+        "payload_file_count": total_files,
+        "payload_size_bytes": total_bytes,
+        "downloader_downloaded_bytes": downloaded_bytes,
+    }
+
+
+def update_job_after_download(job_directory: Path, result: dict) -> None:
+    record = read_job_record(job_directory)
+    record.update({
+        "status": "downloaded",
+        "workspace_relative_output_roots": {
+            key: Path(value).relative_to(_safe_job_directory(job_directory)).as_posix()
+            for key, value in result["output_roots"].items()
+        },
+        "payload_file_count": int(result["payload_file_count"]),
+        "payload_size_bytes": int(result["payload_size_bytes"]),
+        "downloader_downloaded_bytes": int(result["downloader_downloaded_bytes"]),
+        "download_completed_at": _utc_now(),
+        "stage_directory": "",
+        "backup_directory": "",
+    })
+    write_job_record(job_directory, record)
+
+
+def get_output_roots(job_directory: Path) -> dict[str, Path]:
+    job = _safe_job_directory(job_directory)
+    record = read_job_record(job)
+    roots = record.get("workspace_relative_output_roots")
+    if not isinstance(roots, dict) or set(roots) != set(STEAM_DEPOT_IDS):
+        raise RuntimeError("The job does not contain all three validated depot roots.")
+    result = {}
+    for depot_id in STEAM_DEPOT_IDS:
+        relative = Path(str(roots[depot_id]))
+        if relative.is_absolute() or ".." in relative.parts:
+            raise RuntimeError("A saved depot output path escapes the Wyrd job workspace.")
+        candidate = job / relative
+        if candidate.is_symlink() or not candidate.is_dir():
+            raise RuntimeError(f"Validated depot {depot_id} output is no longer available.")
+        if any(
+            parent.is_symlink()
+            for parent in (job / "depots", candidate.parent, candidate)
+        ):
+            raise RuntimeError(f"Depot {depot_id} output path became symlinked.")
+        resolved = candidate.resolve(strict=True)
+        try:
+            resolved.relative_to(job)
+        except ValueError as error:
+            raise RuntimeError(f"Depot {depot_id} output escaped the Wyrd job.") from error
+        result[depot_id] = resolved
+    return result
+
+
+def discover_game_backups(game_directory: Path) -> list[dict]:
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        return []
+    from skyrim_version import read_skyrim_runtime_version
+
+    results = []
+    for candidate in game.parent.glob(f"{game.name} (Wyrd backup *"):
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            version = read_skyrim_runtime_version(candidate)
+        except (OSError, RuntimeError):
+            continue
+        if version:
+            results.append({"path": str(candidate), "version": version})
+    return sorted(results, key=lambda item: item["path"], reverse=True)

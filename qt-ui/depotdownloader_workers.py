@@ -1,0 +1,380 @@
+"""Background workers for DepotDownloader and Skyrim staging."""
+from __future__ import annotations
+
+import codecs
+import os
+import re
+import secrets
+import select
+import subprocess
+import time
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from PySide6.QtCore import QThread, Signal
+
+from depotdownloader import (
+    TOOL_VERSION,
+    create_download_job,
+    read_job_record,
+    update_job_after_download,
+    validate_downloaded_depots,
+    write_job_record,
+)
+from skyrim_depot_catalog import STEAM_APP_ID, get_downgrade_target
+from skyrim_downgrade_transaction import prepare_staging_directory
+
+STEAM_USERNAME = "jasper180001"
+_ANSI = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _safe_terminal_text(value: str) -> str:
+    value = _ANSI.sub("", value).replace("\r", "\n")
+    return _CONTROL.sub("", value)
+
+
+class DepotDownloadWorker(QThread):
+    output = Signal(str)
+    status = Signal(str)
+    authenticated = Signal(bool)
+    completed = Signal(dict)
+
+    def __init__(
+        self,
+        target_key: str,
+        *,
+        remember_login: bool,
+        remembered_session_ready: bool,
+    ) -> None:
+        super().__init__()
+        self.target_key = target_key
+        self.remember_login = bool(remember_login)
+        self.remembered_session_ready = bool(remembered_session_ready)
+        self._process: subprocess.Popen | None = None
+        self._cancel_requested = False
+        self.job_directory: Path | None = None
+        self._auth_reported = False
+        self._remembered_session_rejected = False
+
+    def cancel(self) -> None:
+        self._cancel_requested = True
+        process = self._process
+        if process is not None and process.poll() is None:
+            try:
+                # Only the DepotDownloader child is signalled. Steam, MO2 and
+                # Skyrim are never enumerated for termination or signalled.
+                process.terminate()
+            except OSError:
+                pass
+
+    def _report_authentication(self, text: str) -> None:
+        if self._auth_reported:
+            return
+        if f"Got AppInfo for {STEAM_APP_ID}" in text:
+            self._auth_reported = True
+            self.authenticated.emit(self.remember_login)
+
+    def run(self) -> None:
+        try:
+            target = get_downgrade_target(self.target_key)
+            module_root = Path(
+                getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)
+            ).resolve()
+            verifier = module_root / "tools" / "verify-depotdownloader.sh"
+            if not verifier.is_file() or verifier.is_symlink():
+                raise RuntimeError(
+                    "Wyrd's pinned DepotDownloader verifier is missing. "
+                    "Run Wyrd from its complete repository installation."
+                )
+
+            self.status.emit("Verifying the pinned DepotDownloader installation…")
+            verified = subprocess.run(
+                ["bash", str(verifier), "--binary"],
+                cwd=str(module_root),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=240,
+                check=False,
+            )
+            if verified.stdout:
+                self.output.emit(_safe_terminal_text(verified.stdout))
+            if verified.returncode != 0:
+                raise RuntimeError(
+                    f"DepotDownloader verification failed (exit {verified.returncode}). "
+                    "No Steam login or game files were started."
+                )
+            if self._cancel_requested:
+                self.completed.emit({
+                    "ok": False, "cancelled": True,
+                    "message": "Download cancelled before Steam authentication began. No job was created.",
+                })
+                return
+
+            self.job_directory, record = create_download_job(self.target_key)
+            record["status"] = "authenticating"
+            record["remember_session_requested"] = self.remember_login
+            record["auth_method"] = (
+                "remembered-session"
+                if self.remember_login and self.remembered_session_ready
+                else "qr"
+            )
+            write_job_record(self.job_directory, record)
+
+            binary = (
+                Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+                / "wyrd" / "tools" / "depotdownloader" / TOOL_VERSION / "DepotDownloader"
+            )
+            if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+                raise RuntimeError("The verified DepotDownloader executable is not available.")
+
+            login_id = secrets.randbelow(0xFFFFFFFF) + 1
+            depot_ids = [item[0] for item in target.manifests]
+            manifest_ids = [item[1] for item in target.manifests]
+            command = [
+                str(binary),
+                "-app", STEAM_APP_ID,
+                "-depot", *depot_ids,
+                "-manifest", *manifest_ids,
+                "-os", "windows",
+                "-loginid", str(login_id),
+            ]
+            if self.remember_login and self.remembered_session_ready:
+                command.extend(["-username", STEAM_USERNAME, "-remember-password"])
+            else:
+                command.append("-qr")
+                if self.remember_login:
+                    command.append("-remember-password")
+
+            record = read_job_record(self.job_directory)
+            record["status"] = "downloading"
+            record["started_at"] = datetime.now(timezone.utc).isoformat()
+            record["login_id_randomized"] = True
+            write_job_record(self.job_directory, record)
+            if self._cancel_requested:
+                record["status"] = "cancelled"
+                record["failure_reason"] = "The user cancelled before DepotDownloader started."
+                write_job_record(self.job_directory, record)
+                self.completed.emit({
+                    "ok": False, "cancelled": True,
+                    "message": "Download cancelled before Steam authentication began. The empty job record was retained.",
+                    "job_directory": str(self.job_directory),
+                })
+                return
+
+            self.status.emit(
+                "Waiting for Steam authentication and depot transfer. "
+                "Scan the QR code shown below when prompted."
+                if "-qr" in command else
+                "Using the saved DepotDownloader Steam session…"
+            )
+            self._process = subprocess.Popen(
+                command,
+                cwd=str(self.job_directory),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                bufsize=0,
+                start_new_session=True,
+            )
+            stream = self._process.stdout
+            if stream is None:
+                raise RuntimeError("DepotDownloader output stream could not be opened.")
+            descriptor = stream.fileno()
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
+            marker_buffer = ""
+            cancel_started_at = None
+            while True:
+                ready, _, _ = select.select([descriptor], [], [], 0.2)
+                if ready:
+                    chunk = os.read(descriptor, 8192)
+                    if chunk:
+                        decoded = decoder.decode(chunk)
+                        if decoded:
+                            self.output.emit(_safe_terminal_text(decoded))
+                            marker_buffer = (marker_buffer + decoded)[-2048:]
+                            decoded_lower = decoded.casefold()
+                            if any(
+                                token.casefold() in decoded_lower
+                                for token in ("AccessDenied", "Failed to authenticate", "InvalidPassword")
+                            ):
+                                self._remembered_session_rejected = True
+                            self._report_authentication(marker_buffer)
+                    else:
+                        break
+                if self._process.poll() is not None and not ready:
+                    break
+                if self._cancel_requested and self._process.poll() is None:
+                    if cancel_started_at is None:
+                        cancel_started_at = time.monotonic()
+                        try:
+                            self._process.terminate()
+                        except OSError:
+                            pass
+                    elif time.monotonic() - cancel_started_at >= 8:
+                        try:
+                            # This PID is the DepotDownloader child created above.
+                            # Do not use process-name scans or signal any Steam/game process.
+                            self._process.kill()
+                        except OSError:
+                            pass
+
+            tail = decoder.decode(b"", final=True)
+            if tail:
+                self.output.emit(_safe_terminal_text(tail))
+                marker_buffer = (marker_buffer + tail)[-2048:]
+                tail_lower = tail.casefold()
+                if any(
+                    token.casefold() in tail_lower
+                    for token in ("AccessDenied", "Failed to authenticate", "InvalidPassword")
+                ):
+                    self._remembered_session_rejected = True
+                self._report_authentication(marker_buffer)
+            return_code = self._process.wait()
+
+            record = read_job_record(self.job_directory)
+            record["exit_code"] = int(return_code)
+            record["authenticated"] = self._auth_reported
+            if self._cancel_requested:
+                record["status"] = "cancelled"
+                record["failure_reason"] = "The user cancelled the DepotDownloader process."
+                write_job_record(self.job_directory, record)
+                self.completed.emit({
+                    "ok": False, "cancelled": True,
+                    "message": "Download cancelled. The incomplete job workspace was retained.",
+                    "job_directory": str(self.job_directory),
+                })
+                return
+            if return_code != 0:
+                record["status"] = "failed"
+                record["failure_reason"] = f"DepotDownloader exited with code {return_code}."
+                write_job_record(self.job_directory, record)
+                self.completed.emit({
+                    "ok": False,
+                    "message": f"DepotDownloader exited with code {return_code}. "
+                               "The incomplete workspace was retained for inspection.",
+                    "job_directory": str(self.job_directory),
+                    "remembered_session_retry_with_qr": (
+                        self.remember_login and self.remembered_session_ready
+                    ),
+                })
+                return
+
+            self.status.emit("Validating the three downloaded depot trees…")
+            # Keep the transcript in memory only. It is not persisted to Wyrd logs
+            # or job metadata because downloader output contains QR/auth material.
+            output_text = marker_buffer
+            validation = validate_downloaded_depots(self.job_directory, output_text)
+            update_job_after_download(self.job_directory, validation)
+            record = read_job_record(self.job_directory)
+            record["authenticated"] = self._auth_reported
+            write_job_record(self.job_directory, record)
+            self.completed.emit({
+                "ok": True,
+                "message": (
+                    f"Downloaded and validated {validation['payload_file_count']:,} files "
+                    f"({validation['payload_size_bytes'] / (1024 ** 3):.2f} GiB) "
+                    f"across all three Skyrim {target.key} depots."
+                ),
+                "job_directory": str(self.job_directory),
+                "target_key": target.key,
+                **validation,
+            })
+        except Exception as error:
+            if self.job_directory is not None:
+                try:
+                    record = read_job_record(self.job_directory)
+                    record["status"] = "failed"
+                    record["failure_reason"] = str(error)[:500]
+                    write_job_record(self.job_directory, record)
+                except Exception:
+                    pass
+            self.completed.emit({
+                "ok": False,
+                "message": f"DepotDownloader job failed safely: {error}",
+                "job_directory": str(self.job_directory) if self.job_directory else "",
+                "remembered_session_retry_with_qr": (
+                    self.remember_login and self.remembered_session_ready
+                    and self._remembered_session_rejected
+                ),
+            })
+        finally:
+            if self._process is not None:
+                if self._process.poll() is None:
+                    try:
+                        self._process.kill()
+                        self._process.wait(timeout=5)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                try:
+                    if self._process.stdout:
+                        self._process.stdout.close()
+                except OSError:
+                    pass
+
+
+class DowngradeStageWorker(QThread):
+    status = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(self, job_directory: Path, game_directory: Path) -> None:
+        super().__init__()
+        self.job_directory = Path(job_directory)
+        self.game_directory = Path(game_directory)
+
+    def run(self) -> None:
+        try:
+            from depotdownloader import (
+                get_output_roots, read_job_record, validate_downloaded_depots,
+                write_job_record,
+            )
+            record = read_job_record(self.job_directory)
+            target = get_downgrade_target(str(record["target_key"]))
+            self.status.emit("Revalidating downloaded files and checking staging space…")
+            recorded_roots = get_output_roots(self.job_directory)
+            synthetic_total = (
+                f"Total downloaded: {int(record.get('downloader_downloaded_bytes', 0))} bytes"
+            )
+            validation = validate_downloaded_depots(self.job_directory, synthetic_total)
+            validated_roots = {
+                depot_id: Path(path).resolve(strict=True)
+                for depot_id, path in validation["output_roots"].items()
+            }
+            if validated_roots != {
+                depot_id: path.resolve(strict=True)
+                for depot_id, path in recorded_roots.items()
+            }:
+                raise RuntimeError(
+                    "The validated depot output paths no longer match the Wyrd job record."
+                )
+            if (
+                int(validation["payload_file_count"]) != int(record.get("payload_file_count", -1))
+                or int(validation["payload_size_bytes"]) != int(record.get("payload_size_bytes", -1))
+            ):
+                raise RuntimeError(
+                    "The downloaded payload changed after validation; staging was refused."
+                )
+            output_roots = validated_roots
+            self.status.emit(
+                f"Building a verified Skyrim {target.executable_version} staging directory…"
+            )
+            result = prepare_staging_directory(
+                self.game_directory, output_roots, target.key,
+            )
+            record["status"] = "staged"
+            record["stage_directory"] = result["stage_directory"]
+            record["staged_file_count"] = result["file_count"]
+            record["staged_size_bytes"] = result["size_bytes"]
+            write_job_record(self.job_directory, record)
+            self.completed.emit({"ok": True, **result, "job_directory": str(self.job_directory)})
+        except Exception as error:
+            self.completed.emit({
+                "ok": False,
+                "message": f"Staging was refused; the installed game was not changed: {error}",
+                "job_directory": str(self.job_directory),
+            })

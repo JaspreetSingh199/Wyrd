@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
     QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
-    QTabWidget, QSizePolicy,
+    QTabWidget, QSizePolicy, QProgressBar,
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
@@ -446,4 +447,156 @@ class MainWindowPagesMixin:
         logs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         logs_scroll.setWidget(logs_page)
         self.tabs.addTab(logs_scroll, "LOGS")
+
+        downgrader_page = QWidget()
+        downgrader_layout = QVBoxLayout(downgrader_page)
+        downgrader_layout.setContentsMargins(16, 16, 16, 16)
+        downgrader_layout.setSpacing(14)
+
+        downgrader_heading = QLabel("SKYRIM VERSION DOWNLOADER")
+        downgrader_heading.setObjectName("heading")
+        downgrader_layout.addWidget(downgrader_heading)
+        downgrader_intro = QLabel(
+            "Download a pinned, complete Skyrim Special Edition depot set. "
+            "Wyrd validates the payload and stages it separately before any explicit game replacement."
+        )
+        downgrader_intro.setObjectName("muted")
+        downgrader_intro.setWordWrap(True)
+        downgrader_layout.addWidget(downgrader_intro)
+
+        downloader_panel = panel(
+            "DEPOTDOWNLOADER",
+            "Steam authentication and depot transfer are handled by the verified SteamRE DepotDownloader 3.4.0 release."
+        )
+        downloader_layout = downloader_panel.layout()
+
+        target_row = QHBoxLayout()
+        target_label = QLabel("Target Skyrim version")
+        target_label.setObjectName("environmentPath")
+        target_row.addWidget(target_label)
+        self._downgrader_target_combo = QComboBox()
+        self._downgrader_target_combo.setObjectName("runtimePicker")
+        for version, description in (
+            ("1.5.97", "1.5.97 · Skyrim SE"),
+            ("1.6.640", "1.6.640 · Skyrim SE"),
+            ("1.6.1170", "1.6.1170 · Skyrim SE"),
+        ):
+            self._downgrader_target_combo.addItem(description, version)
+        initial_target = self._downgrader_target_combo.findData("1.5.97")
+        if initial_target >= 0:
+            self._downgrader_target_combo.setCurrentIndex(initial_target)
+        style_combo_popup(self._downgrader_target_combo)
+        target_row.addWidget(self._downgrader_target_combo)
+        target_row.addStretch(1)
+        downloader_layout.addLayout(target_row)
+
+        login_row = QHBoxLayout()
+        self._downgrader_remember_checkbox = QCheckBox("Remember Steam login (-remember-password)")
+        self._downgrader_remember_checkbox.setToolTip(
+            "When enabled, requests a persistent DepotDownloader Steam auth session and reuses "
+            "the saved session on later downloads. The first remembered login is approved by QR."
+        )
+        self._downgrader_remember_checkbox.toggled.connect(
+            self._save_downgrader_remember_preference
+        )
+        login_row.addWidget(self._downgrader_remember_checkbox)
+        login_account = QLabel("Steam account: jasper180001")
+        login_account.setObjectName("muted")
+        login_row.addWidget(login_account)
+        login_row.addStretch(1)
+        downloader_layout.addLayout(login_row)
+
+        auth_disclosure = QLabel(
+            "Authentication storage: DepotDownloader writes refresh-token and Guard data to its own "
+            ".NET per-user Isolated Storage after sign-in, even when this checkbox is off. "
+            "Checking the box additionally requests a persistent session for reuse. "
+            "Wyrd never reads, copies, backs up or deletes that account store. "
+            "Uncheck the box to use QR authentication on each run."
+        )
+        auth_disclosure.setObjectName("muted")
+        auth_disclosure.setWordWrap(True)
+        downloader_layout.addWidget(auth_disclosure)
+
+        action_row = QHBoxLayout()
+        self._downgrader_download_button = QPushButton("Download 3 depots")
+        self._downgrader_download_button.setObjectName("primaryAction")
+        self._downgrader_download_button.clicked.connect(self._start_depot_download)
+        action_row.addWidget(self._downgrader_download_button)
+
+        self._downgrader_cancel_button = QPushButton("Cancel download")
+        self._downgrader_cancel_button.setObjectName("secondaryAction")
+        self._downgrader_cancel_button.setEnabled(False)
+        self._downgrader_cancel_button.clicked.connect(self._cancel_depot_download)
+        action_row.addWidget(self._downgrader_cancel_button)
+
+        self._downgrader_stage_button = QPushButton("Verify & Stage")
+        self._downgrader_stage_button.setObjectName("secondaryAction")
+        self._downgrader_stage_button.setEnabled(False)
+        self._downgrader_stage_button.clicked.connect(self._start_downgrade_staging)
+        action_row.addWidget(self._downgrader_stage_button)
+
+        self._downgrader_apply_button = QPushButton("Apply downgrade")
+        self._downgrader_apply_button.setObjectName("primaryAction")
+        self._downgrader_apply_button.setEnabled(False)
+        self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
+        action_row.addWidget(self._downgrader_apply_button)
+        action_row.addStretch(1)
+        downloader_layout.addLayout(action_row)
+
+        self._downgrader_progress = QProgressBar()
+        self._downgrader_progress.setRange(0, 1)
+        self._downgrader_progress.setValue(0)
+        downloader_layout.addWidget(self._downgrader_progress)
+
+        self._downgrader_status_label = QLabel("Ready. Select a target and start a depot download.")
+        self._downgrader_status_label.setObjectName("muted")
+        self._downgrader_status_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_status_label)
+        downgrader_layout.addWidget(downloader_panel)
+
+        restore_panel = panel(
+            "RESTORE A PREVIOUS GAME BACKUP",
+            "Wyrd retains the entire previous game directory beside Skyrim when an Apply succeeds. Restore also retains the currently installed game."
+        )
+        restore_row = QHBoxLayout()
+        self._downgrader_backup_combo = QComboBox()
+        self._downgrader_backup_combo.setMinimumWidth(380)
+        self._downgrader_backup_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self._downgrader_backup_combo.setPlaceholderText("No Wyrd game backups found")
+        style_combo_popup(self._downgrader_backup_combo)
+        restore_row.addWidget(self._downgrader_backup_combo, 1)
+        self._downgrader_restore_button = QPushButton("Restore backup")
+        self._downgrader_restore_button.setObjectName("secondaryAction")
+        self._downgrader_restore_button.setEnabled(False)
+        self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
+        restore_row.addWidget(self._downgrader_restore_button)
+        restore_panel.layout().addLayout(restore_row)
+        downgrader_layout.addWidget(restore_panel)
+
+        output_panel = panel(
+            "LIVE DOWNLOADER OUTPUT",
+            "QR approval and live transfer output appear here. This console is not written to Wyrd's persistent logs."
+        )
+        self._downgrader_output = QPlainTextEdit()
+        self._downgrader_output.setReadOnly(True)
+        self._downgrader_output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._downgrader_output.setMaximumBlockCount(2500)
+        self._downgrader_output.setFont(
+            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        )
+        self._downgrader_output.setPlaceholderText(
+            "DepotDownloader output will appear here. Scan its QR code with the Steam mobile app when prompted."
+        )
+        output_panel.layout().addWidget(self._downgrader_output, 1)
+        downgrader_layout.addWidget(output_panel, 1)
+
+        downgrader_scroll = QScrollArea()
+        downgrader_scroll.setWidgetResizable(True)
+        downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        downgrader_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        downgrader_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        downgrader_scroll.setWidget(downgrader_page)
+        self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
 

@@ -21,5 +21,5 @@
   "target_framework": "net9.0",
   "self_contained_linux_x64": true,
   "license": "GPL-2.0",
-  "verification_status": "Pinned for local verification; target-machine binary and manifest probe not yet run"
+  "verification_status": "Binary integrity/version/ELF checks and all-three-manifest probe passed on Bessy 2026-12-03; full payload not yet downloaded"
 }

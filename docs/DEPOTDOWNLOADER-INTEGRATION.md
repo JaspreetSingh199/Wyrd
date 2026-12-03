@@ -1,9 +1,13 @@
 
 # DepotDownloader Integration and Storage Plan
 
-This document specifies how Wyrd will use SteamRE DepotDownloader for the
-Skyrim SE full-depot downgrader. It describes the intended design; it does not
-mean the adapter, installer, QR surface or replacement UI has been implemented.
+This document describes Wyrd's DepotDownloader integration for the Skyrim SE
+full-depot downgrader. The pinned binary verifier, download worker, Wyrd job
+workspace, payload validator, Remember Steam login checkbox, live output view,
+staging handoff and explicit Apply/Restore UI are implemented on
+`v1-extension-downgrader`. The first binary and all-three-manifest proofs
+passed on Bessy. A full multi-gigabyte payload download and staging handoff
+have not yet been proven.
 
 ## 1. Responsibility split
 
@@ -289,17 +293,24 @@ Completed on Bessy (2026-12-03):
   reported `Total downloaded: 0 bytes`. Its temporary HOME and job workspace
   were removed by the helper.
 
-Still required before UI integration:
-1. Confirm the separate DepotDownloader login does not disconnect the desktop
-   Steam session on Bessy; the manifest log alone does not establish this.
-2. Download the full three-depot 1.5.97 payload into a new Wyrd-owned job
-   workspace (catalogue estimate: about 20 GB). Check free space first; do not
-   use Steam's depot cache or the installed game directory.
-3. Validate the complete payload trees and pass them through the retained
+Remaining proof gates after the UI implementation:
+1. Download the full three-depot 1.5.97 payload into a new Wyrd-owned job
+   workspace (catalogue estimate: about 20 GB). Bessy previously reported
+   184 GiB free on the relevant `/home` filesystem. The UI repeats a
+   pre-download capacity check and reserves an additional 25%; do not use
+   Steam's depot cache or the installed game directory.
+2. Validate the complete payload trees and pass them through the retained
    staging transaction. Confirm duplicate-path checks and exact staged
    `SkyrimSE.exe` version `1.5.97.0`.
-4. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
+3. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
    output, disk exhaustion, output mutation and unsafe filesystem entries.
+4. Verify the standalone PyInstaller build contains the verifier and release
+   pin when a standalone build is next performed. The source launcher resolves
+   them from the repository checkout.
+
+The user has confirmed the desktop Steam client remained working after the
+manifest probe; this is accepted as the user's observation. Tests and CI remain
+paused.
 
 Tests and CI remain paused by user request. Do not run them without permission.
 
@@ -320,13 +331,20 @@ were executed successfully on Bessy on 2026-12-03:
   then removed the temporary HOME and probe workspace. It did not touch Skyrim,
   Steam's desktop client data, compatdata or saves.
 
-The probe intentionally omitted `-remember-password`. Its temporary HOME was
-removed at exit, so the refresh token/Guard data written by DepotDownloader to
-its own Isolated Storage was discarded with that temporary profile. The line
-suggesting `-username` plus `-remember-password` is DepotDownloader's generic
-next-login hint; Wyrd's design still keeps remembered-session reuse disabled
-until explicit opt-in and a review of the upstream remembered-login issue.
+The manifest probe intentionally omitted `-remember-password` and ran under a
+throwaway HOME, which the helper removed at exit. The refresh-token/Guard data
+written by that probe was therefore confined to the temporary profile.
 
-The executable and manifest-access proof are now complete. A full depot
-payload download, complete output validation and staging-transaction handoff
-remain unproven. No test or CI run is claimed.
+The implemented Wyrd checkbox is unchecked by default. When checked, the first
+authentication uses `-qr -remember-password`; after Wyrd sees successful
+AppInfo for AppID 489830, subsequent jobs use
+`-username jasper180001 -remember-password`. When unchecked, Wyrd uses
+`-qr` and clears only its own “session ready” preference. It never reads,
+copies, exposes, backs up or deletes DepotDownloader's Isolated Storage.
+A remembered-session run that exits nonzero clears Wyrd's reuse marker so the
+next checked attempt returns to QR. The upstream remembered-login issue remains a
+reason to keep this an explicit opt-in.
+
+The executable and manifest-access proofs are complete. The full depot payload,
+payload validation against real downloaded trees and staging-transaction
+handoff remain unproven. Tests and CI were not run.

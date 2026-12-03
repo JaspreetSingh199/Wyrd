@@ -19,6 +19,7 @@ It was originally made for personal use, not conceived as a commercial product o
 - Verifies paths and the MO2-to-Skyrim drive mapping before launch.
 - Launches MO2 and modded Skyrim through the existing Steam AppID `489830` context.
 - Offers a direct Steam launch for an unmodded baseline.
+- Downloads pinned full-depot Skyrim versions through SteamRE DepotDownloader, validates the separate depot outputs, stages the selected runtime, and provides explicit Apply/Restore actions with a retained backup.
 - Monitors launch/session state and provides application and launch diagnostics.
 
 MO2 remains responsible for profiles, mods, downloads, load order, and its virtual filesystem. Wyrd is an environment and launch companion, not a replacement mod manager.
@@ -73,6 +74,9 @@ The standalone bundle includes Python, PySide6, and the Qt application runtime. 
 - MO2 discovery is read-only. Wyrd verifies the selected instance and launch target again at the launch boundary.
 - Destructive MO2 removal is restricted to a verified Wyrd-managed MO2 program directory; MO2 instances and user data are preserved.
 - Wyrd settings reset does not uninstall MO2 or touch Skyrim/Steam data.
+- The downgrader stores downloads in Wyrd-owned job folders. It does not write to Steam's depot cache or the installed Skyrim folder while downloading.
+- The optional remember-login checkbox requests DepotDownloader's persistent Steam auth session. The upstream tool may write refresh-token/Guard data to its own .NET Isolated Storage after any successful QR login; Wyrd never accesses or manages that store.
+- Game Apply/Restore are separate, explicit actions. They retain full game-folder backups and do not reset the AppID 489830 Proton prefix or touch saves.
 
 ## Future nice-to-haves (not V1 requirements)
 

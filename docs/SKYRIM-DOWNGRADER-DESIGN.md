@@ -134,37 +134,40 @@ do not switch Wyrd to an untagged master build without a separate review.
 
 ## DepotDownloader integration contract
 
-The implementation should call the official DepotDownloader executable as an
-external process. It must not implement the Steam network protocol itself.
+The implemented workflow calls the official DepotDownloader executable as an
+external process; it does not implement Steam's network protocol.
 
-The pinned command shape is one invocation for all three depots, with
-matching ordered depot and manifest lists, Windows payload selection
-(`-os windows`), a fresh random nonzero `-loginid`, and QR authentication
-(`-qr`, without `-username`). Do not pass a shared `-dir`; use a fresh
-Wyrd-owned workspace as the process working directory so the default
-per-depot output layout remains separate. A shared output directory can hide
-conflicting relative paths behind its overwrite behaviour and is not acceptable.
+The command is one invocation for all three depots, with matching ordered depot
+and manifest lists, Windows payload selection (`-os windows`), a fresh random
+nonzero `-loginid`, and no shared `-dir`. The first login uses QR. The UI
+offers an unchecked-by-default **Remember Steam login (-remember-password)**
+checkbox: when selected, the first QR login requests a persistent session and
+subsequent runs use `-username jasper180001 -remember-password`. If the
+remembered-session run exits nonzero, Wyrd clears its own reuse marker and
+the next checked attempt returns to QR. Unchecking the box also clears only
+that Wyrd marker; it does not delete upstream account data.
 
-The first proof run adds `-manifest-only`. It retrieves the three manifests and
-creates the default metadata/output directories, but skips the game-file
-payload. Use `bash tools/verify-depotdownloader.sh --manifest-probe` for this
-initial host-side proof. Only after it succeeds should a full depot payload
-download be attempted.
+The manifest-only proof completed on Bessy: all three pinned 1.5.97 manifests
+were returned, separate default output roots were confirmed, and no payload
+bytes were downloaded. A full payload download is the next proof gate.
 
 Use the 3.4.0 Linux x64 release pin in qt-ui/depotdownloader_release.json.
 The GitHub asset API publishes no digest and the tag/commit are unsigned; the
 expected SHA-256 is corroborated by two downstream pins and checked by
-tools/verify-depotdownloader.sh before extraction. Bessy verification remains
-pending. Treat all downloaded paths and files as untrusted:
-reject symlinks, special files, traversal paths, unexpected metadata and
-ambiguous depot roots. Do not write into Steam's own depot cache or the game
-installation while downloading.
+tools/verify-depotdownloader.sh before extraction. The binary and manifest
+proof passed on Bessy. Treat downloaded paths and files as untrusted:
+reject symlinks, hard links, special files, traversal paths, partial artifacts
+and ambiguous depot roots. DepotDownloader's own .DepotDownloader metadata is
+validated separately and excluded from the deployed game tree. Do not write
+into Steam's own depot cache or the game installation while downloading.
 
 Authentication belongs to DepotDownloader and the user. Wyrd must never
 persist, read, copy or log Steam passwords, Steam Guard codes, QR/session secrets
-or authentication tokens. DepotDownloader's own QR authentication currently
+or authentication tokens. The UI's explicit Remember Steam login checkbox
+controls whether Wyrd asks DepotDownloader for a persistent session and reuses
+it on subsequent runs. DepotDownloader's own QR authentication currently
 writes refresh-token/Guard data to its .NET per-user Isolated Storage even when
--remember-password is omitted; that flag requests a persistent auth session
+-remember-password is omitted; the flag requests a persistent auth session
 and enables later token reuse. Treat the upstream account store as sensitive
 even without the flag. Do not promise stateless QR login. See
 “Authentication and Steam account storage” below.
@@ -175,7 +178,7 @@ Wyrd-owned paths use the XDG data directory. Wyrd resolves this as
 $XDG_DATA_HOME/wyrd, defaulting to ~/.local/share/wyrd when XDG_DATA_HOME is
 unset.
 
-Proposed layout (the adapter and state format are not implemented yet):
+Implemented source layout (one unique job per download):
 
     $XDG_DATA_HOME/wyrd/
       tools/
@@ -266,18 +269,22 @@ provide one.
 
 Wyrd must never read, copy, move, log, expose, or independently back up this
 Isolated Storage. The tool owns it. Wyrd should not delete it as part of job
-cleanup or application reset. If a remembered session is offered later, it must
-be an explicit opt-in with clear disclosure that DepotDownloader stores
-revocable authentication material outside Wyrd's job directory. Users can
+cleanup or application reset. The remembered-session option is an explicit opt-in with clear disclosure that
+DepotDownloader stores revocable authentication material outside Wyrd's job
+directory. The first QR login uses `-remember-password` only when the box is
+checked. Later remembered attempts use the known account name and saved token;
+unchecking the box clears Wyrd's “session ready” marker but never manipulates
+the upstream Isolated Storage. Users can
 revoke sessions through Steam's account security controls; Wyrd should provide
 guidance rather than manipulating Steam's session store.
 
 To keep the desktop Steam connection separate, use a distinct DepotDownloader
--loginid when needed and verify concurrent-login behaviour on the target Steam
-client version. Do not assume that logging DepotDownloader into the same
-account is automatically isolated from the desktop connection.
+-loginid for each process. On Bessy, the user observed that the desktop Steam
+client remained working after the QR-authenticated manifest probe. Recheck this
+if the Steam client or DepotDownloader release changes; do not assume that
+logging into the same account is automatically isolated.
 
-## Intended end-to-end flow
+## Implemented end-to-end flow
 
 1. Scan Skyrim and read the installed executable version. Do not change the
    selected Proton runtime or touch AppID 489830 compatdata.
@@ -289,9 +296,10 @@ account is automatically isolated from the desktop connection.
    three depot IDs and matching manifest IDs, -os windows, QR authentication
    and a distinct LoginID. Keep output paths separate by using the default
    layout; do not pass a shared -dir.
-5. Present the QR/authentication interaction in a dedicated process console or
-   terminal surface. Keep the Qt UI responsive, support cancellation, capture
-   the exit code, and sanitize output before displaying or retaining it.
+5. Present the QR/authentication interaction and live transfer output in the
+   Downgrader page. Keep the Qt UI responsive, support cancellation of only the
+   DepotDownloader child, capture the exit code, and do not persist the raw
+   authentication transcript.
 6. Independently validate the exact three output roots, expected files,
    directories and file types. Reject symlinks, special files, traversal paths,
    unexpected metadata, ambiguous roots and partial downloads. A successful
@@ -304,8 +312,11 @@ account is automatically isolated from the desktop connection.
 9. Offer job-payload cleanup only after verified Apply; never silently delete
    the original game backup or touch Steam's own files.
 
-This is a proposed integration/storage contract, not a claim that the adapter,
-QR display, job manager, binary installer or new UI already exists.
+The source integration, job manager, download worker, validation adapter and
+Downgrader UI are implemented on `v1-extension-downgrader`. The pinned binary
+and all-three-manifest probe passed on Bessy. The actual three-depot payload
+download, validation of real payload trees and staging handoff remain unproven.
+Tests and CI remain paused.
 
 ## Wyrd-owned deployment transaction
 
@@ -335,26 +346,34 @@ The stage/apply/backup/rollback/restore implementation in
 and must remain isolated from the AppID 489830 Proton prefix, saves, MO2
 instances, profiles and Steam settings.
 
-## Proof gates before UI integration
+## Proof gates after source implementation
 
 Completed on Bessy (2026-12-03):
 1. Pinned release integrity, executable version and Linux x86-64 checks.
 2. QR-authenticated requests for all three pinned 1.5.97 manifests in one
    manifest-only invocation. Steam enumerated 798 licences, AppInfo for AppID
    489830 on `public`, and `OK` keys for all three Skyrim depots. Each manifest
-   was returned, and the helper confirmed separate per-depot output roots.
+   was returned, separate default output roots were confirmed, and payload
+   bytes downloaded were zero.
+3. The user confirmed the desktop Steam client remained working after the
+   independent DepotDownloader login.
+4. The source Downgrader page, job/workspace manager, remember-login checkbox,
+   process worker, payload validator and staging/apply/restore integration have
+   been added to this branch. The standalone spec now includes the verifier
+   script and release pin.
 
 Remaining proof gates:
-3. Verify the independent DepotDownloader login does not disconnect the
-   desktop Steam session; the captured manifest output does not prove this.
-4. Download the full three-depot payload for 1.5.97 into a fresh Wyrd-owned
-   workspace. The catalogue estimate is about 20 GB; check free space first.
-5. Validate every output tree and pass the real depot directories through the
-   retained staging transaction. Confirm duplicate-file handling and exact
+5. Run a full three-depot 1.5.97 payload download on Bessy. The catalogue
+   estimates about 20 GB; the user reported 184 GiB free on the download
+   filesystem. The Wyrd UI repeats a free-space check and requires a 25% reserve.
+6. Validate the actual payload output and run the real depot trees through the
+   retained staging transaction. Confirm duplicate-path handling and exact
    staged `SkyrimSE.exe` version `1.5.97.0`.
-6. Exercise cancellation, nonzero exit, auth denial, unavailable manifest,
+7. Exercise cancellation, nonzero exit, auth denial, unavailable manifest,
    CDN timeout, interrupted/partial output, disk exhaustion, output mutation and
    unsafe filesystem entries. Fail closed in every case.
+
+Tests and CI remain paused by user request.
 
 Do not bundle or auto-update DepotDownloader until its GPL-2.0 distribution and
 update implications have been explicitly reviewed. Do not run tests or CI while
