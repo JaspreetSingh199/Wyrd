@@ -75,9 +75,6 @@ class EnvironmentWorkflowMixin:
             self._environment_scan_active = False
             # Then derive the final lock from the live MO2/game session state.
             self._refresh_session_ui_status()
-            # Downgrader controls are built before the first asynchronous scan.
-            # Re-evaluate them now that game_state and its runtime version are current.
-            self._refresh_downgrader_summary()
 
     def _inspect_mo2_installation_and_mapping(self) -> None:
         """Inspect the active Skyrim prefix and verify MO2/Steam path integration."""

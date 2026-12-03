@@ -250,7 +250,7 @@ class MainWindow(
         self.environment_nav.setChecked(index == 0)
         self.maintenance_nav.setChecked(index == 1)
         self.logs_nav.setChecked(index == 2)
-        if index == 3:
+        if index == 2:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
             self.refresh_system_log_view()
