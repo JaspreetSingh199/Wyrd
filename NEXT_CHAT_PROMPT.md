@@ -358,3 +358,120 @@ unreviewed.
 
 Resolve the live branch HEAD from GitHub before each edit. Do not trust a
 handover SHA as current after the cleanup commit lands.
+
+---
+
+## Downgrader research and Wyrd direction (2026-12-03)
+
+### User's clarification — product intent
+
+Wyrd is being built primarily for the user's own CachyOS + Steam + Proton + MO2 setup. The user may publish it on Nexus if it becomes good enough, but public adoption and supporting every distribution are not design goals. Do not expand scope for hypothetical users. Optimize for this machine and protect the user's installed Skyrim/AE content.
+
+Do not frame this as a competition to build a general-purpose modding platform. Other projects are references for solving specific problems. Keep the focused Wyrd architecture and existing MO2/launch behaviour.
+
+### Important incident: Apply dropped Anniversary / Creation Club content
+
+The 2026-12-03 downgrade used a clean stage made only from the three historical Steam depots. This correctly produced the target runtime but did not include the user's separately installed Creation Club content. Applying that stage therefore removed most CC files from the live game directory. This is a Wyrd staging-content policy bug, not a DepotDownloader authentication or transfer failure.
+
+Observed pre-recovery state:
+- Applied job: `20261203T094755Z-614a2190d5`, target 1.6.1170, depots 489831/489832/489833, 46 staged files, about 16.10 GB.
+- The pre-Apply backup `Skyrim Special Edition (Wyrd pre-Apply backup 20261203-110923)` held the original 1.7.104.0 install (1160 files, 2 symlinks, ~41.5 GB).
+- Only 8 of 148 Creation Club files remained in the applied install; 140 were absent.
+- A read-only recovery audit was followed by a user-approved restore of only the 140 missing CC files from the pre-Apply backup. Existing files were not overwritten; every restored file passed SHA-256 verification.
+- User confirmed: 148 CC files now present; `Skyrim.ccc` has 75 entries; 0 referenced plugins missing.
+- A second backup exists: `Skyrim Special Edition (Wyrd backup 20261203-130525)`.
+- After that restore, the user reported Steam was still performing/storing file operations. Its final state has NOT yet been confirmed. Do not assume Steam completed, or that the current file inventory remains unchanged. Recheck only after Steam finishes.
+- Do not delete either backup or run Apply again during diagnosis.
+
+The crash at the golden Anniversary Edition menu icon is not conclusively diagnosed yet. Do not claim the CC loss alone was definitely the crash cause.
+
+### ContentCatalog.txt — independent compatibility concern
+
+Kalium, Jackify Game Downgrader and Skyrim Runtime Swapper all explicitly handle the post-1.7 `ContentCatalog.txt` when backpatching to older runtimes. Kalium renames it to `.bak`; Jackify removes stale catalog data; SRS preserves it in recovery before disabling it for the old runtime. SRS additionally handles the case where Steam regenerates a newer catalog during an interrupted transaction.
+
+The file belongs to the Skyrim AppID 489830 Proton prefix, under the Skyrim Special Edition local AppData, not the game's Data directory. Wyrd did not have equivalent explicit ContentCatalog handling in the inspected downgrade transaction.
+
+A read-only diagnostic was given but not yet reported as run:
+```fish
+find "$HOME/.local/share/Steam/steamapps/compatdata/489830/pfx/drive_c/users" \
+  -type f \( -iname 'ContentCatalog.txt' -o -iname 'ContentCatalog.txt.bak' \) \
+  -printf '%p\\n'
+```
+Do not rename/delete either file until its actual path/state is inspected and the user agrees. Keep the original catalog recoverable. SRS's FAQ explicitly says it secures the catalog before removing it for the older runtime and preserves newer Steam-regenerated content during interrupted recovery.
+
+### Downgrader comparison — source inspection
+
+These are findings from source/docs inspected on 2026-12-03. Treat them as design references, not drop-in dependencies.
+
+#### Simple Universal Linux Steam Downgrader
+Repo: https://github.com/JonathanY234/Simple-Universal-Linux-Steam-Downgrader
+- Bash + SteamCMD; Skyrim targets include 1.5.97, 1.6.640 and 1.6.1170 with three depot manifests.
+- Offers Fresh vs Keep additional content. Keep restores the old install's extra files with `cp -an` (no overwrite) and separately preserves `Skyrim.ccc`.
+- This directly acknowledges the CC-preservation problem Wyrd hit.
+- Its preservation rule is broad: it keeps all non-depot files, including manually installed game-root mods or potentially stale/incompatible files. It does not classify CC assets or verify their compatibility with the selected runtime.
+- It is a small script, but apply/restore is comparatively coarse (moves or merges folders, uses recursive deletion in restore); no equivalent full-tree verified stage/rollback transaction.
+- Borrow the insight that CC/user content must not silently disappear. Do NOT copy its blanket "keep every extra file" policy.
+
+#### Jackify Game Downgrader
+Repo: https://github.com/Omni-guides/JackifyGameDowngrader
+- Linux and Windows; SteamCMD downloads historical depots. Supports Skyrim 1.5.97, 1.6.640 and 1.6.1170, plus Fallout 4 and Creation Kit targets.
+- Optional full backup, dry-run/preview, target executable validation, saved restore state, Steam settings handling, and download workspace retention on failure.
+- Normal apply is a file-level merge: depot files overwrite/add; unrelated files are not deleted. Thus existing CC files and extra game files remain. It also removes stale `ContentCatalog.txt` after applying.
+- Better reference than blanket replacement for understanding "only touch files owned by these depots". However, merge is not equivalent to Wyrd's verified stage + atomic directory-swap rollback; restore code can replace the live directory and should not be copied without reviewing failure semantics.
+- Linux guidance launches a modded setup through an MO2 shortcut; do not replace Wyrd's tested `steamcompat.py` launch integration with that generic flow.
+
+#### Kalium
+Repo: https://github.com/bobbycomet/Kalium
+- Linux Steam/Proton/MO2 environment builder, with Skyrim backpatching among several game tools. The user's MO2 environment is not the area to replace or refactor.
+- The backpatch code merges depot files into the game and atomically replaces the executable after checking source/destination hashes. Its full-game backup coverage is not equivalent to Wyrd's verified whole-tree backup; it backs up selected runtime binaries.
+- Specifically handles the post-1.7 `ContentCatalog.txt` by renaming it to `.bak` before backpatching. Kalium's current README says this backup was a required fix and that Skyrim SE/AE backpatching has been tested.
+- Good reference for MO2/Proton environment workflows and catalog handling; not a reason to copy its less comprehensive game backup model.
+
+#### Skyrim Runtime Swapper (SRS)
+Repo: https://github.com/Modding-Forge/Skyrim-Runtime-Swapper
+Nexus listing: https://www.nexusmods.com/skyrimspecialedition/mods/189855
+- IMPORTANT FRESHNESS NOTE: the GitHub README/docs surfaced in this review still identify 1.3.2, but the Nexus listing currently reports v1.4.2, last updated 2026-11-28. Do not report GitHub README 1.3.2 as the latest released build.
+- Runtime switching rather than a permanent ordinary downgrade: selected files are activated for the game session and restored afterward in Automatic mode; Persistent mode needs a manual GUI restore.
+- The latest Nexus changelog notes improvements to ContentCatalog and Creation Club recovery. Current GitHub FAQ gives valuable detailed behaviour: for 1.5.97 Best of All Worlds, present `cc*` plugin/archive files enter the recovery lifecycle before being removed from the active layout; missing CC files are not installed. ContentCatalog is secured before removal, and Steam-regenerated catalog data is preserved if an interrupted transaction conflicts.
+- The architecture has durable transaction journals, recovery vault, file-content validation, conflict preservation, storage/filesystem checks and explicit block states. Good reference for safe interruption recovery and content recovery.
+- Not a drop-in fit: it uses a runtime proxy / version.dll and a coordinated native helper, and its launch chain would need explicit compatibility testing with Wyrd's MO2 and Proton setup. Do not replace the permanent downgrade flow with SRS or alter Wyrd's launch integration without an explicit decision.
+
+#### Reliquary
+Repo: https://github.com/halgari/reliquary
+- Focuses on Steam historical build downloads and chunk-based reuse/resume. Its progress state is bound to manifest identity; it only records chunks after writes succeed and resets progress when manifest identity changes.
+- Switch logic hashes current content and plans reuse/copy/fetch, which can reduce download churn dramatically.
+- Its switching approach is in-place and intentionally not a full transactional backup/rollback. It is a future reference for download reuse, not a replacement for Wyrd's current deployment safety model.
+- Do not add this complexity before Wyrd's basic CC preservation and recovery are correct.
+
+### Architectural conclusion for Wyrd
+
+Keep the current DepotDownloader adapter, separate per-job workspace, verified three-depot inventory, clean target stage, full-tree source backup, stage verification, directory swap and rollback. Do not revert to an unverified broad merge.
+
+Fix the stage's content policy:
+1. Build the verified target-runtime depot stage as today.
+2. Inventory current user/official content separately before deployment, including Creation Club archives/plugins and `Skyrim.ccc`.
+3. Define explicit preservation rules for the user's AE/CC content. Do not simply copy every file from the new version or blanket-copy every extra file.
+4. Validate CC file presence and registration (e.g. every `Skyrim.ccc` entry resolves to an installed plugin). Warn/block when a target runtime requires extra compatibility support; do not infer compatibility from filename alone.
+5. Preserve incompatible or unknown content in a recoverable archive/backup rather than silently discarding it. Make destructive clean install a separate explicit maintenance action.
+6. Handle `ContentCatalog.txt` as a separate prefix-side transaction: locate, preserve, disable only when required for the selected target, and safely reconcile Steam-regenerated content on recovery.
+7. Include these content and prefix-side state changes in a journal/recovery plan. Never touch saves or reset/migrate the AppID 489830 prefix.
+8. After Apply, verify target EXE version, required depot files, CC inventory/registration, and catalog state before reporting success.
+
+The intended default is preserve the user's existing AE/Creation Club setup while downgrading the runtime where compatible. If a CC item is incompatible with a target, explain that exact blocker and preserve its files; never silently remove it. Explicit clean install is a separate user-chosen maintenance action.
+
+### Next session's immediate checklist
+
+1. Resolve current branch HEAD from GitHub. Last confirmed: `v1-extension-downgrader` at `3d68d074db313f65f9d81c9f5bddb45203b5f847` (2026-12-03 13:04:20Z). Never touch `main`.
+2. Ask whether Steam has finished its current file operation; don't repeat previous details. Recheck installed EXE version, 148 CC files, 75 `Skyrim.ccc` entries and 0 missing plugins once Steam is idle.
+3. Ask whether the read-only ContentCatalog find command was run; inspect its result. Do not rename/delete without explicit approval.
+4. Do not run Apply or remove either backup during diagnosis.
+5. Only after live state is known, design/implement the content inventory + preservation flow described above. Keep the scope on this machine and do not refactor MO2.
+6. No tests/CI unless the user explicitly re-enables them. Report code changes separately from tests and live Steam verification.
+
+### Source references
+- Simple Universal Linux Steam Downgrader: https://github.com/JonathanY234/Simple-Universal-Linux-Steam-Downgrader/blob/main/downgrader_skyrim.sh
+- Jackify Game Downgrader: https://github.com/Omni-guides/JackifyGameDowngrader
+- Kalium backpatcher: https://github.com/bobbycomet/Kalium/blob/main/kalium/tools/skyrim_backpatch.py
+- Skyrim Runtime Swapper FAQ: https://github.com/Modding-Forge/Skyrim-Runtime-Swapper/blob/master/docs/modules/ROOT/pages/faqs.adoc
+- Skyrim Runtime Swapper Nexus version history: https://www.nexusmods.com/skyrimspecialedition/mods/189855
+- Reliquary: https://github.com/halgari/reliquary
