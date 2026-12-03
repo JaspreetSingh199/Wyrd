@@ -666,6 +666,13 @@ class MainWindowPagesMixin:
         self._downgrader_next_step_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_next_step_label)
 
+        self._downgrader_manifest_status_label = QLabel(
+            "Steam manifest protection: checking saved state…"
+        )
+        self._downgrader_manifest_status_label.setObjectName("muted")
+        self._downgrader_manifest_status_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_manifest_status_label)
+
         self._downgrader_progress = QProgressBar()
         self._downgrader_progress.setRange(0, 1)
         self._downgrader_progress.setValue(0)
