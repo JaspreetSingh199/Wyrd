@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RELEASE_FILE="$SCRIPT_DIR/../qt-ui/depotdownloader_release.json"
@@ -75,7 +76,9 @@ cleanup() {
         rm -rf -- "$STAGE_DIR"
     fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 verify_existing_install() {
     [[ -d "$INSTALL_DIR" && ! -L "$INSTALL_DIR" ]] || return 1

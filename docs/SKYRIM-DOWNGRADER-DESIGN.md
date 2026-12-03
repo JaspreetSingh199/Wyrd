@@ -91,6 +91,44 @@ separate default depot directory layout before attempting the multi-gigabyte
 download.
 
 
+
+### Open upstream reports relevant to the proof plan
+
+The latest GitHub issues list has several open reports on 3.4.0. These are
+not proof that Skyrim will fail, but they reinforce why Wyrd must validate a
+real run rather than treat the CLI as infallible:
+
+- [#742 — Remembered login randomly fails with AccessDenied after QR
+  authentication](https://github.com/SteamRE/DepotDownloader/issues/742):
+  reproduces on 3.4.0. After QR auth, a sequence of remembered-login runs can
+  eventually receive AccessDenied. Wyrd's initial design does not use
+  -remember-password or reuse saved tokens; QR must be performed explicitly
+  for the proof. Do not add a “remember device” toggle until this is resolved
+  or a newer pinned release proves reliable.
+- [#706 — ServiceUnavailable for multiple chunks, on repeat](https://github.com/SteamRE/DepotDownloader/issues/706):
+  reports chunk CDN failures during a large depot download. Wyrd must capture
+  downloader errors, preserve incomplete workspaces, and validate every
+  expected file before staging. Never trust a displayed 99% or exit status
+  alone.
+- [#714 — Unable to download older manifests for any branch other than
+  default](https://github.com/SteamRE/DepotDownloader/issues/714):
+  historical manifests may be blocked or behave differently by branch. The
+  Skyrim catalogue uses pinned public-branch manifest IDs, but only the
+  manifest-only probe can show whether Steam currently returns request codes
+  to the user's account.
+- [#740 — Fail to recognize parent app licenses for Steam tools](https://github.com/SteamRE/DepotDownloader/issues/740):
+  a report for a Steam Tool app whose licence is inherited from a parent app.
+  Skyrim SE is a normal game app, so this is not currently a direct match, but
+  an account-access denial must remain a hard failure rather than being
+  bypassed.
+
+The upstream default branch is newer than the latest published release. On
+2026-12-03 its HEAD was d4a47ed109ac9ecbaac6d225492254761f67bb76 (signed), with
+dependency updates including protobuf-net 3.4.51 and SteamKit2 4.0.0-Beta.2.
+That is not the published 3.4.0 Linux release and should not be silently used
+as a binary substitute. Re-evaluate a newer official release when one appears;
+do not switch Wyrd to an untagged master build without a separate review.
+
 ## DepotDownloader integration contract
 
 The implementation should call the official DepotDownloader executable as an

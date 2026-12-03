@@ -241,6 +241,28 @@ Only after --manifest-probe passes should the full three-depot payload test
 begin. Full payload download, output validation and retained transaction
 handoff are still unproven. Tests/CI remain paused.
 
+## Upstream caveats checked on 2026-12-03
+
+- 3.4.0 issue #742 reports intermittent AccessDenied after repeated remembered
+  token logins. Wyrd's first design must not use -remember-password or token
+  reuse. Use a fresh QR auth for the proof.
+- Issue #706 reports repeated CDN ServiceUnavailable chunk failures on large
+  downloads. Preserve failed workspaces; validate actual file completeness and
+  hashes; do not trust progress percentage or process exit status alone.
+- Issue #714 reports historical manifest request problems on non-default
+  branches. Skyrim's pinned manifests use the public/default branch, but the
+  exact manifest-only probe is still required.
+- Issue #740 is a parent-app licence recognition issue for Steam Tools, not a
+  direct match for Skyrim SE's normal game AppID. Still fail closed on access
+  denial; never work around missing licence checks.
+
+Upstream master is newer than the latest published release. Its HEAD on
+2026-12-03 is signed commit d4a47ed109ac9ecbaac6d225492254761f67bb76 and includes
+SteamKit2 4.0.0-Beta.2 / protobuf-net 3.4.51. That is not the official tagged
+3.4.0 Linux asset. Stay on the published/pinned 3.4.0 for this controlled proof;
+review a newer official release when available rather than building master
+unreviewed.
+
 ## Latest checkpoint
 
 Resolve the live branch HEAD from GitHub before each edit. Do not trust a
