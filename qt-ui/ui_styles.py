@@ -214,6 +214,7 @@ QPushButton#primaryAction:hover {
 }
 QPushButton#primaryAction:disabled { background: #2c3333; color: #858b83; border-color: #59615c; }
 QPushButton#secondaryAction { background: #1e3039; border-color: #849095; color: #e8e0d1; }
+QPushButton#secondaryAction:disabled { background: #202b31; border-color: #46545a; color: #7f8a8b; }
 QPushButton#infoButton {
     background: transparent; color: #c0aa7c; border: none; border-radius: 12px;
     padding: 0; min-height: 23px; max-height: 23px; min-width: 23px; max-width: 23px;
