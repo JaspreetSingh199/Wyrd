@@ -486,18 +486,24 @@ not prove that preserved CC payloads are compatible with every historical
 runtime. The exact conflict list is shown and must be explicitly accepted.
 Do not claim Wyrd has validated plugin/BA2 runtime compatibility.
 
+8. A job that is already staged or previously applied can rebuild a fresh
+   stage from its saved, validated depot payload without downloading again. The
+   UI asks for confirmation and takes a new snapshot of the currently detected
+   game. This is the recovery route after Steam replaces the live installation;
+   the old stage is retained until the new one is successfully recorded.
+
 The existing Skyrim launch flow, `steamcompat.py`, AppID 489830 prefix,
 saves and MO2 instances are unchanged.
 
 ### Next session's immediate checklist
 
-1. Resolve current branch HEAD from GitHub. Latest source checkpoint before this handover update:
-   `b6ed2c4fc5421acbf52f8d51571e0ea1ffbe7de0`. Never touch `main`.
+1. Resolve current branch HEAD from GitHub. Latest branch checkpoint before this handover update:
+   `50b5eff33f32958fada7f5ca7ff6765661871ad1`. Never touch `main`.
 2. User clarified Steam downloaded a full new copy of Skyrim. Perform a read-only audit of the live game before any new downgrade: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 counts remain.
 3. Ask whether Steam has finished all installation/verification activity and verify the current Steam ACF state before starting another download or protecting the manifest.
 4. Inspect `ContentCatalog.txt` read-only. Do not rename/delete/backup or otherwise modify AppID 489830 compatdata from Wyrd.
 5. The source changes below are not runtime-tested. Tests and CI remain paused by user request. Do not run them unless the user explicitly re-enables them.
-6. Once the live Steam installation is idle and verified, pull this branch, run the paused regression tests only after permission, then do a fresh end-to-end proof. Do not reuse the older stage or Apply against the new full Steam copy.
+6. Once the live Steam installation is idle and verified, pull this branch. Use Prepare Install Folder to rebuild a fresh stage from the saved depot payload against the current game (no redownload required). Recreate the pre-Apply backup so it matches that new snapshot. Run the paused regression tests only after permission, then do a fresh end-to-end proof. Never reuse the older stage or Apply it against the new full Steam copy.
 7. Preserve both existing Wyrd game backups and the original Steam ACF backup. Do not remove them while diagnosing. Keep MO2 unchanged.
 
 ### Source references
@@ -521,8 +527,8 @@ The user clarified that Steam redownloaded a **full new copy of Skyrim**, not me
 
 ### Source implementation added after the research review
 
-Source implementation commits on `v1-extension-downgrader` (latest source
-commit at this checkpoint: `b6ed2c4fc5421acbf52f8d51571e0ea1ffbe7de0`):
+Source implementation commits on `v1-extension-downgrader` (latest branch
+checkpoint before this handover update: `50b5eff33f32958fada7f5ca7ff6765661871ad1`):
 - `b93f282` / `e75676c` / `d61517f` / `a423dc7`: CC inventory,
   `Skyrim.ccc` validation, content-preserving staging, source tree snapshots,
   stage/backup metadata, conflict list and read-only ContentCatalog inspection.
@@ -535,8 +541,11 @@ commit at this checkpoint: `b6ed2c4fc5421acbf52f8d51571e0ea1ffbe7de0`):
   immediately before Apply.
 - `64855d8` / `55172df` / `9641bfc`: UI preflight and explicit CC conflict
   and ContentCatalog acknowledgement.
+- `3c21972` / `35e2be6` / `0b4650f` / `9641bfc`: enforce conflict acknowledgement at transaction level and carry it through the worker/UI.
+- `ccf9ed9` / `a1cbf4b` / `4f2bf49`: allow previously applied jobs to rebuild a stage from existing depot downloads without another download.
+- `50b5eff`: document re-staging from a previously applied job.
 - `ac0332f` / `08b138c` / `bc1e737` / `edd22d7` / `ab5d3ba` /
-  `b5f105f` / `aee0cd5` / `b6ed2c4`: regression tests for CC preservation,
+  `b5f105f` / `aee0cd5` / `b6ed2c4` / `3bf46a3`: regression tests for CC preservation,
   missing plugin registration, conflicting CC/depot precedence, stale game
   snapshots, read-only catalog inspection, ACF protection drift, missing ACF
   backup/fingerprint, and realistic test fixture newlines.
@@ -546,3 +555,20 @@ that pause remains in effect. No local Wyrd/Steam installation has been
 modified by this GitHub source work. No Python compile or runtime validation
 has been performed yet.
 
+
+### Current branch follow-up: applied-job restaging
+
+The user must not have to redownload the three historical depots just because
+Steam replaced the live game after an Apply. The stage action now accepts
+`downloaded`, `staged` and `applied` job states:
+- From `applied`, it asks to build a new stage from the existing validated
+  depot payload against the currently detected installation; it does not
+  launch DepotDownloader.
+- From `staged`, it asks before rebuilding against the current game.
+- Old stage path remains until the new stage is recorded. The separate backup
+  must be recreated if its source SHA no longer matches the new stage snapshot.
+- If a Steam manifest-protection record is stale, the Apply-time verifier still
+  blocks. Restore/re-protect the ACF deliberately; do not bypass the check.
+
+Current tests remain unexecuted, and CI remains paused. No local installation
+was modified by these source changes.
