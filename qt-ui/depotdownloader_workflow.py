@@ -274,6 +274,29 @@ class DepotDownloaderWorkflowMixin:
             and manifest_backup_metadata.is_file()
         )
         manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
+        manifest_path_value = manifest_protection.get("manifest_path")
+        manifest_path = Path(str(manifest_path_value)) if manifest_path_value else None
+        manifest_file_read_only = bool(
+            manifest_path is not None
+            and not manifest_path.is_symlink()
+            and manifest_path.is_file()
+            and not (manifest_path.stat().st_mode & 0o222)
+        )
+        if manifest_protection.get("active") and manifest_ready and manifest_file_read_only:
+            manifest_status = "Steam manifest protection: ACTIVE · appmanifest backup retained and live ACF is read-only."
+        elif manifest_protection.get("active"):
+            manifest_status = (
+                "Steam manifest protection: STATE NEEDS ATTENTION · saved job says protected, "
+                "but the backup or read-only ACF check did not pass. Do not assume Steam is protected."
+            )
+        elif manifest_protection.get("restored_at"):
+            manifest_status = "Steam manifest protection: INACTIVE · original manifest restored."
+        elif manifest_protection:
+            manifest_status = "Steam manifest protection: INACTIVE · no active protection recorded."
+        else:
+            manifest_status = "Steam manifest protection: NOT APPLIED · no protection recorded for this download."
+        if hasattr(self, "_downgrader_manifest_status_label"):
+            self._downgrader_manifest_status_label.setText(manifest_status)
         self._downgrader_backup_button.setEnabled(not running)
 
         # A retained backup is not active protection. After the user restores
