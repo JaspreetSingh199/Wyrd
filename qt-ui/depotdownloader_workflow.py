@@ -883,6 +883,7 @@ class DepotDownloaderWorkflowMixin:
                 "build_id": patch_result["build_id"],
                 "build_checked": patch_result["build_checked"],
                 "read_only": patch_result["read_only"],
+                "protected_sha256": patch_result["protected_sha256"],
                 "protected_at": datetime.now(timezone.utc).isoformat(),
             }
             try:
