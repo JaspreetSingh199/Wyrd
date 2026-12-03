@@ -130,8 +130,10 @@ readiness marker so the next checked run prompts for a fresh QR.
 4. When the download completes and all three trees validate, click **Verify &
    Stage**. The installed game remains unchanged during both steps.
 5. Only after staging confirms the exact executable version should Apply be
-   considered. Apply and Restore require Steam, MO2 and Skyrim closed, and the
-   entire previous game folder is retained as a sibling backup.
+   considered. Verify & Stage only creates a separate staging directory, so
+   Steam may remain open; MO2 and Skyrim must be closed. Apply and Restore still
+   require Steam, MO2 and Skyrim closed. The complete previous game folder is
+   retained as a sibling backup.
 
 The downloader UI now displays the active depot's payload percentage from DepotDownloader's completed-file output lines. This is a per-depot percentage, not a weighted overall three-depot percentage; it can pause while a large file is downloading.
 
@@ -153,8 +155,10 @@ The user also wants an explicit manifest-protection/patcher feature to reduce fu
 - Never write downloader output into the live game folder.
 - Fail closed on ambiguity, unsafe paths, incomplete output, target mismatch,
   cancellation or rollback uncertainty.
-- Steam, MO2 and Skyrim must be closed before stage/apply/restore. Wyrd must not
-  terminate them.
+- MO2 and Skyrim must be closed before Verify & Stage. Steam may remain open
+  because staging does not modify Steam or the installed game directory.
+- Steam, MO2 and Skyrim must all be closed before Apply or Restore. Wyrd must
+  never terminate them.
 
 ## Tests and CI
 

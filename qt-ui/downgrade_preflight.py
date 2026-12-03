@@ -24,9 +24,11 @@ def inspect_downgrade_quiescence(
 ) -> dict:
     """Read-only process scan.
 
-    By default Steam, MO2 and Skyrim must all be closed (stage/apply/restore).
-    For Steam Client depot downloads, set require_steam_running=True: Steam must
-    be running while MO2 and Skyrim remain closed. No process is ever signalled.
+    By default Steam, MO2 and Skyrim must all be closed (apply/restore).
+    Set allow_steam=True for operations that do not modify Steam metadata or the
+    installed game directory. For Steam Client depot downloads, set
+    require_steam_running=True: Steam must be running while MO2 and Skyrim stay
+    closed. No process is ever signalled.
     """
     root = Path(proc_root)
     if root.is_symlink() or not root.is_dir():
@@ -131,7 +133,7 @@ def inspect_downgrade_quiescence(
             else (
                 "Skyrim is closed; Steam and MO2 may remain open."
                 if allow_steam and allow_mo2 else
-                "MO2 and Skyrim are closed; Steam may be started for the download."
+                "MO2 and Skyrim are closed; Steam may remain open."
                 if allow_steam else "No Steam, MO2 or Skyrim process was detected."
             )
         ),
