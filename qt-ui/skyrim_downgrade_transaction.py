@@ -707,6 +707,17 @@ def apply_staged_downgrade(
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
         raise RuntimeError("Applying a Skyrim downgrade requires explicit user confirmation.")
+    if (
+        not expected_source_game_sha256
+        or not expected_creation_club_manifest_sha256
+        or not expected_source_version
+        or creation_club_conflicts is None
+    ):
+        raise RuntimeError(
+            "Apply requires a complete source-game snapshot, Creation Club inventory fingerprint, "
+            "source executable version and recorded depot-conflict list. Rebuild the install folder "
+            "with the current Wyrd workflow before applying."
+        )
 
     target = get_downgrade_target(target_key)
     game = _safe_directory(game_directory, "Skyrim game")
