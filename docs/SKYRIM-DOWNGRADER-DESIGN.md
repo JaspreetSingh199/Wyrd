@@ -20,6 +20,77 @@ inspection, Steam startup automation, or manual Steam depot-cache discovery.
 - The target catalogue is data only. A manifest ID or successful downloader exit
   is not proof that a deployable Skyrim runtime was produced.
 
+## Pinned upstream release (checked 2026-12-03)
+
+The latest official release returned by GitHub is DepotDownloader **3.4.0**,
+published 2025-05-09. The pin for Wyrd is:
+
+- Tag: DepotDownloader_3.4.0
+- Tag object: 7464b4810d0f27e5fbd5ccbd50c7da266c55b3e5
+- Source commit: c553ef4d60c00a4f5fd16c9fe017f569001589ff
+- Asset: DepotDownloader-linux-x64.zip
+- Official asset URL:
+  https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+- Official GitHub asset size: 33,442,357 bytes
+- Target framework: .NET 9.0
+- Build: self-contained linux-x64; Wyrd does not need to install system .NET
+- License: GPL-2.0
+- Release note: adds zstd-compressed chunk support.
+
+### Integrity and provenance status
+
+GitHub's release API currently reports the asset digest as null. The annotated
+tag and source commit are also unsigned. Therefore there is no upstream-published
+SHA-256 or signed tag/commit to claim as cryptographic provenance.
+
+Two independent downstream projects pin the same SHA-256 for this exact asset:
+
+- RimRef's package workflow:
+  https://github.com/krafs/RimRef/blob/main/.github/workflows/make-and-upload-package.yml
+- ZomboidForge's Docker build:
+  https://git.security-command.org/Overlord/ZomboidForge/src/commit/607d5b2b32d7f95ab5fca1a7cb9a10e9bf9524cb/Dockerfile
+
+Expected SHA-256:
+a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
+
+This is an independently corroborated downstream checksum, **not an official
+SteamRE checksum**. Wyrd's verification script checks the downloaded archive's
+exact size and SHA-256 before extraction or execution. The binary and checksum
+have not yet been executed/verified on Bessy; that host check is the next gate.
+If the downloaded bytes do not match, the script refuses to extract or execute.
+
+The official build workflow at the pinned tag publishes Linux x64 using
+dotnet publish with PublishSingleFile=true, --self-contained and runtime
+linux-x64. The release asset is therefore the correct architecture-specific
+bundle for an x86_64 Linux host; Bessy must confirm uname -m reports x86_64.
+
+## Pinned CLI contract
+
+DepotDownloader 3.4.0 pairs the ordered -depot and -manifest lists. The counts
+must match exactly; the first manifest belongs to the first depot, and so on.
+For Skyrim the one-process command shape is:
+
+    DepotDownloader
+      -app 489830
+      -depot 489831 489832 489833
+      -manifest 7848722008564294070 8702665189575304780 2289561010626853674
+      -os windows
+      -loginid <random-uint32>
+      -qr
+
+For QR mode in this version, do **not** pass -username: the parser rejects
+combining -qr and -username. Use a fresh random nonzero LoginID to avoid
+colliding with the client's default Steam LogonID; Steam documents that two
+connections sharing a LoginID can disconnect one another. The LoginID is not
+a password or persistent account credential.
+
+For the first proof run, add -manifest-only. This requests and saves the three
+manifests but skips downloading the depot file payload. It is the safest way to
+prove account access, pinned manifest availability, CLI parsing and the
+separate default depot directory layout before attempting the multi-gigabyte
+download.
+
+
 ## DepotDownloader integration contract
 
 The implementation should call the official DepotDownloader executable as an
@@ -32,9 +103,11 @@ be a fresh Wyrd-owned workspace so DepotDownloader's normal per-depot output
 layout remains separate. A shared output directory would hide conflicting
 relative paths behind its overwrite behavior and is not acceptable.
 
-Before integrating a release, verify its official provenance, pinned version
-and distribution checksum. Confirm the exact output layout of that release
-rather than assuming it. Treat all downloaded paths and files as untrusted:
+Use the 3.4.0 Linux x64 release pin in qt-ui/depotdownloader_release.json.
+The GitHub asset API publishes no digest and the tag/commit are unsigned; the
+expected SHA-256 is corroborated by two downstream pins and checked by
+tools/verify-depotdownloader.sh before extraction. Bessy verification remains
+pending. Treat all downloaded paths and files as untrusted:
 reject symlinks, special files, traversal paths, unexpected metadata and
 ambiguous depot roots. Do not write into Steam's own depot cache or the game
 installation while downloading.
@@ -233,3 +306,17 @@ instances, profiles and Steam settings.
 Do not bundle or auto-update DepotDownloader until its GPL-2.0 distribution and
 update implications have been explicitly reviewed. Do not run tests or CI while
 they remain paused by the user.
+
+
+## Bessy release verification
+
+Run the committed helper from the repository root (the user uses fish, so
+invoke it explicitly through bash):
+
+    bash tools/verify-depotdownloader.sh --binary
+    bash tools/verify-depotdownloader.sh --manifest-probe
+
+The first step installs only after size/hash/ZIP integrity and executable
+version checks. The second requests manifests only, not the Skyrim payload.
+Do not begin a full depot download until the probe reports all three manifest
+success markers and the default per-depot output structure is confirmed.

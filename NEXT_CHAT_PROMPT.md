@@ -188,6 +188,50 @@ Upstream source links:
 Do not start integration until a specific release and checksum are pinned and
 its output/authentication behaviours are rechecked.
 
+## Pinned DepotDownloader release and immediate next step
+
+Pinned candidate: SteamRE DepotDownloader 3.4.0, tag
+DepotDownloader_3.4.0, source commit
+c553ef4d60c00a4f5fd16c9fe017f569001589ff.
+Official Linux x64 asset:
+https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+Size: 33,442,357 bytes. Self-contained linux-x64 build; source targets .NET 9.
+No system .NET install is required for this bundle.
+
+Integrity nuance: the official release API reports no asset digest and the
+annotated tag/commit are unsigned. Expected SHA-256
+a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
+is corroborated by two independent downstream pins, but is not an official
+SteamRE checksum. The new release pin is in
+qt-ui/depotdownloader_release.json.
+
+New helper:
+- tools/verify-depotdownloader.sh
+- bash tools/verify-depotdownloader.sh --binary
+- bash tools/verify-depotdownloader.sh --manifest-probe
+
+The script validates size, SHA-256 and ZIP safety before extraction; checks
+DepotDownloader -V; and installs only to
+$XDG_DATA_HOME/wyrd/tools/depotdownloader/3.4.0/. The manifest probe uses a
+temporary HOME/XDG location, QR authentication, a random nonzero LoginID and
+one -manifest-only invocation for all three pinned depots. It checks that all
+three manifest IDs are returned and that each depot gets its own default
+output root, then deletes the probe workspace and temporary auth store. It
+does not download the game payload or touch Skyrim/Steam compatdata/saves.
+
+Pinned 3.4.0 CLI detail: -qr and -username are mutually exclusive; QR mode is
+just -qr, without username. The ordered -depot and -manifest lists must have
+equal counts. Add -os windows. Use a random nonzero -loginid; default is
+0x534B32 and sharing a Steam LoginID can disconnect another connection.
+
+**Current state:** release metadata and verifier are committed, but they have
+not been executed on Bessy. The container session cannot reach the external
+GitHub binary host (DNS/network blocked), so do not claim the binary hash or
+manifest probe has passed here. Next, run the two helper commands on Bessy.
+Only after --manifest-probe passes should the full three-depot payload test
+begin. Full payload download, output validation and retained transaction
+handoff are still unproven. Tests/CI remain paused.
+
 ## Latest checkpoint
 
 Resolve the live branch HEAD from GitHub before each edit. Do not trust a

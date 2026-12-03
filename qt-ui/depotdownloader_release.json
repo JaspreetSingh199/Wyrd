@@ -1,0 +1,25 @@
+{
+  "project": "SteamRE/DepotDownloader",
+  "version": "3.4.0",
+  "tag": "DepotDownloader_3.4.0",
+  "tag_object_sha": "7464b4810d0f27e5fbd5ccbd50c7da266c55b3e5",
+  "commit_sha": "c553ef4d60c00a4f5fd16c9fe017f569001589ff",
+  "released_at": "2025-05-09T19:43:45Z",
+  "latest_checked_at": "2026-12-03",
+  "asset": "DepotDownloader-linux-x64.zip",
+  "download_url": "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip",
+  "size_bytes": 33442357,
+  "sha256": "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53",
+  "sha256_status": "corroborated by independent downstream pins; upstream GitHub release asset API reports no digest",
+  "sha256_sources": [
+    "https://github.com/krafs/RimRef/blob/main/.github/workflows/make-and-upload-package.yml",
+    "https://git.security-command.org/Overlord/ZomboidForge/src/commit/607d5b2b32d7f95ab5fca1a7cb9a10e9bf9524cb/Dockerfile"
+  ],
+  "upstream_asset_digest": null,
+  "tag_signed": false,
+  "commit_signed": false,
+  "target_framework": "net9.0",
+  "self_contained_linux_x64": true,
+  "license": "GPL-2.0",
+  "verification_status": "Pinned for local verification; target-machine binary and manifest probe not yet run"
+}

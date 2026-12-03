@@ -20,6 +20,77 @@ Wyrd must not reimplement the Steam protocol or use Steam Console commands.
 Official upstream project: https://github.com/SteamRE/DepotDownloader
 License: GPL-2.0 (review distribution obligations before bundling).
 
+
+## Pinned upstream release (checked 2026-12-03)
+
+The latest official release returned by GitHub is DepotDownloader **3.4.0**,
+published 2025-05-09. The pin for Wyrd is:
+
+- Tag: DepotDownloader_3.4.0
+- Tag object: 7464b4810d0f27e5fbd5ccbd50c7da266c55b3e5
+- Source commit: c553ef4d60c00a4f5fd16c9fe017f569001589ff
+- Asset: DepotDownloader-linux-x64.zip
+- Official asset URL:
+  https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+- Official GitHub asset size: 33,442,357 bytes
+- Target framework: .NET 9.0
+- Build: self-contained linux-x64; Wyrd does not need to install system .NET
+- License: GPL-2.0
+- Release note: adds zstd-compressed chunk support.
+
+### Integrity and provenance status
+
+GitHub's release API currently reports the asset digest as null. The annotated
+tag and source commit are also unsigned. Therefore there is no upstream-published
+SHA-256 or signed tag/commit to claim as cryptographic provenance.
+
+Two independent downstream projects pin the same SHA-256 for this exact asset:
+
+- RimRef's package workflow:
+  https://github.com/krafs/RimRef/blob/main/.github/workflows/make-and-upload-package.yml
+- ZomboidForge's Docker build:
+  https://git.security-command.org/Overlord/ZomboidForge/src/commit/607d5b2b32d7f95ab5fca1a7cb9a10e9bf9524cb/Dockerfile
+
+Expected SHA-256:
+a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
+
+This is an independently corroborated downstream checksum, **not an official
+SteamRE checksum**. Wyrd's verification script checks the downloaded archive's
+exact size and SHA-256 before extraction or execution. The binary and checksum
+have not yet been executed/verified on Bessy; that host check is the next gate.
+If the downloaded bytes do not match, the script refuses to extract or execute.
+
+The official build workflow at the pinned tag publishes Linux x64 using
+dotnet publish with PublishSingleFile=true, --self-contained and runtime
+linux-x64. The release asset is therefore the correct architecture-specific
+bundle for an x86_64 Linux host; Bessy must confirm uname -m reports x86_64.
+
+## Pinned CLI contract
+
+DepotDownloader 3.4.0 pairs the ordered -depot and -manifest lists. The counts
+must match exactly; the first manifest belongs to the first depot, and so on.
+For Skyrim the one-process command shape is:
+
+    DepotDownloader
+      -app 489830
+      -depot 489831 489832 489833
+      -manifest 7848722008564294070 8702665189575304780 2289561010626853674
+      -os windows
+      -loginid <random-uint32>
+      -qr
+
+For QR mode in this version, do **not** pass -username: the parser rejects
+combining -qr and -username. Use a fresh random nonzero LoginID to avoid
+colliding with the client's default Steam LogonID; Steam documents that two
+connections sharing a LoginID can disconnect one another. The LoginID is not
+a password or persistent account credential.
+
+For the first proof run, add -manifest-only. This requests and saves the three
+manifests but skips downloading the depot file payload. It is the safest way to
+prove account access, pinned manifest availability, CLI parsing and the
+separate default depot directory layout before attempting the multi-gigabyte
+download.
+
 ## 2. Tool installation location
 
 Use the existing Wyrd data root resolved from XDG:
@@ -93,7 +164,7 @@ currently signed in to desktop Steam. It does **not** reuse the desktop client's
 existing session or copy its credential files. The account must own the game;
 historical manifests may still be denied by Steam.
 
-The current upstream source was inspected:
+The pinned 3.4.0 upstream source was inspected:
 
 - Program.cs loads account.config using AccountSettingsStore.LoadFromFile().
 - AccountSettingsStore.cs uses IsolatedStorageFile.GetUserStoreForAssembly().
@@ -178,3 +249,31 @@ Before wiring the new UI:
 8. Feed valid outputs through the retained staging transaction.
 
 Tests and CI remain paused by user request. Do not run them without permission.
+
+## Local verification on Bessy
+
+The repository now contains `tools/verify-depotdownloader.sh`:
+
+- `bash tools/verify-depotdownloader.sh --binary` downloads the pinned
+  Linux x64 release if it is not installed, checks exact byte size and SHA-256,
+  validates ZIP paths/CRC, extracts only the executable, verifies its
+  `-V` version/runtime output, and installs it under
+  `$XDG_DATA_HOME/wyrd/tools/depotdownloader/3.4.0/`.
+- `bash tools/verify-depotdownloader.sh --manifest-probe` performs the same
+  integrity check and then authenticates with QR in a throwaway HOME. It makes
+  one manifest-only request for all three pinned Skyrim depots, verifies the
+  three success markers and per-depot output roots, then deletes the temporary
+  HOME and probe workspace. It does not download game files or touch Skyrim,
+  Steam's client data, compatdata or saves.
+
+The probe deliberately uses no `-remember-password`. DepotDownloader 3.4.0
+still writes its returned refresh token/Guard data to its own Isolated Storage;
+the temporary HOME/XDG roots ensure the probe store is discarded at process
+exit. This does not alter the behaviour of normal Wyrd-launched jobs, which
+will need a clear authentication-storage disclosure.
+
+This script proves the binary starts and the three pinned manifests are
+accessible to the account. It does **not** prove that the full depot payload
+downloads correctly, nor that Wyrd's staging transaction accepts the actual
+downloaded trees. Those are the next explicit proof gates. No test or CI run is
+claimed.
