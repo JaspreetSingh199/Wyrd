@@ -162,6 +162,7 @@ def create_verified_game_backup(game_directory: Path) -> dict:
         raise RuntimeError("The installed Skyrim executable version could not be verified.")
 
     source_digest, source_files, source_symlinks, source_bytes = _game_tree_digest(game)
+    content_snapshot = _creation_club_inventory(game)
     safety_margin = max(_GIB, int(source_bytes * 0.05))
     available = shutil.disk_usage(game.parent).free
     required = source_bytes + safety_margin
@@ -196,6 +197,9 @@ def create_verified_game_backup(game_directory: Path) -> dict:
                 "The incomplete backup will be removed."
             )
         backup_version = read_skyrim_runtime_version(temporary)
+        backup_content_snapshot = _creation_club_inventory(temporary)
+        if backup_content_snapshot["sha256"] != content_snapshot["sha256"]:
+            raise RuntimeError("Creation Club content changed during backup verification.")
         if backup_version != version:
             raise RuntimeError(
                 f"Backup executable version mismatch: expected {version}, "
@@ -210,6 +214,9 @@ def create_verified_game_backup(game_directory: Path) -> dict:
             "symlink_count": copied_symlinks,
             "size_bytes": copied_bytes,
             "sha256": copied_digest,
+            "creation_club_manifest_sha256": backup_content_snapshot["sha256"],
+            "creation_club_file_count": backup_content_snapshot["file_count"],
+            "creation_club_plugin_count": backup_content_snapshot["plugin_count"],
             "message": (
                 f"Verified backup of Skyrim {version}: {copied_files:,} files and "
                 f"{copied_symlinks:,} symbolic links "
@@ -243,6 +250,7 @@ def inspect_staging_space(
             depot_id: _safe_directory(depot_directories[depot_id], f"download depot {depot_id}")
             for depot_id in STEAM_DEPOT_IDS
         }
+        content_snapshot = _creation_club_inventory(game)
         unique_files: dict[str, tuple[str, int]] = {}
         for depot_id in STEAM_DEPOT_IDS:
             source_root = sources[depot_id]
@@ -272,7 +280,7 @@ def inspect_staging_space(
                     )
                 unique_files[key] = (digest, size)
 
-        stage_bytes = sum(size for _digest, size in unique_files.values())
+        stage_bytes = sum(size for _digest, size in unique_files.values()) + content_snapshot["size_bytes"]
         available = shutil.disk_usage(game.parent).free
     except (OSError, RuntimeError) as error:
         return {"ok": False, "message": str(error)}
@@ -284,6 +292,9 @@ def inspect_staging_space(
         "ok": enough,
         "stage_bytes": stage_bytes,
         "file_count": len(unique_files),
+        "creation_club_file_count": content_snapshot["file_count"],
+        "creation_club_size_bytes": content_snapshot["size_bytes"],
+        "creation_club_manifest_sha256": content_snapshot["sha256"],
         "safety_margin_bytes": margin,
         "required_bytes": required,
         "available_bytes": available,
@@ -323,6 +334,11 @@ def prepare_staging_directory(
     game = _safe_directory(game_directory, "Skyrim game")
     if game.name in {"", ".", ".."} or not (game / "SkyrimSE.exe").is_file():
         raise RuntimeError("The detected Skyrim directory does not contain SkyrimSE.exe.")
+    source_version = read_skyrim_runtime_version(game)
+    if not source_version:
+        raise RuntimeError("The installed Skyrim executable version could not be verified before staging.")
+    source_game_digest, _source_files, _source_links, _source_bytes = _game_tree_digest(game)
+    content_snapshot = _creation_club_inventory(game)
 
     if set(depot_directories) != set(STEAM_DEPOT_IDS):
         raise RuntimeError(
@@ -391,6 +407,50 @@ def prepare_staging_directory(
                     )
                 copied[relative_key] = (source_hash, source_size)
                 total_bytes += source_size
+        # Preserve the installed Creation Club payload. Steam depot files remain
+        # authoritative for the base game, but existing cc*-named files take
+        # precedence where a depot includes a same-path Creation Club asset.
+        cc_conflicts = 0
+        for item in content_snapshot["files"]:
+            relative = item["relative"]
+            relative_key = relative.as_posix()
+            destination = stage / relative
+            previous = copied.get(relative_key)
+            if previous is not None and previous[0] != item["sha256"]:
+                cc_conflicts += 1
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item["source"], destination)
+            staged_hash = _sha256(destination)
+            source_hash_after_copy = _sha256(item["source"])
+            if staged_hash != item["sha256"] or source_hash_after_copy != item["sha256"]:
+                raise RuntimeError(
+                    f"Creation Club file changed during copying or failed verification: {relative_key}"
+                )
+            if previous is not None:
+                total_bytes -= previous[1]
+            copied[relative_key] = (item["sha256"], item["size_bytes"])
+            total_bytes += item["size_bytes"]
+
+        if content_snapshot["ccc"] is not None:
+            item = content_snapshot["ccc"]
+            destination = stage / "Skyrim.ccc"
+            shutil.copy2(item["source"], destination)
+            if _sha256(destination) != item["sha256"] or _sha256(item["source"]) != item["sha256"]:
+                raise RuntimeError("Skyrim.ccc changed during copying or failed verification.")
+            previous = copied.get("Skyrim.ccc")
+            if previous is not None:
+                total_bytes -= previous[1]
+            copied["Skyrim.ccc"] = (item["sha256"], item["size_bytes"])
+            total_bytes += item["size_bytes"]
+            _validate_ccc_plugins(stage, content_snapshot["ccc_entries"])
+
+        current_content_snapshot = _creation_club_inventory(game)
+        current_game_digest, _current_files, _current_links, _current_bytes = _game_tree_digest(game)
+        if current_content_snapshot["sha256"] != content_snapshot["sha256"]:
+            raise RuntimeError("Creation Club content changed while staging; the stage was discarded.")
+        if current_game_digest != source_game_digest:
+            raise RuntimeError("The installed Skyrim folder changed while staging; the stage was discarded.")
+
         staged_version = read_skyrim_runtime_version(stage)
         if staged_version != target.executable_version:
             raise RuntimeError(
@@ -401,6 +461,13 @@ def prepare_staging_directory(
             "ok": True,
             "stage_directory": str(stage),
             "target_version": target.executable_version,
+            "source_game_version": source_version,
+            "source_game_sha256": source_game_digest,
+            "creation_club_manifest_sha256": content_snapshot["sha256"],
+            "creation_club_file_count": content_snapshot["file_count"],
+            "creation_club_plugin_count": content_snapshot["plugin_count"],
+            "creation_club_size_bytes": content_snapshot["size_bytes"],
+            "creation_club_conflict_count": cc_conflicts,
             "file_count": len(copied),
             "size_bytes": total_bytes,
             "available_bytes_before_staging": space["available_bytes"],
@@ -424,6 +491,10 @@ def apply_staged_downgrade(
     *,
     confirmed: bool = False,
     backup_directory: Path | None = None,
+    expected_source_game_sha256: str | None = None,
+    expected_creation_club_manifest_sha256: str | None = None,
+    expected_source_version: str | None = None,
+    allow_new_content_catalog: bool = False,
 ) -> dict:
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
@@ -448,6 +519,34 @@ def apply_staged_downgrade(
     prior_version = read_skyrim_runtime_version(game)
     if not prior_version:
         raise RuntimeError("The currently installed Skyrim executable version could not be verified.")
+    if expected_source_version and prior_version != expected_source_version:
+        raise RuntimeError(
+            f"The installed Skyrim version changed after staging: expected source {expected_source_version}, "
+            f"found {prior_version}. Re-stage against the current installation."
+        )
+    if expected_source_game_sha256:
+        current_digest, _files, _links, _bytes = _game_tree_digest(game)
+        if current_digest != expected_source_game_sha256:
+            raise RuntimeError(
+                "The installed Skyrim files changed after staging/backup (for example, Steam may have "
+                "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
+                "and create a new verified backup."
+            )
+    if expected_creation_club_manifest_sha256:
+        current_content = _creation_club_inventory(game)
+        if current_content["sha256"] != expected_creation_club_manifest_sha256:
+            raise RuntimeError(
+                "The installed Creation Club files or Skyrim.ccc changed after staging. "
+                "Apply was blocked; stage and back up the current installation again."
+            )
+    catalog = inspect_skyrim_content_catalog(game)
+    if catalog.get("new_format") and not allow_new_content_catalog:
+        raise RuntimeError(
+            "A post-1.7 ContentCatalog.txt was detected in the AppID 489830 Proton prefix. "
+            "It may crash older Skyrim runtimes. Wyrd does not modify the prefix; inspect or "
+            "explicitly acknowledge this warning before applying. "
+            f"File: {catalog.get('path')}"
+        )
 
     backup = (
         Path(backup_directory).expanduser()
