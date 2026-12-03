@@ -24,10 +24,15 @@ from depotdownloader_workers import (
 from downgrade_preflight import inspect_downgrade_quiescence
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
+    inspect_skyrim_content_catalog,
     preview_backup_directory,
     restore_game_backup,
 )
-from steam_manifest_patcher import protect_skyrim_manifest, restore_original_skyrim_manifest
+from steam_manifest_patcher import (
+    protect_skyrim_manifest,
+    restore_original_skyrim_manifest,
+    verify_skyrim_manifest_protection,
+)
 from wyrd_settings import update_settings_fields
 
 
@@ -686,16 +691,26 @@ class DepotDownloaderWorkflowMixin:
             return
         existing_backup = record.get("pre_apply_backup") if isinstance(record.get("pre_apply_backup"), dict) else {}
         existing_path = Path(str(existing_backup.get("directory", ""))) if existing_backup.get("directory") else None
+        stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
+        stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()
+        if not stage_game_sha256 or not stage_cc_sha256:
+            QMessageBox.warning(
+                self, "Rebuild the install folder",
+                "This stage predates source-snapshot verification. Select Prepare Install Folder again "
+                "before creating a backup or applying.",
+            )
+            return
         if (
             existing_path is not None
             and not existing_path.is_symlink()
             and existing_path.is_dir()
-            and existing_backup.get("sha256")
+            and existing_backup.get("sha256") == stage_game_sha256
+            and existing_backup.get("creation_club_manifest_sha256") == stage_cc_sha256
             and (existing_path / "SkyrimSE.exe").is_file()
         ):
             QMessageBox.information(
                 self, "Skyrim backup already verified",
-                "A verified pre-Apply backup already exists for this download.\n\n"
+                "A verified pre-Apply backup of the exact game and Creation Club snapshot used by this stage already exists.\n\n"
                 "Next action: select Protect Steam Manifest.",
             )
             return
@@ -730,7 +745,7 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        worker = DowngradeBackupWorker(game)
+        worker = DowngradeBackupWorker(game, stage_game_sha256, stage_cc_sha256)
         worker.status.connect(self._downgrader_status_label.setText)
         worker.completed.connect(self._pre_apply_backup_completed)
         worker.started.connect(self._update_downgrader_controls)
@@ -759,6 +774,7 @@ class DepotDownloaderWorkflowMixin:
                 "symlink_count": result.get("symlink_count", 0),
                 "size_bytes": result["size_bytes"],
                 "sha256": result["sha256"],
+                "creation_club_manifest_sha256": result["creation_club_manifest_sha256"],
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
             try:
@@ -1028,6 +1044,19 @@ class DepotDownloaderWorkflowMixin:
                 "the live game remains untouched.",
             )
             return
+        stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
+        stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()
+        if (
+            not stage_game_sha256 or not stage_cc_sha256
+            or pre_backup.get("sha256") != stage_game_sha256
+            or pre_backup.get("creation_club_manifest_sha256") != stage_cc_sha256
+        ):
+            QMessageBox.warning(
+                self, "Backup does not match this stage",
+                "Apply is blocked because the stage and full-game backup are not from the exact same "
+                "Skyrim/Creation Club snapshot. Rebuild the install folder and create a fresh backup.",
+            )
+            return
         protection = (
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
@@ -1083,6 +1112,36 @@ class DepotDownloaderWorkflowMixin:
             return
         game = Path(self.game_state.get("game_dir", "")).expanduser()
         try:
+            verify_skyrim_manifest_protection(game, protection)
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(
+                self, "Steam protection needs attention",
+                f"Apply is blocked because the live Steam manifest no longer passes verification.\n\n{error}\n\n"
+                "Restore or repair Steam's update state, then protect the manifest again.",
+            )
+            return
+        allow_new_content_catalog = False
+        try:
+            catalog = inspect_skyrim_content_catalog(game)
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "ContentCatalog inspection failed", str(error))
+            return
+        if catalog.get("new_format"):
+            answer = QMessageBox.warning(
+                self,
+                "New ContentCatalog format detected",
+                f"{catalog.get('message', '')}\n\n"
+                f"Found: {catalog.get('path')}\n\n"
+                "This can cause older 1.6.x Skyrim runtimes to crash. Wyrd will NOT rename, delete, "
+                "or otherwise modify anything in the AppID 489830 Proton prefix. Continue only if "
+                "you have independently handled this file or accept the crash risk.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            allow_new_content_catalog = True
+        try:
             backup = preview_backup_directory(game)
         except (OSError, RuntimeError) as error:
             QMessageBox.warning(self, "Apply preflight failed", str(error))
@@ -1094,9 +1153,10 @@ class DepotDownloaderWorkflowMixin:
             f"Replace the installed Skyrim game with verified version {target}?\n\n"
             f"The complete current game folder will be moved to an immediate rollback folder:\n{backup}\n\n"
             f"A separate verified pre-Apply copy already exists at:\n{pre_backup_path}\n\n"
-            "Steam's appmanifest has already been backed up and put into best-effort update-protection mode. "
-            "This is a game-folder replacement, not a Proton-prefix reset. Wyrd will not "
-            "touch AppID 489830 compatdata, saves or MO2 instances.\n\n"
+            "Steam's appmanifest was rechecked immediately before Apply; protection remains best-effort, "
+            "not a guaranteed update lock. Wyrd will preserve Creation Club files and Skyrim.ccc, with "
+            "existing CC files taking precedence on same-path conflicts. This is a game-folder replacement, "
+            "not a Proton-prefix reset. Wyrd will not modify AppID 489830 compatdata, saves or MO2 instances.\n\n"
             "Steam, MO2 and Skyrim must be closed. Continue only if you want to replace "
             "the live Skyrim installation.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1108,6 +1168,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrade_job_directory,
             game,
             backup,
+            allow_new_content_catalog=allow_new_content_catalog,
         )
         worker.status.connect(self._downgrader_status_label.setText)
         worker.completed.connect(self._apply_skyrim_downgrade_completed)
