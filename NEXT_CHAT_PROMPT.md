@@ -380,7 +380,7 @@ Observed pre-recovery state:
 - A read-only recovery audit was followed by a user-approved restore of only the 140 missing CC files from the pre-Apply backup. Existing files were not overwritten; every restored file passed SHA-256 verification.
 - User confirmed: 148 CC files now present; `Skyrim.ccc` has 75 entries; 0 referenced plugins missing.
 - A second backup exists: `Skyrim Special Edition (Wyrd backup 20261203-130525)`.
-- After that restore, the user reported Steam was still performing/storing file operations. Its final state has NOT yet been confirmed. Do not assume Steam completed, or that the current file inventory remains unchanged. Recheck only after Steam finishes.
+- After the user-approved restore, the user reported that Steam has since **redownloaded the Creation Club content**. This is a user-reported completed action, but the resulting live inventory, plugin registration and executable runtime have NOT yet been independently checked. Do not assume the redownload restored exactly the same 148-file set or that the installed runtime stayed at 1.6.1170; re-audit both.
 - Do not delete either backup or run Apply again during diagnosis.
 
 The crash at the golden Anniversary Edition menu icon is not conclusively diagnosed yet. Do not claim the CC loss alone was definitely the crash cause.
@@ -461,9 +461,9 @@ The intended default is preserve the user's existing AE/Creation Club setup whil
 
 ### Next session's immediate checklist
 
-1. Resolve current branch HEAD from GitHub. Last confirmed before this handover update: `3d68d074db313f65f9d81c9f5bddb45203b5f847`. Handover update commit: `87a20a9414394ff23e31003d5787aaf785759acb` (2026-12-03 14:17:51Z). Never touch `main`.
-2. Ask whether Steam has finished its current file operation; don't repeat previous details. Recheck installed EXE version, 148 CC files, 75 `Skyrim.ccc` entries and 0 missing plugins once Steam is idle.
-3. Ask whether the read-only ContentCatalog find command was run; inspect its result. Do not rename/delete without explicit approval.
+1. Resolve current branch HEAD from GitHub. Handover update commit: `87a20a9414394ff23e31003d5787aaf785759acb`; latest status-note commit must be resolved from GitHub. Never touch `main`.
+2. Since the user reports Steam has redownloaded the Creation Club content, proceed with a read-only audit (once Steam is idle): check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare to `Skyrim.ccc` entries and report missing registrations. Do not assume the prior 148 / 75 / 0 counts still hold.
+3. Ask whether the read-only ContentCatalog find command was run; if not, run it and inspect the result. Do not rename/delete without explicit approval.
 4. Do not run Apply or remove either backup during diagnosis.
 5. Only after live state is known, design/implement the content inventory + preservation flow described above. Keep the scope on this machine and do not refactor MO2.
 6. No tests/CI unless the user explicitly re-enables them. Report code changes separately from tests and live Steam verification.
@@ -475,3 +475,8 @@ The intended default is preserve the user's existing AE/Creation Club setup whil
 - Skyrim Runtime Swapper FAQ: https://github.com/Modding-Forge/Skyrim-Runtime-Swapper/blob/master/docs/modules/ROOT/pages/faqs.adoc
 - Skyrim Runtime Swapper Nexus version history: https://www.nexusmods.com/skyrimspecialedition/mods/189855
 - Reliquary: https://github.com/halgari/reliquary
+
+
+### Subsequent user update — Creation Club redownload
+
+The user reports: "Creation content has been redownloaded." Record this as a user-reported Steam redownload after the earlier manual 140-file recovery. This supersedes the earlier note that Steam was still performing/storing file operations, but it does not independently prove the final file count, plugin registration, hashes, or installed EXE version. Next action is a read-only audit after Steam is idle. Preserve both Wyrd backups and do not run Apply again during diagnosis.
