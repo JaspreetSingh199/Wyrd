@@ -747,13 +747,13 @@ def apply_staged_downgrade(
                 "The installed Creation Club files or Skyrim.ccc changed after staging. "
                 "Apply was blocked; stage and back up the current installation again."
             )
-    if creation_club_conflicts:
-        normalized_conflicts = [
-            str(item) for item in creation_club_conflicts
-            if isinstance(item, str) and item and "\x00" not in item
-        ]
-        if len(normalized_conflicts) != len(creation_club_conflicts):
+    if creation_club_conflicts is not None:
+        if not isinstance(creation_club_conflicts, list) or any(
+            not isinstance(item, str) or not item or "\x00" in item
+            for item in creation_club_conflicts
+        ):
             raise RuntimeError("The recorded Creation Club conflict list is invalid.")
+    if creation_club_conflicts:
         if not allow_creation_club_conflicts:
             raise RuntimeError(
                 "The stage contains Creation Club files that differ from the selected historical "
