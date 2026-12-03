@@ -55,14 +55,17 @@ a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
 
 This is an independently corroborated downstream checksum, **not an official
 SteamRE checksum**. Wyrd's verification script checks the downloaded archive's
-exact size and SHA-256 before extraction or execution. The binary and checksum
-have not yet been executed/verified on Bessy; that host check is the next gate.
-If the downloaded bytes do not match, the script refuses to extract or execute.
+exact size and SHA-256 before extraction or execution. On Bessy (2026-12-03),
+the archive passed the pinned size and SHA-256 checks, the executable reported
+DepotDownloader 3.4.0 at source commit c553ef4d60c00a4f5fd16c9fe017f569001589ff,
+and the ELF header confirmed a 64-bit little-endian x86-64 executable. It was
+installed at `~/.local/share/wyrd/tools/depotdownloader/3.4.0/DepotDownloader`.
+The host reported the .NET runtime as `9.0.0 on CachyOS`.
 
 The official build workflow at the pinned tag publishes Linux x64 using
 dotnet publish with PublishSingleFile=true, --self-contained and runtime
-linux-x64. The release asset is therefore the correct architecture-specific
-bundle for an x86_64 Linux host; Bessy must confirm uname -m reports x86_64.
+linux-x64. The Bessy run confirms this is the correct executable architecture
+for the user's CachyOS host.
 
 ## Pinned CLI contract
 
@@ -334,16 +337,21 @@ instances, profiles and Steam settings.
 
 ## Proof gates before UI integration
 
-1. Pin and verify an official DepotDownloader release and its checksum.
-2. Confirm the selected binary/runtime works on the supported Linux environment.
-3. Run a manifest-only request for one known Skyrim depot/manifest using
-   Windows OS selection.
-4. Download one target's three pinned depots in one invocation into a temporary
-   Wyrd-owned workspace. Verify the exact per-depot folder layout and ensure
-   authentication works for a licensed account.
-5. Feed the verified output paths through Wyrd's existing staging transaction
-   and confirm duplicate conflict detection plus exact executable-version
-   verification.
+Completed on Bessy (2026-12-03):
+1. Pinned release integrity, executable version and Linux x86-64 checks.
+2. QR-authenticated requests for all three pinned 1.5.97 manifests in one
+   manifest-only invocation. Steam enumerated 798 licences, AppInfo for AppID
+   489830 on `public`, and `OK` keys for all three Skyrim depots. Each manifest
+   was returned, and the helper confirmed separate per-depot output roots.
+
+Remaining proof gates:
+3. Verify the independent DepotDownloader login does not disconnect the
+   desktop Steam session; the captured manifest output does not prove this.
+4. Download the full three-depot payload for 1.5.97 into a fresh Wyrd-owned
+   workspace. The catalogue estimate is about 20 GB; check free space first.
+5. Validate every output tree and pass the real depot directories through the
+   retained staging transaction. Confirm duplicate-file handling and exact
+   staged `SkyrimSE.exe` version `1.5.97.0`.
 6. Exercise cancellation, nonzero exit, auth denial, unavailable manifest,
    CDN timeout, interrupted/partial output, disk exhaustion, output mutation and
    unsafe filesystem entries. Fail closed in every case.
@@ -361,7 +369,9 @@ invoke it explicitly through bash):
     bash tools/verify-depotdownloader.sh --binary
     bash tools/verify-depotdownloader.sh --manifest-probe
 
-The first step installs only after size/hash/ZIP integrity and executable
-version checks. The second requests manifests only, not the Skyrim payload.
-Do not begin a full depot download until the probe reports all three manifest
-success markers and the default per-depot output structure is confirmed.
+The first step was completed on Bessy: the pinned archive integrity, binary
+version and ELF architecture checks passed, and the executable was installed.
+The second step was also completed: the three pinned 1.5.97 manifests were
+returned, the three per-depot output roots were confirmed, and the tool reported
+zero payload bytes. The helper removed its temporary authentication profile and
+workspace. The full payload download and staging handoff remain the next gates.

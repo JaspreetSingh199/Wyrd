@@ -56,14 +56,17 @@ a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
 
 This is an independently corroborated downstream checksum, **not an official
 SteamRE checksum**. Wyrd's verification script checks the downloaded archive's
-exact size and SHA-256 before extraction or execution. The binary and checksum
-have not yet been executed/verified on Bessy; that host check is the next gate.
-If the downloaded bytes do not match, the script refuses to extract or execute.
+exact size and SHA-256 before extraction or execution. On Bessy (2026-12-03),
+the archive passed the pinned size and SHA-256 checks, the executable reported
+DepotDownloader 3.4.0 at source commit c553ef4d60c00a4f5fd16c9fe017f569001589ff,
+and the ELF header confirmed a 64-bit little-endian x86-64 Linux executable.
+The verified binary was installed at
+`~/.local/share/wyrd/tools/depotdownloader/3.4.0/DepotDownloader`.
 
 The official build workflow at the pinned tag publishes Linux x64 using
 dotnet publish with PublishSingleFile=true, --self-contained and runtime
-linux-x64. The release asset is therefore the correct architecture-specific
-bundle for an x86_64 Linux host; Bessy must confirm uname -m reports x86_64.
+linux-x64. The Bessy run confirms that this asset executes on the user's CachyOS
+host; its `.NET` runtime description is `9.0.0 on CachyOS`.
 
 ## Pinned CLI contract
 
@@ -274,44 +277,56 @@ include saves, MO2 instances or profiles.
 
 ## 8. Proof gates
 
-Before wiring the new UI:
-1. Pin an official release, Linux asset and checksum.
-2. Verify the binary version/runtime on CachyOS.
-3. Run one manifest-only query for a pinned Skyrim depot.
-4. Run all three pinned depot/manifest pairs in one isolated job workspace.
-5. Confirm exact per-depot output paths and account-store behaviour.
-6. Confirm QR auth does not disconnect the desktop Steam session when using
-   the selected LoginID.
-7. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
+Completed on Bessy (2026-12-03):
+- The pinned 3.4.0 Linux x64 asset passed its size/SHA-256, executable-version
+  and ELF architecture checks and was installed under Wyrd's data directory.
+- One QR-authenticated `-manifest-only` invocation enumerated 798 account
+  licences, fetched AppInfo for AppID 489830 on the `public` branch, obtained
+  `OK` depot keys for all three depots, and returned all three pinned 1.5.97
+  manifests: 7848722008564294070, 8702665189575304780 and
+  2289561010626853674.
+- The probe confirmed distinct default output roots for all three depots and
+  reported `Total downloaded: 0 bytes`. Its temporary HOME and job workspace
+  were removed by the helper.
+
+Still required before UI integration:
+1. Confirm the separate DepotDownloader login does not disconnect the desktop
+   Steam session on Bessy; the manifest log alone does not establish this.
+2. Download the full three-depot 1.5.97 payload into a new Wyrd-owned job
+   workspace (catalogue estimate: about 20 GB). Check free space first; do not
+   use Steam's depot cache or the installed game directory.
+3. Validate the complete payload trees and pass them through the retained
+   staging transaction. Confirm duplicate-path checks and exact staged
+   `SkyrimSE.exe` version `1.5.97.0`.
+4. Exercise auth denial, unavailable manifests, cancellation, timeout, partial
    output, disk exhaustion, output mutation and unsafe filesystem entries.
-8. Feed valid outputs through the retained staging transaction.
 
 Tests and CI remain paused by user request. Do not run them without permission.
 
 ## Local verification on Bessy
 
-The repository now contains `tools/verify-depotdownloader.sh`:
+The repository contains `tools/verify-depotdownloader.sh`, and both modes
+were executed successfully on Bessy on 2026-12-03:
 
-- `bash tools/verify-depotdownloader.sh --binary` downloads the pinned
-  Linux x64 release if it is not installed, checks exact byte size and SHA-256,
-  validates ZIP paths/CRC, extracts only the executable, verifies its
-  `-V` version/runtime output, and installs it under
+- `bash tools/verify-depotdownloader.sh --binary` downloaded the pinned Linux
+  x64 release, checked exact byte size and SHA-256, validated ZIP paths/CRC,
+  extracted only the executable, verified version `3.4.0` and its ELF x86-64
+  architecture, and installed it under
   `$XDG_DATA_HOME/wyrd/tools/depotdownloader/3.4.0/`.
-- `bash tools/verify-depotdownloader.sh --manifest-probe` performs the same
-  integrity check and then authenticates with QR in a throwaway HOME. It makes
-  one manifest-only request for all three pinned Skyrim depots, verifies the
-  three success markers and per-depot output roots, then deletes the temporary
-  HOME and probe workspace. It does not download game files or touch Skyrim,
-  Steam's client data, compatdata or saves.
+- `bash tools/verify-depotdownloader.sh --manifest-probe` authenticated via QR
+  in a throwaway HOME. Steam returned 798 licences, AppInfo for AppID 489830
+  on `public`, all three depot keys, and all three pinned 1.5.97 manifests.
+  The helper confirmed the separate default output roots and zero payload bytes,
+  then removed the temporary HOME and probe workspace. It did not touch Skyrim,
+  Steam's desktop client data, compatdata or saves.
 
-The probe deliberately uses no `-remember-password`. DepotDownloader 3.4.0
-still writes its returned refresh token/Guard data to its own Isolated Storage;
-the temporary HOME/XDG roots ensure the probe store is discarded at process
-exit. This does not alter the behaviour of normal Wyrd-launched jobs, which
-will need a clear authentication-storage disclosure.
+The probe intentionally omitted `-remember-password`. Its temporary HOME was
+removed at exit, so the refresh token/Guard data written by DepotDownloader to
+its own Isolated Storage was discarded with that temporary profile. The line
+suggesting `-username` plus `-remember-password` is DepotDownloader's generic
+next-login hint; Wyrd's design still keeps remembered-session reuse disabled
+until explicit opt-in and a review of the upstream remembered-login issue.
 
-This script proves the binary starts and the three pinned manifests are
-accessible to the account. It does **not** prove that the full depot payload
-downloads correctly, nor that Wyrd's staging transaction accepts the actual
-downloaded trees. Those are the next explicit proof gates. No test or CI run is
-claimed.
+The executable and manifest-access proof are now complete. A full depot
+payload download, complete output validation and staging-transaction handoff
+remain unproven. No test or CI run is claimed.

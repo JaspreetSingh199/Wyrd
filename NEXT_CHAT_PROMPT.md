@@ -88,21 +88,26 @@ executable version remains authoritative.
 
 ## Next implementation sequence
 
-1. Run the committed host verifier on Bessy:
-   `bash tools/verify-depotdownloader.sh --binary`, then
-   `bash tools/verify-depotdownloader.sh --manifest-probe`.
-2. If the manifest probe passes, perform a separate full three-depot download
-   into a Wyrd-owned job workspace. Check free space first. Preserve the
+1. **Completed on Bessy (2026-12-03):** `--binary` passed archive size/SHA-256,
+   version and ELF x86-64 checks; DepotDownloader 3.4.0 is installed under
+   `~/.local/share/wyrd/tools/depotdownloader/3.4.0/`.
+2. **Completed on Bessy (2026-12-03):** `--manifest-probe` authenticated via QR,
+   enumerated 798 licences, fetched AppInfo for Skyrim AppID 489830 on `public`,
+   obtained all three depot keys, and returned the exact three pinned 1.5.97
+   manifests. It confirmed separate output roots and downloaded 0 bytes. The
+   probe's temporary HOME/workspace were removed.
+3. Next, verify the desktop Steam session remains connected, then perform a
+   full three-depot 1.5.97 payload download into a fresh Wyrd-owned job workspace.
+   Check disk space first (catalogue estimate: about 20 GB); preserve the
    separate default output roots and do not pass shared `-dir`.
-3. Inspect and validate output structure, including symlink/special-file/path
-   traversal/metadata rejection, and run the real trees through the retained
-   staging transaction.
-4. Only after full download and staging proof works, build the new UI around a
+4. Inspect and validate all output trees, then run the real depots through the
+   retained staging transaction. Confirm duplicate-path checks and exact staged
+   SkyrimSE.exe version `1.5.97.0`.
+5. Only after full download and staging proof works, build the new UI around a
    small state machine: target → QR/authentication/download → output verification
-   → stage → explicit apply → restore.
-5. Provide an explicit disclosure for the upstream Isolated Storage account
-   material and design the terminal/QR surface without copying DepotDownloader's
-   credentials into Wyrd.
+   → stage → explicit apply → restore. Keep the upstream Isolated Storage
+   disclosure and QR surface explicit; never copy DepotDownloader credentials
+   into Wyrd.
 
 ## Non-negotiable safety constraints
 
@@ -194,8 +199,8 @@ Upstream source links:
 - https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/Steam3Session.cs
 - https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/ContentDownloader.cs
 
-The release is pinned; Bessy still needs to verify the archive and run the
-manifest probe. Recheck all pinned-source behaviours if the release changes.
+The release is pinned and both binary plus all-three-manifest probes passed on
+Bessy on 2026-12-03. Recheck all pinned-source behaviours if the release changes.
 
 ## Pinned DepotDownloader release and immediate next step
 
@@ -233,13 +238,14 @@ just -qr, without username. The ordered -depot and -manifest lists must have
 equal counts. Add -os windows. Use a random nonzero -loginid; default is
 0x534B32 and sharing a Steam LoginID can disconnect another connection.
 
-**Current state:** release metadata and verifier are committed, but they have
-not been executed on Bessy. The container session cannot reach the external
-GitHub binary host (DNS/network blocked), so do not claim the binary hash or
-manifest probe has passed here. Next, run the two helper commands on Bessy.
-Only after --manifest-probe passes should the full three-depot payload test
-begin. Full payload download, output validation and retained transaction
-handoff are still unproven. Tests/CI remain paused.
+**Current state (2026-12-03):** Bessy passed the pinned binary verification and
+all-three-manifest QR probe. The successful probe returned the three pinned
+1.5.97 manifests, confirmed distinct depot output roots, and downloaded zero
+payload bytes. The probe's throwaway HOME and workspace were removed. The next
+proof is a full three-depot 1.5.97 payload download into a fresh Wyrd-owned
+workspace (about 20 GB estimated), followed by output validation and staging
+transaction handoff. Desktop Steam-session continuity still needs an explicit
+check. Tests/CI remain paused.
 
 ## Upstream caveats checked on 2026-12-03
 
