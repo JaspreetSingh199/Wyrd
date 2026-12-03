@@ -507,14 +507,39 @@ class DowngradeBackupWorker(QThread):
     status = Signal(str)
     completed = Signal(dict)
 
-    def __init__(self, game_directory: Path) -> None:
+    def __init__(
+        self,
+        game_directory: Path,
+        expected_source_game_sha256: str | None = None,
+        expected_creation_club_manifest_sha256: str | None = None,
+    ) -> None:
         super().__init__()
         self.game_directory = Path(game_directory)
+        self.expected_source_game_sha256 = expected_source_game_sha256
+        self.expected_creation_club_manifest_sha256 = expected_creation_club_manifest_sha256
 
     def run(self) -> None:
         try:
             self.status.emit("Hashing the installed Skyrim folder and checking backup space…")
             result = create_verified_game_backup(self.game_directory)
+            if (
+                self.expected_source_game_sha256
+                and result.get("sha256") != self.expected_source_game_sha256
+            ):
+                raise RuntimeError(
+                    "The installed Skyrim folder changed after the install stage was built. "
+                    "The verified copy was retained at "
+                    f"{result.get('backup_directory')}; re-stage the current game before applying."
+                )
+            if (
+                self.expected_creation_club_manifest_sha256
+                and result.get("creation_club_manifest_sha256")
+                != self.expected_creation_club_manifest_sha256
+            ):
+                raise RuntimeError(
+                    "Creation Club files or Skyrim.ccc changed after staging. The verified copy was "
+                    f"retained at {result.get('backup_directory')}; re-stage the current game."
+                )
             self.completed.emit(result)
         except Exception as error:
             self.completed.emit({
@@ -575,6 +600,13 @@ class DowngradeStageWorker(QThread):
             record["stage_directory"] = result["stage_directory"]
             record["staged_file_count"] = result["file_count"]
             record["staged_size_bytes"] = result["size_bytes"]
+            record["stage_source_game_version"] = result["source_game_version"]
+            record["stage_source_game_sha256"] = result["source_game_sha256"]
+            record["stage_creation_club_manifest_sha256"] = result["creation_club_manifest_sha256"]
+            record["staged_creation_club_file_count"] = result["creation_club_file_count"]
+            record["staged_creation_club_plugin_count"] = result["creation_club_plugin_count"]
+            record["staged_creation_club_size_bytes"] = result["creation_club_size_bytes"]
+            record["staged_creation_club_conflict_count"] = result["creation_club_conflict_count"]
             write_job_record(self.job_directory, record)
             self.completed.emit({"ok": True, **result, "job_directory": str(self.job_directory)})
         except Exception as error:
