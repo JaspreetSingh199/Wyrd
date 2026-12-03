@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -63,43 +64,88 @@ def _raise_game_walk_error(error: OSError) -> None:
     raise error
 
 
-def _game_tree_digest(root: Path) -> tuple[str, int, int]:
-    """Hash a complete game tree while rejecting links and special files."""
+def _update_tree_digest(
+    digest: "hashlib._Hash",
+    relative_path: str,
+    entry_type: bytes,
+    payload: bytes,
+) -> None:
+    """Hash a typed filesystem entry with length-delimited fields."""
+    encoded_path = os.fsencode(relative_path)
+    digest.update(len(encoded_path).to_bytes(8, "big"))
+    digest.update(encoded_path)
+    digest.update(entry_type)
+    digest.update(len(payload).to_bytes(8, "big"))
+    digest.update(payload)
+
+
+def _game_tree_digest(root: Path) -> tuple[str, int, int, int]:
+    """Hash regular files, directories and symlinks without following links.
+
+    Dangling and valid symlinks are included as link entries. Their target text
+    is hashed, not opened. Sockets, devices, FIFOs and hard-linked regular
+    files remain rejected.
+    """
     root = _safe_directory(root, "Skyrim backup source")
     digest = hashlib.sha256()
     file_count = 0
+    symlink_count = 0
     total_bytes = 0
+
     for current, directory_names, file_names in os.walk(
         root, topdown=True, followlinks=False, onerror=_raise_game_walk_error
     ):
         current_path = Path(current)
         directory_names.sort()
         file_names.sort()
+
         for name in directory_names:
             item = current_path / name
+            relative = item.relative_to(root).as_posix()
             info = item.lstat()
-            if item.is_symlink() or not item.is_dir():
-                raise RuntimeError(f"Unsupported directory entry in Skyrim backup source: {item}")
+            if stat.S_ISLNK(info.st_mode):
+                target = os.fsencode(os.readlink(item))
+                mode = (info.st_mode & 0o7777).to_bytes(4, "big")
+                _update_tree_digest(digest, relative, b"SYMLINK", mode + target)
+                symlink_count += 1
+                total_bytes += info.st_size
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                raise RuntimeError(
+                    f"Unsupported directory entry in Skyrim backup source: {item}"
+                )
+            mode = (info.st_mode & 0o7777).to_bytes(4, "big")
+            _update_tree_digest(digest, relative, b"DIRECTORY", mode)
+
         for name in file_names:
             item = current_path / name
-            info = item.lstat()
-            if not item.is_file() or item.is_symlink():
-                raise RuntimeError(f"Unsupported file entry in Skyrim backup source: {item}")
-            if info.st_nlink != 1:
-                raise RuntimeError(f"Hard-linked game file is not accepted in a backup: {item}")
             relative = item.relative_to(root).as_posix()
-            file_hash = _sha256(item)
-            digest.update(relative.encode("utf-8", errors="surrogateescape"))
-            digest.update(b"\\0")
-            digest.update(str(info.st_size).encode("ascii"))
-            digest.update(b"\\0")
-            digest.update(file_hash.encode("ascii"))
-            digest.update(b"\\n")
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                target = os.fsencode(os.readlink(item))
+                mode = (info.st_mode & 0o7777).to_bytes(4, "big")
+                _update_tree_digest(digest, relative, b"SYMLINK", mode + target)
+                symlink_count += 1
+                total_bytes += info.st_size
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise RuntimeError(
+                    f"Unsupported file entry in Skyrim backup source: {item}"
+                )
+            if info.st_nlink != 1:
+                raise RuntimeError(
+                    f"Hard-linked game file is not accepted in a backup: {item}"
+                )
+            mode = (info.st_mode & 0o7777).to_bytes(4, "big")
+            file_hash = bytes.fromhex(_sha256(item))
+            payload = mode + info.st_size.to_bytes(8, "big") + file_hash
+            _update_tree_digest(digest, relative, b"FILE", payload)
             file_count += 1
             total_bytes += info.st_size
+
     if file_count == 0:
         raise RuntimeError("The Skyrim backup source contains no regular files.")
-    return digest.hexdigest(), file_count, total_bytes
+    return digest.hexdigest(), file_count, symlink_count, total_bytes
 
 
 def create_verified_game_backup(game_directory: Path) -> dict:
@@ -115,7 +161,7 @@ def create_verified_game_backup(game_directory: Path) -> dict:
     if not version:
         raise RuntimeError("The installed Skyrim executable version could not be verified.")
 
-    source_digest, source_files, source_bytes = _game_tree_digest(game)
+    source_digest, source_files, source_symlinks, source_bytes = _game_tree_digest(game)
     safety_margin = max(_GIB, int(source_bytes * 0.05))
     available = shutil.disk_usage(game.parent).free
     required = source_bytes + safety_margin
@@ -133,14 +179,16 @@ def create_verified_game_backup(game_directory: Path) -> dict:
     try:
         shutil.rmtree(temporary)
         shutil.copytree(game, temporary, copy_function=shutil.copy2, symlinks=True)
-        copied_digest, copied_files, copied_bytes = _game_tree_digest(temporary)
-        source_digest_after, source_files_after, source_bytes_after = _game_tree_digest(game)
+        copied_digest, copied_files, copied_symlinks, copied_bytes = _game_tree_digest(temporary)
+        source_digest_after, source_files_after, source_symlinks_after, source_bytes_after = _game_tree_digest(game)
         if (
             copied_digest != source_digest
             or copied_files != source_files
+            or copied_symlinks != source_symlinks
             or copied_bytes != source_bytes
             or source_digest_after != source_digest
             or source_files_after != source_files
+            or source_symlinks_after != source_symlinks
             or source_bytes_after != source_bytes
         ):
             raise RuntimeError(
@@ -159,10 +207,12 @@ def create_verified_game_backup(game_directory: Path) -> dict:
             "backup_directory": str(backup),
             "backup_version": version,
             "file_count": copied_files,
+            "symlink_count": copied_symlinks,
             "size_bytes": copied_bytes,
             "sha256": copied_digest,
             "message": (
-                f"Verified backup of Skyrim {version}: {copied_files:,} files "
+                f"Verified backup of Skyrim {version}: {copied_files:,} files and "
+                f"{copied_symlinks:,} symbolic links "
                 f"({_format_size(copied_bytes)}) at {backup}."
             ),
         }

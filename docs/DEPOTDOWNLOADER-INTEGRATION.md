@@ -296,7 +296,10 @@ connected on the target environment; do not assume this without testing.
 ## 7. Stage, backup and restore locations
 
 The verified stage is a temporary sibling of the Skyrim game folder so Apply
-can use same-filesystem directory renames. The explicit pre-Apply backup is a
+can use same-filesystem directory renames. The separate pre-Apply backup
+preserves symlinks as link text without following them; dangling Wyrd marker
+links can therefore be backed up without trying to access their missing targets.
+Special files and hard-linked regular files are still rejected. The explicit pre-Apply backup is a
 separate full copy named `Skyrim Special Edition (Wyrd pre-Apply backup ...)`;
 Apply retains the original game directory as its own immediate rollback folder
 named `Skyrim Special Edition (Wyrd backup ...)`. The restore picker labels

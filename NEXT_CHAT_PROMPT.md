@@ -109,7 +109,15 @@ executable version remains authoritative.
   standalone one-file application.
 - `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
   `.DepotDownloader` bookkeeping from the game stage and creates verified
-  full-game backups before Apply.
+  full-game backups before Apply. The pre-Apply backup digest includes regular
+  files, directories and symbolic links (including dangling links) without
+  following link targets. Special files, hard-linked regular files and
+  unreadable entries remain fail-closed.
+
+The user's `Data.wyrd-broken-link` was confirmed to be a dangling symlink to
+the absent `SSE MO2 Sample/wyrd_build/Data` path. The updated backup logic
+preserves it as a link and never opens the missing target. A regression test
+was added but has not been run because tests/CI remain paused.
 
 The checkbox defaults off. Checked: first login uses QR plus
 `-remember-password`; after successful AppInfo, future jobs use

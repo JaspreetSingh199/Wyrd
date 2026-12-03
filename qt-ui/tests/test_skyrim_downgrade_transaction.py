@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pe_test_support import make_versioned_pe
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
+    create_verified_game_backup,
     prepare_staging_directory,
     restore_game_backup,
 )
@@ -48,6 +50,26 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         return prepare_staging_directory(
             self.game, self.depot_directories, target
         )
+
+    def test_verified_backup_preserves_dangling_wyrd_symlink_without_following_target(self):
+        link = self.game / "Data.wyrd-broken-link"
+        missing_target = self.root / "SSE MO2 Sample" / "wyrd_build" / "Data"
+        link.symlink_to(missing_target, target_is_directory=True)
+
+        with patch("skyrim_downgrade_transaction.shutil.disk_usage") as disk_usage:
+            disk_usage.return_value.free = 5 * 1024 ** 3
+            result = create_verified_game_backup(self.game)
+
+        backup = Path(result["backup_directory"])
+        backup_link = backup / "Data.wyrd-broken-link"
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["symlink_count"], 1)
+        self.assertTrue(backup_link.is_symlink())
+        self.assertFalse(backup_link.exists())
+        self.assertEqual(os.readlink(backup_link), str(missing_target))
+        self.assertTrue((backup / "SkyrimSE.exe").is_file())
+        self.assertTrue((self.game / "Data.wyrd-broken-link").is_symlink())
+        self.assertFalse(missing_target.exists())
 
     def test_stage_merges_complete_depots_and_allows_identical_overlaps(self):
         result = self._prepare()

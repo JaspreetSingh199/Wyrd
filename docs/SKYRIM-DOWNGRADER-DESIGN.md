@@ -365,6 +365,12 @@ explicit steps:
    restores the exact original ACF bytes and original file mode. Restoring the
    original manifest may allow Steam to detect and schedule an update.
 
+The pre-Apply backup hashes regular files, directories and symlinks as distinct
+entry types. It copies symlinks without following their targets, including
+dangling links. It continues to reject sockets, devices, FIFOs and hard-linked
+regular files. This preserves the full filesystem tree without reading through
+a link into an external path.
+
 The stage/apply/backup/rollback/restore implementation in
 `qt-ui/skyrim_downgrade_transaction.py` is downloader-agnostic and must remain
 isolated from the AppID 489830 Proton prefix, saves, MO2 instances and profiles.

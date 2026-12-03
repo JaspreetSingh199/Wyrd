@@ -573,6 +573,7 @@ class DepotDownloaderWorkflowMixin:
                 "directory": result["backup_directory"],
                 "version": result["backup_version"],
                 "file_count": result["file_count"],
+                "symlink_count": result.get("symlink_count", 0),
                 "size_bytes": result["size_bytes"],
                 "sha256": result["sha256"],
                 "created_at": datetime.now(timezone.utc).isoformat(),
