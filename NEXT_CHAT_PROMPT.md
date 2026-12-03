@@ -461,7 +461,7 @@ The intended default is preserve the user's existing AE/Creation Club setup whil
 
 ### Next session's immediate checklist
 
-1. Resolve current branch HEAD from GitHub. Last confirmed: `v1-extension-downgrader` at `3d68d074db313f65f9d81c9f5bddb45203b5f847` (2026-12-03 13:04:20Z). Never touch `main`.
+1. Resolve current branch HEAD from GitHub. Last confirmed before this handover update: `3d68d074db313f65f9d81c9f5bddb45203b5f847`. Handover update commit: `87a20a9414394ff23e31003d5787aaf785759acb` (2026-12-03 14:17:51Z). Never touch `main`.
 2. Ask whether Steam has finished its current file operation; don't repeat previous details. Recheck installed EXE version, 148 CC files, 75 `Skyrim.ccc` entries and 0 missing plugins once Steam is idle.
 3. Ask whether the read-only ContentCatalog find command was run; inspect its result. Do not rename/delete without explicit approval.
 4. Do not run Apply or remove either backup during diagnosis.
