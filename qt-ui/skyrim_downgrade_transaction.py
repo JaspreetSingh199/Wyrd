@@ -701,6 +701,8 @@ def apply_staged_downgrade(
     expected_creation_club_manifest_sha256: str | None = None,
     expected_source_version: str | None = None,
     allow_new_content_catalog: bool = False,
+    creation_club_conflicts: list[str] | None = None,
+    allow_creation_club_conflicts: bool = False,
 ) -> dict:
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
@@ -745,6 +747,19 @@ def apply_staged_downgrade(
                 "The installed Creation Club files or Skyrim.ccc changed after staging. "
                 "Apply was blocked; stage and back up the current installation again."
             )
+    if creation_club_conflicts:
+        normalized_conflicts = [
+            str(item) for item in creation_club_conflicts
+            if isinstance(item, str) and item and "\x00" not in item
+        ]
+        if len(normalized_conflicts) != len(creation_club_conflicts):
+            raise RuntimeError("The recorded Creation Club conflict list is invalid.")
+        if not allow_creation_club_conflicts:
+            raise RuntimeError(
+                "The stage contains Creation Club files that differ from the selected historical "
+                "depot versions. Review and explicitly acknowledge the conflict list before Apply."
+            )
+
     catalog = inspect_skyrim_content_catalog(game)
     if catalog.get("new_format") and not allow_new_content_catalog:
         raise RuntimeError(
