@@ -53,7 +53,7 @@ MO2 remains the owner of profiles, mods, downloads, load order, and virtual file
 - **Maintenance:** run environment checks, inspect MO2 installation, manage the Wyrd-managed MO2 program installation, reset Wyrd preferences, and inspect audio compatibility options.
 - **Logs:** inspect application and launch diagnostics.
 
-The Steam QR is rendered as a high-contrast image in an overlay over the login controls; the raw Unicode QR matrix is filtered out of the text console. The overlay is not a separate popup and has no close button; it disappears after Steam approves authentication or the download ends.
+The Steam QR is rendered as a high-contrast image in an overlay over the login controls; the raw Unicode QR matrix is filtered out of the text console. The overlay has an × close button, and **Show QR** beside the login checkbox reopens the current challenge while Steam is waiting. It is not a separate popup.
 
 The Downgrader offers an unchecked-by-default **Remember Steam login (-remember-password)** checkbox. The first remembered login is approved with QR; later runs use `-username jasper180001 -remember-password`. Unchecking the box makes Wyrd use QR again and clears only Wyrd's session-reuse marker. DepotDownloader's own .NET Isolated Storage may still receive refresh-token/Guard data after QR authentication even when the box is unchecked. Wyrd never reads, copies, backs up or deletes that upstream store.
 

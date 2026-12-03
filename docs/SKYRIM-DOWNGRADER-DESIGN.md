@@ -299,8 +299,10 @@ logging into the same account is automatically isolated.
 5. Present the QR/authentication interaction as an image overlay over the login
    controls. DepotDownloader writes a QRCoder Unicode block-character matrix;
    reconstruct it as a scannable image and suppress the raw matrix in the
-   transfer console. Keep the Qt UI responsive, support cancellation of only
-   the DepotDownloader child, capture the exit code, and do not persist the raw
+   transfer console. Provide an × close action and a Show QR control beside the
+   login checkbox to reopen the latest challenge while authentication is
+   pending. Keep the Qt UI responsive, support cancellation of only the
+   DepotDownloader child, capture the exit code, and do not persist the raw
    authentication transcript.
 6. Independently validate the exact three output roots, expected files,
    directories and file types. Reject symlinks, special files, traversal paths,

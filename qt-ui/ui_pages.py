@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-    QPushButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
+    QPushButton, QToolButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
     QTabWidget, QSizePolicy, QProgressBar,
 )
 from mo2_library_dialog import Mo2LibraryDialog
@@ -529,6 +529,15 @@ class MainWindowPagesMixin:
             self._save_downgrader_remember_preference
         )
         login_row.addWidget(self._downgrader_remember_checkbox)
+        self._downgrader_qr_show_button = QPushButton("Show QR")
+        self._downgrader_qr_show_button.setObjectName("secondaryAction")
+        self._downgrader_qr_show_button.setToolTip(
+            "Show the current Steam QR sign-in challenge."
+        )
+        self._downgrader_qr_show_button.setVisible(False)
+        self._downgrader_qr_show_button.clicked.connect(self._reopen_downgrader_qr)
+        login_row.addWidget(self._downgrader_qr_show_button)
+
         login_account = QLabel("Steam account: jasper180001")
         login_account.setObjectName("muted")
         login_row.addWidget(login_account)
@@ -547,9 +556,10 @@ class MainWindowPagesMixin:
         login_host_layout.addWidget(auth_disclosure)
         downloader_layout.addWidget(self._downgrader_login_host)
 
-        # This is an in-page child overlay above the login controls, not a
-        # top-level window or dismissible popup. The Cancel download action
-        # remains outside the covered login area.
+        # This is a dismissible in-page child overlay, never a top-level
+        # window. The × button hides it without cancelling authentication;
+        # Show QR beside the checkbox reopens the latest challenge. The Cancel
+        # download action remains outside the covered login area.
         qr_overlay_layout = QHBoxLayout(self._downgrader_login_host.qr_overlay)
         qr_overlay_layout.setContentsMargins(14, 12, 14, 12)
         qr_overlay_layout.setSpacing(18)
@@ -563,9 +573,20 @@ class MainWindowPagesMixin:
 
         qr_text_column = QVBoxLayout()
         qr_text_column.setSpacing(8)
+        qr_header_row = QHBoxLayout()
         qr_title = QLabel("STEAM MOBILE SIGN-IN")
         qr_title.setObjectName("downgraderQrHeading")
-        qr_text_column.addWidget(qr_title)
+        qr_header_row.addWidget(qr_title)
+        qr_header_row.addStretch(1)
+
+        self._downgrader_qr_close_button = QToolButton()
+        self._downgrader_qr_close_button.setObjectName("downgraderQrClose")
+        self._downgrader_qr_close_button.setText("×")
+        self._downgrader_qr_close_button.setToolTip("Hide QR overlay")
+        self._downgrader_qr_close_button.setAutoRaise(True)
+        self._downgrader_qr_close_button.clicked.connect(self._dismiss_downgrader_qr)
+        qr_header_row.addWidget(self._downgrader_qr_close_button)
+        qr_text_column.addLayout(qr_header_row)
 
         qr_detail = QLabel(
             "Scan this QR code with the Steam mobile app, then approve the sign-in request."
@@ -580,8 +601,8 @@ class MainWindowPagesMixin:
         qr_text_column.addWidget(self._downgrader_qr_status)
 
         qr_hint = QLabel(
-            "This login overlay closes automatically after Steam approves the sign-in. "
-            "Use Cancel download below to stop the attempt."
+            "Close this overlay with × and use Show QR beside the login checkbox to reopen it. "
+            "The QR stays active while Steam waits for approval."
         )
         qr_hint.setObjectName("muted")
         qr_hint.setWordWrap(True)

@@ -32,6 +32,8 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrade_job_directory: Path | None = None
         self._downgrade_job_record: dict | None = None
+        self._downgrader_qr_dismissed = False
+        self._downgrader_qr_show_button.setVisible(False)
         self._downgrader_remember_checkbox.setChecked(
             bool(self._saved_settings.get("depotdownloader_remember_login", False))
         )
@@ -68,18 +70,24 @@ class DepotDownloaderWorkflowMixin:
             )
 
     def _show_downgrader_qr_pending(self) -> None:
-        self._downgrader_qr_image.setPixmap(QPixmap())
-        self._downgrader_qr_image.setText("Preparing Steam QR…")
+        current = self._downgrader_qr_image.pixmap()
+        if current is None or current.isNull():
+            self._downgrader_qr_image.setText("Preparing Steam QR…")
         self._downgrader_qr_status.setText(
-            "Steam has started a sign-in challenge. Waiting for the QR matrix…"
+            "Steam has started or refreshed a sign-in challenge. Waiting for the QR matrix…"
         )
-        self._downgrader_login_host.show_qr_overlay(True)
+        if not self._downgrader_qr_dismissed:
+            self._downgrader_login_host.show_qr_overlay(True)
+        self._downgrader_qr_show_button.setVisible(self._downgrader_qr_dismissed)
 
     def _render_downgrader_qr(self, rows: object) -> None:
         try:
-            if not isinstance(rows, list) or len(rows) < 21:
+            if not isinstance(rows, list) or len(rows) < 42 or len(rows) % 2:
                 raise ValueError("The QR matrix was empty or incomplete.")
-            module_count = len(rows)
+            # QRCoder's ASCII renderer doubles both dimensions: every QR
+            # module row is printed twice and every module is two characters
+            # wide. Collapse the duplicate line pairs back to the true matrix.
+            module_count = len(rows) // 2
             if any(
                 not isinstance(row, str)
                 or len(row) != module_count * 2
@@ -90,6 +98,11 @@ class DepotDownloaderWorkflowMixin:
                 for row in rows
             ):
                 raise ValueError("The QR matrix dimensions or module characters were inconsistent.")
+            module_rows = []
+            for row_index in range(0, len(rows), 2):
+                if rows[row_index] != rows[row_index + 1]:
+                    raise ValueError("QRCoder's duplicated QR rows did not match.")
+                module_rows.append(rows[row_index])
 
             quiet_zone = 4
             pixels_per_module = max(1, min(4, 224 // (module_count + quiet_zone * 2)))
@@ -100,7 +113,7 @@ class DepotDownloaderWorkflowMixin:
             painter = QPainter(image)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor("#111111"))
-            for y, row in enumerate(rows):
+            for y, row in enumerate(module_rows):
                 for x in range(module_count):
                     if row[x * 2:x * 2 + 2] == "██":
                         painter.drawRect(
@@ -121,7 +134,9 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_qr_status.setText(
                 "QR ready. Scan it with the Steam mobile app and approve the sign-in."
             )
-            self._downgrader_login_host.show_qr_overlay(True)
+            if not self._downgrader_qr_dismissed:
+                self._downgrader_login_host.show_qr_overlay(True)
+            self._downgrader_qr_show_button.setVisible(self._downgrader_qr_dismissed)
         except (TypeError, ValueError, RuntimeError) as error:
             self._show_downgrader_qr_error(
                 f"Wyrd couldn't render DepotDownloader's QR matrix: {error}"
@@ -131,10 +146,29 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_qr_image.setPixmap(QPixmap())
         self._downgrader_qr_image.setText("QR unavailable")
         self._downgrader_qr_status.setText(message)
+        if not self._downgrader_qr_dismissed:
+            self._downgrader_login_host.show_qr_overlay(True)
+        self._downgrader_qr_show_button.setVisible(self._downgrader_qr_dismissed)
+
+    def _dismiss_downgrader_qr(self) -> None:
+        """Hide the in-page QR overlay without stopping or invalidating login."""
+        self._downgrader_qr_dismissed = True
+        self._downgrader_login_host.show_qr_overlay(False)
+        self._downgrader_qr_show_button.setVisible(True)
+
+    def _reopen_downgrader_qr(self) -> None:
+        """Reopen the latest QR image while DepotDownloader is waiting for auth."""
+        worker = self._downgrader_worker
+        if worker is None or not worker.isRunning():
+            return
+        self._downgrader_qr_dismissed = False
+        self._downgrader_qr_show_button.setVisible(False)
         self._downgrader_login_host.show_qr_overlay(True)
 
     def _hide_downgrader_qr(self) -> None:
+        self._downgrader_qr_dismissed = False
         self._downgrader_login_host.show_qr_overlay(False)
+        self._downgrader_qr_show_button.setVisible(False)
         self._downgrader_qr_image.setPixmap(QPixmap())
         self._downgrader_qr_image.setText("Waiting for QR…")
 
@@ -274,6 +308,7 @@ class DepotDownloaderWorkflowMixin:
         if answer != QMessageBox.StandardButton.Yes:
             return
 
+        self._hide_downgrader_qr()
         self._downgrader_output.clear()
         self._downgrader_progress.setRange(0, 0)
         self._downgrader_status_label.setText(

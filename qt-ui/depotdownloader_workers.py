@@ -114,7 +114,10 @@ class _QrOutputFilter:
             return events
 
         self._rows.append(line)
-        expected_rows = self._row_width // 2
+        # QRCoder uses two horizontal characters per module and duplicates
+        # each source module row vertically. A width of 2*N characters
+        # therefore produces 2*N output lines, not N.
+        expected_rows = self._row_width
         if len(self._rows) == expected_rows:
             # The rows are copied before the parser resets its mutable buffer.
             events.append(("qr_ready", list(self._rows)))

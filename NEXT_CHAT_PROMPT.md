@@ -98,7 +98,8 @@ executable version remains authoritative.
   Restore actions, remembered-login preference and session fallback.
 - `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader navigation page,
   target picker, live transfer console, in-page QR image overlay over the login
-  controls, remember-login checkbox, staging and restore UI.
+  controls with × dismiss and Show QR reopen controls, remember-login checkbox,
+  staging and restore UI.
 - `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
 - `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
   standalone one-file application.
@@ -120,8 +121,10 @@ readiness marker so the next checked run prompts for a fresh QR.
    `$XDG_DATA_HOME/wyrd/downgrader/jobs/<job-id>/` directory. Leave Steam's depot
    cache, the installed game directory, compatdata and saves untouched.
 3. Approve the scannable QR image displayed in the overlay over the login
-   controls when QR authentication is required. The text console shows transfer
-   output only; raw QR block art is filtered out.
+   controls when QR authentication is required. The × button dismisses the
+   overlay without cancelling authentication; Show QR reopens the latest
+   challenge. The text console shows transfer output only; raw QR block art is
+   filtered out.
 4. When the download completes and all three trees validate, click **Verify &
    Stage**. The installed game remains unchanged during both steps.
 5. Only after staging confirms the exact executable version should Apply be
