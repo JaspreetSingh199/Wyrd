@@ -607,6 +607,7 @@ class DowngradeStageWorker(QThread):
             record["staged_creation_club_plugin_count"] = result["creation_club_plugin_count"]
             record["staged_creation_club_size_bytes"] = result["creation_club_size_bytes"]
             record["staged_creation_club_conflict_count"] = result["creation_club_conflict_count"]
+            record["staged_creation_club_conflicts"] = result["creation_club_conflicts"]
             write_job_record(self.job_directory, record)
             self.completed.emit({"ok": True, **result, "job_directory": str(self.job_directory)})
         except Exception as error:
