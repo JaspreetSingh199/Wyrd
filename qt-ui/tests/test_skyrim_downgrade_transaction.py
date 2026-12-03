@@ -157,16 +157,18 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual(read_version(self.game), "1.7.104.0")
 
     def test_content_catalog_detection_is_read_only(self):
+        game = self.root / "library" / "steamapps" / "common" / "Skyrim Special Edition"
+        game.mkdir(parents=True)
         catalog = (
-            self.root / "compatdata" / "489830" / "pfx" / "drive_c" / "users"
-            / "steamuser" / "AppData" / "Local" / "Skyrim Special Edition"
-            / "ContentCatalog.txt"
+            self.root / "library" / "steamapps" / "compatdata" / "489830"
+            / "pfx" / "drive_c" / "users" / "steamuser"
+            / "AppData" / "Local" / "Skyrim Special Edition" / "ContentCatalog.txt"
         )
         catalog.parent.mkdir(parents=True)
         catalog.write_text("AchievementSafe\\nnew-format-data", encoding="utf-8")
         original = catalog.read_bytes()
 
-        result = inspect_skyrim_content_catalog(self.game)
+        result = inspect_skyrim_content_catalog(game)
 
         self.assertTrue(result["found"])
         self.assertTrue(result["new_format"])
