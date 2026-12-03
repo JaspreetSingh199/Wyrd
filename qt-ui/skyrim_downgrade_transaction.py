@@ -610,14 +610,14 @@ def prepare_staging_directory(
         # Preserve the installed Creation Club payload. Steam depot files remain
         # authoritative for the base game, but existing cc*-named files take
         # precedence where a depot includes a same-path Creation Club asset.
-        cc_conflicts = 0
+        cc_conflicts: list[str] = []
         for item in content_snapshot["files"]:
             relative = item["relative"]
             relative_key = relative.as_posix()
             destination = stage / relative
             previous = copied.get(relative_key)
             if previous is not None and previous[0] != item["sha256"]:
-                cc_conflicts += 1
+                cc_conflicts.append(relative_key)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item["source"], destination)
             staged_hash = _sha256(destination)
@@ -667,7 +667,8 @@ def prepare_staging_directory(
             "creation_club_file_count": content_snapshot["file_count"],
             "creation_club_plugin_count": content_snapshot["plugin_count"],
             "creation_club_size_bytes": content_snapshot["size_bytes"],
-            "creation_club_conflict_count": cc_conflicts,
+            "creation_club_conflict_count": len(cc_conflicts),
+            "creation_club_conflicts": cc_conflicts,
             "file_count": len(copied),
             "size_bytes": total_bytes,
             "available_bytes_before_staging": space["available_bytes"],
@@ -678,7 +679,7 @@ def prepare_staging_directory(
                 f"Copied {len(copied):,} unique files ({_format_size(total_bytes)}). "
                 f"Preserved {content_snapshot['file_count']:,} Creation Club Data files and "
                 f"{content_snapshot['plugin_count']:,} Skyrim.ccc plugin registrations; "
-                f"{cc_conflicts:,} same-path depot conflicts were resolved in favour of the installed CC files. "
+                f"{len(cc_conflicts):,} same-path depot conflicts were resolved in favour of the installed CC files. "
                 f"Disk-space preflight reserved {_format_size(space['safety_margin_bytes'])}."
             ),
         }
