@@ -250,7 +250,9 @@ class DepotDownloaderWorkflowMixin:
                 "This reuses the existing download and does not download anything again."
             )
         elif staged:
-            self._downgrader_stage_button.setToolTip("The install-ready folder has already been built.")
+            self._downgrader_stage_button.setToolTip(
+                "A stage exists. Click to rebuild it from the saved depots against the current Skyrim installation."
+            )
         else:
             self._downgrader_stage_button.setToolTip("Complete a depot download before preparing the install folder.")
         pre_backup = record.get("pre_apply_backup") if isinstance(record.get("pre_apply_backup"), dict) else {}
@@ -637,9 +639,9 @@ class DepotDownloaderWorkflowMixin:
                 )
             else:
                 description = (
-                    "This stage was created by an older depot-only workflow and does not include the new "
-                    "Creation Club/source-snapshot checks. Rebuild it from the same saved depot downloads "
-                    "against the currently detected Skyrim installation. No new download will be started."
+                    "The saved stage is missing the new source-snapshot verification or is no longer present. "
+                    "Rebuild it from the same saved depot downloads against the currently detected Skyrim "
+                    "installation. This adds Creation Club preservation and does not start a new download."
                 )
             answer = QMessageBox.question(
                 self, title, description,
