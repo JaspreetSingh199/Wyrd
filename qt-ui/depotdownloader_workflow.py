@@ -650,9 +650,26 @@ class DepotDownloaderWorkflowMixin:
     def _start_pre_apply_backup(self) -> None:
         record = self._downgrade_job_record or {}
         if not self._downgrade_job_directory or not record.get("stage_directory"):
-            QMessageBox.warning(
-                self, "No verified stage",
-                "Verify the downloaded depots before creating the pre-Apply backup.",
+            QMessageBox.information(
+                self, "Prepare the install folder first",
+                "Backup Current Skyrim is available after Wyrd has validated the depot downloads "
+                "and built the separate install-ready folder.\n\n"
+                "Next action: select Prepare Install Folder.",
+            )
+            return
+        existing_backup = record.get("pre_apply_backup") if isinstance(record.get("pre_apply_backup"), dict) else {}
+        existing_path = Path(str(existing_backup.get("directory", ""))) if existing_backup.get("directory") else None
+        if (
+            existing_path is not None
+            and not existing_path.is_symlink()
+            and existing_path.is_dir()
+            and existing_backup.get("sha256")
+            and (existing_path / "SkyrimSE.exe").is_file()
+        ):
+            QMessageBox.information(
+                self, "Skyrim backup already verified",
+                "A verified pre-Apply backup already exists for this download.\n\n"
+                "Next action: select Protect Steam Manifest.",
             )
             return
         if self._downgrader_backup_worker and self._downgrader_backup_worker.isRunning():
