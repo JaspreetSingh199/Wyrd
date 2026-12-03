@@ -529,14 +529,6 @@ class MainWindowPagesMixin:
             self._save_downgrader_remember_preference
         )
         login_row.addWidget(self._downgrader_remember_checkbox)
-        self._downgrader_qr_show_button = QPushButton("Show QR")
-        self._downgrader_qr_show_button.setObjectName("secondaryAction")
-        self._downgrader_qr_show_button.setToolTip(
-            "Show the current Steam QR sign-in challenge."
-        )
-        self._downgrader_qr_show_button.setVisible(False)
-        self._downgrader_qr_show_button.clicked.connect(self._reopen_downgrader_qr)
-        login_row.addWidget(self._downgrader_qr_show_button)
 
         login_account = QLabel("Steam account: jasper180001")
         login_account.setObjectName("muted")
@@ -556,10 +548,9 @@ class MainWindowPagesMixin:
         login_host_layout.addWidget(auth_disclosure)
         downloader_layout.addWidget(self._downgrader_login_host)
 
-        # This is a dismissible in-page child overlay, never a top-level
-        # window. The × button hides it without cancelling authentication;
-        # Show QR beside the checkbox reopens the latest challenge. The Cancel
-        # download action remains outside the covered login area.
+        # This is an in-page child overlay, never a top-level window. The ×
+        # button follows the same confirmation and cancellation path as Cancel
+        # download; only the DepotDownloader child process is stopped.
         qr_overlay_layout = QHBoxLayout(self._downgrader_login_host.qr_overlay)
         qr_overlay_layout.setContentsMargins(14, 12, 14, 12)
         qr_overlay_layout.setSpacing(18)
@@ -582,9 +573,11 @@ class MainWindowPagesMixin:
         self._downgrader_qr_close_button = QToolButton()
         self._downgrader_qr_close_button.setObjectName("downgraderQrClose")
         self._downgrader_qr_close_button.setText("×")
-        self._downgrader_qr_close_button.setToolTip("Hide QR overlay")
+        self._downgrader_qr_close_button.setToolTip(
+            "Cancel Steam sign-in and stop this DepotDownloader download."
+        )
         self._downgrader_qr_close_button.setAutoRaise(True)
-        self._downgrader_qr_close_button.clicked.connect(self._dismiss_downgrader_qr)
+        self._downgrader_qr_close_button.clicked.connect(self._cancel_depot_download)
         qr_header_row.addWidget(self._downgrader_qr_close_button)
         qr_text_column.addLayout(qr_header_row)
 
@@ -601,8 +594,8 @@ class MainWindowPagesMixin:
         qr_text_column.addWidget(self._downgrader_qr_status)
 
         qr_hint = QLabel(
-            "Close this overlay with × and use Show QR beside the login checkbox to reopen it. "
-            "The QR stays active while Steam waits for approval."
+            "Use × or Cancel download to stop Steam sign-in and the DepotDownloader process. "
+            "Steam, MO2 and Skyrim are not terminated."
         )
         qr_hint.setObjectName("muted")
         qr_hint.setWordWrap(True)

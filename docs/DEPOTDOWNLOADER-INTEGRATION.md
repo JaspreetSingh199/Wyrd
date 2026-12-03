@@ -255,13 +255,12 @@ connected on the target environment; do not assume this without testing.
 5. Run one process for the three depots using AppID 489830, matching ordered
    -depot and -manifest lists, -os windows, QR login and a distinct -loginid.
    Do not pass a shared -dir.
-6. Show the Steam QR as an image overlay over the login controls. DepotDownloader
-   emits a QRCoder Unicode block-character matrix; intercept it from stdout,
-   reconstruct its square module grid, and keep raw QR rows out of the text
-   console. The overlay has a close button; a Show QR control beside the login
-   checkbox reopens the latest challenge while authentication is pending.
-   Keep transfer output separate, support cancellation, capture the exit code,
-   and never persist the raw authentication transcript.
+6. Show the Steam QR as an image overlay over the login controls. QRCoder emits
+   dark modules as `██` but light modules as a single space, so output rows have
+   variable character widths. Tokenize them into a square module grid and keep
+   raw QR rows out of the text console. The overlay × and Cancel download both
+   use the same confirmation and stop only the DepotDownloader child. Capture
+   the exit code and never persist the raw authentication transcript.
 7. Check the three expected output roots, file types, symlinks, special files,
    path traversal, unexpected metadata, duplicate paths and partial files. A
    successful exit code alone is not proof of complete usable content.

@@ -297,13 +297,12 @@ logging into the same account is automatically isolated.
    and a distinct LoginID. Keep output paths separate by using the default
    layout; do not pass a shared -dir.
 5. Present the QR/authentication interaction as an image overlay over the login
-   controls. DepotDownloader writes a QRCoder Unicode block-character matrix;
-   reconstruct it as a scannable image and suppress the raw matrix in the
-   transfer console. Provide an × close action and a Show QR control beside the
-   login checkbox to reopen the latest challenge while authentication is
-   pending. Keep the Qt UI responsive, support cancellation of only the
-   DepotDownloader child, capture the exit code, and do not persist the raw
-   authentication transcript.
+   controls. QRCoder writes dark modules as `██` and light modules as a single
+   space, producing variable-width text rows. Tokenize the rows into a square
+   module grid, render a scannable image and suppress raw QR text in the console.
+   The overlay × and Cancel download actions share the same confirmation and
+   stop only the DepotDownloader child. Keep the Qt UI responsive, capture the
+   exit code, and do not persist the raw authentication transcript.
 6. Independently validate the exact three output roots, expected files,
    directories and file types. Reject symlinks, special files, traversal paths,
    unexpected metadata, ambiguous roots and partial downloads. A successful
