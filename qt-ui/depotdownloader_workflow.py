@@ -279,9 +279,10 @@ class DepotDownloaderWorkflowMixin:
         # A retained backup is not active protection. After the user restores
         # the original ACF, allow another cycle; the patcher creates a fresh,
         # uniquely named backup and never overwrites the earlier one.
-        self._downgrader_manifest_button.setEnabled(
-            not running and staged and backup_ready and not manifest_ready and not applied and game_available
-        )
+        # Keep this action clickable while idle so its handler can explain
+        # precisely which prerequisite is missing (stage, backup, game detection,
+        # or an already-active protection cycle).
+        self._downgrader_manifest_button.setEnabled(not running)
         apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
         # Keep Apply clickable whenever no operation is running. Clicking it
         # performs a fresh preflight and explains every blocker in a dialog.
