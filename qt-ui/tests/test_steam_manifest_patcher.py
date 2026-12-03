@@ -170,6 +170,12 @@ class SteamManifestProtectionVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "appmanifest changed"):
             self._verify()
 
+
+    def test_missing_protected_manifest_fingerprint_is_refused(self):
+        self.protection.pop("protected_sha256")
+        with self.assertRaisesRegex(RuntimeError, "no protected-manifest fingerprint"):
+            self._verify()
+
     def test_missing_original_manifest_backup_is_refused(self):
         (self.backup / self.manifest.name).unlink()
         with self.assertRaisesRegex(RuntimeError, "backup is incomplete"):
