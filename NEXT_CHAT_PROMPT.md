@@ -593,6 +593,6 @@ The three default-layout depot outputs can then enter the existing Wyrd verifica
 
 ### Current decision
 
-DepotDownloader is the strongest candidate so far for replacing the manual Steam Console copy/run/confirm workflow because it already implements Steam authentication, historical manifest retrieval, CDN chunk download, reconstruction, and validation. It is not yet approved as the production backend: the one-depot-per-output prototype and actual licensed-account access test are mandatory first.
+DepotDownloader is the strongest candidate so far for replacing the manual Steam Console copy/run/confirm workflow because it already implements Steam authentication, historical manifest retrieval, CDN chunk download, reconstruction, and validation. It is not yet approved as the production backend: the default-layout per-depot output prototype and actual licensed-account access test are mandatory first.
 
 No Wyrd source files were edited, no tests or CI were run, no Steam download was attempted, and no game files or Steam data were touched during this investigation.
