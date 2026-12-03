@@ -223,7 +223,25 @@ def _verify_all_closed() -> None:
         )
 
 
+def _manifest_counter(app_state: dict[str, Any], key: str) -> int:
+    """Read a non-negative Steam byte counter, failing closed on malformed data."""
+    value = str(app_state.get(key, "0"))
+    if not value.isdigit():
+        raise RuntimeError(
+            f"Steam appmanifest contains an invalid {key} value ({value!r}); "
+            "Wyrd cannot safely determine whether an update is pending."
+        )
+    return int(value)
+
+
 def _validate_no_pending_update(steamapps: Path, app_state: dict[str, Any]) -> None:
+    """Reject incomplete update work, not completed byte counters left in the ACF.
+
+    Steam can retain the final download/staging totals after an operation has
+    completed. The counters are therefore compared as pairs instead of requiring
+    every field to be zero. Live Steam processes are checked separately before
+    this function is reached.
+    """
     for relative in (
         Path("downloading") / STEAM_APP_ID,
         Path("temp") / STEAM_APP_ID,
@@ -234,16 +252,46 @@ def _validate_no_pending_update(steamapps: Path, app_state: dict[str, Any]) -> N
                 f"Steam has an existing update/download workspace at {candidate}. "
                 "Wyrd will not delete or alter it; resolve the pending update manually first."
             )
-    for key in (
-        "BytesToDownload", "BytesDownloaded", "BytesToStage", "BytesStaged",
-        "StagingSize", "ScheduledAutoUpdate",
-    ):
-        value = str(app_state.get(key, "0"))
-        if not value.isdigit() or int(value) != 0:
-            raise RuntimeError(
-                f"Steam appmanifest reports {key}={value}. A pending update, scheduled update "
-                "or staging operation may exist; Wyrd will not patch it."
-            )
+
+    bytes_to_download = _manifest_counter(app_state, "BytesToDownload")
+    bytes_downloaded = _manifest_counter(app_state, "BytesDownloaded")
+    if bytes_downloaded < bytes_to_download:
+        raise RuntimeError(
+            "Steam appmanifest reports an incomplete download "
+            f"({bytes_downloaded} of {bytes_to_download} bytes). "
+            "Wyrd will not patch the manifest."
+        )
+
+    bytes_to_stage = _manifest_counter(app_state, "BytesToStage")
+    bytes_staged = _manifest_counter(app_state, "BytesStaged")
+    if bytes_staged < bytes_to_stage:
+        raise RuntimeError(
+            "Steam appmanifest reports incomplete staging "
+            f"({bytes_staged} of {bytes_to_stage} bytes). "
+            "Wyrd will not patch the manifest."
+        )
+
+    staging_size = _manifest_counter(app_state, "StagingSize")
+    if staging_size:
+        raise RuntimeError(
+            f"Steam appmanifest reports StagingSize={staging_size}; "
+            "a staging workspace may still be active. Wyrd will not patch it."
+        )
+
+    scheduled_update = _manifest_counter(app_state, "ScheduledAutoUpdate")
+    if scheduled_update:
+        raise RuntimeError(
+            f"Steam appmanifest reports ScheduledAutoUpdate={scheduled_update}. "
+            "Resolve the scheduled update before continuing."
+        )
+
+    installed_build = str(app_state.get("buildid", "")).strip()
+    target_build = str(app_state.get("TargetBuildID", "")).strip()
+    if installed_build and target_build and installed_build != target_build:
+        raise RuntimeError(
+            f"Steam appmanifest target build {target_build} differs from installed build "
+            f"{installed_build}; an update may be pending. Wyrd will not patch it."
+        )
 
 
 def protect_skyrim_manifest(game_directory: Path) -> dict:
