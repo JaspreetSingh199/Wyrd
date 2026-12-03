@@ -869,9 +869,9 @@ class DepotDownloaderWorkflowMixin:
             return
         answer = QMessageBox.warning(
             self, "Back up and deactivate ContentCatalog?",
-            f"{catalog.get('message', '')}\\n\\nWyrd will copy the exact file into its recovery storage, verify SHA-256, "
+            f"{catalog.get('message', '')}\n\nWyrd will copy the exact file into its recovery storage, verify SHA-256, "
             "then rename the active file out of the way. The original will remain recoverable. "
-            "Any newly generated catalog will be preserved separately during restore.\\n\\n"
+            "Any newly generated catalog will be preserved separately during restore.\n\n"
             "Steam, MO2 and Skyrim must be closed. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -880,7 +880,7 @@ class DepotDownloaderWorkflowMixin:
             return
         try:
             result = deactivate_catalog(Path(catalog["path"]))
-            QMessageBox.information(self, "ContentCatalog deactivated", result["message"] + "\\n\\n"
+            QMessageBox.information(self, "ContentCatalog deactivated", result["message"] + "\n\n"
                                     + (f"Recovery copy: {result['backup_path']}" if result.get("backup_path") else ""))
             self._downgrader_status_label.setText(result["message"])
         except Exception as error:
