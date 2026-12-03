@@ -422,3 +422,80 @@ The user has Skyrim target `1.6.1170.0` selected in the screenshot context. Cont
 6. Once all three are manually confirmed complete, close Steam normally. Wyrd then performs read-only depot verification and exact staging/version checks. Applying is a separate explicit transaction and must not proceed until all validation is clear.
 
 Keep the Skyrim install, original game backup behaviour, AppID 489830 prefix, saves, and all MO2 data protected. Never kill Steam or run `ExecCommand`; the bridge inspection and passive listener are diagnostics only.
+
+
+## Direct Steam depot engine research — Reliquary comparison — 2026-12-03
+
+The user supplied https://github.com/halgari/reliquary as a reference and clarified that the intended Wyrd workflow is automatic command submission/download orchestration, not asking them to paste Steam Console commands manually.
+
+### Reliquary architecture (source inspected from its current GitHub main tree)
+
+Reliquary does NOT automate the Steam desktop Console. It implements a direct Steam client:
+- QR and credential login through Steam's `IAuthenticationService` APIs; obtains a refresh token.
+- Opens a Steam CM WebSocket session and logs on using the refresh token; receives license information.
+- Requests depot decryption keys and manifest request codes from Steam CM/content services.
+- Fetches depot manifests and content chunks from Steam CDN hosts.
+- Parses protobuf manifest blocks, decrypts filenames where needed, AES-decrypts chunks, decompresses Steam's VZip payloads and verifies every decoded chunk against its SHA-1 chunk ID and expected length.
+- Plans file writes from manifest chunk offsets, downloads chunks concurrently, preallocates output files and writes at declared offsets.
+- Maintains atomic per-version progress records; resumes by skipping chunks recorded only after bytes have been written successfully.
+- Its in-place version switch hashes the existing install and diffs source/target manifests to reuse unchanged chunks; the documented switch implementation is intentionally non-transactional and has no backup/rollback. Do NOT copy that safety model into Wyrd.
+- Credentials/session token are stored locally in a config file with restrictive permissions described in its design; tokens are kept out of logs/error messages/progress state.
+
+Relevant Reliquary source paths inspected:
+- `src/reliquary/steam/auth_api.clj`
+- `src/reliquary/steam/auth.clj`
+- `src/reliquary/session.clj`
+- `src/reliquary/steam/cm/client.clj`
+- `src/reliquary/steam/cm/content.clj`
+- `src/reliquary/steam/manifest.clj`
+- `src/reliquary/steam/chunk.clj`
+- `src/reliquary/download.clj`
+- `src/reliquary/switch.clj`
+- `docs/superpowers/specs/2026-08-15-reliquary-design.md`
+- `docs/superpowers/notes/2026-08-15-engine-live-results.md` (fetch attempted but not returned successfully in this inspection; do not make claims based on it).
+Reliquary is GPL-3.0-or-later. Wyrd's LICENSE is GPL-3.0. This makes license compatibility worth assessing, but it is not permission to copy code without preserving copyright/license notices and documenting provenance. Do not bulk-vendor Reliquary code without a separate deliberate review.
+
+Reliquary README describes the app as an early release. Downloading a selected build to a fresh directory is the most-used part; its install-switch path has been verified on individual files and a copy of a real install but has not had broad multi-machine use. Linux builds are described as planned in the Nexus listing, so don't assume a ready-made supported Linux binary.
+
+### Alternative: SteamRE DepotDownloader
+
+Inspected current official SteamRE/DepotDownloader docs/source:
+- .NET command-line downloader using SteamKit2.
+- Can accept exact AppID, depot ID, manifest ID, explicit output directory, checksum validation, concurrency settings.
+- Has anonymous mode; QR login and remembered authenticated sessions are supported in its CLI.
+- Its documentation warns that historical/old manifests can return 401 or no manifest request code when anonymous, and recommends authenticated login in that case.
+- Current docs list .NET 8+ support; release history has moved through .NET 9, so pin and test a specific compatible version/runtime rather than assume the host has it.
+- It stages files under a depot-local staging subdirectory internally and can update/delete files when asked to install over an existing depot destination. Therefore Wyrd must give it a fresh Wyrd-owned temporary destination per pinned depot, never the live Skyrim directory or Steam-owned depotcache; then Wyrd's existing read-only validation and own staging transaction remain authoritative.
+- DepotDownloader's default auth/session handling is separate from the official Steam desktop client. Need audit token handling, console output, and process arguments before packaging/integrating. Never put passwords/tokens on command lines or in logs/session JSON.
+- Official repo: https://github.com/SteamRE/DepotDownloader
+- Official CLI documentation and examples include `-app`, `-depot`, `-manifest`, `-dir`, `-validate`, `-qr`; exact flags must be verified against the pinned release before implementation.
+
+### Wyrd current architecture / gap
+
+Wyrd's `qt-ui/steam_client_downloader.py` currently:
+- Creates three pinned `download_depot 489830 <depot> <manifest>` strings.
+- Reads Steam libraryfolders.vdf and searches registered library cache candidate paths.
+- Tracks user-confirmed per-depot completion.
+- Inspects the three Steam-client output folders read-only and hands them to Wyrd's existing transactional staging system.
+- CEF functions only probe SharedJSContext and capture bounded event categories. `inspect_steam_cef_shared_context()` sends a fixed read-only `Runtime.evaluate` with `typeof` checks. `capture_steam_cef_spew()` installs a temporary listener and stores only event categories/counts.
+- No `ExecCommand` call exists. `RegisterForSpewOutput` callback data is deliberately reduced to category and no event text is retained.
+- The user has now observed on their Steam build that `ExecCommand` and `RegisterForSpewOutput` are both functions; a 15-second passive listener captured 2 backend events (1 info, 1 input), 0 CEF Console events, and unregistered successfully.
+- These checks prove bridge availability and passive event subscription only, NOT command submission correctness, actual download completion matching, retries/cancellation, or automatic sequencing.
+
+### Architectural recommendation under evaluation (not yet implemented)
+
+Do NOT simply wire `ExecCommand` to the three command strings and assume spew means success. The bridge is undocumented/build-dependent, and the captured listener currently strips the actual response text. That would leave completion inference weak.
+
+Preferred next step: prototype a provider abstraction for automatic downloads, with a narrow interface such as:
+- `prepare(target, destination)`
+- `download_depot(depot_id, manifest_id, destination, progress_callback, cancel)`
+- `verify_result()`
+- `close()`
+
+Evaluate in this order:
+1. Prototype a pinned, separately invoked SteamRE DepotDownloader build as an external provider, using exact pinned manifest IDs and isolated Wyrd-owned temporary download roots. Confirm Linux compatibility, QR/2FA login behaviour, historical manifest access for the target account, stdout/stderr progress and failure semantics, no secret leakage, clean cancellation, resumability, and exact file outputs. Keep all credentials out of CLI args and logs.
+2. Compare the dependency/runtime and operational cost with implementing Reliquary-style CM/CDN integration natively in Python. A native implementation gives Wyrd full control and removes Steam Console dependence, but requires a substantial protocol/protobuf/crypto/CDN implementation and ongoing compatibility maintenance.
+3. Treat CEF ExecCommand automation as a third/experimental provider only if the actual callback/spew contract can be safely matched to command completion, with strict command allowlisting, sequence gating, timeout/error handling and safe cancellation. Never execute arbitrary caller-supplied Steam Console commands.
+4. Preserve the existing Wyrd safety boundary regardless of provider: downloads go to Wyrd-owned temp staging areas, existing Steam depot-cache directories are never mutated, no Steam prefix/AppID 489830 or saves/MO2 data are touched, and only Wyrd's existing validated stage + full backup + atomic apply/rollback can change the game directory.
+
+No provider has yet been implemented or real depot downloaded. User is on Bessy now and says Bessy and Pauline have the same environment; do not ask them to re-verify basic OS/runtime setup. The user explicitly wants Wyrd to submit/coordinate the downloads automatically rather than requiring them to paste three commands manually.
