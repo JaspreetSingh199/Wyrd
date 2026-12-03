@@ -584,3 +584,23 @@ acknowledgement into the transaction layer, and document that old superseded
 stage directories are left untouched. The handover update itself will create
 one additional commit; always resolve HEAD again from GitHub at the next
 session.
+
+
+### Reversible ContentCatalog recovery — implemented in source
+
+User explicitly relaxed the previous no-touch rule for the Skyrim AppID 489830 Proton prefix, but only for ContentCatalog.txt and only with an undo path. This permission does NOT extend to saves, other prefix files, registry state, or MO2 data.
+
+Implementation on v1-extension-downgrader:
+- New qt-ui/content_catalog_recovery.py implements a dedicated recovery transaction. It copies the exact catalog into $XDG_DATA_HOME/wyrd/downgrader/content-catalog-recovery/<transaction-id>/, preserves metadata, verifies SHA-256, writes a durable JSON journal, then renames the active catalog to a unique adjacent ContentCatalog.txt.wyrd-disabled-<transaction-id> name.
+- It never deletes the original. It never overwrites an existing backup.
+- Restore verifies the retained backup hash. If Steam has generated a new active ContentCatalog meanwhile, restore moves that regenerated file into Wyrd recovery storage before restoring the original bytes. The regenerated file is not discarded.
+- The Downgrader page now has Back Up & Deactivate ContentCatalog and Restore ContentCatalog actions. Both require Steam, MO2 and Skyrim to be closed. Deactivation requires explicit confirmation. Restore is explicit.
+- The workflow first uses the existing read-only catalog discovery to identify the exact file under AppID 489830 compatdata.
+
+Safety notes and remaining verification:
+- This is source implementation only. It has NOT been run against the user's live Proton prefix, and tests/CI remain paused. Do not claim runtime success.
+- Before first use, pull the branch and inspect the detected catalog path in Wyrd. Keep Steam, Skyrim and MO2 closed. Use Back Up & Deactivate only if the catalog inspection reports the expected file. Confirm the backup path and SHA in the UI/recovery journal.
+- Restore ContentCatalog is available even after a Wyrd restart because the journal is durable. Do not manually delete the inactive file or recovery folder.
+- If a deactivation is interrupted after the backup is created, the transaction journal and adjacent inactive file are retained; inspect both before retrying.
+- Existing game backups, Steam ACF backup, Skyrim AppID 489830 prefix content other than ContentCatalog, saves, MO2 and the tested steamcompat.py launch chain remain untouched by this feature.
+- This feature is a reversible mitigation candidate, not proof that the catalog is the cause of the repeated crash. Re-test the game only after confirming the downgrade stage and the catalog operation independently.
