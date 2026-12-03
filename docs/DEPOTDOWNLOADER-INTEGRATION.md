@@ -4,7 +4,7 @@
 This document describes Wyrd's DepotDownloader integration for the Skyrim SE
 full-depot downgrader. The pinned binary verifier, download worker, Wyrd job
 workspace, payload validator, Remember Steam login checkbox, live output view,
-staging handoff and explicit Apply/Restore UI are implemented on
+in-page scannable QR image overlay, staging handoff and explicit Apply/Restore UI are implemented on
 `v1-extension-downgrader`. The first binary and all-three-manifest proofs
 passed on Bessy. A full multi-gigabyte payload download and staging handoff
 have not yet been proven.
@@ -255,9 +255,11 @@ connected on the target environment; do not assume this without testing.
 5. Run one process for the three depots using AppID 489830, matching ordered
    -depot and -manifest lists, -os windows, QR login and a distinct -loginid.
    Do not pass a shared -dir.
-6. Provide a dedicated console/terminal surface for QR approval and tool output.
-   Keep Qt responsive, allow cancellation, capture the exit code and sanitize
-   all output before it reaches the UI/logs.
+6. Show the Steam QR as an image overlay over the login controls. DepotDownloader
+   emits a QRCoder Unicode block-character matrix; intercept it from stdout,
+   reconstruct its square module grid, and keep raw QR rows out of the text
+   console. Keep transfer output separate, support cancellation, capture the
+   exit code, and never persist the raw authentication transcript.
 7. Check the three expected output roots, file types, symlinks, special files,
    path traversal, unexpected metadata, duplicate paths and partial files. A
    successful exit code alone is not proof of complete usable content.

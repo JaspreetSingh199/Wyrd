@@ -92,11 +92,13 @@ executable version remains authoritative.
 - `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
   strict per-depot output validation, metadata exclusion and backup discovery.
 - `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
-  streamed QR/output view, cancellation, validation and staging worker.
+  QRCoder matrix parser, image-overlay events, QR-free transfer console,
+  cancellation, validation and staging worker.
 - `qt-ui/depotdownloader_workflow.py`: download, stage, explicit Apply and
   Restore actions, remembered-login preference and session fallback.
 - `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader navigation page,
-  target picker, live console, remember-login checkbox, staging and restore UI.
+  target picker, live transfer console, in-page QR image overlay over the login
+  controls, remember-login checkbox, staging and restore UI.
 - `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
 - `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
   standalone one-file application.
@@ -117,8 +119,9 @@ readiness marker so the next checked run prompts for a fresh QR.
    The UI checks download filesystem capacity and stores outputs under a fresh
    `$XDG_DATA_HOME/wyrd/downgrader/jobs/<job-id>/` directory. Leave Steam's depot
    cache, the installed game directory, compatdata and saves untouched.
-3. Approve QR in Steam mobile if the checkbox is off or no remembered session
-   has been established. The UI console displays the QR and live transfer text.
+3. Approve the scannable QR image displayed in the overlay over the login
+   controls when QR authentication is required. The text console shows transfer
+   output only; raw QR block art is filtered out.
 4. When the download completes and all three trees validate, click **Verify &
    Stage**. The installed game remains unchanged during both steps.
 5. Only after staging confirms the exact executable version should Apply be

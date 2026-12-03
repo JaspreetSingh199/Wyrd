@@ -14,6 +14,29 @@ from ui_components import add_info_button, panel, style_combo_popup
 from ui_path_helpers import initial_mo2_dialog_paths
 
 
+class _LoginQrOverlayHost(QFrame):
+    """A child overlay that covers the login controls without opening a dialog."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.qr_overlay = QFrame(self)
+        self.qr_overlay.setObjectName("downgraderQrOverlay")
+        self.qr_overlay.hide()
+
+    def show_qr_overlay(self, visible: bool) -> None:
+        self.setMinimumHeight(268 if visible else 0)
+        self.qr_overlay.setGeometry(self.rect())
+        self.qr_overlay.setVisible(visible)
+        if visible:
+            self.qr_overlay.raise_()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.qr_overlay.setGeometry(self.rect())
+        if self.qr_overlay.isVisible():
+            self.qr_overlay.raise_()
+
+
 class MainWindowPagesMixin:
     def _build_pages(self, outer) -> None:
         setup_page = QWidget()
@@ -490,6 +513,12 @@ class MainWindowPagesMixin:
         target_row.addStretch(1)
         downloader_layout.addLayout(target_row)
 
+        self._downgrader_login_host = _LoginQrOverlayHost()
+        self._downgrader_login_host.setObjectName("downgraderLoginArea")
+        login_host_layout = QVBoxLayout(self._downgrader_login_host)
+        login_host_layout.setContentsMargins(0, 0, 0, 0)
+        login_host_layout.setSpacing(8)
+
         login_row = QHBoxLayout()
         self._downgrader_remember_checkbox = QCheckBox("Remember Steam login (-remember-password)")
         self._downgrader_remember_checkbox.setToolTip(
@@ -504,7 +533,7 @@ class MainWindowPagesMixin:
         login_account.setObjectName("muted")
         login_row.addWidget(login_account)
         login_row.addStretch(1)
-        downloader_layout.addLayout(login_row)
+        login_host_layout.addLayout(login_row)
 
         auth_disclosure = QLabel(
             "Authentication storage: DepotDownloader writes refresh-token and Guard data to its own "
@@ -515,7 +544,50 @@ class MainWindowPagesMixin:
         )
         auth_disclosure.setObjectName("muted")
         auth_disclosure.setWordWrap(True)
-        downloader_layout.addWidget(auth_disclosure)
+        login_host_layout.addWidget(auth_disclosure)
+        downloader_layout.addWidget(self._downgrader_login_host)
+
+        # This is an in-page child overlay above the login controls, not a
+        # top-level window or dismissible popup. The Cancel download action
+        # remains outside the covered login area.
+        qr_overlay_layout = QHBoxLayout(self._downgrader_login_host.qr_overlay)
+        qr_overlay_layout.setContentsMargins(14, 12, 14, 12)
+        qr_overlay_layout.setSpacing(18)
+
+        self._downgrader_qr_image = QLabel()
+        self._downgrader_qr_image.setObjectName("downgraderQrImage")
+        self._downgrader_qr_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._downgrader_qr_image.setFixedSize(236, 236)
+        self._downgrader_qr_image.setText("Waiting for QR…")
+        qr_overlay_layout.addWidget(self._downgrader_qr_image)
+
+        qr_text_column = QVBoxLayout()
+        qr_text_column.setSpacing(8)
+        qr_title = QLabel("STEAM MOBILE SIGN-IN")
+        qr_title.setObjectName("downgraderQrHeading")
+        qr_text_column.addWidget(qr_title)
+
+        qr_detail = QLabel(
+            "Scan this QR code with the Steam mobile app, then approve the sign-in request."
+        )
+        qr_detail.setObjectName("downgraderQrDetail")
+        qr_detail.setWordWrap(True)
+        qr_text_column.addWidget(qr_detail)
+
+        self._downgrader_qr_status = QLabel("Waiting for Steam to provide its sign-in QR code…")
+        self._downgrader_qr_status.setObjectName("downgraderQrStatus")
+        self._downgrader_qr_status.setWordWrap(True)
+        qr_text_column.addWidget(self._downgrader_qr_status)
+
+        qr_hint = QLabel(
+            "This login overlay closes automatically after Steam approves the sign-in. "
+            "Use Cancel download below to stop the attempt."
+        )
+        qr_hint.setObjectName("muted")
+        qr_hint.setWordWrap(True)
+        qr_text_column.addWidget(qr_hint)
+        qr_text_column.addStretch(1)
+        qr_overlay_layout.addLayout(qr_text_column, 1)
 
         action_row = QHBoxLayout()
         self._downgrader_download_button = QPushButton("Download 3 depots")
@@ -577,7 +649,7 @@ class MainWindowPagesMixin:
 
         output_panel = panel(
             "LIVE DOWNLOADER OUTPUT",
-            "QR approval and live transfer output appear here. This console is not written to Wyrd's persistent logs."
+            "QR is shown as a scannable image over the login controls. This console contains transfer output only and is not written to Wyrd's persistent logs."
         )
         self._downgrader_output = QPlainTextEdit()
         self._downgrader_output.setReadOnly(True)
@@ -587,7 +659,7 @@ class MainWindowPagesMixin:
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
         self._downgrader_output.setPlaceholderText(
-            "DepotDownloader output will appear here. Scan its QR code with the Steam mobile app when prompted."
+            "DepotDownloader transfer output will appear here. Steam QR codes are displayed over the login controls above."
         )
         output_panel.layout().addWidget(self._downgrader_output, 1)
         downgrader_layout.addWidget(output_panel, 1)

@@ -6,7 +6,8 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QThread
+from PySide6.QtCore import QThread, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QMessageBox
 
 from depotdownloader import (
@@ -66,7 +67,79 @@ class DepotDownloaderWorkflowMixin:
                 f"Could not save Steam-login preference: {error}. The current session will still honor the checkbox."
             )
 
+    def _show_downgrader_qr_pending(self) -> None:
+        self._downgrader_qr_image.setPixmap(QPixmap())
+        self._downgrader_qr_image.setText("Preparing Steam QR…")
+        self._downgrader_qr_status.setText(
+            "Steam has started a sign-in challenge. Waiting for the QR matrix…"
+        )
+        self._downgrader_login_host.show_qr_overlay(True)
+
+    def _render_downgrader_qr(self, rows: object) -> None:
+        try:
+            if not isinstance(rows, list) or len(rows) < 21:
+                raise ValueError("The QR matrix was empty or incomplete.")
+            module_count = len(rows)
+            if any(
+                not isinstance(row, str)
+                or len(row) != module_count * 2
+                or any(
+                    row[index:index + 2] not in {"██", "  "}
+                    for index in range(0, len(row), 2)
+                )
+                for row in rows
+            ):
+                raise ValueError("The QR matrix dimensions or module characters were inconsistent.")
+
+            quiet_zone = 4
+            pixels_per_module = max(1, min(4, 224 // (module_count + quiet_zone * 2)))
+            image_size = (module_count + quiet_zone * 2) * pixels_per_module
+            image = QImage(image_size, image_size, QImage.Format.Format_RGB32)
+            image.fill(QColor("#ffffff"))
+
+            painter = QPainter(image)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#111111"))
+            for y, row in enumerate(rows):
+                for x in range(module_count):
+                    if row[x * 2:x * 2 + 2] == "██":
+                        painter.drawRect(
+                            (x + quiet_zone) * pixels_per_module,
+                            (y + quiet_zone) * pixels_per_module,
+                            pixels_per_module,
+                            pixels_per_module,
+                        )
+            painter.end()
+
+            pixmap = QPixmap.fromImage(image).scaled(
+                224, 224,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+            self._downgrader_qr_image.setText("")
+            self._downgrader_qr_image.setPixmap(pixmap)
+            self._downgrader_qr_status.setText(
+                "QR ready. Scan it with the Steam mobile app and approve the sign-in."
+            )
+            self._downgrader_login_host.show_qr_overlay(True)
+        except (TypeError, ValueError, RuntimeError) as error:
+            self._show_downgrader_qr_error(
+                f"Wyrd couldn't render DepotDownloader's QR matrix: {error}"
+            )
+
+    def _show_downgrader_qr_error(self, message: str) -> None:
+        self._downgrader_qr_image.setPixmap(QPixmap())
+        self._downgrader_qr_image.setText("QR unavailable")
+        self._downgrader_qr_status.setText(message)
+        self._downgrader_login_host.show_qr_overlay(True)
+
+    def _hide_downgrader_qr(self) -> None:
+        self._downgrader_login_host.show_qr_overlay(False)
+        self._downgrader_qr_image.setPixmap(QPixmap())
+        self._downgrader_qr_image.setText("Waiting for QR…")
+
     def _downgrader_authenticated(self, persistent_session_requested: bool) -> None:
+        self._hide_downgrader_qr()
         if persistent_session_requested:
             try:
                 update_settings_fields({
@@ -213,6 +286,9 @@ class DepotDownloaderWorkflowMixin:
         )
         worker.output.connect(self._append_downgrader_output)
         worker.status.connect(self._downgrader_status_label.setText)
+        worker.qr_pending.connect(self._show_downgrader_qr_pending)
+        worker.qr_ready.connect(self._render_downgrader_qr)
+        worker.qr_error.connect(self._show_downgrader_qr_error)
         worker.authenticated.connect(self._downgrader_authenticated)
         worker.completed.connect(self._depot_download_completed)
         worker.finished.connect(self._downgrader_thread_finished)
@@ -236,6 +312,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_status_label.setText("Stopping DepotDownloader…")
 
     def _depot_download_completed(self, result: dict) -> None:
+        self._hide_downgrader_qr()
         if result.get("remembered_session_retry_with_qr"):
             self._saved_settings["depotdownloader_remembered_session_ready"] = False
             try:

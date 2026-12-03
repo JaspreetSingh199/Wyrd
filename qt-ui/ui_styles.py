@@ -295,6 +295,30 @@ QToolButton {
     border-radius: 5px; padding: 6px 9px;
 }
 QToolButton:hover { background: #334954; border-color: #c0a36d; }
+QFrame#downgraderLoginArea {
+    background: transparent; border: none; min-height: 72px;
+}
+QFrame#downgraderQrOverlay {
+    background: rgba(18,31,38,250);
+    border: 1px solid #b09666; border-radius: 6px;
+}
+QLabel#downgraderQrImage {
+    background: #ffffff; color: #28343a;
+    border: 3px solid #ffffff; border-radius: 4px;
+    padding: 2px; font-size: 12px;
+}
+QLabel#downgraderQrHeading {
+    color: #e3c48e; font-size: 16px; font-weight: 700;
+    letter-spacing: 1px; background: transparent; border: none;
+}
+QLabel#downgraderQrDetail {
+    color: #f0e8da; font-size: 13px;
+    background: transparent; border: none;
+}
+QLabel#downgraderQrStatus {
+    color: #d8bd87; font-size: 12px; font-weight: 600;
+    background: transparent; border: none;
+}
 QFrame#interactionOverlay { background: rgba(5,10,13,188); border: none; }
 QFrame#interactionOverlayCard { background: #1b2a31; border: 1px solid #b09666; border-radius: 8px; }
 QLabel#interactionOverlayTitle {

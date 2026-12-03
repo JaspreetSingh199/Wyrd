@@ -35,10 +35,126 @@ def _safe_terminal_text(value: str) -> str:
     return _CONTROL.sub("", value)
 
 
+class _QrOutputFilter:
+    """Remove DepotDownloader's Unicode QR art from stdout and emit its matrix.
+
+    QRCoder 1.6.0 writes each module as either two block characters ("██")
+    or two spaces ("  "). It writes one text row per QR module row; each row
+    therefore contains exactly twice as many Unicode characters as there are
+    rows. Preserve spaces verbatim while parsing.
+    """
+
+    HEADER = "Use the Steam Mobile App to sign in with this QR code:"
+
+    def __init__(self) -> None:
+        self._pending = ""
+        self._capturing = False
+        self._discarding_qr = False
+        self._row_width: int | None = None
+        self._rows: list[str] = []
+
+    @staticmethod
+    def _is_qr_row(line: str) -> bool:
+        if len(line) < 42 or len(line) > 500 or len(line) % 2:
+            return False
+        return all(line[index:index + 2] in {"██", "  "} for index in range(0, len(line), 2))
+
+    def _consume_line(self, line: str) -> list[tuple[str, object]]:
+        events: list[tuple[str, object]] = []
+        line = line.rstrip("\r")
+        if self.HEADER in line:
+            prefix = line.split(self.HEADER, 1)[0]
+            if prefix:
+                events.append(("text", prefix + "\n"))
+            self._capturing = True
+            self._discarding_qr = False
+            self._row_width = None
+            self._rows = []
+            events.append(("qr_pending", None))
+            return events
+
+        if self._discarding_qr:
+            if self._is_qr_row(line):
+                return []
+            self._discarding_qr = False
+            if line.strip():
+                return [("text", line + "\n")]
+            return []
+
+        if not self._capturing:
+            return [("text", line + "\n")]
+
+        if not self._is_qr_row(line):
+            self._capturing = False
+            self._discarding_qr = True
+            self._row_width = None
+            self._rows = []
+            events.append((
+                "qr_error",
+                "DepotDownloader's QR text could not be reconstructed. "
+                "Cancel this attempt and retry the Steam sign-in.",
+            ))
+            # Everything after the QR header is treated as QR material until
+            # a non-matrix line resumes normal logging. Never leak a broken
+            # partial matrix into the text console.
+            return events
+
+        if self._row_width is None:
+            self._row_width = len(line)
+        if len(line) != self._row_width:
+            self._capturing = False
+            self._discarding_qr = True
+            self._row_width = None
+            self._rows = []
+            events.append((
+                "qr_error",
+                "DepotDownloader returned an inconsistent QR matrix. "
+                "Cancel this attempt and retry the Steam sign-in.",
+            ))
+            return events
+
+        self._rows.append(line)
+        expected_rows = self._row_width // 2
+        if len(self._rows) == expected_rows:
+            # The rows are copied before the parser resets its mutable buffer.
+            events.append(("qr_ready", list(self._rows)))
+            self._capturing = False
+            self._row_width = None
+            self._rows = []
+        return events
+
+    def feed(self, chunk: str) -> list[tuple[str, object]]:
+        self._pending += chunk
+        events: list[tuple[str, object]] = []
+        while "\n" in self._pending:
+            line, self._pending = self._pending.split("\n", 1)
+            events.extend(self._consume_line(line))
+        return events
+
+    def finish(self) -> list[tuple[str, object]]:
+        events: list[tuple[str, object]] = []
+        if self._pending:
+            events.extend(self._consume_line(self._pending))
+            self._pending = ""
+        if self._capturing:
+            self._capturing = False
+            self._row_width = None
+            self._rows = []
+            events.append((
+                "qr_error",
+                "DepotDownloader closed its output before the QR matrix was complete. "
+                "Cancel this attempt and retry the Steam sign-in.",
+            ))
+        return events
+
+
 class DepotDownloadWorker(QThread):
     output = Signal(str)
     status = Signal(str)
     authenticated = Signal(bool)
+    qr_pending = Signal()
+    qr_ready = Signal(object)
+    qr_error = Signal(str)
     completed = Signal(dict)
 
     def __init__(
@@ -168,8 +284,7 @@ class DepotDownloadWorker(QThread):
                 return
 
             self.status.emit(
-                "Waiting for Steam authentication and depot transfer. "
-                "Scan the QR code shown below when prompted."
+                "Waiting for Steam authentication. The QR will appear over the login controls."
                 if "-qr" in command else
                 "Using the saved DepotDownloader Steam session…"
             )
@@ -187,6 +302,19 @@ class DepotDownloadWorker(QThread):
                 raise RuntimeError("DepotDownloader output stream could not be opened.")
             descriptor = stream.fileno()
             decoder = codecs.getincrementaldecoder("utf-8")("replace")
+            qr_filter = _QrOutputFilter()
+
+            def forward_output_events(events: list[tuple[str, object]]) -> None:
+                for event, value in events:
+                    if event == "text":
+                        self.output.emit(_safe_terminal_text(str(value)))
+                    elif event == "qr_pending":
+                        self.qr_pending.emit()
+                    elif event == "qr_ready":
+                        self.qr_ready.emit(value)
+                    elif event == "qr_error":
+                        self.qr_error.emit(str(value))
+
             marker_buffer = ""
             cancel_started_at = None
             while True:
@@ -196,7 +324,10 @@ class DepotDownloadWorker(QThread):
                     if chunk:
                         decoded = decoder.decode(chunk)
                         if decoded:
-                            self.output.emit(_safe_terminal_text(decoded))
+                            # The QR matrix is intercepted before normal console
+                            # formatting. Its block characters and significant
+                            # trailing spaces are never sent to QPlainTextEdit.
+                            forward_output_events(qr_filter.feed(decoded))
                             marker_buffer = (marker_buffer + decoded)[-2048:]
                             decoded_lower = decoded.casefold()
                             if any(
@@ -226,7 +357,7 @@ class DepotDownloadWorker(QThread):
 
             tail = decoder.decode(b"", final=True)
             if tail:
-                self.output.emit(_safe_terminal_text(tail))
+                forward_output_events(qr_filter.feed(tail))
                 marker_buffer = (marker_buffer + tail)[-2048:]
                 tail_lower = tail.casefold()
                 if any(
@@ -235,6 +366,7 @@ class DepotDownloadWorker(QThread):
                 ):
                     self._remembered_session_rejected = True
                 self._report_authentication(marker_buffer)
+            forward_output_events(qr_filter.finish())
             return_code = self._process.wait()
 
             record = read_job_record(self.job_directory)

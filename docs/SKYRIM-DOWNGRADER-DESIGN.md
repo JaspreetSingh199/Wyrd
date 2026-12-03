@@ -296,9 +296,11 @@ logging into the same account is automatically isolated.
    three depot IDs and matching manifest IDs, -os windows, QR authentication
    and a distinct LoginID. Keep output paths separate by using the default
    layout; do not pass a shared -dir.
-5. Present the QR/authentication interaction and live transfer output in the
-   Downgrader page. Keep the Qt UI responsive, support cancellation of only the
-   DepotDownloader child, capture the exit code, and do not persist the raw
+5. Present the QR/authentication interaction as an image overlay over the login
+   controls. DepotDownloader writes a QRCoder Unicode block-character matrix;
+   reconstruct it as a scannable image and suppress the raw matrix in the
+   transfer console. Keep the Qt UI responsive, support cancellation of only
+   the DepotDownloader child, capture the exit code, and do not persist the raw
    authentication transcript.
 6. Independently validate the exact three output roots, expected files,
    directories and file types. Reject symlinks, special files, traversal paths,
@@ -312,8 +314,8 @@ logging into the same account is automatically isolated.
 9. Offer job-payload cleanup only after verified Apply; never silently delete
    the original game backup or touch Steam's own files.
 
-The source integration, job manager, download worker, validation adapter and
-Downgrader UI are implemented on `v1-extension-downgrader`. The pinned binary
+The source integration, job manager, download worker, validation adapter,
+in-page QR image overlay and Downgrader UI are implemented on `v1-extension-downgrader`. The pinned binary
 and all-three-manifest probe passed on Bessy. The actual three-depot payload
 download, validation of real payload trees and staging handoff remain unproven.
 Tests and CI remain paused.
