@@ -193,6 +193,7 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_progress.setValue(percent)
         self._downgrader_progress.setFormat("Active depot · %p%")
         self._downgrader_status_label.setText(message)
+
     def _append_downgrader_output(self, value: str) -> None:
         if not value:
             return
