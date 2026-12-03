@@ -11,6 +11,7 @@ from pe_test_support import make_versioned_pe
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
     create_verified_game_backup,
+    inspect_skyrim_content_catalog,
     prepare_staging_directory,
     restore_game_backup,
 )
@@ -80,6 +81,97 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual((stage / "Data" / "shared.bin").read_bytes(), b"shared")
         self.assertEqual((stage / "Data" / "voice.bsa").read_bytes(), b"voice")
         self.assertEqual((self.game / "SkyrimSE.exe").exists(), True)
+
+
+    def test_stage_preserves_creation_club_files_and_registration_list(self):
+        data = self.game / "Data"
+        data.mkdir()
+        plugin = data / "ccbgssse001-fish.esm"
+        archive = data / "ccbgssse001-fish.bsa"
+        plugin.write_bytes(b"creation plugin")
+        archive.write_bytes(b"creation archive")
+        (self.game / "Skyrim.ccc").write_text(
+            "ccbgssse001-fish.esm\\n",
+            encoding="utf-8",
+        )
+
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
+
+        self.assertEqual(result["creation_club_file_count"], 2)
+        self.assertEqual(result["creation_club_plugin_count"], 1)
+        self.assertEqual(result["creation_club_conflict_count"], 0)
+        self.assertEqual((stage / "Data" / plugin.name).read_bytes(), b"creation plugin")
+        self.assertEqual((stage / "Data" / archive.name).read_bytes(), b"creation archive")
+        self.assertEqual((stage / "Skyrim.ccc").read_text(encoding="utf-8"), "ccbgssse001-fish.esm\\n")
+
+    def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
+        (self.game / "Skyrim.ccc").write_text(
+            "ccbgssse099-not-installed.esl\\n",
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "registers 1 plugin"):
+            self._prepare()
+
+        self.assertEqual(
+            list(self.game.parent.glob(".Skyrim Special Edition.wyrd-stage-*")),
+            [],
+        )
+
+    def test_apply_refuses_if_creation_club_inventory_changed_after_staging(self):
+        data = self.game / "Data"
+        data.mkdir()
+        (data / "ccbgssse001-fish.esm").write_bytes(b"original plugin")
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
+        (data / "ccbgssse001-fish.esm").write_bytes(b"new Steam copy")
+
+        with self.assertRaisesRegex(RuntimeError, "Creation Club files or Skyrim.ccc changed"):
+            apply_staged_downgrade(
+                self.game,
+                stage,
+                "1.6.1170",
+                confirmed=True,
+                expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+            )
+
+        self.assertTrue(stage.is_dir())
+        self.assertTrue((self.game / "SkyrimSE.exe").is_file())
+
+    def test_apply_refuses_if_live_game_changed_after_stage_snapshot(self):
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
+        (self.game / "manual_root_plugin.dll").write_text("changed by Steam")
+
+        with self.assertRaisesRegex(RuntimeError, "installed Skyrim files changed after staging"):
+            apply_staged_downgrade(
+                self.game,
+                stage,
+                "1.6.1170",
+                confirmed=True,
+                expected_source_game_sha256=result["source_game_sha256"],
+            )
+
+        self.assertTrue(stage.is_dir())
+        self.assertEqual(read_version(self.game), "1.7.104.0")
+
+    def test_content_catalog_detection_is_read_only(self):
+        catalog = (
+            self.root / "compatdata" / "489830" / "pfx" / "drive_c" / "users"
+            / "steamuser" / "AppData" / "Local" / "Skyrim Special Edition"
+            / "ContentCatalog.txt"
+        )
+        catalog.parent.mkdir(parents=True)
+        catalog.write_text("AchievementSafe\\nnew-format-data", encoding="utf-8")
+        original = catalog.read_bytes()
+
+        result = inspect_skyrim_content_catalog(self.game)
+
+        self.assertTrue(result["found"])
+        self.assertTrue(result["new_format"])
+        self.assertEqual(Path(result["path"]), catalog)
+        self.assertEqual(catalog.read_bytes(), original)
 
     def test_prepare_requires_every_known_depot(self):
         incomplete = dict(self.depot_directories)
