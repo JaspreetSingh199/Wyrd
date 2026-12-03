@@ -114,6 +114,80 @@ Tests and CI remain paused by user request. Do not run them unless explicitly
 asked. Do not report tests as passing. Before any future tests, update/remove
 Steam Console-specific coverage and add focused DepotDownloader adapter tests.
 
+## DepotDownloader storage and QR authentication — verified source notes
+
+The design contract and full storage map are in
+docs/DEPOTDOWNLOADER-INTEGRATION.md and
+docs/SKYRIM-DOWNGRADER-DESIGN.md (“Where components and data live” and
+“Authentication and Steam account storage”).
+
+Important security nuance: QR login does not borrow the Steam desktop session.
+It authenticates DepotDownloader independently using the same account. In the
+current upstream source, successful QR authentication saves a refresh/login
+token and Guard data into account.config via .NET per-user, per-assembly
+Isolated Storage. This write occurs even when -remember-password is absent.
+That flag requests a persistent auth session and makes the stored login token
+available for reuse on subsequent runs. The store is protobuf-serialized and
+compressed; do not assume the source code encrypts it. Its physical path is
+OS/.NET-runtime dependent and is not the process working directory.
+
+Therefore:
+- Wyrd itself must never read, copy, log, expose or delete DepotDownloader's
+  isolated account store.
+- The UI must disclose this upstream storage behaviour before QR login.
+- Do not claim “QR means no credentials are stored.”
+- Do not offer “one-time/no storage” until a pinned release's actual behaviour
+  proves it.
+- -remember-password should remain off unless the user explicitly opts into a
+  remembered DepotDownloader session.
+- Use a distinct -loginid where necessary so the downloader connection does
+  not collide with another Steam connection; verify this against Steam desktop.
+
+## Proposed Wyrd-managed storage layout
+
+Default Wyrd data root: $XDG_DATA_HOME/wyrd, usually ~/.local/share/wyrd
+(the exact XDG override must be honoured).
+
+- Binary: tools/depotdownloader/<pinned-release>/, official release with
+  checksum/provenance verification. Never silently self-update.
+- Workspaces: downgrader/jobs/<job-id>/, one fresh cwd per download.
+- DepotDownloader default payload: <job>/depots/<depot-id>/<app-build-id>/.
+  The last component is the upstream app build number, not the manifest ID.
+  Verify the layout against the exact pinned release.
+- Upstream metadata: .DepotDownloader directories and depot.config are kept
+  within the job workspace, not shared between jobs.
+- Wyrd job.json: non-secret state only (target, depot/manifest IDs, tool
+  version, relative output paths, timestamps, exit code and validation state).
+- Diagnostics: bounded and sanitized; never persist raw auth transcripts.
+- Game stage and full backup: sibling directories beside the Skyrim game
+  installation, managed by skyrim_downgrade_transaction.py.
+
+Keep job payload if download/stage/apply fails. Once Apply is verified, offer
+explicit cleanup of downloaded depots while retaining a non-secret job summary.
+Never auto-delete the full game backup.
+
+## DepotDownloader storage sources
+
+These details were checked in upstream source (revalidate against the release
+we pin):
+- Program.cs loads account.config.
+- AccountSettingsStore.cs uses
+  IsolatedStorageFile.GetUserStoreForAssembly() and stores LoginTokens and
+  GuardData; it serializes through protobuf and Deflate compression.
+- Steam3Session.cs saves QR auth refresh tokens and Guard data.
+- ContentDownloader.cs defaults to depots/<depot>/<app-build-id> output when
+  -dir is omitted and creates .DepotDownloader metadata/staging directories.
+  A root .DepotDownloader/depot.config tracks depot metadata.
+
+Upstream source links:
+- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Program.cs
+- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/AccountSettingsStore.cs
+- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Steam3Session.cs
+- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs
+
+Do not start integration until a specific release and checksum are pinned and
+its output/authentication behaviours are rechecked.
+
 ## Latest checkpoint
 
 Resolve the live branch HEAD from GitHub before each edit. Do not trust a
