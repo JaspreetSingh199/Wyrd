@@ -276,8 +276,11 @@ class DepotDownloaderWorkflowMixin:
         manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
         self._downgrader_backup_button.setEnabled(not running)
 
+        # A retained backup is not active protection. After the user restores
+        # the original ACF, allow another cycle; the patcher creates a fresh,
+        # uniquely named backup and never overwrites the earlier one.
         self._downgrader_manifest_button.setEnabled(
-            not running and staged and backup_ready and not manifest_backup_exists and not applied and game_available
+            not running and staged and backup_ready and not manifest_ready and not applied and game_available
         )
         apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
         # Keep Apply clickable whenever no operation is running. Clicking it
@@ -796,12 +799,10 @@ class DepotDownloaderWorkflowMixin:
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
         )
-        previous_manifest_backup = previous_protection.get("backup_directory")
-        if previous_manifest_backup:
-            QMessageBox.warning(
-                self, "Manifest backup already exists",
-                "This job already has an original Steam manifest backup. Restore it before starting a new protection cycle, "
-                "or create a fresh download job. Wyrd will not overwrite or replace the original backup reference.",
+        if previous_protection.get("active"):
+            QMessageBox.information(
+                self, "Manifest already protected",
+                "Steam's manifest is already protected for this job. Restore the original manifest before starting another protection cycle.",
             )
             return
         if not self.game_state.get("found"):
