@@ -230,9 +230,10 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_cancel_button.setEnabled(
             download_worker is not None and download_worker.isRunning()
         )
-        self._downgrader_stage_button.setEnabled(
-            not running and downloaded and not staged and not applied and game_available
-        )
+        # Keep prerequisite-driven actions clickable while idle. Their handlers
+        # explain the exact missing step instead of presenting a dead-looking button.
+        self._downgrader_stage_button.setEnabled(not running)
+
         if not staged and not applied and downloaded:
             self._downgrader_stage_button.setToolTip(
                 "Recheck all three saved depot outputs, then build the install-ready folder. "
@@ -273,9 +274,8 @@ class DepotDownloaderWorkflowMixin:
             and manifest_backup_metadata.is_file()
         )
         manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
-        self._downgrader_backup_button.setEnabled(
-            not running and staged and not backup_ready and not applied and game_available
-        )
+        self._downgrader_backup_button.setEnabled(not running)
+
         self._downgrader_manifest_button.setEnabled(
             not running and staged and backup_ready and not manifest_backup_exists and not applied and game_available
         )
@@ -555,6 +555,28 @@ class DepotDownloaderWorkflowMixin:
 
     def _start_downgrade_staging(self) -> None:
         if not self._downgrade_job_directory or not self._downgrade_job_record:
+            QMessageBox.information(
+                self, "Download required",
+                "Prepare Install Folder needs all three Skyrim depot downloads first.\n\n"
+                "Next action: select Download 3 depots and let the download finish. "
+                "If the files were downloaded in an earlier Wyrd session, refresh or restart Wyrd "
+                "so it can recover the completed download.",
+            )
+            return
+        record = self._downgrade_job_record
+        if record.get("status") == "staged":
+            QMessageBox.information(
+                self, "Install folder already prepared",
+                "This download already has a staged install folder. "
+                "Next action: select Backup Current Skyrim.",
+            )
+            return
+        if record.get("status") not in {"downloaded", "staged"}:
+            QMessageBox.information(
+                self, "Completed download required",
+                "Wyrd needs a completed, validated depot download before it can prepare the install folder.\n\n"
+                "Next action: finish Download 3 depots, then try again.",
+            )
             return
         if self._downgrader_worker and self._downgrader_worker.isRunning():
             return
