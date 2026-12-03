@@ -635,7 +635,7 @@ class DepotDownloaderWorkflowMixin:
                     "The current job already has a verified stage. Rebuild it from the same saved depot "
                     "downloads against the currently detected Skyrim installation? This refreshes the "
                     "Creation Club inventory and source snapshot; it does not download any files again. "
-                    "The old stage is retained until a new stage is successfully recorded."
+                    "The old stage is left untouched on disk; the job record switches to the new stage only after it is successfully recorded."
                 )
             else:
                 description = (
