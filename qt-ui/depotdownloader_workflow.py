@@ -933,7 +933,14 @@ class DepotDownloaderWorkflowMixin:
                 )
                 self._update_downgrader_controls()
                 return
+            self._downgrader_progress.setRange(0, 1)
+            self._downgrader_progress.setValue(0)
+            self._downgrader_progress.setFormat("Manifest restored")
             self._downgrader_status_label.setText(result["message"])
+            self._downgrader_readiness_label.setText(
+                "Original Steam manifest restored. Update protection is inactive."
+            )
+            self._log("Original Skyrim Steam appmanifest restored; update protection is inactive.")
             QMessageBox.information(
                 self, "Original Steam manifest restored", result["message"]
             )
