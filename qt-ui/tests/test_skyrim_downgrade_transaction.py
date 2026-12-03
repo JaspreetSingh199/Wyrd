@@ -47,6 +47,14 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def _apply_expected(self, result):
+        return {
+            "expected_source_game_sha256": result["source_game_sha256"],
+            "expected_creation_club_manifest_sha256": result["creation_club_manifest_sha256"],
+            "expected_source_version": result["source_game_version"],
+            "creation_club_conflicts": result["creation_club_conflicts"],
+        }
+
     def _prepare(self, target="1.6.1170"):
         return prepare_staging_directory(
             self.game, self.depot_directories, target
@@ -199,7 +207,10 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
                 stage,
                 "1.6.1170",
                 confirmed=True,
+                expected_source_game_sha256=result["source_game_sha256"],
                 expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+                expected_source_version=result["source_game_version"],
+                creation_club_conflicts=result["creation_club_conflicts"],
             )
 
         self.assertTrue(stage.is_dir())
@@ -217,6 +228,9 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
                 "1.6.1170",
                 confirmed=True,
                 expected_source_game_sha256=result["source_game_sha256"],
+                expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+                expected_source_version=result["source_game_version"],
+                creation_club_conflicts=result["creation_club_conflicts"],
             )
 
         self.assertTrue(stage.is_dir())
@@ -295,7 +309,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual((self.game / "manual_root_plugin.dll").read_text(), "keep in backup")
 
         applied = apply_staged_downgrade(
-            self.game, stage, "1.6.1170", confirmed=True
+            self.game, stage, "1.6.1170", confirmed=True, **self._apply_expected(result)
         )
         backup = Path(applied["backup_directory"])
         self.assertTrue(backup.is_dir())
@@ -306,9 +320,10 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertFalse(stage.exists())
 
     def test_restore_requires_confirmation_and_restores_original_game(self):
-        stage = Path(self._prepare()["stage_directory"])
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
         applied = apply_staged_downgrade(
-            self.game, stage, "1.6.1170", confirmed=True
+            self.game, stage, "1.6.1170", confirmed=True, **self._apply_expected(result)
         )
         backup = Path(applied["backup_directory"])
 
@@ -340,7 +355,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         with patch.object(Path, "rename", fail_only_stage_rename):
             with self.assertRaisesRegex(RuntimeError, "original game was restored"):
                 apply_staged_downgrade(
-                    self.game, stage, "1.6.1170", confirmed=True
+                    self.game, stage, "1.6.1170", confirmed=True, **self._apply_expected(result)
                 )
 
         self.assertEqual(read_version(self.game), "1.7.104.0")
@@ -348,9 +363,10 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertFalse(list(self.game.parent.glob("Skyrim Special Edition (Wyrd backup *")))
 
     def test_restore_rejects_backup_with_wrong_expected_version(self):
-        stage = Path(self._prepare()["stage_directory"])
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
         applied = apply_staged_downgrade(
-            self.game, stage, "1.6.1170", confirmed=True
+            self.game, stage, "1.6.1170", confirmed=True, **self._apply_expected(result)
         )
         with self.assertRaisesRegex(RuntimeError, "Backup version mismatch"):
             restore_game_backup(
