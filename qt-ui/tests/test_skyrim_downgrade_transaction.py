@@ -114,7 +114,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         plugin.write_bytes(b"installed CC plugin")
         archive.write_bytes(b"installed CC archive")
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse001-fish.esm\\n",
+            "ccbgssse001-fish.esm\n",
             encoding="utf-8",
         )
         depot_archive = self.depot_directories["489832"] / "Data" / archive.name
@@ -138,7 +138,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         plugin.write_bytes(b"installed CC plugin")
         archive.write_bytes(b"installed CC archive")
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse001-fish.esm\\n",
+            "ccbgssse001-fish.esm\n",
             encoding="utf-8",
         )
         depot_archive = self.depot_directories["489832"] / "Data" / archive.name
@@ -173,7 +173,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
 
     def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse099-not-installed.esl\\n",
+            "ccbgssse099-not-installed.esl\n",
             encoding="utf-8",
         )
 
