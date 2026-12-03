@@ -1135,6 +1135,7 @@ class DepotDownloaderWorkflowMixin:
         except (OSError, RuntimeError, ValueError) as error:
             QMessageBox.warning(self, "ContentCatalog inspection failed", str(error))
             return
+        allow_creation_club_conflicts = False
         if catalog.get("new_format"):
             answer = QMessageBox.warning(
                 self,
@@ -1175,6 +1176,7 @@ class DepotDownloaderWorkflowMixin:
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+            allow_creation_club_conflicts = True
         try:
             backup = preview_backup_directory(game)
         except (OSError, RuntimeError) as error:
@@ -1203,6 +1205,7 @@ class DepotDownloaderWorkflowMixin:
             game,
             backup,
             allow_new_content_catalog=allow_new_content_catalog,
+            allow_creation_club_conflicts=allow_creation_club_conflicts,
         )
         worker.status.connect(self._downgrader_status_label.setText)
         worker.completed.connect(self._apply_skyrim_downgrade_completed)
