@@ -639,6 +639,8 @@ def prepare_staging_directory(
                 raise RuntimeError("Skyrim.ccc changed during copying or failed verification.")
             previous = copied.get("Skyrim.ccc")
             if previous is not None:
+                if previous[0] != item["sha256"]:
+                    cc_conflicts.append("Skyrim.ccc")
                 total_bytes -= previous[1]
             copied["Skyrim.ccc"] = (item["sha256"], item["size_bytes"])
             total_bytes += item["size_bytes"]
