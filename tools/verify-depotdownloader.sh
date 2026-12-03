@@ -46,7 +46,7 @@ case "$(uname -m)" in
         ;;
 esac
 
-for dependency in curl sha256sum python3 od tee; do
+for dependency in curl sha256sum python3 od tee awk tr stat install mkdir mv rm mktemp; do
     if ! command -v "$dependency" >/dev/null 2>&1; then
         echo "Required command not found: $dependency" >&2
         exit 2
@@ -68,8 +68,12 @@ for path in "$WYRD_DATA" "$WYRD_DATA/tools" "$TOOL_PARENT" "$INSTALL_DIR"; do
 done
 
 TEMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/wyrd-depotdownloader-$VERSION.XXXXXX")"
+STAGE_DIR=""
 cleanup() {
     rm -rf -- "$TEMP_ROOT"
+    if [[ -n "${STAGE_DIR:-}" && "$STAGE_DIR" == "$TOOL_PARENT/."* ]]; then
+        rm -rf -- "$STAGE_DIR"
+    fi
 }
 trap cleanup EXIT INT TERM
 
@@ -180,7 +184,7 @@ PY
     fi
 
     mkdir -p "$TOOL_PARENT"
-    STAGE_DIR="$TOOL_PARENT/.$VERSION.install.$$"
+    STAGE_DIR="$TOOL_PARENT/.$VERSION.install.$"
     if [[ -e "$STAGE_DIR" || -L "$STAGE_DIR" ]]; then
         echo "Temporary install path already exists: $STAGE_DIR" >&2
         exit 2
@@ -248,7 +252,18 @@ echo
 set +e
 (
     cd "$PROBE_JOB"
-    env         HOME="$PROBE_HOME"         XDG_DATA_HOME="$PROBE_HOME/.local/share"         XDG_CONFIG_HOME="$PROBE_HOME/.config"         "$BINARY"         -app 489830         -depot "${DEPOTS[@]}"         -manifest "${MANIFESTS[@]}"         -os windows         -loginid "$LOGIN_ID"         -qr         -manifest-only
+    env \
+        HOME="$PROBE_HOME" \
+        XDG_DATA_HOME="$PROBE_HOME/.local/share" \
+        XDG_CONFIG_HOME="$PROBE_HOME/.config" \
+        "$BINARY" \
+        -app 489830 \
+        -depot "${DEPOTS[@]}" \
+        -manifest "${MANIFESTS[@]}" \
+        -os windows \
+        -loginid "$LOGIN_ID" \
+        -qr \
+        -manifest-only
 ) 2>&1 | tee "$PROBE_LOG"
 PROBE_STATUS=${PIPESTATUS[0]}
 set -e

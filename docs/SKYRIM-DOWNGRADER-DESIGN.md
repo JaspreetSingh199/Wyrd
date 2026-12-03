@@ -96,12 +96,19 @@ download.
 The implementation should call the official DepotDownloader executable as an
 external process. It must not implement the Steam network protocol itself.
 
-The investigated command shape is one invocation for all three depots, with
+The pinned command shape is one invocation for all three depots, with
 matching ordered depot and manifest lists, Windows payload selection
-(`-os windows`), and no shared `-dir`. The process working directory should
-be a fresh Wyrd-owned workspace so DepotDownloader's normal per-depot output
-layout remains separate. A shared output directory would hide conflicting
-relative paths behind its overwrite behavior and is not acceptable.
+(`-os windows`), a fresh random nonzero `-loginid`, and QR authentication
+(`-qr`, without `-username`). Do not pass a shared `-dir`; use a fresh
+Wyrd-owned workspace as the process working directory so the default
+per-depot output layout remains separate. A shared output directory can hide
+conflicting relative paths behind its overwrite behaviour and is not acceptable.
+
+The first proof run adds `-manifest-only`. It retrieves the three manifests and
+creates the default metadata/output directories, but skips the game-file
+payload. Use `bash tools/verify-depotdownloader.sh --manifest-probe` for this
+initial host-side proof. Only after it succeeds should a full depot payload
+download be attempted.
 
 Use the 3.4.0 Linux x64 release pin in qt-ui/depotdownloader_release.json.
 The GitHub asset API publishes no digest and the tag/commit are unsigned; the

@@ -66,35 +66,43 @@ Recommended initial invocation shape:
 - One process for all three target depots.
 - Match the ordered `-depot` list with the ordered `-manifest` list.
 - Use `-os windows` for Skyrim's Windows game payload on Linux.
+- Use one ordered `-depot` list and one ordered `-manifest` list with equal
+  counts; DepotDownloader 3.4.0 pairs them by position.
 - Omit shared `-dir`; run with cwd set to a unique Wyrd-owned workspace so
   default per-depot output directories remain separate.
-- Avoid `-remember-password` in the initial prototype.
+- Use `-qr` **without** `-username` (they are mutually exclusive in 3.4.0).
+- Generate a fresh random nonzero `-loginid` so the downloader does not use its
+  default `0x534B32` LoginID and risk colliding with desktop Steam.
+- Keep `-remember-password` off unless the user explicitly opts into
+  persistent session reuse.
 - Never pass a password or Steam Guard secret in process arguments or logs.
 
-Important: verify the pinned release's exact output layout before implementation.
-DepotDownloader's shared custom `-dir` behavior can coalesce files and obscure
-same-path conflicts; preserve separate per-depot outputs for Wyrd's conflict
-checker. A nonzero exit, partial output or successful exit alone must not unlock
-Apply; the staged executable version remains authoritative.
+The pinned release is now documented in qt-ui/depotdownloader_release.json.
+The GitHub release API does not publish a digest and its tag/commit are
+unsigned. The archive SHA-256 is corroborated by two independent downstream
+pins and the helper verifies it before extraction. DepotDownloader's shared
+custom `-dir` behavior can coalesce files and obscure same-path conflicts;
+preserve separate per-depot outputs for Wyrd's conflict checker. A nonzero
+exit, partial output or successful exit alone must not unlock Apply; the staged
+executable version remains authoritative.
 
 ## Next implementation sequence
 
-1. Add a narrow DepotDownloader adapter that validates the configured executable,
-   builds immutable arguments from `skyrim_depot_catalog.py`, runs in a fresh
-   Wyrd-owned workspace, supports cancellation and returns exit status plus
-   sanitized output metadata.
-2. Prove the CLI independently before wiring a complex Qt flow: release
-   provenance/checksum, runtime availability, one-depot manifest-only request,
-   then all three depots in one invocation.
+1. Run the committed host verifier on Bessy:
+   `bash tools/verify-depotdownloader.sh --binary`, then
+   `bash tools/verify-depotdownloader.sh --manifest-probe`.
+2. If the manifest probe passes, perform a separate full three-depot download
+   into a Wyrd-owned job workspace. Check free space first. Preserve the
+   separate default output roots and do not pass shared `-dir`.
 3. Inspect and validate output structure, including symlink/special-file/path
-   traversal/metadata rejection, before passing per-depot paths to the retained
+   traversal/metadata rejection, and run the real trees through the retained
    staging transaction.
-4. Only after the CLI proof works, build the new UI around a small state machine:
-   target → authentication/download → output verification → stage → explicit
-   apply → restore.
-5. Design interactive password/Steam Guard/QR handling without persisting any
-   credential or exposing secrets in logs. Do not assume a GUI can trivially
-   support the CLI's interactive terminal prompts.
+4. Only after full download and staging proof works, build the new UI around a
+   small state machine: target → QR/authentication/download → output verification
+   → stage → explicit apply → restore.
+5. Provide an explicit disclosure for the upstream Isolated Storage account
+   material and design the terminal/QR surface without copying DepotDownloader's
+   credentials into Wyrd.
 
 ## Non-negotiable safety constraints
 
@@ -125,9 +133,10 @@ Important security nuance: QR login does not borrow the Steam desktop session.
 It authenticates DepotDownloader independently using the same account. In the
 current upstream source, successful QR authentication saves a refresh/login
 token and Guard data into account.config via .NET per-user, per-assembly
-Isolated Storage. This write occurs even when -remember-password is absent.
-That flag requests a persistent auth session and makes the stored login token
-available for reuse on subsequent runs. The store is protobuf-serialized and
+Isolated Storage. The QR result writes its refresh token and Guard data into the store even when
+-remember-password is absent. That flag sets IsPersistentSession on the auth
+request and enables later reuse through -username plus -remember-password; it
+does not prevent the local token write when omitted. The store is protobuf-serialized and
 compressed; do not assume the source code encrypts it. Its physical path is
 OS/.NET-runtime dependent and is not the process working directory.
 
@@ -180,13 +189,13 @@ we pin):
   A root .DepotDownloader/depot.config tracks depot metadata.
 
 Upstream source links:
-- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Program.cs
-- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/AccountSettingsStore.cs
-- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/Steam3Session.cs
-- https://github.com/SteamRE/DepotDownloader/blob/master/DepotDownloader/ContentDownloader.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/Program.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/AccountSettingsStore.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/Steam3Session.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/ContentDownloader.cs
 
-Do not start integration until a specific release and checksum are pinned and
-its output/authentication behaviours are rechecked.
+The release is pinned; Bessy still needs to verify the archive and run the
+manifest probe. Recheck all pinned-source behaviours if the release changes.
 
 ## Pinned DepotDownloader release and immediate next step
 
