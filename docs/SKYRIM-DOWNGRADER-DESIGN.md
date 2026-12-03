@@ -375,6 +375,73 @@ The stage/apply/backup/rollback/restore implementation in
 `qt-ui/skyrim_downgrade_transaction.py` is downloader-agnostic and must remain
 isolated from the AppID 489830 Proton prefix, saves, MO2 instances and profiles.
 
+### Creation Club preservation and source-snapshot binding
+
+The stage is no longer a depot-only copy. Before staging, Wyrd inventories the
+installed game directory and computes a full-tree SHA-256 snapshot plus a
+separate Creation Club inventory fingerprint. The CC inventory includes
+regular files under `Data/` whose relative path has a component beginning
+with `cc` (case-insensitive), and the root `Skyrim.ccc` registration file.
+Symlinks, special entries in CC paths, unsafe `.ccc` entries and malformed
+UTF-8 are rejected. Wyrd does not follow CC symlinks.
+
+Staging still copies and verifies all three historical depot payloads. It then
+copies the installed CC-prefixed files and `Skyrim.ccc` into the stage. If a
+CC-prefixed path exists in both the historical depot payload and the installed
+game with different hashes, the installed CC copy wins to preserve the user's
+existing content. Wyrd records the exact conflicting paths and presents an
+explicit warning before Apply. This is a preservation choice, **not a runtime
+compatibility check**; the user must acknowledge the warning. Every plugin
+entry in `Skyrim.ccc` must exist in the staged `Data` tree or staging fails.
+
+The stage result records:
+- the original executable version and full-game tree SHA-256;
+- the CC inventory SHA-256, file count, plugin registration count and size;
+- exact depot/CC same-path conflict list.
+
+The full-game snapshot is recalculated after staging. If the installed game or
+CC inventory changes while staging, the stage is discarded. The separate
+pre-Apply backup must match the exact same source tree and CC inventory. Apply
+re-hashes the backup and live game, rechecks the executable version and CC
+inventory, and refuses to swap if Steam has replaced/repaired the game or any
+other source file has changed since staging. This specifically prevents a
+completed stage from being applied against a different full Steam installation.
+
+Only the identified CC payload and `Skyrim.ccc` are copied into the new stage.
+Unknown files and manually installed non-CC files are retained in the full
+rollback/pre-Apply backups, but are not automatically merged into the active
+stage. This avoids blindly carrying arbitrary files into an older runtime.
+MO2-managed mods should remain in their MO2 instance; Wyrd does not migrate
+them into the game directory.
+
+### ContentCatalog handling (read-only)
+
+The AppID 489830 Proton prefix remains outside Wyrd's write scope. Wyrd now
+locates `ContentCatalog.txt` under the existing
+`steamapps/compatdata/489830/pfx/drive_c/users/*/AppData/Local/Skyrim Special Edition/`
+tree and inspects the post-1.7 `AchievementSafe` marker. If that marker is
+present, Apply asks the user to stop and acknowledge the compatibility risk.
+The transaction checks the catalog again immediately before the directory
+swap. Wyrd does **not** rename, delete, back up, move or otherwise modify the
+catalog or Proton prefix. The user must handle this file manually outside Wyrd
+if required, preserving the original. This keeps the prior no-touch-prefix
+constraint intact.
+
+### Stronger Apply-time Steam checks
+
+Apply no longer trusts only the UI's cached "read-only" state. The background
+worker reopens and parses the live `appmanifest_489830.acf` and verifies:
+- its exact path and SHA-256 fingerprint recorded at protection time;
+- AppID, install directory, fully-installed state, public build and target build;
+- the three expected current public depots and manifest IDs/sizes;
+- read-only mode and no pending update workspaces/counters;
+- the original ACF backup's location, metadata and SHA-256.
+
+A missing fingerprint, changed manifest, pending Steam work or invalid original
+backup blocks Apply. The pre-existing caveat still applies: Steam runs as the
+same user and may override unofficial file permissions later; this check is
+not a permanent update lock.
+
 ### Steam manifest update protection
 
 The patcher is `qt-ui/steam_manifest_patcher.py`. Its current public metadata
