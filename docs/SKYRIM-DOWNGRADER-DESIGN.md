@@ -297,9 +297,10 @@ logging into the same account is automatically isolated.
    and a distinct LoginID. Keep output paths separate by using the default
    layout; do not pass a shared -dir.
 5. Present the QR/authentication interaction as an image overlay over the login
-   controls. QRCoder writes dark modules as `██` and light modules as a single
-   space, producing variable-width text rows. Tokenize the rows into a square
-   module grid, render a scannable image and suppress raw QR text in the console.
+   controls. DepotDownloader 3.4.0 pins QRCoder 1.6.0, which uses two characters
+   for both dark modules (`██`) and light modules (`  `). Preserve whitespace,
+   parse one printed line per module row, render a scannable image and suppress
+   raw QR text in the console.
    The overlay × and Cancel download actions share the same confirmation and
    stop only the DepotDownloader child. Keep the Qt UI responsive, capture the
    exit code, and do not persist the raw authentication transcript.

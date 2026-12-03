@@ -92,7 +92,7 @@ executable version remains authoritative.
 - `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
   strict per-depot output validation, metadata exclusion and backup discovery.
 - `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
-  QRCoder variable-width row parser, image-overlay events, QR-free transfer
+  QRCoder 1.6.0 fixed-width row parser, image-overlay events, QR-free transfer
   console, cancellation, validation and staging worker.
 - `qt-ui/depotdownloader_workflow.py`: download, stage, explicit Apply and
   Restore actions, remembered-login preference and session fallback.

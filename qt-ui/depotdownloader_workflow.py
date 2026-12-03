@@ -81,15 +81,23 @@ class DepotDownloaderWorkflowMixin:
             if not isinstance(rows, list) or not 21 <= len(rows) <= 200:
                 raise ValueError("The QR matrix was empty or incomplete.")
             module_count = len(rows)
-            if any(
-                not isinstance(row, str)
-                or len(row) != module_count
-                or any(module not in {"█", " "} for module in row)
-                for row in rows
-            ):
-                raise ValueError("The QR matrix dimensions or module characters were inconsistent.")
+            module_rows: list[str] = []
+            for row in rows:
+                if not isinstance(row, str) or len(row) != module_count * 2:
+                    raise ValueError("The QR matrix dimensions were inconsistent.")
+                modules: list[str] = []
+                for index in range(0, len(row), 2):
+                    cell = row[index:index + 2]
+                    if cell == "██":
+                        modules.append("█")
+                    elif cell == "  ":
+                        modules.append(" ")
+                    else:
+                        raise ValueError("The QR matrix contained an unexpected module token.")
+                module_rows.append("".join(modules))
 
-            # QRCoder includes the four-module quiet zone in its default output.
+            # The pinned QRCoder renderer includes its four-module quiet zone
+            # in this matrix. Do not add a second border.
             pixels_per_module = max(1, min(6, 224 // module_count))
             image_size = module_count * pixels_per_module
             image = QImage(image_size, image_size, QImage.Format.Format_RGB32)
@@ -98,7 +106,7 @@ class DepotDownloaderWorkflowMixin:
             painter = QPainter(image)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor("#111111"))
-            for y, row in enumerate(rows):
+            for y, row in enumerate(module_rows):
                 for x, module in enumerate(row):
                     if module == "█":
                         painter.drawRect(

@@ -255,9 +255,9 @@ connected on the target environment; do not assume this without testing.
 5. Run one process for the three depots using AppID 489830, matching ordered
    -depot and -manifest lists, -os windows, QR login and a distinct -loginid.
    Do not pass a shared -dir.
-6. Show the Steam QR as an image overlay over the login controls. QRCoder emits
-   dark modules as `██` but light modules as a single space, so output rows have
-   variable character widths. Tokenize them into a square module grid and keep
+6. Show the Steam QR as an image overlay over the login controls. DepotDownloader
+   3.4.0 pins QRCoder 1.6.0: dark modules are `██` and light modules are two
+   spaces. Preserve both tokens, parse one output line per module row, and keep
    raw QR rows out of the text console. The overlay × and Cancel download both
    use the same confirmation and stop only the DepotDownloader child. Capture
    the exit code and never persist the raw authentication transcript.

@@ -36,11 +36,11 @@ def _safe_terminal_text(value: str) -> str:
 
 
 class _QrOutputFilter:
-    """Remove DepotDownloader's Unicode QR art from stdout and emit its matrix.
+    """Remove DepotDownloader's QRCoder 1.6.0 Unicode QR art from stdout.
 
-    QRCoder's defaults are asymmetric: a dark module is "██" and a light module
-    is one space. Each text row therefore has variable character width. Decode
-    those tokens into one canonical character per module, preserving spaces.
+    QRCoder 1.6.0 defaults to two characters for both module colors:
+    "██" for dark modules and "  " for light modules. It emits one text
+    line per QR module row. Preserve the whitespace while parsing.
     """
 
     HEADER = "Use the Steam Mobile App to sign in with this QR code:"
@@ -49,31 +49,17 @@ class _QrOutputFilter:
         self._pending = ""
         self._capturing = False
         self._discarding_qr = False
-        self._module_count: int | None = None
+        self._row_width: int | None = None
         self._rows: list[str] = []
 
     @staticmethod
-    def _decode_ascii_row(line: str) -> str | None:
-        if not line or len(line) > 500:
-            return None
-        modules: list[str] = []
-        index = 0
-        while index < len(line):
-            if line.startswith("██", index):
-                modules.append("█")
-                index += 2
-            elif line[index] == " ":
-                modules.append(" ")
-                index += 1
-            else:
-                return None
-        if not 21 <= len(modules) <= 200:
-            return None
-        return "".join(modules)
-
-    @classmethod
-    def _is_qr_row(cls, line: str) -> bool:
-        return cls._decode_ascii_row(line) is not None
+    def _is_qr_row(line: str) -> bool:
+        if len(line) < 42 or len(line) > 500 or len(line) % 2:
+            return False
+        return all(
+            line[index:index + 2] in {"██", "  "}
+            for index in range(0, len(line), 2)
+        )
 
     def _consume_line(self, line: str) -> list[tuple[str, object]]:
         events: list[tuple[str, object]] = []
@@ -84,7 +70,7 @@ class _QrOutputFilter:
                 events.append(("text", prefix + "\n"))
             self._capturing = True
             self._discarding_qr = False
-            self._module_count = None
+            self._row_width = None
             self._rows = []
             events.append(("qr_pending", None))
             return events
@@ -100,25 +86,24 @@ class _QrOutputFilter:
         if not self._capturing:
             return [("text", line + "\n")]
 
-        decoded_row = self._decode_ascii_row(line)
-        if decoded_row is None:
+        if not self._is_qr_row(line):
             self._capturing = False
             self._discarding_qr = True
-            self._module_count = None
+            self._row_width = None
             self._rows = []
             events.append((
                 "qr_error",
-                "DepotDownloader's QR text could not be reconstructed. "
+                "DepotDownloader's QR text did not match the pinned QRCoder 1.6.0 format. "
                 "Cancel this attempt and retry the Steam sign-in.",
             ))
             return events
 
-        if self._module_count is None:
-            self._module_count = len(decoded_row)
-        elif len(decoded_row) != self._module_count:
+        if self._row_width is None:
+            self._row_width = len(line)
+        elif len(line) != self._row_width:
             self._capturing = False
             self._discarding_qr = True
-            self._module_count = None
+            self._row_width = None
             self._rows = []
             events.append((
                 "qr_error",
@@ -127,11 +112,14 @@ class _QrOutputFilter:
             ))
             return events
 
-        self._rows.append(decoded_row)
-        if len(self._rows) == self._module_count:
+        self._rows.append(line)
+        # In QRCoder 1.6.0 each source module row is printed once. There are
+        # two output characters per module, so the QR has row_width / 2 rows.
+        expected_rows = self._row_width // 2
+        if len(self._rows) == expected_rows:
             events.append(("qr_ready", list(self._rows)))
             self._capturing = False
-            self._module_count = None
+            self._row_width = None
             self._rows = []
         return events
 
@@ -150,7 +138,7 @@ class _QrOutputFilter:
             self._pending = ""
         if self._capturing:
             self._capturing = False
-            self._module_count = None
+            self._row_width = None
             self._rows = []
             events.append((
                 "qr_error",
