@@ -149,25 +149,31 @@ readiness marker so the next checked run prompts for a fresh QR.
 4. Apply now runs in a QThread, with visible progress/status and an explicit
    completion/failure message; it no longer performs the directory swap on the
    UI thread. The close/reset guards include the Apply worker.
-5. Re-test the QR overlay after commit `ef8c140`. The user previously saw
+5. Apply remains clickable whenever no operation is running. Clicking it runs
+   a fresh preflight and opens a specific popup explaining the blocker and next
+   action (missing/invalid stage, missing pre-Apply backup, incomplete Steam
+   manifest protection, running Steam/MO2/Skyrim, or missing game detection).
+   Do not disable Apply merely because its prerequisites are incomplete.
+   It is disabled only while a worker is running.
+6. Re-test the QR overlay after commit `ef8c140`. The user previously saw
    "QR unavailable"; the parser now matches pinned QRCoder 1.6.0 (two
    characters per module, one line per module row), but a visible/scannable QR
    has NOT yet been confirmed after that fix.
-6. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
+7. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
    open because this action only reads the game folder. Verify that the separate
    copy is made beside the game and that file count, bytes, SHA-256 and executable
    version all match. If the source changes during copying, Wyrd rejects it.
    This is an extra full copy; Apply also keeps its own immediate rollback folder.
-7. Run **Protect Steam Manifest** only after reviewing the confirmation. The
+8. Run **Protect Steam Manifest** only after reviewing the confirmation. The
    patcher uses current public SteamDB metadata checked 2026-12-03 (build
    `24914197`, standard English depots 489831/489832/489833), backs up exact
    ACF bytes/mode, refuses pending Steam update workspaces/counters and extra
    depots, then marks the patched ACF read-only. It is best-effort, not a
    guaranteed update lock. Steam, MO2 and Skyrim must be closed.
-8. Test **Restore original manifest** against a copied/test Steam library
+9. Test **Restore original manifest** against a copied/test Steam library
    manifest before relying on live patch/restore. Confirm exact bytes and mode
    are restored. Do not test with Steam open.
-9. Only after separate backup and manifest protection succeed should Apply be
+10. Only after separate backup and manifest protection succeed should Apply be
    enabled. Apply and game Restore require Steam, MO2 and Skyrim closed.
 
 The downloader UI displays per-depot completed-file progress, not a weighted

@@ -280,7 +280,9 @@ class DepotDownloaderWorkflowMixin:
             not running and staged and backup_ready and not manifest_backup_exists and not applied and game_available
         )
         apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
-        self._downgrader_apply_button.setEnabled(not running and apply_ready)
+        # Keep Apply clickable whenever no operation is running. Clicking it
+        # performs a fresh preflight and explains every blocker in a dialog.
+        self._downgrader_apply_button.setEnabled(not running)
         if applied:
             apply_reason = "This download job has already been applied."
         elif not game_available:
@@ -293,7 +295,9 @@ class DepotDownloaderWorkflowMixin:
             apply_reason = "Next: protect Steam's appmanifest and retain its original backup."
         else:
             apply_reason = "Ready to apply. Steam, MO2 and Skyrim must be closed."
-        self._downgrader_apply_button.setToolTip(apply_reason)
+        self._downgrader_apply_button.setToolTip(
+            "Click to check Apply requirements and show any blockers.\n" + apply_reason
+        )
         if not running and not applied:
             self._downgrader_readiness_label.setToolTip(apply_reason)
         if hasattr(self, "_downgrader_next_step_label"):
@@ -898,8 +902,38 @@ class DepotDownloaderWorkflowMixin:
 
     def _apply_skyrim_downgrade(self) -> None:
         record = self._downgrade_job_record or {}
+        if record.get("status") == "applied":
+            QMessageBox.information(
+                self, "Downgrade already applied",
+                f"Skyrim {record.get('target_key', '')} has already been applied for this download job. "
+                "Use Restore to return to a saved game backup.",
+            )
+            return
         if not self._downgrade_job_directory or not record.get("stage_directory"):
-            QMessageBox.warning(self, "No verified stage", "Download and verify a target before applying it.")
+            QMessageBox.warning(
+                self, "Apply unavailable",
+                "A verified install-ready Skyrim folder is missing.\n\n"
+                "Next action: complete the download, then select Prepare Install Folder.",
+            )
+            return
+        stage_path = Path(str(record["stage_directory"]))
+        if (
+            record.get("status") != "staged"
+            or stage_path.is_symlink()
+            or not stage_path.is_dir()
+            or not (stage_path / "SkyrimSE.exe").is_file()
+        ):
+            QMessageBox.warning(
+                self, "Install stage is not ready",
+                "Wyrd cannot verify the saved install-ready folder. The installed Skyrim folder has not been changed.\n\n"
+                "Next action: select Prepare Install Folder to revalidate the saved depot files.",
+            )
+            return
+        if not self.game_state.get("found") or not self.game_state.get("game_dir"):
+            QMessageBox.warning(
+                self, "Skyrim installation not detected",
+                "Wyrd cannot find the installed Skyrim folder. Refresh detection before applying.",
+            )
             return
         pre_backup = (
             record.get("pre_apply_backup")
@@ -918,7 +952,9 @@ class DepotDownloaderWorkflowMixin:
         ):
             QMessageBox.warning(
                 self, "Backup required",
-                "Create and verify a separate backup of the current Skyrim folder before Apply.",
+                "Apply is blocked because the separate pre-Apply backup is missing or incomplete.\n\n"
+                "Next action: select Backup Current Skyrim. This creates and verifies a separate copy; "
+                "the live game remains untouched.",
             )
             return
         protection = (
@@ -962,7 +998,9 @@ class DepotDownloaderWorkflowMixin:
         ):
             QMessageBox.warning(
                 self, "Manifest protection required",
-                "Back up and protect Steam's appmanifest before Apply.",
+                "Apply is blocked because Steam's appmanifest is not fully protected.\n\n"
+                "Next action: select Protect Steam Manifest after the verified game backup is complete. "
+                "Wyrd must retain the original manifest backup.",
             )
             return
         quiescence = inspect_downgrade_quiescence()
