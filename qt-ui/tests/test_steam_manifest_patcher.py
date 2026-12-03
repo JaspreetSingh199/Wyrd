@@ -106,7 +106,7 @@ class SteamManifestProtectionVerificationTests(unittest.TestCase):
         self.backup = self.backup_root / "job"
         self.backup.mkdir()
 
-        original = b'"AppState" { "appid" "489830" }\\n'
+        original = b'"AppState" { "appid" "489830" }\n'
         backup_file = self.backup / self.manifest.name
         backup_file.write_bytes(original)
         metadata = {
