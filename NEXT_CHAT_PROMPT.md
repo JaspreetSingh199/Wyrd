@@ -380,7 +380,7 @@ Observed pre-recovery state:
 - A read-only recovery audit was followed by a user-approved restore of only the 140 missing CC files from the pre-Apply backup. Existing files were not overwritten; every restored file passed SHA-256 verification.
 - User confirmed: 148 CC files now present; `Skyrim.ccc` has 75 entries; 0 referenced plugins missing.
 - A second backup exists: `Skyrim Special Edition (Wyrd backup 20261203-130525)`.
-- After the user-approved restore, the user reported that Steam has since **redownloaded the Creation Club content**. This is a user-reported completed action, but the resulting live inventory, plugin registration and executable runtime have NOT yet been independently checked. Do not assume the redownload restored exactly the same 148-file set or that the installed runtime stayed at 1.6.1170; re-audit both.
+- After the user-approved restore, the user first said Creation Club content had been redownloaded, then clarified: **Steam downloaded a full new copy of Skyrim, not merely the missing Creation Club files.** Treat the current live game directory as a fresh Steam deployment. Do not assume it still contains the historical 1.6.1170 executable or the exact pre-redownload Creation Club inventory. The current executable version and CC registration have NOT yet been independently checked. Do not run Wyrd Apply again during diagnosis.
 - Do not delete either backup or run Apply again during diagnosis.
 
 The crash at the golden Anniversary Edition menu icon is not conclusively diagnosed yet. Do not claim the CC loss alone was definitely the crash cause.
@@ -462,7 +462,7 @@ The intended default is preserve the user's existing AE/Creation Club setup whil
 ### Next session's immediate checklist
 
 1. Resolve current branch HEAD from GitHub. Handover update commit: `87a20a9414394ff23e31003d5787aaf785759acb`; latest status-note commit must be resolved from GitHub. Never touch `main`.
-2. Since the user reports Steam has redownloaded the Creation Club content, proceed with a read-only audit (once Steam is idle): check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare to `Skyrim.ccc` entries and report missing registrations. Do not assume the prior 148 / 75 / 0 counts still hold.
+2. User clarified Steam downloaded a full new copy of Skyrim. Proceed with a read-only audit of the new live install: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare to `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 CC counts remain in the live folder.
 3. Ask whether the read-only ContentCatalog find command was run; if not, run it and inspect the result. Do not rename/delete without explicit approval.
 4. Do not run Apply or remove either backup during diagnosis.
 5. Only after live state is known, design/implement the content inventory + preservation flow described above. Keep the scope on this machine and do not refactor MO2.
@@ -480,3 +480,8 @@ The intended default is preserve the user's existing AE/Creation Club setup whil
 ### Subsequent user update — Creation Club redownload
 
 The user reports: "Creation content has been redownloaded." Record this as a user-reported Steam redownload after the earlier manual 140-file recovery. This supersedes the earlier note that Steam was still performing/storing file operations, but it does not independently prove the final file count, plugin registration, hashes, or installed EXE version. Next action is a read-only audit after Steam is idle. Preserve both Wyrd backups and do not run Apply again during diagnosis.
+
+
+### User correction — full Skyrim redownload
+
+The user clarified that Steam redownloaded a **full new copy of Skyrim**, not merely Creation Club content. This supersedes the earlier wording that only CC content was redownloaded. Current live game files should be treated as a fresh Steam deployment until inspected. Do not assume SkyrimSE.exe is still 1.6.1170, and do not assume the prior CC counts/registrations remain. The separate Wyrd backups are still important recovery points and must not be removed. Next step is read-only verification of the current executable version and CC/plugin inventory; no Apply operation.
