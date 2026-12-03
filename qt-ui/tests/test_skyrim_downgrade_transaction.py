@@ -91,7 +91,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         plugin.write_bytes(b"creation plugin")
         archive.write_bytes(b"creation archive")
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse001-fish.esm\\n",
+            "ccbgssse001-fish.esm\n",
             encoding="utf-8",
         )
 
@@ -165,7 +165,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
             / "AppData" / "Local" / "Skyrim Special Edition" / "ContentCatalog.txt"
         )
         catalog.parent.mkdir(parents=True)
-        catalog.write_text("AchievementSafe\\nnew-format-data", encoding="utf-8")
+        catalog.write_text("AchievementSafe\nnew-format-data", encoding="utf-8")
         original = catalog.read_bytes()
 
         result = inspect_skyrim_content_catalog(game)
