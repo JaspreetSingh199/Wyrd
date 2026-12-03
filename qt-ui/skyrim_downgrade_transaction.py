@@ -1,8 +1,8 @@
 """Safe staging, deployment and restore operations for Skyrim downgrades.
 
-Downloader output is treated as untrusted input. This module owns only the
-Wyrd staging directory and explicit game-folder swap; it never touches
-Steam settings, compatdata or saves.
+Downloader output is treated as untrusted input. This module owns the Wyrd
+staging directory and explicit game-folder swap. It never modifies Steam
+settings, AppID 489830 compatdata or saves; ContentCatalog is inspected read-only.
 """
 from __future__ import annotations
 
@@ -675,8 +675,11 @@ def prepare_staging_directory(
             "required_bytes": space["required_bytes"],
             "message": (
                 f"Verified staging directory for Skyrim {target.executable_version}. "
-                f"Copied {len(copied):,} unique files ({_format_size(total_bytes)}); "
-                f"disk-space preflight reserved {_format_size(space['safety_margin_bytes'])}."
+                f"Copied {len(copied):,} unique files ({_format_size(total_bytes)}). "
+                f"Preserved {content_snapshot['file_count']:,} Creation Club Data files and "
+                f"{content_snapshot['plugin_count']:,} Skyrim.ccc plugin registrations; "
+                f"{cc_conflicts:,} same-path depot conflicts were resolved in favour of the installed CC files. "
+                f"Disk-space preflight reserved {_format_size(space['safety_margin_bytes'])}."
             ),
         }
     except BaseException:
