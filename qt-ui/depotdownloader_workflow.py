@@ -287,8 +287,16 @@ class DepotDownloaderWorkflowMixin:
             and manifest_path.is_file()
             and not (manifest_path.stat().st_mode & 0o222)
         )
-        if manifest_protection.get("active") and manifest_ready and manifest_file_read_only:
-            manifest_status = "Steam manifest protection: ACTIVE · appmanifest backup retained and live ACF is read-only."
+        if (
+            manifest_protection.get("active")
+            and manifest_ready
+            and manifest_file_read_only
+            and manifest_protection.get("protected_sha256")
+        ):
+            manifest_status = (
+                "Steam manifest protection: RECORDED · original ACF backup retained and protected "
+                "fingerprint saved. Live contents are rechecked immediately before Apply."
+            )
         elif manifest_protection.get("active"):
             manifest_status = (
                 "Steam manifest protection: STATE NEEDS ATTENTION · saved job says protected, "
