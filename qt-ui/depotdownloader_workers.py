@@ -628,22 +628,60 @@ class DowngradeApplyWorker(QThread):
         job_directory: Path,
         game_directory: Path,
         backup_directory: Path,
+        *,
+        allow_new_content_catalog: bool = False,
     ) -> None:
         super().__init__()
         self.job_directory = Path(job_directory)
         self.game_directory = Path(game_directory)
         self.backup_directory = Path(backup_directory)
+        self.allow_new_content_catalog = bool(allow_new_content_catalog)
 
     def run(self) -> None:
         try:
             from datetime import datetime, timezone
             from depotdownloader import read_job_record, write_job_record
-            from skyrim_downgrade_transaction import apply_staged_downgrade
+            from skyrim_downgrade_transaction import (
+                apply_staged_downgrade,
+                verify_game_backup_snapshot,
+            )
+            from steam_manifest_patcher import verify_skyrim_manifest_protection
 
             record = read_job_record(self.job_directory)
             stage_value = record.get("stage_directory")
             if not stage_value:
                 raise RuntimeError("The saved job has no verified install stage.")
+            pre_backup = (
+                record.get("pre_apply_backup")
+                if isinstance(record.get("pre_apply_backup"), dict) else {}
+            )
+            stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
+            stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()
+            if not stage_game_sha256 or not stage_cc_sha256:
+                raise RuntimeError(
+                    "This stage predates source-snapshot verification. Rebuild the install folder "
+                    "and create a new verified backup before applying."
+                )
+            if (
+                pre_backup.get("sha256") != stage_game_sha256
+                or pre_backup.get("creation_club_manifest_sha256") != stage_cc_sha256
+            ):
+                raise RuntimeError(
+                    "The verified pre-Apply backup does not match the exact Skyrim/Creation Club "
+                    "snapshot used to build this stage. Re-stage and create a fresh backup."
+                )
+            verify_game_backup_snapshot(
+                Path(str(pre_backup.get("directory", ""))),
+                stage_game_sha256,
+                expected_version=str(record.get("stage_source_game_version", "")) or None,
+                expected_creation_club_manifest_sha256=stage_cc_sha256,
+            )
+            self.status.emit("Rechecking Steam protection and the saved game snapshot…")
+            protection = (
+                record.get("steam_manifest_protection")
+                if isinstance(record.get("steam_manifest_protection"), dict) else {}
+            )
+            verify_skyrim_manifest_protection(self.game_directory, protection)
             self.status.emit("Applying the verified Skyrim folder. Do not close Wyrd…")
             result = apply_staged_downgrade(
                 self.game_directory,
@@ -651,6 +689,10 @@ class DowngradeApplyWorker(QThread):
                 str(record["target_key"]),
                 confirmed=True,
                 backup_directory=self.backup_directory,
+                expected_source_game_sha256=stage_game_sha256,
+                expected_creation_club_manifest_sha256=stage_cc_sha256,
+                expected_source_version=str(record.get("stage_source_game_version", "")) or None,
+                allow_new_content_catalog=self.allow_new_content_catalog,
             )
             record["status"] = "applied"
             record["backup_directory"] = result["backup_directory"]
