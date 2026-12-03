@@ -380,7 +380,7 @@ Observed pre-recovery state:
 - A read-only recovery audit was followed by a user-approved restore of only the 140 missing CC files from the pre-Apply backup. Existing files were not overwritten; every restored file passed SHA-256 verification.
 - User confirmed: 148 CC files now present; `Skyrim.ccc` has 75 entries; 0 referenced plugins missing.
 - A second backup exists: `Skyrim Special Edition (Wyrd backup 20261203-130525)`.
-- After the user-approved restore, the user first said Creation Club content had been redownloaded, then clarified: **Steam downloaded a full new copy of Skyrim, not merely the missing Creation Club files.** Treat the current live game directory as a fresh Steam deployment. Do not assume it still contains the historical 1.6.1170 executable or the exact pre-redownload Creation Club inventory. The current executable version and CC registration have NOT yet been independently checked. Do not run Wyrd Apply again during diagnosis.
+- After the user-approved restore, the user clarified that Steam downloaded a **full new copy of Skyrim**, not merely missing Creation Club files. Treat the current live game directory as a fresh Steam deployment. Do not assume it still contains the historical 1.6.1170 executable or the former 148-file CC inventory. The current executable version and CC registration have NOT yet been independently checked. Do not run Wyrd Apply again during diagnosis.
 - Do not delete either backup or run Apply again during diagnosis.
 
 The crash at the golden Anniversary Edition menu icon is not conclusively diagnosed yet. Do not claim the CC loss alone was definitely the crash cause.
@@ -443,30 +443,62 @@ Repo: https://github.com/halgari/reliquary
 - Its switching approach is in-place and intentionally not a full transactional backup/rollback. It is a future reference for download reuse, not a replacement for Wyrd's current deployment safety model.
 - Do not add this complexity before Wyrd's basic CC preservation and recovery are correct.
 
-### Architectural conclusion for Wyrd
+### Architectural conclusion and implementation status
 
-Keep the current DepotDownloader adapter, separate per-job workspace, verified three-depot inventory, clean target stage, full-tree source backup, stage verification, directory swap and rollback. Do not revert to an unverified broad merge.
+The original depot-only replacement flaw has now been addressed in source on
+this branch. Keep the existing DepotDownloader adapter, separate per-job
+workspace, exact three-depot validation, full-tree backup, verified stage,
+directory swap and rollback. Do not replace it with a blind in-place merge.
 
-Fix the stage's content policy:
-1. Build the verified target-runtime depot stage as today.
-2. Inventory current user/official content separately before deployment, including Creation Club archives/plugins and `Skyrim.ccc`.
-3. Define explicit preservation rules for the user's AE/CC content. Do not simply copy every file from the new version or blanket-copy every extra file.
-4. Validate CC file presence and registration (e.g. every `Skyrim.ccc` entry resolves to an installed plugin). Warn/block when a target runtime requires extra compatibility support; do not infer compatibility from filename alone.
-5. Preserve incompatible or unknown content in a recoverable archive/backup rather than silently discarding it. Make destructive clean install a separate explicit maintenance action.
-6. Handle `ContentCatalog.txt` as a separate prefix-side transaction: locate, preserve, disable only when required for the selected target, and safely reconcile Steam-regenerated content on recovery.
-7. Include these content and prefix-side state changes in a journal/recovery plan. Never touch saves or reset/migrate the AppID 489830 prefix.
-8. After Apply, verify target EXE version, required depot files, CC inventory/registration, and catalog state before reporting success.
+Implemented:
+1. Stage creation inventories installed `Data/cc*` content and root
+   `Skyrim.ccc`, hashes the files, and copies them into the verified target
+   stage after depot payload copy.
+2. When a CC path overlaps a target depot path with different contents, the
+   installed CC file takes precedence. Exact conflict paths are persisted in
+   the job record and shown in a blocking confirmation dialog before Apply.
+   The transaction API also requires an explicit acknowledgement flag; this
+   is not a compatibility verdict.
+3. Every plugin entry in the installed `Skyrim.ccc` must exist in the staged
+   Data tree. Unsafe/malformed registration entries and missing plugins block
+   staging.
+4. The stage records the source executable version, full game-tree SHA-256,
+   CC inventory SHA-256, file/plugin counts, size, and conflicting paths.
+   The source tree and CC inventory are re-hashed after staging. The separate
+   backup must match that exact snapshot; Apply revalidates the backup, live
+   source tree, runtime version and CC inventory.
+5. Apply's background worker re-parses the live Steam ACF and checks the
+   protected-manifest fingerprint, build/depot metadata, read-only status,
+   pending update state and original ACF backup integrity. Missing or changed
+   fingerprints block Apply.
+6. ContentCatalog is inspected read-only in the existing AppID 489830 prefix.
+   A post-1.7 `AchievementSafe` marker causes an explicit warning/acknowledgement.
+   Wyrd does NOT rename, delete, back up, move or otherwise modify the prefix.
+   This deliberately honours the no-touch-compatdata rule; the user must
+   manually handle the catalog if required.
+7. Unknown and manually installed non-CC files remain in Wyrd's full-game
+   backup/rollback folders, but are not automatically merged into the new
+   stage. MO2-managed mods remain in MO2. This avoids copying arbitrary files
+   into older runtimes. Clean install remains a separate future operation.
 
-The intended default is preserve the user's existing AE/Creation Club setup while downgrading the runtime where compatible. If a CC item is incompatible with a target, explain that exact blocker and preserve its files; never silently remove it. Explicit clean install is a separate user-chosen maintenance action.
+Important limitation: file preservation and `.ccc` registration checks do
+not prove that preserved CC payloads are compatible with every historical
+runtime. The exact conflict list is shown and must be explicitly accepted.
+Do not claim Wyrd has validated plugin/BA2 runtime compatibility.
+
+The existing Skyrim launch flow, `steamcompat.py`, AppID 489830 prefix,
+saves and MO2 instances are unchanged.
 
 ### Next session's immediate checklist
 
-1. Resolve current branch HEAD from GitHub. Handover update commit: `87a20a9414394ff23e31003d5787aaf785759acb`; latest status-note commit must be resolved from GitHub. Never touch `main`.
-2. User clarified Steam downloaded a full new copy of Skyrim. Proceed with a read-only audit of the new live install: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare to `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 CC counts remain in the live folder.
-3. Ask whether the read-only ContentCatalog find command was run; if not, run it and inspect the result. Do not rename/delete without explicit approval.
-4. Do not run Apply or remove either backup during diagnosis.
-5. Only after live state is known, design/implement the content inventory + preservation flow described above. Keep the scope on this machine and do not refactor MO2.
-6. No tests/CI unless the user explicitly re-enables them. Report code changes separately from tests and live Steam verification.
+1. Resolve current branch HEAD from GitHub. Latest source checkpoint before this handover update:
+   `b6ed2c4fc5421acbf52f8d51571e0ea1ffbe7de0`. Never touch `main`.
+2. User clarified Steam downloaded a full new copy of Skyrim. Perform a read-only audit of the live game before any new downgrade: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 counts remain.
+3. Ask whether Steam has finished all installation/verification activity and verify the current Steam ACF state before starting another download or protecting the manifest.
+4. Inspect `ContentCatalog.txt` read-only. Do not rename/delete/backup or otherwise modify AppID 489830 compatdata from Wyrd.
+5. The source changes below are not runtime-tested. Tests and CI remain paused by user request. Do not run them unless the user explicitly re-enables them.
+6. Once the live Steam installation is idle and verified, pull this branch, run the paused regression tests only after permission, then do a fresh end-to-end proof. Do not reuse the older stage or Apply against the new full Steam copy.
+7. Preserve both existing Wyrd game backups and the original Steam ACF backup. Do not remove them while diagnosing. Keep MO2 unchanged.
 
 ### Source references
 - Simple Universal Linux Steam Downgrader: https://github.com/JonathanY234/Simple-Universal-Linux-Steam-Downgrader/blob/main/downgrader_skyrim.sh
@@ -485,3 +517,32 @@ The user reports: "Creation content has been redownloaded." Record this as a use
 ### User correction — full Skyrim redownload
 
 The user clarified that Steam redownloaded a **full new copy of Skyrim**, not merely Creation Club content. This supersedes the earlier wording that only CC content was redownloaded. Current live game files should be treated as a fresh Steam deployment until inspected. Do not assume SkyrimSE.exe is still 1.6.1170, and do not assume the prior CC counts/registrations remain. The separate Wyrd backups are still important recovery points and must not be removed. Next step is read-only verification of the current executable version and CC/plugin inventory; no Apply operation.
+
+
+### Source implementation added after the research review
+
+Source implementation commits on `v1-extension-downgrader` (latest source
+commit at this checkpoint: `b6ed2c4fc5421acbf52f8d51571e0ea1ffbe7de0`):
+- `b93f282` / `e75676c` / `d61517f` / `a423dc7`: CC inventory,
+  `Skyrim.ccc` validation, content-preserving staging, source tree snapshots,
+  stage/backup metadata, conflict list and read-only ContentCatalog inspection.
+- `51a4615` / `dc9af7c` / `0b4650f`: bind the pre-Apply backup and Apply
+  worker to the exact staged source snapshot; revalidate it immediately before
+  swapping; require explicit transaction-layer acknowledgement of CC/depot
+  conflicts.
+- `7b1d1b7` / `7a981a7` / `f091f95` / `223a249`: store and revalidate the
+  protected ACF fingerprint and check build/depot/pending-update/backup state
+  immediately before Apply.
+- `64855d8` / `55172df` / `9641bfc`: UI preflight and explicit CC conflict
+  and ContentCatalog acknowledgement.
+- `ac0332f` / `08b138c` / `bc1e737` / `edd22d7` / `ab5d3ba` /
+  `b5f105f` / `aee0cd5` / `b6ed2c4`: regression tests for CC preservation,
+  missing plugin registration, conflicting CC/depot precedence, stale game
+  snapshots, read-only catalog inspection, ACF protection drift, missing ACF
+  backup/fingerprint, and realistic test fixture newlines.
+
+Tests have been added but NOT executed. User previously paused tests/CI;
+that pause remains in effect. No local Wyrd/Steam installation has been
+modified by this GitHub source work. No Python compile or runtime validation
+has been performed yet.
+
