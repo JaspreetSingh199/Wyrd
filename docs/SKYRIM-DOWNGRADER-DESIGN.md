@@ -414,6 +414,12 @@ stage. This avoids blindly carrying arbitrary files into an older runtime.
 MO2-managed mods should remain in their MO2 instance; Wyrd does not migrate
 them into the game directory.
 
+The transaction boundary itself requires the source full-tree hash, CC
+inventory fingerprint, source executable version and recorded depot-conflict
+list. Calls that omit any of these fields are refused, even if a caller bypasses
+the Qt workflow. A non-empty conflict list also requires an explicit
+acknowledgement flag; the UI confirmation is not the only enforcement layer.
+
 ### ContentCatalog handling (read-only)
 
 The AppID 489830 Proton prefix remains outside Wyrd's write scope. Wyrd now
