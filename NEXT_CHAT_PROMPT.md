@@ -498,7 +498,7 @@ saves and MO2 instances are unchanged.
 ### Next session's immediate checklist
 
 1. Resolve current branch HEAD from GitHub. Latest branch checkpoint before this handover update:
-   `97a816943587a2e33ee42a64a3d69be770205f6f`. Never touch `main`.
+   `b3d5bc0ee2deefeb5399ab5b27ea019f552fe3f5`. Never touch `main`.
 2. User clarified Steam downloaded a full new copy of Skyrim. Perform a read-only audit of the live game before any new downgrade: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 counts remain.
 3. Ask whether Steam has finished all installation/verification activity and verify the current Steam ACF state before protecting the manifest. Do not start another download if the existing applied job's three validated depot payloads are still available; Prepare Install Folder can rebuild from them.
 4. Inspect `ContentCatalog.txt` read-only. Do not rename/delete/backup or otherwise modify AppID 489830 compatdata from Wyrd.
@@ -528,7 +528,7 @@ The user clarified that Steam redownloaded a **full new copy of Skyrim**, not me
 ### Source implementation added after the research review
 
 Source implementation commits on `v1-extension-downgrader` (latest branch
-checkpoint before this handover update: `97a816943587a2e33ee42a64a3d69be770205f6f`):
+checkpoint before this handover update: `b3d5bc0ee2deefeb5399ab5b27ea019f552fe3f5`):
 - `b93f282` / `e75676c` / `d61517f` / `a423dc7`: CC inventory,
   `Skyrim.ccc` validation, content-preserving staging, source tree snapshots,
   stage/backup metadata, conflict list and read-only ContentCatalog inspection.
@@ -544,6 +544,7 @@ checkpoint before this handover update: `97a816943587a2e33ee42a64a3d69be770205f6
 - `3c21972` / `35e2be6` / `0b4650f` / `9641bfc`: enforce conflict acknowledgement at transaction level and carry it through the worker/UI.
 - `ccf9ed9` / `a1cbf4b` / `4f2bf49` / `700e3bb`: allow previously applied jobs to rebuild a stage from existing depot downloads without another download. Superseded stage directories are not automatically deleted.
 - `50b5eff`: document re-staging from a previously applied job.
+- `687cb6f` / `c718aba` / `b3d5bc0`: require complete source/CC snapshot metadata and conflict-list records at the transaction boundary, align regression tests, and document the stricter Apply contract.
 - `ac0332f` / `08b138c` / `bc1e737` / `edd22d7` / `ab5d3ba` /
   `b5f105f` / `aee0cd5` / `b6ed2c4` / `3bf46a3`: regression tests for CC preservation,
   missing plugin registration, conflicting CC/depot precedence, stale game
