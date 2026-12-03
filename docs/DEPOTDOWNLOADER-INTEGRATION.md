@@ -273,8 +273,10 @@ connected on the target environment; do not assume this without testing.
    closed.
 9. **Backup Current Skyrim** creates an additional full copy beside the game,
    re-hashes the source and copy, and verifies file counts, size and executable
-   version. This costs another game-folder worth of free space. Apply retains
-   its own immediate rollback folder too.
+   version. This costs another game-folder worth of free space. Steam may remain
+   open; MO2 and Skyrim must be closed. Source hashes before/after and a copied
+   tree hash reject changes during the copy. Apply retains its own immediate
+   rollback folder too.
 10. **Protect Steam Manifest** creates an exact-byte backup of
     `appmanifest_489830.acf`, applies the current public build/depot metadata,
     sets `AutoUpdateBehavior=1`, and makes the patched ACF read-only. This is

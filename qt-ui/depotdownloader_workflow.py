@@ -524,11 +524,14 @@ class DepotDownloaderWorkflowMixin:
                 "Refresh Wyrd and detect Skyrim before creating a backup.",
             )
             return
-        quiescence = inspect_downgrade_quiescence()
+        # Backup only reads the installed game folder. Steam may remain open;
+        # MO2 and Skyrim must be closed. The worker hashes the source before and
+        # after copying and verifies the copied tree, refusing a moving source.
+        quiescence = inspect_downgrade_quiescence(allow_steam=True)
         if not quiescence.get("ok"):
             QMessageBox.warning(
-                self, "Close Steam, MO2 and Skyrim",
-                quiescence.get("message", "Close Steam, MO2 and Skyrim before creating a backup."),
+                self, "Close MO2 and Skyrim",
+                quiescence.get("message", "Close MO2 and Skyrim before creating a backup."),
             )
             return
         game = Path(self.game_state["game_dir"])
@@ -537,7 +540,8 @@ class DepotDownloaderWorkflowMixin:
             "Create a separate, verified copy of the entire currently installed Skyrim folder beside the game?\n\n"
             "This leaves the installed game unchanged. Apply will ALSO retain its own immediate rollback "
             "folder, so this is an additional independent backup and requires roughly one more game-folder "
-            "worth of free space. Steam, MO2 and Skyrim must be closed.",
+            "worth of free space. MO2 and Skyrim must be closed; Steam may remain open. "
+            "If the installed game changes while copying, Wyrd will reject the backup.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

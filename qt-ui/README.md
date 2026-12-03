@@ -66,7 +66,7 @@ When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim'
 - Wyrd does not silently change Proton selection.
 - The downgrader writes all downloaded depots to a unique Wyrd job workspace, never Steam's depot cache or the live Skyrim folder. DepotDownloader's own account store remains outside Wyrd job/settings storage and is never manipulated by Wyrd.
 - Verify Downloads & Prepare Install writes a separate stage beside Skyrim; Steam may remain open, but MO2 and Skyrim must be closed.
-- Backup Current Skyrim creates an additional verified full copy beside the game. Apply retains its own immediate rollback folder too.
+- Backup Current Skyrim creates an additional verified full copy beside the game. Steam may remain open; MO2 and Skyrim must be closed. Wyrd checks source hashes before/after copying and verifies the copied tree, rejecting a copy if the source changes. Apply retains its own immediate rollback folder too.
 - Protect Steam Manifest requires Steam, MO2 and Skyrim closed. It backs up the original `appmanifest_489830.acf`, patches current public build/depot metadata, and makes the ACF read-only. This is an unofficial best-effort workaround, not a guaranteed update lock; Steam may still update when the game is launched or verified ([Steam Support](https://help.steampowered.com/en/faqs/view/71AB-698D-57EB-178C)).
 - Apply and both Restore actions require Steam, MO2 and Skyrim to be closed. The AppID 489830 prefix and saves are not changed.
 - MO2 instance discovery is rebuilt from the live filesystem inventory; no Wyrd registration is required for normal discovery.

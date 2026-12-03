@@ -343,7 +343,10 @@ explicit steps:
    installed game beside it. Wyrd hashes the source and copied tree, compares
    file counts/bytes/digests, and checks the backup executable version. This
    separate copy costs approximately one additional game-folder worth of free
-   space. Apply will also keep its own immediate atomic rollback folder.
+   space. Steam may remain open; MO2 and Skyrim must be closed. The copy hashes
+   the source before and after and verifies the copied tree, refusing a moving
+   or inconsistent source. Apply will also keep its own immediate atomic rollback
+   folder.
 7. **Protect Steam Manifest** backs up the original
    `appmanifest_489830.acf`, updates its build/depot metadata to the current
    public branch metadata, sets `AutoUpdateBehavior=1`, and makes the patched

@@ -132,10 +132,11 @@ readiness marker so the next checked run prompts for a fresh QR.
    "QR unavailable"; the parser now matches pinned QRCoder 1.6.0 (two
    characters per module, one line per module row), but a visible/scannable QR
    has NOT yet been confirmed after that fix.
-4. Run **Backup Current Skyrim** with Steam, MO2 and Skyrim closed. Verify that
-   the separate copy is made beside the game and that file count, bytes, SHA-256
-   and executable version all match. This is an extra full copy; Apply also
-   keeps its own immediate rollback folder.
+4. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
+   open because this action only reads the game folder. Verify that the separate
+   copy is made beside the game and that file count, bytes, SHA-256 and executable
+   version all match. If the source changes during copying, Wyrd rejects it.
+   This is an extra full copy; Apply also keeps its own immediate rollback folder.
 5. Run **Protect Steam Manifest** only after reviewing the confirmation. The
    patcher uses current public SteamDB metadata checked 2026-12-03 (build
    `24914197`, standard English depots 489831/489832/489833), backs up exact
