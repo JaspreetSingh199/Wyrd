@@ -427,6 +427,20 @@ catalog or Proton prefix. The user must handle this file manually outside Wyrd
 if required, preserving the original. This keeps the prior no-touch-prefix
 constraint intact.
 
+### Rebuilding a stage from an existing download
+
+A job that is already staged or was previously applied can rebuild its install
+stage from the same validated depot payload without downloading again. This is
+important when Steam has replaced/repaired the live game or when a job was
+created by the older depot-only stage implementation. Rebuilding takes a fresh
+full-game and CC snapshot from the currently detected installation. The
+existing stage is retained until a replacement stage has been successfully
+recorded. Any old pre-Apply backup must be recreated if its source SHA does not
+match the new stage snapshot. A previously applied job must not be treated as
+already applied once the user explicitly starts this new staging cycle; the
+job returns to the staged state and must pass all current backup, manifest and
+conflict acknowledgements again.
+
 ### Stronger Apply-time Steam checks
 
 Apply no longer trusts only the UI's cached "read-only" state. The background
