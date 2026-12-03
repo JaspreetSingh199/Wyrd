@@ -92,10 +92,11 @@ executable version remains authoritative.
 - `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
   strict per-depot output validation, metadata exclusion and backup discovery.
 - `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
-  QRCoder 1.6.0 fixed-width row parser, image-overlay events, QR-free transfer
-  console, cancellation, validation and staging worker.
+  QRCoder 1.6.0 fixed-width row parser, QR-free transfer console, per-depot
+  completed-file progress events, cancellation, validation and staging worker.
 - `qt-ui/depotdownloader_workflow.py`: download, stage, explicit Apply and
-  Restore actions, remembered-login preference and session fallback.
+  Restore actions, per-depot progress display, remembered-login preference and
+  session fallback.
 - `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader navigation page,
   target picker, live transfer console, in-page QR image overlay over the login
   controls with × cancellation, remember-login checkbox,
@@ -120,20 +121,28 @@ readiness marker so the next checked run prompts for a fresh QR.
    The UI checks download filesystem capacity and stores outputs under a fresh
    `$XDG_DATA_HOME/wyrd/downgrader/jobs/<job-id>/` directory. Leave Steam's depot
    cache, the installed game directory, compatdata and saves untouched.
-3. Approve the scannable QR image displayed in the overlay over the login
-   controls when QR authentication is required. The × button and Cancel download
-   both ask for confirmation, then stop only the DepotDownloader process. The
-   text console shows transfer output only; raw QR block art is filtered out.
+3. Re-test the QR overlay after commit `ef8c140`. An earlier runtime attempt
+   reported "QR unavailable"; the latest parser correction matches the pinned
+   QRCoder 1.6.0 output (two characters per module, one line per module row),
+   but a visible/scannable QR has NOT yet been confirmed after that fix. The ×
+   button and Cancel download both ask for confirmation, then stop only the
+   DepotDownloader process. Raw QR block art stays out of the text console.
 4. When the download completes and all three trees validate, click **Verify &
    Stage**. The installed game remains unchanged during both steps.
 5. Only after staging confirms the exact executable version should Apply be
    considered. Apply and Restore require Steam, MO2 and Skyrim closed, and the
    entire previous game folder is retained as a sibling backup.
 
+The downloader UI now displays the active depot's payload percentage from DepotDownloader's completed-file output lines. This is a per-depot percentage, not a weighted overall three-depot percentage; it can pause while a large file is downloading.
+
 The desktop Steam client stayed working after the independent manifest probe,
 per the user's observation. The user reported 184 GiB free on the relevant
 `/home` filesystem. The actual full payload download and staging handoff are
 not yet proven. Tests and CI remain paused.
+
+## New requested feature: Steam update protection
+
+The user also wants an explicit manifest-protection/patcher feature to reduce future Skyrim updates after a downgrade. It is NOT implemented. Research the current Steam `appmanifest_489830.acf` schema and Steam client behavior before changing anything. Design it as a separate, explicit action with a timestamped original-manifest backup and a Restore original manifest action. Do not assume changing `AutoUpdateBehavior`, `InstalledDepots`, `buildid`, `TargetBuildID`, read-only permissions, or pending-update fields independently is sufficient; verify each field against the actual installed appmanifest and current Steam behavior. Never patch while Steam, MO2 or Skyrim is active or while an update is pending. Never touch compatdata/prefixes/saves. Do not claim absolute update blocking.
 
 ## Non-negotiable safety constraints
 

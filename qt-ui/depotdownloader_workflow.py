@@ -186,6 +186,13 @@ class DepotDownloaderWorkflowMixin:
             not running and self._downgrader_backup_combo.count() > 0
         )
 
+    def _update_downgrader_download_progress(self, percent: int, message: str) -> None:
+        """Display the active depot's completed-payload percentage in the UI."""
+        percent = max(0, min(100, int(percent)))
+        self._downgrader_progress.setRange(0, 100)
+        self._downgrader_progress.setValue(percent)
+        self._downgrader_progress.setFormat("Active depot · %p%")
+        self._downgrader_status_label.setText(message)
     def _append_downgrader_output(self, value: str) -> None:
         if not value:
             return
@@ -283,6 +290,7 @@ class DepotDownloaderWorkflowMixin:
         self._hide_downgrader_qr()
         self._downgrader_output.clear()
         self._downgrader_progress.setRange(0, 0)
+        self._downgrader_progress.setFormat("Preparing DepotDownloader…")
         self._downgrader_status_label.setText(
             "Preparing the pinned downloader and allocating a new job workspace…"
         )
@@ -293,6 +301,7 @@ class DepotDownloaderWorkflowMixin:
         )
         worker.output.connect(self._append_downgrader_output)
         worker.status.connect(self._downgrader_status_label.setText)
+        worker.progress.connect(self._update_downgrader_download_progress)
         worker.qr_pending.connect(self._show_downgrader_qr_pending)
         worker.qr_ready.connect(self._render_downgrader_qr)
         worker.qr_error.connect(self._show_downgrader_qr_error)
@@ -362,6 +371,12 @@ class DepotDownloaderWorkflowMixin:
                 )
         self._downgrader_progress.setRange(0, 1)
         self._downgrader_progress.setValue(1 if result.get("ok") else 0)
+        if result.get("ok"):
+            self._downgrader_progress.setFormat("Download validated")
+        elif result.get("cancelled"):
+            self._downgrader_progress.setFormat("Cancelled")
+        else:
+            self._downgrader_progress.setFormat("Download incomplete")
         self._downgrader_status_label.setText(result.get("message", "DepotDownloader finished."))
         self._update_downgrader_controls()
         if result.get("ok"):
@@ -414,6 +429,7 @@ class DepotDownloaderWorkflowMixin:
         worker.finished.connect(self._downgrader_thread_finished)
         self._downgrader_stage_worker = worker
         self._downgrader_progress.setRange(0, 0)
+        self._downgrader_progress.setFormat("Verifying and staging…")
         self._downgrader_status_label.setText("Starting staging verification…")
         worker.start()
         self._update_downgrader_controls()
@@ -432,6 +448,7 @@ class DepotDownloaderWorkflowMixin:
             )
         self._downgrader_progress.setRange(0, 1)
         self._downgrader_progress.setValue(1 if result.get("ok") else 0)
+        self._downgrader_progress.setFormat("Stage ready" if result.get("ok") else "Stage refused")
         self._downgrader_status_label.setText(result.get("message", "Staging finished."))
         self._update_downgrader_controls()
         if result.get("ok"):

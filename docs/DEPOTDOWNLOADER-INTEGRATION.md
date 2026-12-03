@@ -258,9 +258,13 @@ connected on the target environment; do not assume this without testing.
 6. Show the Steam QR as an image overlay over the login controls. DepotDownloader
    3.4.0 pins QRCoder 1.6.0: dark modules are `██` and light modules are two
    spaces. Preserve both tokens, parse one output line per module row, and keep
-   raw QR rows out of the text console. The overlay × and Cancel download both
-   use the same confirmation and stop only the DepotDownloader child. Capture
-   the exit code and never persist the raw authentication transcript.
+   raw QR rows out of the text console. Runtime QR scanning still needs
+   confirmation on the target machine. The worker also parses DepotDownloader's
+   per-file completion percentages and displays progress for the active depot;
+   this is not a weighted overall percentage and can pause during large files.
+   The overlay × and Cancel download both use the same confirmation and stop
+   only the DepotDownloader child. Capture the exit code and never persist the
+   raw authentication transcript.
 7. Check the three expected output roots, file types, symlinks, special files,
    path traversal, unexpected metadata, duplicate paths and partial files. A
    successful exit code alone is not proof of complete usable content.

@@ -22,7 +22,7 @@ from depotdownloader import (
     validate_downloaded_depots,
     write_job_record,
 )
-from skyrim_depot_catalog import STEAM_APP_ID, get_downgrade_target
+from skyrim_depot_catalog import STEAM_APP_ID, STEAM_DEPOT_IDS, get_downgrade_target
 from skyrim_downgrade_transaction import prepare_staging_directory
 
 STEAM_USERNAME = "jasper180001"
@@ -151,6 +151,7 @@ class _QrOutputFilter:
 class DepotDownloadWorker(QThread):
     output = Signal(str)
     status = Signal(str)
+    progress = Signal(int, str)
     authenticated = Signal(bool)
     qr_pending = Signal()
     qr_ready = Signal(object)
@@ -173,6 +174,8 @@ class DepotDownloadWorker(QThread):
         self.job_directory: Path | None = None
         self._auth_reported = False
         self._remembered_session_rejected = False
+        self._active_depot_id: str | None = None
+        self._depot_progress: dict[str, float] = {}
 
     def cancel(self) -> None:
         self._cancel_requested = True
@@ -184,6 +187,51 @@ class DepotDownloadWorker(QThread):
                 process.terminate()
             except OSError:
                 pass
+
+    def _report_download_progress(self, text: str) -> None:
+        """Emit per-depot progress from DepotDownloader's completed-file lines.
+
+        SteamRE 3.4.0 prints a percentage after each completed file. It is
+        scoped to the current depot, not the combined three-depot job. It can
+        pause while chunks for one large file are being fetched.
+        """
+        for line in _safe_terminal_text(text).splitlines():
+            started = re.search(r"\bDownloading depot\s+(\d+)\b", line, re.IGNORECASE)
+            if started:
+                depot_id = started.group(1)
+                if depot_id in STEAM_DEPOT_IDS:
+                    self._active_depot_id = depot_id
+                    number = STEAM_DEPOT_IDS.index(depot_id) + 1
+                    percent = int(round(self._depot_progress.get(depot_id, 0.0)))
+                    self.progress.emit(
+                        percent,
+                        f"Downloading depot {number}/3 ({depot_id}) — waiting for file progress",
+                    )
+                continue
+
+            completed = re.search(r"\bDepot\s+(\d+)\s+-\s+Downloaded\b", line, re.IGNORECASE)
+            if completed:
+                depot_id = completed.group(1)
+                if depot_id in STEAM_DEPOT_IDS:
+                    self._depot_progress[depot_id] = 100.0
+                    number = STEAM_DEPOT_IDS.index(depot_id) + 1
+                    self.progress.emit(100, f"Depot {number}/3 ({depot_id}) complete")
+                    if self._active_depot_id == depot_id:
+                        self._active_depot_id = None
+                continue
+
+            file_progress = re.match(r"^\s*(\d{1,3}(?:\.\d+)?)%\s+.+$", line)
+            depot_id = self._active_depot_id
+            if file_progress and depot_id in STEAM_DEPOT_IDS:
+                percent = min(100.0, max(0.0, float(file_progress.group(1))))
+                percent = max(percent, self._depot_progress.get(depot_id, 0.0))
+                self._depot_progress[depot_id] = percent
+                number = STEAM_DEPOT_IDS.index(depot_id) + 1
+                self.progress.emit(
+                    int(round(percent)),
+                    f"Downloading depot {number}/3 ({depot_id}) — "
+                    f"{percent:.1f}% of depot payload complete",
+                )
 
     def _report_authentication(self, text: str) -> None:
         if self._auth_reported:
@@ -307,7 +355,9 @@ class DepotDownloadWorker(QThread):
             def forward_output_events(events: list[tuple[str, object]]) -> None:
                 for event, value in events:
                     if event == "text":
-                        self.output.emit(_safe_terminal_text(str(value)))
+                        safe_text = _safe_terminal_text(str(value))
+                        self.output.emit(safe_text)
+                        self._report_download_progress(safe_text)
                     elif event == "qr_pending":
                         self.qr_pending.emit()
                     elif event == "qr_ready":
