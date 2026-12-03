@@ -535,7 +535,7 @@ Relevant CLI options confirmed in source/docs:
 Source details reviewed:
 - `Program.cs`: parses lists of depot IDs and manifest IDs and requires the lists to have equal lengths when explicit manifests are supplied.
 - `ContentDownloader.cs`: obtains manifest request codes and CDN auth tokens, downloads manifest/chunks, performs parallel chunk work, and has validation/retry handling.
-- `CreateDirectories()`: default output separates depots under `depots/<depot>/<manifest>`; with explicit `-dir`, all selected depots use the same install directory.
+- `CreateDirectories()`: without explicit `-dir`, default output separates depots under `depots/<depot>/<app-build-id>`; with explicit `-dir`, all selected depots use the same install directory.
 - When multiple depots share one explicit `-dir`, the current implementation deduplicates overlapping file paths in last-depot-wins order. This is a major integration consideration for Wyrd's existing per-depot collision checks.
 
 ### Important integration finding — do NOT combine Wyrd's three depots into one output folder
@@ -544,16 +544,21 @@ Wyrd currently expects three separately identifiable depot directories, then ind
 
 DepotDownloader's custom `-dir` mode merges all selected depots into one install directory and resolves duplicate paths internally (later depot wins). That would hide cross-depot conflicts from Wyrd's own transaction checks.
 
-Therefore, the first Wyrd prototype should run **one DepotDownloader process per depot**, each with:
+**Correction after inspecting the actual `DownloadSteam3Async()` and `CreateDirectories()` source paths:** Wyrd does not need three separate processes if it uses DepotDownloader's default output layout.
+
+The preferred first prototype should run **one DepotDownloader process for all three depots**, with:
 - the same pinned AppID `489830`;
-- exactly one depot ID and its paired pinned manifest ID from `skyrim_depot_catalog.py`;
+- all three depot IDs and their paired pinned manifest IDs from `skyrim_depot_catalog.py`, passed as matching ordered lists;
 - explicit `-os windows`;
-- a distinct Wyrd-owned output directory, e.g. a unique workspace's `depot_489831`, `depot_489832`, and `depot_489833` directories;
+- **no `-dir` argument**;
+- the process working directory set to a unique Wyrd-owned download workspace, so DepotDownloader's relative default `depots/<depot-id>/<app-build-id>` directories stay inside that workspace;
 - bounded `-max-downloads` and captured process exit code/output.
 
-Do not pass all three depots to one `-dir` invocation. Do not download into the installed Skyrim folder, Steam's `steamapps/content` output, or the AppID 489830 compatdata prefix.
+The source creates a separate install directory per depot when `-dir` is blank. Its last-depot-wins de-duplication branch runs only when an explicit shared `-dir` is configured. Therefore, default mode preserves separate depot trees while using one Steam authentication session and one process. Confirm this output layout against the pinned release before implementation.
 
-The three per-depot outputs can then enter the existing Wyrd verification and staging path, preserving independent duplicate-path comparison and the existing executable-version check. Before coding, confirm that DepotDownloader's per-depot custom output contains only payload plus its own `.DepotDownloader` metadata/staging directories, and define a safe explicit exclusion/handling policy for those internal files. Do not silently stage tool metadata as game content.
+Do not pass a shared custom `-dir` for all three depots: that merges files and resolves duplicate paths internally, hiding conflicts from Wyrd. Do not download into the installed Skyrim folder, Steam's `steamapps/content` output, or the AppID 489830 compatdata prefix.
+
+The three default-layout depot outputs can then enter the existing Wyrd verification and staging path, preserving independent duplicate-path comparison and the existing executable-version check. Confirm the exact default directory shape and define a safe explicit exclusion/handling policy for each depot's `.DepotDownloader` metadata/staging directories. Do not silently stage tool metadata as game content.
 
 ### Authentication and access constraints
 
@@ -570,8 +575,8 @@ The three per-depot outputs can then enter the existing Wyrd verification and st
 1. Pin a specific official DepotDownloader release and verify its checksum/signature/release provenance; do not download arbitrary third-party repacks.
 2. On a test copy / isolated workspace, confirm the binary starts on CachyOS and record its runtime requirements.
 3. Run `-manifest-only` for one pinned Skyrim depot/manifest with explicit `-os windows`; verify that the account can obtain the manifest.
-4. Download one depot into a Wyrd-owned temporary directory, with one depot per invocation. Record exit code, stdout/stderr, output tree, byte count, and whether `-validate` succeeds on a second pass.
-5. Repeat for all three target depots and verify that Wyrd's existing independent depot inspection, duplicate-path conflict detection, staging, and exact `SkyrimSE.exe` version validation can consume the outputs without weakening safety.
+4. Download all three pinned depot/manifest pairs in one invocation with no `-dir`, setting the child process working directory to a Wyrd-owned temporary workspace. Record exit code, stdout/stderr, output tree, byte count, and whether `-validate` succeeds on a second pass.
+5. Verify that the three default-layout depot folders remain separate and that Wyrd's existing independent depot inspection, duplicate-path conflict detection, staging, and exact `SkyrimSE.exe` version validation can consume the outputs without weakening safety.
 6. Test interruption/resume and failure cases: authentication denied, manifest request code unavailable, CDN timeout, partial output, non-zero exit, missing depot key, disk full, cancellation, and output mutation during verification.
 7. Only after that proof should the manual Steam Console backend be considered for replacement or retained as a fallback.
 
