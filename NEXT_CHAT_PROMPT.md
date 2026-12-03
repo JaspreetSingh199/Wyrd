@@ -110,10 +110,6 @@ executable version remains authoritative.
 - `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
   `.DepotDownloader` bookkeeping from the game stage and creates verified
   full-game backups before Apply.
-- `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
-  standalone one-file application.
-- `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
-  `.DepotDownloader` bookkeeping from the game stage.
 
 The checkbox defaults off. Checked: first login uses QR plus
 `-remember-password`; after successful AppInfo, future jobs use
