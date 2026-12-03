@@ -105,6 +105,30 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual((stage / "Data" / archive.name).read_bytes(), b"creation archive")
         self.assertEqual((stage / "Skyrim.ccc").read_text(encoding="utf-8"), "ccbgssse001-fish.esm\n")
 
+
+    def test_existing_creation_club_file_wins_over_conflicting_depot_path(self):
+        data = self.game / "Data"
+        data.mkdir()
+        plugin = data / "ccbgssse001-fish.esm"
+        archive = data / "ccbgssse001-fish.bsa"
+        plugin.write_bytes(b"installed CC plugin")
+        archive.write_bytes(b"installed CC archive")
+        (self.game / "Skyrim.ccc").write_text(
+            "ccbgssse001-fish.esm\\n",
+            encoding="utf-8",
+        )
+        depot_archive = self.depot_directories["489832"] / "Data" / archive.name
+        depot_archive.parent.mkdir(parents=True, exist_ok=True)
+        depot_archive.write_bytes(b"historical depot archive")
+
+        result = self._prepare()
+        stage = Path(result["stage_directory"])
+
+        self.assertEqual(result["creation_club_conflict_count"], 1)
+        self.assertEqual(result["creation_club_conflicts"], ["Data/ccbgssse001-fish.bsa"])
+        self.assertEqual((stage / "Data" / archive.name).read_bytes(), b"installed CC archive")
+        self.assertEqual((stage / "Data" / plugin.name).read_bytes(), b"installed CC plugin")
+
     def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
         (self.game / "Skyrim.ccc").write_text(
             "ccbgssse099-not-installed.esl\\n",
