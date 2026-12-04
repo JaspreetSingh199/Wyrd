@@ -816,6 +816,7 @@ class DepotDownloaderWorkflowMixin:
                 self._downgrader_status_label.setText(
                     "Using the existing verified Skyrim backup. No new backup was created."
                 )
+                self._ask_protect_manifest_after_prepare()
                 return
         if self._downgrader_backup_worker and self._downgrader_backup_worker.isRunning():
             return
