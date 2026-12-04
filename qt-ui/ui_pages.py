@@ -645,7 +645,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_manifest_button.setEnabled(False)
         self._downgrader_manifest_button.clicked.connect(self._protect_skyrim_manifest)
-        install_row.addWidget(self._downgrader_manifest_button)
+        self._downgrader_manifest_button.hide()
 
         self._downgrader_apply_button = QPushButton("Apply downgrade")
         self._downgrader_apply_button.setObjectName("primaryAction")
