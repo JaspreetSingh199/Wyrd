@@ -75,7 +75,7 @@ class DepotDownloaderWorkflowMixin:
         if self._downgrade_job_record:
             record = self._downgrade_job_record
             try:
-                if record.get("status") in {"downloaded", "staged"}:
+                if record.get("status") in {"downloaded", "staged", "applied"}:
                     ready = inspect_saved_download(self._downgrade_job_directory)
                     self._downgrader_readiness_label.setText(ready["message"])
                     self._downgrader_status_label.setText(
@@ -488,7 +488,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrade_job_directory
             and self._downgrade_job_record
             and self._downgrade_job_record.get("target_key") == target.key
-            and self._downgrade_job_record.get("status") in {"downloaded", "staged"}
+            and self._downgrade_job_record.get("status") in {"downloaded", "staged", "applied"}
         ):
             try:
                 ready = inspect_saved_download(self._downgrade_job_directory)
@@ -978,8 +978,13 @@ class DepotDownloaderWorkflowMixin:
                 total += depot_bytes + stage_bytes
                 stage_state = "Stage ready" if job.get("has_stage") else "No stage"
                 depot_state = "Depots available" if job.get("has_depots") else "No depot files"
+                status_labels = {
+                    "cleaned": "history only · payloads deleted",
+                    "applied": "applied · stage consumed",
+                }
+                status_label = status_labels.get(job["status"], job["status"])
                 label = (
-                    f"Skyrim {job['target_key']} · {job['status']} · "
+                    f"Skyrim {job['target_key']} · {status_label} · "
                     f"{depot_state} · {stage_state} · "
                     f"{depot_bytes / (1024 ** 3):.1f} GiB depots · "
                     f"{stage_bytes / (1024 ** 3):.1f} GiB stage"
