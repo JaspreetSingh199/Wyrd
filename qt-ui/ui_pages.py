@@ -752,6 +752,15 @@ class MainWindowPagesMixin:
         self._downgrader_manifest_button.clicked.connect(self._protect_skyrim_manifest)
         tools_row.addWidget(self._downgrader_manifest_button)
 
+        self._downgrader_restore_manifest_button = QPushButton("Restore original manifest")
+        self._downgrader_restore_manifest_button.setObjectName("secondaryAction")
+        self._downgrader_restore_manifest_button.setEnabled(False)
+        self._downgrader_restore_manifest_button.setToolTip(
+            "Restore the exact original appmanifest_489830.acf backup and its previous file permissions."
+        )
+        self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
+        tools_row.addWidget(self._downgrader_restore_manifest_button)
+
         self._downgrader_catalog_deactivate_button = QPushButton("Back Up Catalog")
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
         self._downgrader_catalog_deactivate_button.setToolTip(
@@ -768,8 +777,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
         tools_row.addWidget(self._downgrader_catalog_restore_button)
-        downloader_layout.addLayout(action_row)
-
+        downloader_layout.addLayout(tools_row)
 
         downgrader_layout.addWidget(downloader_panel)
 
@@ -872,6 +880,5 @@ class MainWindowPagesMixin:
         downgrader_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         downgrader_scroll.setWidget(downgrader_page)
         self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
-        downloader_layout.addLayout(tools_row)
 
 
