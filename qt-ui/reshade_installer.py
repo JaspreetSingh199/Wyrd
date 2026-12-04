@@ -24,6 +24,13 @@ RESHADE_SETUP_URL = (
 RESHADE_SETUP_SHA256 = (
     "207aea16205fbf952bc8fe1879966672454cf04002e7ad34237c7990a5b3c0b4"
 )
+
+RESHADE_ADDON_SETUP_URL = (
+    "https://reshade.me/downloads/ReShade_Setup_6.8.0_Addon.exe"
+)
+RESHADE_ADDON_SETUP_SHA256 = (
+    "afe4c8f13048306307983b8b3d41d5bf00a86820440b0e57dea10950e1176445"
+)
 RESHADE_PROXY = "dxgi.dll"
 RESHADE_PAYLOAD = "ReShade64.dll"
 
@@ -123,6 +130,8 @@ def inspect_reshade_installation(game_path: Path) -> dict:
         if installed:
             return {
                 "state": "installed", "version": manifest.get("version", RESHADE_VERSION),
+                "variant": manifest.get("variant", "unknown"),
+                "addon_support": bool(manifest.get("addon_support", manifest.get("variant") == "addon")),
                 "proxy": str(proxy), "message": "Wyrd-managed ReShade runtime is installed and its DLL hash matches.",
             }
         if proxy.is_symlink():
@@ -158,13 +167,23 @@ def _extract_payload(installer: Path, destination: Path) -> None:
             os.fsync(target.fileno())
 
 
-def install_official_reshade(game_path: Path) -> dict:
-    """Download, verify and atomically add the official x64 DXGI proxy."""
+def install_official_reshade(game_path: Path, variant: str = "standard") -> dict:
+    """Install or safely switch the official standard or full add-on-support build."""
+    packages = {
+        "standard": (RESHADE_SETUP_URL, RESHADE_SETUP_SHA256,
+                     f"ReShade_Setup_{RESHADE_VERSION}.exe"),
+        "addon": (RESHADE_ADDON_SETUP_URL, RESHADE_ADDON_SETUP_SHA256,
+                  f"ReShade_Setup_{RESHADE_VERSION}_Addon.exe"),
+    }
+    if variant not in packages:
+        return {"ok": False, "message": "Unknown ReShade runtime variant."}
+    setup_url, setup_hash, installer_name = packages[variant]
     game = _game_root(game_path)
     state = inspect_reshade_installation(game)
-    if state["state"] == "installed":
+    if state["state"] == "installed" and state.get("variant") == variant:
         return {"ok": True, "already_installed": True, **state}
-    if state["state"] != "not_installed":
+    replacing_owned = state["state"] == "installed" and _verified_install(game, _load_manifest(game))
+    if state["state"] != "not_installed" and not replacing_owned:
         return {"ok": False, **state}
 
     paths = managed_paths()
@@ -172,29 +191,36 @@ def install_official_reshade(game_path: Path) -> dict:
     if paths["root"].is_symlink() or cache_dir.is_symlink():
         return {"ok": False, "message": "Wyrd ReShade download cache is symlinked; installation refused."}
     cache_dir.mkdir(parents=True, exist_ok=True)
-    installer = cache_dir / f"ReShade_Setup_{RESHADE_VERSION}.exe"
+    installer = cache_dir / installer_name
     if installer.is_symlink():
         return {"ok": False, "message": "Cached ReShade installer is a symlink; installation refused."}
 
+    backup_path: Path | None = None
+    payload_temp: Path | None = None
+    destination = game / RESHADE_PROXY
     try:
-        if installer.is_file() and _sha256_file(installer) != RESHADE_SETUP_SHA256:
+        if installer.is_file() and _sha256_file(installer) != setup_hash:
             installer.unlink()
         if not installer.is_file():
             request = urllib.request.Request(
-                RESHADE_SETUP_URL, headers={"User-Agent": "Wyrd-ReShade/1.0"}
+                setup_url, headers={"User-Agent": "Wyrd-ReShade/1.0"}
             )
             fd, temp_name = tempfile.mkstemp(prefix=".reshade-download-", dir=str(cache_dir))
             os.close(fd)
             try:
                 with urllib.request.urlopen(request, timeout=90) as response, open(temp_name, "wb") as target:
+                    received = 0
                     while True:
                         chunk = response.read(1024 * 1024)
                         if not chunk:
                             break
+                        received += len(chunk)
+                        if received > 16 * 1024 * 1024:
+                            raise ValueError("Official ReShade installer exceeds the 16 MB limit.")
                         target.write(chunk)
                     target.flush()
                     os.fsync(target.fileno())
-                if _sha256_file(Path(temp_name)) != RESHADE_SETUP_SHA256:
+                if _sha256_file(Path(temp_name)) != setup_hash:
                     raise ValueError("Official ReShade installer SHA-256 verification failed.")
                 os.replace(temp_name, installer)
             except BaseException:
@@ -203,65 +229,83 @@ def install_official_reshade(game_path: Path) -> dict:
                 except OSError:
                     pass
                 raise
-
-        if _sha256_file(installer) != RESHADE_SETUP_SHA256:
+        if _sha256_file(installer) != setup_hash:
             raise ValueError("Cached ReShade installer failed SHA-256 verification.")
 
         fd, payload_name = tempfile.mkstemp(prefix=".reshade-payload-", dir=str(game))
         os.close(fd)
         payload_temp = Path(payload_name)
         payload_temp.unlink()
-        try:
-            _extract_payload(installer, payload_temp)
-            with payload_temp.open("rb") as stream:
-                dos = stream.read(64)
-                if len(dos) < 64 or dos[:2] != b"MZ":
-                    raise ValueError("Extracted ReShade payload is not a valid PE DLL.")
-                pe_offset = struct.unpack_from("<I", dos, 60)[0]
-                stream.seek(pe_offset)
-                if stream.read(4) != b"PE\x00\x00":
-                    raise ValueError("Extracted ReShade payload has an invalid PE signature.")
-                machine = struct.unpack("<H", stream.read(2))[0]
-            if machine != 0x8664:
-                raise ValueError("Official package payload is not a 64-bit ReShade DLL.")
-            os.chmod(payload_temp, 0o644)
-            installed_hash = _sha256_file(payload_temp)
-            destination = game / RESHADE_PROXY
-            # Hard-link creation is atomic and fails rather than overwriting a
-            # file created by another process after the initial inspection.
+        _extract_payload(installer, payload_temp)
+        with payload_temp.open("rb") as stream:
+            dos = stream.read(64)
+            if len(dos) < 64 or dos[:2] != b"MZ":
+                raise ValueError("Extracted ReShade payload is not a valid PE DLL.")
+            pe_offset = struct.unpack_from("<I", dos, 60)[0]
+            stream.seek(pe_offset)
+            if stream.read(4) != b"PE\x00\x00":
+                raise ValueError("Extracted ReShade payload has an invalid PE signature.")
+            machine = struct.unpack("<H", stream.read(2))[0]
+        if machine != 0x8664:
+            raise ValueError("Official package payload is not a 64-bit ReShade DLL.")
+        os.chmod(payload_temp, 0o644)
+        installed_hash = _sha256_file(payload_temp)
+
+        # A variant switch is allowed only for a DLL whose current hash is
+        # verified against Wyrd's own manifest. Preserve a rollback hard link
+        # until the replacement manifest has been committed.
+        if replacing_owned:
+            fd, backup_name = tempfile.mkstemp(prefix=".reshade-backup-", dir=str(game))
+            os.close(fd)
+            backup_path = Path(backup_name)
+            backup_path.unlink()
+            os.link(destination, backup_path, follow_symlinks=False)
+            os.replace(payload_temp, destination)
+        else:
             os.link(payload_temp, destination, follow_symlinks=False)
             payload_temp.unlink()
-            manifest = {
-                "schema_version": 1,
-                "game_path": str(game),
-                "version": RESHADE_VERSION,
-                "variant": "standard",
-                "graphics_api": "dx11",
-                "proxy": RESHADE_PROXY,
-                "installed_sha256": installed_hash,
-                "installer_sha256": RESHADE_SETUP_SHA256,
-            }
-            manifest_path = _manifest_path(game)
-            try:
-                _write_manifest(manifest_path, manifest)
-            except BaseException:
-                if destination.is_file() and not destination.is_symlink() and _sha256_file(destination) == installed_hash:
-                    destination.unlink()
-                raise
-        finally:
-            payload_temp.unlink(missing_ok=True)
 
+        manifest = {
+            "schema_version": 1,
+            "game_path": str(game),
+            "version": RESHADE_VERSION,
+            "variant": variant,
+            "addon_support": variant == "addon",
+            "graphics_api": "dx11",
+            "proxy": RESHADE_PROXY,
+            "installed_sha256": installed_hash,
+            "installer_sha256": setup_hash,
+        }
+        try:
+            _write_manifest(_manifest_path(game), manifest)
+        except BaseException:
+            if backup_path is not None and backup_path.exists():
+                os.replace(backup_path, destination)
+                backup_path = None
+            elif destination.is_file() and not destination.is_symlink() and _sha256_file(destination) == installed_hash:
+                destination.unlink()
+            raise
+        if backup_path is not None:
+            backup_path.unlink(missing_ok=True)
+            backup_path = None
+
+        description = "full add-on support" if variant == "addon" else "standard"
         return {
             "ok": True, "already_installed": False,
             "message": (
-                f"Official ReShade {RESHADE_VERSION} installed as {RESHADE_PROXY}. "
+                f"Official ReShade {RESHADE_VERSION} ({description}) installed as {RESHADE_PROXY}. "
                 "Wyrd will enable the DXGI Proton override for Skyrim launches."
             ),
-            "version": RESHADE_VERSION, "proxy": str(game / RESHADE_PROXY),
+            "version": RESHADE_VERSION, "variant": variant,
+            "addon_support": variant == "addon", "proxy": str(destination),
         }
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         return {"ok": False, "message": f"ReShade installation failed safely: {error}"}
-
+    finally:
+        if payload_temp is not None:
+            payload_temp.unlink(missing_ok=True)
+        if backup_path is not None:
+            backup_path.unlink(missing_ok=True)
 
 def remove_official_reshade(game_path: Path) -> dict:
     """Remove only the exact proxy binary installed and still owned by Wyrd."""
