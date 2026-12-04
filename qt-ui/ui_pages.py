@@ -915,8 +915,8 @@ class MainWindowPagesMixin:
         reshade_heading.setObjectName("heading")
         reshade_layout.addWidget(reshade_heading)
         reshade_intro = QLabel(
-            "Manage the official ReShade runtime and native presets for Skyrim Special Edition. "
-            "Compatibility with this Proton/DXVK path is not yet established; inspection is read-only."
+            "Install the official ReShade runtime for Skyrim Special Edition and manage its activation. "
+            "This is an initial D3D11/DXGI implementation for testing on the selected Proton runtime."
         )
         reshade_intro.setObjectName("muted")
         reshade_intro.setWordWrap(True)
@@ -924,8 +924,8 @@ class MainWindowPagesMixin:
 
         reshade_runtime_panel = panel(
             "OFFICIAL RESHADE",
-            "Primary backend · full ReShade runtime and preset compatibility. "
-            "Installation remains unavailable until the D3D11 hook and existing DLL ownership are verified."
+            "Official standard ReShade runtime · x64 · Direct3D 11. "
+            "Wyrd verifies the download hash, refuses to overwrite an existing dxgi.dll, and tracks its own installed file."
         )
         self.reshade_status_label = QLabel("Not inspected")
         self.reshade_status_label.setObjectName("section")
@@ -938,7 +938,17 @@ class MainWindowPagesMixin:
         self.reshade_details_label.setWordWrap(True)
         reshade_runtime_panel.layout().addWidget(self.reshade_details_label)
         reshade_actions = QHBoxLayout()
-        self.reshade_inspect_button = QPushButton("Inspect environment")
+        self.reshade_install_button = QPushButton("Install Official ReShade")
+        self.reshade_install_button.setObjectName("primaryAction")
+        self.reshade_install_button.clicked.connect(self.install_official_reshade)
+        self.reshade_install_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_install_button)
+        self.reshade_remove_button = QPushButton("Uninstall")
+        self.reshade_remove_button.setObjectName("dangerAction")
+        self.reshade_remove_button.clicked.connect(self.uninstall_official_reshade)
+        self.reshade_remove_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_remove_button)
+        self.reshade_inspect_button = QPushButton("Refresh")
         self.reshade_inspect_button.setObjectName("secondaryAction")
         self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
         reshade_actions.addWidget(self.reshade_inspect_button)
@@ -955,9 +965,10 @@ class MainWindowPagesMixin:
 
         reshade_safety_panel = panel(
             "INSTALLATION SAFETY",
-            "The first inspection is read-only. Existing d3d11.dll, dxgi.dll and compiler files are treated as "
-            "unowned until verified. Wyrd will not replace DXVK files, alter global Vulkan layers, or modify "
-            "the AppID 489830 prefix as part of detection."
+            "Wyrd installs only when dxgi.dll is absent and removes it only while its content hash matches "
+            "Wyrd's record. Existing hook files are never overwritten. The AppID 489830 prefix and "
+            "global Vulkan layers are not modified. ReShade activation is applied at the existing "
+            "SteamCompat launch boundary and preserves other DLL overrides."
         )
         reshade_layout.addWidget(reshade_safety_panel)
         reshade_layout.addStretch(1)
