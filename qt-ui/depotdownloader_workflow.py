@@ -758,12 +758,20 @@ class DepotDownloaderWorkflowMixin:
             and existing_backup.get("creation_club_manifest_sha256") == stage_cc_sha256
             and (existing_path / "SkyrimSE.exe").is_file()
         ):
-            QMessageBox.information(
-                self, "Skyrim backup already verified",
+            answer = QMessageBox.question(
+                self, "Reuse the existing Skyrim backup?",
                 "A verified pre-Apply backup of the exact game and Creation Club snapshot used by this stage already exists.\n\n"
-                "Next action: select Protect Steam Manifest.",
+                "Yes: reuse this recovery point and keep the existing backup unchanged.\n"
+                "No: create a separate fresh backup. The existing backup will not be overwritten.\n\n"
+                "Do you want to create another backup?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            return
+            if answer != QMessageBox.StandardButton.Yes:
+                self._downgrader_status_label.setText(
+                    "Using the existing verified Skyrim backup. No new backup was created."
+                )
+                return
         if self._downgrader_backup_worker and self._downgrader_backup_worker.isRunning():
             return
         if not self.game_state.get("found"):
