@@ -794,3 +794,20 @@ No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused. Pull and visually check that the horizontal row fits at the
 window width before using the controls.
 Latest branch checkpoint before this handover note: `20b6c6e3292ef9c19c1495c9f7d1b696a5d77688`.
+
+
+## Downgrader action placement follow-up
+
+User asked to restore the older visual flow where progress/status appears before
+the action buttons. Updated `qt-ui/ui_pages.py`:
+- Moved the single horizontal action row (Download + Prepare, Cancel, Backup
+  Skyrim, Apply downgrade, Back Up Catalog, Restore Catalog) below the readiness,
+  next-step, manifest status, progress bar and operation status.
+- Changed the primary label from `Download & Prepare` to `Download + Prepare`
+  to avoid Qt mnemonic/ampersand rendering oddities.
+- No workflow callbacks or safety logic changed.
+
+Commit: `33f06d8` — Move downgrader actions below progress
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused.
