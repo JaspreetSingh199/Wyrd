@@ -509,7 +509,8 @@ class MainWindowPagesMixin:
         if initial_target >= 0:
             self._downgrader_target_combo.setCurrentIndex(initial_target)
         style_combo_popup(self._downgrader_target_combo)
-        target_row.addWidget(self._downgrader_target_combo)
+        self._downgrader_target_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        target_row.addWidget(self._downgrader_target_combo, 1)
         target_row.addStretch(1)
         downloader_layout.addLayout(target_row)
 
@@ -604,9 +605,9 @@ class MainWindowPagesMixin:
         qr_overlay_layout.addLayout(qr_text_column, 1)
 
         download_row = QHBoxLayout()
-        self._downgrader_download_button = QPushButton("Download 3 depots")
+        self._downgrader_download_button = QPushButton("Download & Prepare Install Folder")
         self._downgrader_download_button.setObjectName("primaryAction")
-        self._downgrader_download_button.clicked.connect(self._start_depot_download)
+        self._downgrader_download_button.clicked.connect(self._start_download_and_prepare)
         download_row.addWidget(self._downgrader_download_button)
 
         self._downgrader_cancel_button = QPushButton("Cancel download")
@@ -626,7 +627,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_stage_button.setEnabled(False)
         self._downgrader_stage_button.clicked.connect(self._start_downgrade_staging)
-        install_row.addWidget(self._downgrader_stage_button)
+        self._downgrader_stage_button.hide()
 
         self._downgrader_backup_button = QPushButton("Backup Current Skyrim")
         self._downgrader_backup_button.setObjectName("secondaryAction")
@@ -684,20 +685,14 @@ class MainWindowPagesMixin:
         downloader_layout.addWidget(self._downgrader_status_label)
 
         catalog_row = QHBoxLayout()
-        self._downgrader_catalog_deactivate_button = QPushButton("Back Up & Deactivate ContentCatalog")
-        self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
-        self._downgrader_catalog_deactivate_button.setToolTip(
-            "Back up and hash-verify Skyrim's AppID 489830 ContentCatalog.txt, then reversibly deactivate it."
+        self._downgrader_catalog_button = QPushButton("ContentCatalog Backup / Restore")
+        self._downgrader_catalog_button.setObjectName("secondaryAction")
+        self._downgrader_catalog_button.setToolTip(
+            "Open the reversible ContentCatalog backup/deactivation or restore action. "
+            "Steam, MO2 and Skyrim must be closed."
         )
-        self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
-        catalog_row.addWidget(self._downgrader_catalog_deactivate_button)
-        self._downgrader_catalog_restore_button = QPushButton("Restore ContentCatalog")
-        self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
-        self._downgrader_catalog_restore_button.setToolTip(
-            "Restore the original ContentCatalog from Wyrd's verified recovery copy."
-        )
-        self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
-        catalog_row.addWidget(self._downgrader_catalog_restore_button)
+        self._downgrader_catalog_button.clicked.connect(self._choose_content_catalog_action)
+        catalog_row.addWidget(self._downgrader_catalog_button)
         downloader_layout.addLayout(catalog_row)
         downgrader_layout.addWidget(downloader_panel)
 
