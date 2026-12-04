@@ -891,9 +891,10 @@ class MainWindowPagesMixin:
         secondary_panels.addWidget(restore_panel, 0, 1)
         secondary_content = QWidget()
         secondary_content.setLayout(secondary_panels)
-        recovery_disclosure = _AnimatedDisclosure("Recovery & storage", secondary_content)
-        self._downgrader_manage_toggle = recovery_disclosure.button
-        downgrader_layout.addWidget(recovery_disclosure)
+        # Keep recovery and storage tools directly visible; the extra disclosure
+        # added a click without hiding enough content to justify it.
+        self._downgrader_manage_toggle = None
+        downgrader_layout.addWidget(secondary_content)
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
