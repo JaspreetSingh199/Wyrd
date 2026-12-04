@@ -267,8 +267,8 @@ def _fx_index(roots: list[Path]) -> dict[str, list[Path]]:
     for root in roots:
         if root.is_symlink() or not root.is_dir():
             continue
-        for path in root.rglob("*.fx"):
-            if path.is_symlink() or not path.is_file():
+        for path in root.rglob("*"):
+            if path.suffix.casefold() != ".fx" or path.is_symlink() or not path.is_file():
                 continue
             try:
                 resolved = path.resolve(strict=True)
