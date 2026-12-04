@@ -214,6 +214,7 @@ QPushButton#primaryAction:hover {
 }
 QPushButton#primaryAction:disabled { background: #2c3333; color: #858b83; border-color: #59615c; }
 QPushButton#secondaryAction { background: #1e3039; border-color: #849095; color: #e8e0d1; }
+QPushButton#secondaryAction:disabled { background: #202b31; border-color: #46545a; color: #7f8a8b; }
 QPushButton#infoButton {
     background: transparent; color: #c0aa7c; border: none; border-radius: 12px;
     padding: 0; min-height: 23px; max-height: 23px; min-width: 23px; max-width: 23px;
@@ -295,6 +296,40 @@ QToolButton {
     border-radius: 5px; padding: 6px 9px;
 }
 QToolButton:hover { background: #334954; border-color: #c0a36d; }
+QFrame#downgraderLoginArea {
+    background: transparent; border: none; min-height: 72px;
+}
+QFrame#downgraderQrOverlay {
+    background: rgba(18,31,38,250);
+    border: 1px solid #b09666; border-radius: 6px;
+}
+QLabel#downgraderQrImage {
+    background: #ffffff; color: #28343a;
+    border: 3px solid #ffffff; border-radius: 4px;
+    padding: 2px; font-size: 12px;
+}
+QLabel#downgraderQrHeading {
+    color: #e3c48e; font-size: 16px; font-weight: 700;
+    letter-spacing: 1px; background: transparent; border: none;
+}
+QLabel#downgraderQrDetail {
+    color: #f0e8da; font-size: 13px;
+    background: transparent; border: none;
+}
+QLabel#downgraderQrStatus {
+    color: #d8bd87; font-size: 12px; font-weight: 600;
+    background: transparent; border: none;
+}
+QToolButton#downgraderQrClose {
+    color: #e8dfcf; background: rgba(5, 10, 13, 150);
+    border: 1px solid #9e8a63; border-radius: 4px;
+    padding: 2px; min-width: 28px; max-width: 28px;
+    min-height: 28px; max-height: 28px;
+    font-size: 20px; font-weight: 600;
+}
+QToolButton#downgraderQrClose:hover {
+    color: #ffffff; background: #785f3b; border-color: #d1b47d;
+}
 QFrame#interactionOverlay { background: rgba(5,10,13,188); border: none; }
 QFrame#interactionOverlayCard { background: #1b2a31; border: 1px solid #b09666; border-radius: 8px; }
 QLabel#interactionOverlayTitle {

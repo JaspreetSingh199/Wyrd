@@ -5,6 +5,8 @@ from pathlib import Path
 qt_datas, qt_binaries, qt_hiddenimports = collect_all("PySide6")
 app_datas = [
     (str(Path(SPECPATH) / "assets" / "dropdown-arrow.svg"), "assets"),
+    (str(Path(SPECPATH).parent / "tools" / "verify-depotdownloader.sh"), "tools"),
+    (str(Path(SPECPATH) / "depotdownloader_release.json"), "qt-ui"),
 ]
 
 a = Analysis(

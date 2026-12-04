@@ -1,0 +1,1001 @@
+# Wyrd — Next Chat Handover
+
+Repository: https://github.com/JaspreetSingh199/Wyrd
+Branch: `v1-extension-downgrader`
+
+**Never work on `main`.** Keep this work limited to the Skyrim downgrader.
+The MO2 implementation is accepted; do not refactor it.
+
+## Current user direction
+
+The Steam Client Console approach failed and is being removed completely.
+Do not reintroduce:
+- Copy/paste `download_depot` commands and manual “Mark complete” steps.
+- Steam CEF/CDP bridge inspection or spew listeners.
+- Starting Steam or opening its Console for downloads.
+- Manual discovery of Steam-owned depot-cache folders.
+
+Use the official SteamRE DepotDownloader as the download engine instead of
+reimplementing Steam networking, authentication or CDN handling. Wyrd should be
+an orchestrator around the upstream tool, not a second downloader.
+
+## Cleanup in this branch
+
+The cleanup removes the old workflow/UI:
+- `qt-ui/downgrader_workflow.py`
+- `qt-ui/steam_client_downloader.py`
+- `qt-ui/steam_client_launcher.py`
+- `qt-ui/tests/test_steam_client_downloader.py`
+- `qt-ui/tests/test_steam_client_launcher.py`
+- The Modding Tools sidebar page and Steam Console controls from `ui_pages.py`.
+- The `DowngraderWorkflowMixin` integration and worker-close guard from `main.py`.
+
+The old session file on a user's machine is not deleted by a source-code cleanup.
+The new workflow should ignore it and create a new provider-specific state format.
+Do not migrate old manual-command progress.
+
+## Retained implementation
+
+- `qt-ui/skyrim_depot_catalog.py`: pinned target metadata and all three depot /
+  manifest pairs per version.
+- `qt-ui/skyrim_downgrade_transaction.py`: filesystem-safe staging, exact stage
+  payload checks, duplicate-path conflict detection, staged executable
+  verification, full game-folder backup, apply/rollback and restore.
+- `qt-ui/skyrim_version.py`: reads the executable runtime version.
+- `qt-ui/downgrade_preflight.py`: read-only process checks for safe game-folder
+  operations.
+- `qt-ui/tests/test_skyrim_depot_catalog.py` and
+  `qt-ui/tests/test_skyrim_downgrade_transaction.py`.
+
+The Steam-specific pre-download space estimate and Steam content-root discovery
+were removed from the transaction layer. The new downloader workspace needs its
+own space and path preflight. Do not write downloaded files into Steam's depot
+cache or Skyrim's installed game directory.
+
+## DepotDownloader research findings
+
+Official project: https://github.com/SteamRE/DepotDownloader
+License: GPL-2.0.
+
+It is a cross-platform .NET console application using SteamKit2. It handles
+Steam login, depot key/request-code acquisition, manifest retrieval, CDN chunk
+downloads, decryption/reconstruction and file validation. Wyrd should invoke the
+upstream CLI; it should not implement those protocols.
+
+Recommended initial invocation shape:
+- One process for all three target depots.
+- Match the ordered `-depot` list with the ordered `-manifest` list.
+- Use `-os windows` for Skyrim's Windows game payload on Linux.
+- Use one ordered `-depot` list and one ordered `-manifest` list with equal
+  counts; DepotDownloader 3.4.0 pairs them by position.
+- Omit shared `-dir`; run with cwd set to a unique Wyrd-owned workspace so
+  default per-depot output directories remain separate.
+- QR mode uses `-qr` **without** `-username` (they are mutually exclusive in 3.4.0).
+- Generate a fresh random nonzero `-loginid` for every process.
+- The explicit Remember Steam login checkbox is off by default. When checked,
+  the first QR login adds `-remember-password`; after successful AppInfo,
+  subsequent runs use `-username jasper180001 -remember-password`.
+- When unchecked, Wyrd uses QR and clears only its own readiness marker.
+- Never pass a password or Steam Guard secret in process arguments or logs.
+
+The pinned release is now documented in qt-ui/depotdownloader_release.json.
+The GitHub release API does not publish a digest and its tag/commit are
+unsigned. The archive SHA-256 is corroborated by two independent downstream
+pins and the helper verifies it before extraction. DepotDownloader's shared
+custom `-dir` behavior can coalesce files and obscure same-path conflicts;
+preserve separate per-depot outputs for Wyrd's conflict checker. A nonzero
+exit, partial output or successful exit alone must not unlock Apply; the staged
+executable version remains authoritative.
+
+## Implemented on this branch
+
+- `qt-ui/depotdownloader.py`: pinned-tool job storage, non-secret job records,
+  strict per-depot output validation, metadata exclusion, saved-download
+  revalidation and recovery of the newest completed job after a settings-pointer
+  loss.
+- `qt-ui/depotdownloader_workers.py`: QR/remembered-session process worker,
+  QRCoder 1.6.0 fixed-width row parser, QR-free transfer console, per-depot
+  progress, cancellation, staging, verified game-backup worker and background
+  Apply worker so the game-folder swap does not block the Qt interface.
+- `qt-ui/depotdownloader_workflow.py`: download, stage, verified pre-Apply
+  backup, Steam-manifest protection/restore, explicit Apply and game Restore.
+- `qt-ui/steam_manifest_patcher.py`: VDF parser/serializer, exact-byte ACF
+  backup/restore, current public build/depot metadata and best-effort read-only
+  update protection. It requires Steam, MO2 and Skyrim closed and refuses
+  pending updates or non-standard extra depots.
+- `qt-ui/ui_pages.py` and `qt-ui/main.py`: Skyrim Downgrader page with the
+  ordered Prepare Install Folder → Backup Current Skyrim → Protect Steam
+  Manifest → Apply downgrade workflow; visible readiness/next-step labels and
+  separate game/manifest restore actions. The Apply worker is included in close
+  and reset guards.
+- `qt-ui/wyrd_settings.py`: Wyrd-owned non-secret preference persistence only.
+- `qt-ui/Wyrd.spec`: bundles the verifier shell script and release pin for the
+  standalone one-file application.
+- `qt-ui/skyrim_downgrade_transaction.py`: validates and excludes upstream
+  `.DepotDownloader` bookkeeping from the game stage and creates verified
+  full-game backups before Apply. The pre-Apply backup digest includes regular
+  files, directories and symbolic links (including dangling links) without
+  following link targets. Special files, hard-linked regular files and
+  unreadable entries remain fail-closed.
+
+The user's `Data.wyrd-broken-link` was confirmed to be a dangling symlink to
+the absent `SSE MO2 Sample/wyrd_build/Data` path. The updated backup logic
+preserves it as a link and never opens the missing target. A regression test
+was added but has not been run because tests/CI remain paused.
+
+The checkbox defaults off. Checked: first login uses QR plus
+`-remember-password`; after successful AppInfo, future jobs use
+`-username jasper180001 -remember-password`. Unchecked: QR is used each time;
+Wyrd clears only its own reuse marker and never manages DepotDownloader's
+Isolated Storage. A remembered-session run that exits nonzero resets Wyrd's
+readiness marker so the next checked run prompts for a fresh QR.
+
+## Next proof sequence
+
+1. Pull this branch and launch Wyrd from the source checkout. The user's
+   existing Bessy job contains the completed Skyrim 1.6.1170 download
+   (46 files, 14.99 GiB) and a previously verified stage. Wyrd was closed to
+   pull updates; preserve this job and its payload. Do not download it again.
+2. On startup, Wyrd now inspects the saved completed job, reports
+   **"Skyrim 1.6.1170 is already downloaded and validated"** with file count and
+   size, and confirms whether its install-ready stage also remains present.
+   If the settings pointer is missing or stale, Wyrd scans its managed job
+   folders and recovers the newest structurally valid completed job.
+3. The former Verify Downloads & Prepare Install button is now **Prepare Install
+   Folder**. It revalidates/reuses the existing depots and builds a stage only
+   when one is not already ready. It never starts a second download. Clicking
+   Download for the same target detects the ready job and directs the user to
+   reuse it instead of creating a duplicate.
+4. Apply now runs in a QThread, with visible progress/status and an explicit
+   completion/failure message; it no longer performs the directory swap on the
+   UI thread. The close/reset guards include the Apply worker.
+5. Apply remains clickable whenever no operation is running. Clicking it runs
+   a fresh preflight and opens a specific popup explaining the blocker and next
+   action (missing/invalid stage, missing pre-Apply backup, incomplete Steam
+   manifest protection, running Steam/MO2/Skyrim, or missing game detection).
+   Do not disable Apply merely because its prerequisites are incomplete.
+   It is disabled only while a worker is running.
+6. Re-test the QR overlay after commit `ef8c140`. The user previously saw
+   "QR unavailable"; the parser now matches pinned QRCoder 1.6.0 (two
+   characters per module, one line per module row), but a visible/scannable QR
+   has NOT yet been confirmed after that fix.
+7. Run **Backup Current Skyrim** with MO2 and Skyrim closed; Steam may remain
+   open because this action only reads the game folder. Verify that the separate
+   copy is made beside the game and that file count, bytes, SHA-256 and executable
+   version all match. If the source changes during copying, Wyrd rejects it.
+   This is an extra full copy; Apply also keeps its own immediate rollback folder.
+8. Run **Protect Steam Manifest** only after reviewing the confirmation. The
+   patcher uses current public SteamDB metadata checked 2026-12-03 (build
+   `24914197`, standard English depots 489831/489832/489833), backs up exact
+   ACF bytes/mode, refuses pending Steam update workspaces/counters and extra
+   depots, then marks the patched ACF read-only. It is best-effort, not a
+   guaranteed update lock. Steam, MO2 and Skyrim must be closed.
+9. Test **Restore original manifest** against a copied/test Steam library
+   manifest before relying on live patch/restore. Confirm exact bytes and mode
+   are restored. Do not test with Steam open.
+10. Only after separate backup and manifest protection succeed should Apply be
+   enabled. Apply and game Restore require Steam, MO2 and Skyrim closed.
+
+The downloader UI displays per-depot completed-file progress, not a weighted
+three-depot percentage; it may pause while a large file is being downloaded.
+The saved-download recovery, stage readiness inspection and background Apply
+changes are source-committed but NOT runtime-verified yet. Tests and CI remain
+paused by user request.
+
+## New feature status: Steam update protection
+
+Implemented in source but NOT yet runtime verified. Review
+`qt-ui/steam_manifest_patcher.py`, especially its VDF parsing/serialization,
+pending-update checks, backup/restore and read-only handling, before live use.
+Steam's supported "Only update this game when I launch it" mode merely defers
+updates; launching can still force the update. Wyrd's ACF patch is unofficial
+and best-effort, not an absolute update blocker. Preserve the original ACF
+backup reference in the job record; do not reset Wyrd settings while protection
+is active. Restore the original manifest before resetting the relevant job
+record.
+
+## Non-negotiable safety constraints
+
+- Never touch the AppID 489830 Proton prefix or saves.
+- Never migrate, copy, symlink or move saves.
+- Never change Proton selection automatically.
+- Never silently modify Steam appmanifest/localconfig or Steam-owned depot cache.
+- Never write downloader output into the live game folder.
+- Fail closed on ambiguity, unsafe paths, incomplete output, target mismatch,
+  cancellation or rollback uncertainty.
+- MO2 and Skyrim must be closed before Verify & Stage. Steam may remain open
+  because staging does not modify Steam or the installed game directory.
+- Steam, MO2 and Skyrim must all be closed before Apply or Restore. Wyrd must
+  never terminate them.
+
+## Tests and CI
+
+Tests and CI remain paused by user request. Do not run them unless explicitly
+asked. Do not report tests as passing. Before any future tests, update/remove
+Steam Console-specific coverage and add focused DepotDownloader adapter tests.
+
+## DepotDownloader storage and QR authentication — verified source notes
+
+The design contract and full storage map are in
+docs/DEPOTDOWNLOADER-INTEGRATION.md and
+docs/SKYRIM-DOWNGRADER-DESIGN.md (“Where components and data live” and
+“Authentication and Steam account storage”).
+
+Important security nuance: QR login does not borrow the Steam desktop session.
+It authenticates DepotDownloader independently using the same account. In the
+current upstream source, successful QR authentication saves a refresh/login
+token and Guard data into account.config via .NET per-user, per-assembly
+Isolated Storage. The QR result writes its refresh token and Guard data into the store even when
+-remember-password is absent. That flag sets IsPersistentSession on the auth
+request and enables later reuse through -username plus -remember-password; it
+does not prevent the local token write when omitted. The store is protobuf-serialized and
+compressed; do not assume the source code encrypts it. Its physical path is
+OS/.NET-runtime dependent and is not the process working directory.
+
+Therefore:
+- Wyrd itself must never read, copy, log, expose or delete DepotDownloader's
+  isolated account store.
+- The UI must disclose this upstream storage behaviour before QR login.
+- Do not claim “QR means no credentials are stored.”
+- Do not offer “one-time/no storage” until a pinned release's actual behaviour
+  proves it.
+- -remember-password should remain off unless the user explicitly opts into a
+  remembered DepotDownloader session.
+- Use a distinct -loginid where necessary so the downloader connection does
+  not collide with another Steam connection; verify this against Steam desktop.
+
+## Proposed Wyrd-managed storage layout
+
+Default Wyrd data root: $XDG_DATA_HOME/wyrd, usually ~/.local/share/wyrd
+(the exact XDG override must be honoured).
+
+- Binary: tools/depotdownloader/<pinned-release>/, official release with
+  checksum/provenance verification. Never silently self-update.
+- Workspaces: downgrader/jobs/<job-id>/, one fresh cwd per download.
+- DepotDownloader default payload: <job>/depots/<depot-id>/<app-build-id>/.
+  The last component is the upstream app build number, not the manifest ID.
+  Verify the layout against the exact pinned release.
+- Upstream metadata: .DepotDownloader directories and depot.config are kept
+  within the job workspace, not shared between jobs.
+- Wyrd job.json: non-secret state only (target, depot/manifest IDs, tool
+  version, relative output paths, timestamps, exit code and validation state).
+- Diagnostics: bounded and sanitized; never persist raw auth transcripts.
+- Game stage and full backup: sibling directories beside the Skyrim game
+  installation, managed by skyrim_downgrade_transaction.py.
+
+Keep job payload if download/stage/apply fails. Once Apply is verified, offer
+explicit cleanup of downloaded depots while retaining a non-secret job summary.
+Never auto-delete the full game backup.
+
+## DepotDownloader storage sources
+
+These details were checked in upstream source (revalidate against the release
+we pin):
+- Program.cs loads account.config.
+- AccountSettingsStore.cs uses
+  IsolatedStorageFile.GetUserStoreForAssembly() and stores LoginTokens and
+  GuardData; it serializes through protobuf and Deflate compression.
+- Steam3Session.cs saves QR auth refresh tokens and Guard data.
+- ContentDownloader.cs defaults to depots/<depot>/<app-build-id> output when
+  -dir is omitted and creates .DepotDownloader metadata/staging directories.
+  A root .DepotDownloader/depot.config tracks depot metadata.
+
+Upstream source links:
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/Program.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/AccountSettingsStore.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/Steam3Session.cs
+- https://github.com/SteamRE/DepotDownloader/blob/DepotDownloader_3.4.0/DepotDownloader/ContentDownloader.cs
+
+The release is pinned and both binary plus all-three-manifest probes passed on
+Bessy on 2026-12-03. Recheck all pinned-source behaviours if the release changes.
+
+## Pinned DepotDownloader release and immediate next step
+
+Pinned candidate: SteamRE DepotDownloader 3.4.0, tag
+DepotDownloader_3.4.0, source commit
+c553ef4d60c00a4f5fd16c9fe017f569001589ff.
+Official Linux x64 asset:
+https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+Size: 33,442,357 bytes. Self-contained linux-x64 build; source targets .NET 9.
+No system .NET install is required for this bundle.
+
+Integrity nuance: the official release API reports no asset digest and the
+annotated tag/commit are unsigned. Expected SHA-256
+a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
+is corroborated by two independent downstream pins, but is not an official
+SteamRE checksum. The new release pin is in
+qt-ui/depotdownloader_release.json.
+
+New helper:
+- tools/verify-depotdownloader.sh
+- bash tools/verify-depotdownloader.sh --binary
+- bash tools/verify-depotdownloader.sh --manifest-probe
+
+The script validates size, SHA-256 and ZIP safety before extraction; checks
+DepotDownloader -V; and installs only to
+$XDG_DATA_HOME/wyrd/tools/depotdownloader/3.4.0/. The manifest probe uses a
+temporary HOME/XDG location, QR authentication, a random nonzero LoginID and
+one -manifest-only invocation for all three pinned depots. It checks that all
+three manifest IDs are returned and that each depot gets its own default
+output root, then deletes the probe workspace and temporary auth store. It
+does not download the game payload or touch Skyrim/Steam compatdata/saves.
+
+Pinned 3.4.0 CLI detail: -qr and -username are mutually exclusive; QR mode is
+just -qr, without username. The ordered -depot and -manifest lists must have
+equal counts. Add -os windows. Use a random nonzero -loginid; default is
+0x534B32 and sharing a Steam LoginID can disconnect another connection.
+
+**Current state (2026-12-03):** Bessy passed the pinned binary verification and
+all-three-manifest QR probe. The source Wyrd integration and Remember Steam
+login checkbox have been implemented in this branch. The desktop Steam client
+was observed to remain working after the manifest probe. The next proof is a
+full three-depot 1.5.97 download (about 20 GB estimate), output validation and
+staging transaction handoff. Tests/CI remain paused.
+
+## Upstream caveats checked on 2026-12-03
+
+- 3.4.0 issue #742 reports intermittent AccessDenied after repeated remembered
+  token logins. Wyrd's first design must not use -remember-password or token
+  reuse. Use a fresh QR auth for the proof.
+- Issue #706 reports repeated CDN ServiceUnavailable chunk failures on large
+  downloads. Preserve failed workspaces; validate actual file completeness and
+  hashes; do not trust progress percentage or process exit status alone.
+- Issue #714 reports historical manifest request problems on non-default
+  branches. Skyrim's pinned manifests use the public/default branch, but the
+  exact manifest-only probe is still required.
+- Issue #740 is a parent-app licence recognition issue for Steam Tools, not a
+  direct match for Skyrim SE's normal game AppID. Still fail closed on access
+  denial; never work around missing licence checks.
+
+Upstream master is newer than the latest published release. Its HEAD on
+2026-12-03 is signed commit d4a47ed109ac9ecbaac6d225492254761f67bb76 and includes
+SteamKit2 4.0.0-Beta.2 / protobuf-net 3.4.51. That is not the official tagged
+3.4.0 Linux asset. Stay on the published/pinned 3.4.0 for this controlled proof;
+review a newer official release when available rather than building master
+unreviewed.
+
+## Latest checkpoint
+
+Resolve the live branch HEAD from GitHub before each edit. Do not trust a
+handover SHA as current after the cleanup commit lands.
+
+---
+
+## Downgrader research and Wyrd direction (2026-12-03)
+
+### User's clarification — product intent
+
+Wyrd is being built primarily for the user's own CachyOS + Steam + Proton + MO2 setup. The user may publish it on Nexus if it becomes good enough, but public adoption and supporting every distribution are not design goals. Do not expand scope for hypothetical users. Optimize for this machine and protect the user's installed Skyrim/AE content.
+
+Do not frame this as a competition to build a general-purpose modding platform. Other projects are references for solving specific problems. Keep the focused Wyrd architecture and existing MO2/launch behaviour.
+
+### Important incident: Apply dropped Anniversary / Creation Club content
+
+The 2026-12-03 downgrade used a clean stage made only from the three historical Steam depots. This correctly produced the target runtime but did not include the user's separately installed Creation Club content. Applying that stage therefore removed most CC files from the live game directory. This is a Wyrd staging-content policy bug, not a DepotDownloader authentication or transfer failure.
+
+Observed pre-recovery state:
+- Applied job: `20261203T094755Z-614a2190d5`, target 1.6.1170, depots 489831/489832/489833, 46 staged files, about 16.10 GB.
+- The pre-Apply backup `Skyrim Special Edition (Wyrd pre-Apply backup 20261203-110923)` held the original 1.7.104.0 install (1160 files, 2 symlinks, ~41.5 GB).
+- Only 8 of 148 Creation Club files remained in the applied install; 140 were absent.
+- A read-only recovery audit was followed by a user-approved restore of only the 140 missing CC files from the pre-Apply backup. Existing files were not overwritten; every restored file passed SHA-256 verification.
+- User confirmed: 148 CC files now present; `Skyrim.ccc` has 75 entries; 0 referenced plugins missing.
+- A second backup exists: `Skyrim Special Edition (Wyrd backup 20261203-130525)`.
+- After the user-approved restore, the user clarified that Steam downloaded a **full new copy of Skyrim**, not merely missing Creation Club files. Treat the current live game directory as a fresh Steam deployment. Do not assume it still contains the historical 1.6.1170 executable or the former 148-file CC inventory. The current executable version and CC registration have NOT yet been independently checked. Do not run Wyrd Apply again during diagnosis.
+- Do not delete either backup or run Apply again during diagnosis.
+
+The crash at the golden Anniversary Edition menu icon is not conclusively diagnosed yet. Do not claim the CC loss alone was definitely the crash cause.
+
+### ContentCatalog.txt — independent compatibility concern
+
+Kalium, Jackify Game Downgrader and Skyrim Runtime Swapper all explicitly handle the post-1.7 `ContentCatalog.txt` when backpatching to older runtimes. Kalium renames it to `.bak`; Jackify removes stale catalog data; SRS preserves it in recovery before disabling it for the old runtime. SRS additionally handles the case where Steam regenerates a newer catalog during an interrupted transaction.
+
+The file belongs to the Skyrim AppID 489830 Proton prefix, under the Skyrim Special Edition local AppData, not the game's Data directory. Wyrd did not have equivalent explicit ContentCatalog handling in the inspected downgrade transaction.
+
+A read-only diagnostic was given but not yet reported as run:
+```fish
+find "$HOME/.local/share/Steam/steamapps/compatdata/489830/pfx/drive_c/users" \
+  -type f \( -iname 'ContentCatalog.txt' -o -iname 'ContentCatalog.txt.bak' \) \
+  -printf '%p\\n'
+```
+Do not rename/delete either file until its actual path/state is inspected and the user agrees. Keep the original catalog recoverable. SRS's FAQ explicitly says it secures the catalog before removing it for the older runtime and preserves newer Steam-regenerated content during interrupted recovery.
+
+### Downgrader comparison — source inspection
+
+These are findings from source/docs inspected on 2026-12-03. Treat them as design references, not drop-in dependencies.
+
+#### Simple Universal Linux Steam Downgrader
+Repo: https://github.com/JonathanY234/Simple-Universal-Linux-Steam-Downgrader
+- Bash + SteamCMD; Skyrim targets include 1.5.97, 1.6.640 and 1.6.1170 with three depot manifests.
+- Offers Fresh vs Keep additional content. Keep restores the old install's extra files with `cp -an` (no overwrite) and separately preserves `Skyrim.ccc`.
+- This directly acknowledges the CC-preservation problem Wyrd hit.
+- Its preservation rule is broad: it keeps all non-depot files, including manually installed game-root mods or potentially stale/incompatible files. It does not classify CC assets or verify their compatibility with the selected runtime.
+- It is a small script, but apply/restore is comparatively coarse (moves or merges folders, uses recursive deletion in restore); no equivalent full-tree verified stage/rollback transaction.
+- Borrow the insight that CC/user content must not silently disappear. Do NOT copy its blanket "keep every extra file" policy.
+
+#### Jackify Game Downgrader
+Repo: https://github.com/Omni-guides/JackifyGameDowngrader
+- Linux and Windows; SteamCMD downloads historical depots. Supports Skyrim 1.5.97, 1.6.640 and 1.6.1170, plus Fallout 4 and Creation Kit targets.
+- Optional full backup, dry-run/preview, target executable validation, saved restore state, Steam settings handling, and download workspace retention on failure.
+- Normal apply is a file-level merge: depot files overwrite/add; unrelated files are not deleted. Thus existing CC files and extra game files remain. It also removes stale `ContentCatalog.txt` after applying.
+- Better reference than blanket replacement for understanding "only touch files owned by these depots". However, merge is not equivalent to Wyrd's verified stage + atomic directory-swap rollback; restore code can replace the live directory and should not be copied without reviewing failure semantics.
+- Linux guidance launches a modded setup through an MO2 shortcut; do not replace Wyrd's tested `steamcompat.py` launch integration with that generic flow.
+
+#### Kalium
+Repo: https://github.com/bobbycomet/Kalium
+- Linux Steam/Proton/MO2 environment builder, with Skyrim backpatching among several game tools. The user's MO2 environment is not the area to replace or refactor.
+- The backpatch code merges depot files into the game and atomically replaces the executable after checking source/destination hashes. Its full-game backup coverage is not equivalent to Wyrd's verified whole-tree backup; it backs up selected runtime binaries.
+- Specifically handles the post-1.7 `ContentCatalog.txt` by renaming it to `.bak` before backpatching. Kalium's current README says this backup was a required fix and that Skyrim SE/AE backpatching has been tested.
+- Good reference for MO2/Proton environment workflows and catalog handling; not a reason to copy its less comprehensive game backup model.
+
+#### Skyrim Runtime Swapper (SRS)
+Repo: https://github.com/Modding-Forge/Skyrim-Runtime-Swapper
+Nexus listing: https://www.nexusmods.com/skyrimspecialedition/mods/189855
+- IMPORTANT FRESHNESS NOTE: the GitHub README/docs surfaced in this review still identify 1.3.2, but the Nexus listing currently reports v1.4.2, last updated 2026-11-28. Do not report GitHub README 1.3.2 as the latest released build.
+- Runtime switching rather than a permanent ordinary downgrade: selected files are activated for the game session and restored afterward in Automatic mode; Persistent mode needs a manual GUI restore.
+- The latest Nexus changelog notes improvements to ContentCatalog and Creation Club recovery. Current GitHub FAQ gives valuable detailed behaviour: for 1.5.97 Best of All Worlds, present `cc*` plugin/archive files enter the recovery lifecycle before being removed from the active layout; missing CC files are not installed. ContentCatalog is secured before removal, and Steam-regenerated catalog data is preserved if an interrupted transaction conflicts.
+- The architecture has durable transaction journals, recovery vault, file-content validation, conflict preservation, storage/filesystem checks and explicit block states. Good reference for safe interruption recovery and content recovery.
+- Not a drop-in fit: it uses a runtime proxy / version.dll and a coordinated native helper, and its launch chain would need explicit compatibility testing with Wyrd's MO2 and Proton setup. Do not replace the permanent downgrade flow with SRS or alter Wyrd's launch integration without an explicit decision.
+
+#### Reliquary
+Repo: https://github.com/halgari/reliquary
+- Focuses on Steam historical build downloads and chunk-based reuse/resume. Its progress state is bound to manifest identity; it only records chunks after writes succeed and resets progress when manifest identity changes.
+- Switch logic hashes current content and plans reuse/copy/fetch, which can reduce download churn dramatically.
+- Its switching approach is in-place and intentionally not a full transactional backup/rollback. It is a future reference for download reuse, not a replacement for Wyrd's current deployment safety model.
+- Do not add this complexity before Wyrd's basic CC preservation and recovery are correct.
+
+### Architectural conclusion and implementation status
+
+The original depot-only replacement flaw has now been addressed in source on
+this branch. Keep the existing DepotDownloader adapter, separate per-job
+workspace, exact three-depot validation, full-tree backup, verified stage,
+directory swap and rollback. Do not replace it with a blind in-place merge.
+
+Implemented:
+1. Stage creation inventories installed `Data/cc*` content and root
+   `Skyrim.ccc`, hashes the files, and copies them into the verified target
+   stage after depot payload copy.
+2. When a CC path overlaps a target depot path with different contents, the
+   installed CC file takes precedence. Exact conflict paths are persisted in
+   the job record and shown in a blocking confirmation dialog before Apply.
+   The transaction API also requires an explicit acknowledgement flag; this
+   is not a compatibility verdict.
+3. Every plugin entry in the installed `Skyrim.ccc` must exist in the staged
+   Data tree. Unsafe/malformed registration entries and missing plugins block
+   staging.
+4. The stage records the source executable version, full game-tree SHA-256,
+   CC inventory SHA-256, file/plugin counts, size, and conflicting paths.
+   The source tree and CC inventory are re-hashed after staging. The separate
+   backup must match that exact snapshot; Apply revalidates the backup, live
+   source tree, runtime version and CC inventory.
+5. Apply's background worker re-parses the live Steam ACF and checks the
+   protected-manifest fingerprint, build/depot metadata, read-only status,
+   pending update state and original ACF backup integrity. Missing or changed
+   fingerprints block Apply.
+6. ContentCatalog is inspected read-only in the existing AppID 489830 prefix.
+   A post-1.7 `AchievementSafe` marker causes an explicit warning/acknowledgement.
+   Wyrd does NOT rename, delete, back up, move or otherwise modify the prefix.
+   This deliberately honours the no-touch-compatdata rule; the user must
+   manually handle the catalog if required.
+7. Unknown and manually installed non-CC files remain in Wyrd's full-game
+   backup/rollback folders, but are not automatically merged into the new
+   stage. MO2-managed mods remain in MO2. This avoids copying arbitrary files
+   into older runtimes. Clean install remains a separate future operation.
+
+Important limitation: file preservation and `.ccc` registration checks do
+not prove that preserved CC payloads are compatible with every historical
+runtime. The exact conflict list is shown and must be explicitly accepted.
+Do not claim Wyrd has validated plugin/BA2 runtime compatibility.
+
+8. A job that is already staged or previously applied can rebuild a fresh
+   stage from its saved, validated depot payload without downloading again. The
+   UI asks for confirmation and takes a new snapshot of the currently detected
+   game. This is the recovery route after Steam replaces the live installation;
+   the old stage is retained until the new one is successfully recorded.
+
+The existing Skyrim launch flow, `steamcompat.py`, AppID 489830 prefix,
+saves and MO2 instances are unchanged.
+
+### Next session's immediate checklist
+
+1. Resolve current branch HEAD from GitHub. Latest branch checkpoint before this handover update:
+   `b3d5bc0ee2deefeb5399ab5b27ea019f552fe3f5`. Never touch `main`.
+2. User clarified Steam downloaded a full new copy of Skyrim. Perform a read-only audit of the live game before any new downgrade: check installed `SkyrimSE.exe` runtime, count CC archives/plugins, compare `Skyrim.ccc` entries and report missing registrations. Do not assume the 1.6.1170 downgrade or prior 148 / 75 / 0 counts remain.
+3. Ask whether Steam has finished all installation/verification activity and verify the current Steam ACF state before protecting the manifest. Do not start another download if the existing applied job's three validated depot payloads are still available; Prepare Install Folder can rebuild from them.
+4. Inspect `ContentCatalog.txt` read-only. Do not rename/delete/backup or otherwise modify AppID 489830 compatdata from Wyrd.
+5. The source changes below are not runtime-tested. Tests and CI remain paused by user request. Do not run them unless the user explicitly re-enables them.
+6. Once the live Steam installation is idle and verified, pull this branch. Use Prepare Install Folder to rebuild a fresh stage from the saved depot payload against the current game (no redownload required). Recreate the pre-Apply backup so it matches that new snapshot. Run the paused regression tests only after permission, then do a fresh end-to-end proof. Never reuse the older stage or Apply it against the new full Steam copy.
+7. Preserve both existing Wyrd game backups and the original Steam ACF backup. Do not remove them while diagnosing. Keep MO2 unchanged.
+
+### Source references
+- Simple Universal Linux Steam Downgrader: https://github.com/JonathanY234/Simple-Universal-Linux-Steam-Downgrader/blob/main/downgrader_skyrim.sh
+- Jackify Game Downgrader: https://github.com/Omni-guides/JackifyGameDowngrader
+- Kalium backpatcher: https://github.com/bobbycomet/Kalium/blob/main/kalium/tools/skyrim_backpatch.py
+- Skyrim Runtime Swapper FAQ: https://github.com/Modding-Forge/Skyrim-Runtime-Swapper/blob/master/docs/modules/ROOT/pages/faqs.adoc
+- Skyrim Runtime Swapper Nexus version history: https://www.nexusmods.com/skyrimspecialedition/mods/189855
+- Reliquary: https://github.com/halgari/reliquary
+
+
+### Subsequent user update — Creation Club redownload
+
+The user reports: "Creation content has been redownloaded." Record this as a user-reported Steam redownload after the earlier manual 140-file recovery. This supersedes the earlier note that Steam was still performing/storing file operations, but it does not independently prove the final file count, plugin registration, hashes, or installed EXE version. Next action is a read-only audit after Steam is idle. Preserve both Wyrd backups and do not run Apply again during diagnosis.
+
+
+### User correction — full Skyrim redownload
+
+The user clarified that Steam redownloaded a **full new copy of Skyrim**, not merely Creation Club content. This supersedes the earlier wording that only CC content was redownloaded. Current live game files should be treated as a fresh Steam deployment until inspected. Do not assume SkyrimSE.exe is still 1.6.1170, and do not assume the prior CC counts/registrations remain. The separate Wyrd backups are still important recovery points and must not be removed. Next step is read-only verification of the current executable version and CC/plugin inventory; no Apply operation.
+
+
+### Source implementation added after the research review
+
+Source implementation commits on `v1-extension-downgrader` (latest branch
+checkpoint before this handover update: `b3d5bc0ee2deefeb5399ab5b27ea019f552fe3f5`):
+- `b93f282` / `e75676c` / `d61517f` / `a423dc7`: CC inventory,
+  `Skyrim.ccc` validation, content-preserving staging, source tree snapshots,
+  stage/backup metadata, conflict list and read-only ContentCatalog inspection.
+- `51a4615` / `dc9af7c` / `0b4650f`: bind the pre-Apply backup and Apply
+  worker to the exact staged source snapshot; revalidate it immediately before
+  swapping; require explicit transaction-layer acknowledgement of CC/depot
+  conflicts.
+- `7b1d1b7` / `7a981a7` / `f091f95` / `223a249`: store and revalidate the
+  protected ACF fingerprint and check build/depot/pending-update/backup state
+  immediately before Apply.
+- `64855d8` / `55172df` / `9641bfc`: UI preflight and explicit CC conflict
+  and ContentCatalog acknowledgement.
+- `3c21972` / `35e2be6` / `0b4650f` / `9641bfc`: enforce conflict acknowledgement at transaction level and carry it through the worker/UI.
+- `ccf9ed9` / `a1cbf4b` / `4f2bf49` / `700e3bb`: allow previously applied jobs to rebuild a stage from existing depot downloads without another download. Superseded stage directories are not automatically deleted.
+- `50b5eff`: document re-staging from a previously applied job.
+- `687cb6f` / `c718aba` / `b3d5bc0`: require complete source/CC snapshot metadata and conflict-list records at the transaction boundary, align regression tests, and document the stricter Apply contract.
+- `ac0332f` / `08b138c` / `bc1e737` / `edd22d7` / `ab5d3ba` /
+  `b5f105f` / `aee0cd5` / `b6ed2c4` / `3bf46a3`: regression tests for CC preservation,
+  missing plugin registration, conflicting CC/depot precedence, stale game
+  snapshots, read-only catalog inspection, ACF protection drift, missing ACF
+  backup/fingerprint, and realistic test fixture newlines.
+
+Tests have been added but NOT executed. User previously paused tests/CI;
+that pause remains in effect. No local Wyrd/Steam installation has been
+modified by this GitHub source work. No Python compile or runtime validation
+has been performed yet.
+
+
+### Current branch follow-up: applied-job restaging
+
+The user must not have to redownload the three historical depots just because
+Steam replaced the live game after an Apply. The stage action now accepts
+`downloaded`, `staged` and `applied` job states:
+- From `applied`, it asks to build a new stage from the existing validated
+  depot payload against the currently detected installation; it does not
+  launch DepotDownloader.
+- From `staged`, it asks before rebuilding against the current game.
+- Old stage path remains until the new stage is recorded. The separate backup
+  must be recreated if its source SHA no longer matches the new stage snapshot.
+- If a Steam manifest-protection record is stale, the Apply-time verifier still
+  blocks. Restore/re-protect the ACF deliberately; do not bypass the check.
+
+Current tests remain unexecuted, and CI remains paused. No local installation
+was modified by these source changes.
+
+
+### Final branch checkpoint before this handover edit
+
+`v1-extension-downgrader` was resolved from GitHub at
+`97a816943587a2e33ee42a64a3d69be770205f6f` immediately before this handover update. The most recent implementation
+changes allow restaging from a previously applied job, pass explicit CC conflict
+acknowledgement into the transaction layer, and document that old superseded
+stage directories are left untouched. The handover update itself will create
+one additional commit; always resolve HEAD again from GitHub at the next
+session.
+
+
+### Reversible ContentCatalog recovery — implemented in source
+
+User explicitly relaxed the previous no-touch rule for the Skyrim AppID 489830 Proton prefix, but only for ContentCatalog.txt and only with an undo path. This permission does NOT extend to saves, other prefix files, registry state, or MO2 data.
+
+Implementation on v1-extension-downgrader:
+- New qt-ui/content_catalog_recovery.py implements a dedicated recovery transaction. It copies the exact catalog into $XDG_DATA_HOME/wyrd/downgrader/content-catalog-recovery/<transaction-id>/, preserves metadata, verifies SHA-256, writes a durable JSON journal, then renames the active catalog to a unique adjacent ContentCatalog.txt.wyrd-disabled-<transaction-id> name.
+- It never deletes the original. It never overwrites an existing backup.
+- Restore verifies the retained backup hash. If Steam has generated a new active ContentCatalog meanwhile, restore moves that regenerated file into Wyrd recovery storage before restoring the original bytes. The regenerated file is not discarded.
+- The Downgrader page now has Back Up & Deactivate ContentCatalog and Restore ContentCatalog actions. Both require Steam, MO2 and Skyrim to be closed. Deactivation requires explicit confirmation. Restore is explicit.
+- The workflow first uses the existing read-only catalog discovery to identify the exact file under AppID 489830 compatdata.
+
+Safety notes and remaining verification:
+- This is source implementation only. It has NOT been run against the user's live Proton prefix, and tests/CI remain paused. Do not claim runtime success.
+- Before first use, pull the branch and inspect the detected catalog path in Wyrd. Keep Steam, Skyrim and MO2 closed. Use Back Up & Deactivate only if the catalog inspection reports the expected file. Confirm the backup path and SHA in the UI/recovery journal.
+- Restore ContentCatalog is available even after a Wyrd restart because the journal is durable. Do not manually delete the inactive file or recovery folder.
+- If a deactivation is interrupted after the backup is created, the transaction journal and adjacent inactive file are retained; inspect both before retrying.
+- Existing game backups, Steam ACF backup, Skyrim AppID 489830 prefix content other than ContentCatalog, saves, MO2 and the tested steamcompat.py launch chain remain untouched by this feature.
+- This feature is a reversible mitigation candidate, not proof that the catalog is the cause of the repeated crash. Re-test the game only after confirming the downgrade stage and the catalog operation independently.
+
+
+### Depot and staging job cleanup manager — source implementation
+
+Implemented on v1-extension-downgrader after the ContentCatalog work:
+- qt-ui/depotdownloader.py now exposes list_managed_jobs() and cleanup_managed_job().
+- The Downgrader page has a Depot & Staging Jobs panel with a saved-job selector, separate depot/staging size estimates, total retained payload storage, Refresh, Delete depot files, Delete staging, and Delete both.
+- Cleanup removes only the selected job's depots/ payload directory and/or its recorded Wyrd staging directory. The job.json history remains and records what was removed, when, and approximate reclaimed bytes.
+- Deleting depot files while retaining a stage leaves the job marked staged, so it remains eligible for Apply; it can no longer rebuild staging from depots. Deleting staging while retaining depots leaves the job downloaded, so staging can be rebuilt without redownloading.
+- The UI blocks cleanup while a download/stage/backup/apply worker is running and asks for explicit confirmation with selected folder sizes.
+- Game backups, rollback folders, Steam manifest backups, ContentCatalog recovery, live Skyrim, Steam prefix, saves and MO2 are not cleanup targets.
+- Job list refreshes at startup and after worker completion.
+
+Storage layout note:
+- Depot payloads already live separately under each job's downgrader/jobs/<job-id>/depots/.
+- Staging is currently created as a Wyrd-owned hidden sibling directory beside the detected Skyrim installation (.Skyrim Special Edition.wyrd-stage-*), not inside the depot directory. This keeps it separate and on the same filesystem as the game folder, which is important for the existing directory-swap Apply transaction. A future central staging root should only be introduced if it preserves same-filesystem atomic swap semantics; do not casually move stage to a different filesystem.
+- No unified one-button workflow changes were made; that redesign remains deferred until the user's current downgrade/restore validation is complete.
+
+Validation:
+- Source edits only via GitHub. No local runtime, compile, or GUI verification.
+- Tests and CI remain paused by user request; do not run them unless explicitly re-enabled.
+- Before first use, pull this branch and inspect the job list and paths. Start by testing cleanup on a disposable/old job, not the only known-good depot download or stage.
+
+
+## Downgrader UI flow arrangement
+
+Latest UI-only layout commit: `297c6a0a0069ebcefd10f2cd105d20f38ab82c02`.
+
+The DOWNGRADER tab is now ordered by user intent:
+1. DepotDownloader panel: authentication, download, prepare, backup, manifest protection, apply, readiness and progress.
+2. Live Downloader Output directly below the workflow, so transfer feedback is near the action that produces it.
+3. Recovery & Restore: game backup restore, original Steam manifest restore, and ContentCatalog deactivate/restore controls together.
+4. Saved Downloads & Staging: job history and disk cleanup at the bottom as storage maintenance.
+
+Only widget order and two panel headings/descriptions changed. No workflow handlers, enablement, filesystem operations, or runtime behavior were changed. No tests or CI were run (still paused).
+
+
+## ContentCatalog controls placement
+
+Latest UI commit: `7562b109606fe76f7c16178b1a7544b89c74d073`. The Back Up & Deactivate ContentCatalog and Restore ContentCatalog buttons now live inside the main DepotDownloader panel, beneath its status/progress information. They are no longer a detached row between Recovery & Restore and Saved Downloads & Staging. Only widget placement changed; callbacks and recovery behavior are unchanged. No tests/CI run.
+
+
+## Downgrader side-by-side panels
+
+Latest UI layout commit: `058b26627e52c84d7caa70190112d54314799afb` (initial layout commit `bbcf566` was immediately corrected for indentation). The Saved Downloads & Staging and Recovery & Restore cards now share a two-column grid, matching the side-by-side Maintenance cards. The saved-job action buttons are arranged in a compact 2x2 grid; the backup selector sits above its restore actions. Main downloader workflow and live output remain full-width. Only UI layout changed. Tests/CI remain paused and were not run.
+
+
+## 1.6.640 staging failure — target-specific Skyrim.ccc
+
+User hit a staging refusal for 1.6.640:
+`Skyrim.ccc registers 1 plugin(s) missing from staged Data: _ResourcePack.esl`.
+
+Root cause found in `qt-ui/skyrim_downgrade_transaction.py`: staging copied depot payloads, then unconditionally overwrote the target depot's `Skyrim.ccc` with the installed game's newer `Skyrim.ccc`. That could import post-1.6.1130 `_ResourcePack.esl` registration into 1.6.640. The inventory also only snapshots installed `cc*`-prefixed Data files, so `_ResourcePack.esl` is not preserved as a CC file.
+
+Research cross-check: Nexus Skyrim stock file list shows 1.6.317–1.6.640 stock files do not include `_ResourcePack.esl/.bsa`, while 1.6.1130+ does. A Nexus guide likewise notes ResourcePack was introduced after 1.6.640. Sources: https://www.nexusmods.com/skyrimspecialedition/articles/6627 and https://www.nexusmods.com/skyrimspecialedition/articles/12377.
+
+Implemented source fix:
+- Keep the installed CC Data file preservation policy.
+- Prefer the target depot's `Skyrim.ccc` when present; do not overwrite it with the installed game's newer catalog.
+- Validate plugin references against the catalog actually staged.
+- For 1.6.640, if the installed catalog contains `_ResourcePack.esl` but the depots did not provide their own `Skyrim.ccc`, fail closed with a clear message rather than reuse the incompatible catalog.
+- Report the staged catalog plugin count, not the installed catalog's count.
+- Added a regression test that gives the installed game a newer catalog and confirms the 1.6.640 depot catalog wins.
+
+Commits:
+- `0219a77` — Use target Skyrim catalog when staging older runtimes
+- `9b3a729` — Cover runtime-specific Skyrim catalog staging
+- `534744e` — Validate and report staged Skyrim catalog entries
+
+No tests or CI were run (user had paused them). The regression test is added but unverified. No local game files or AppID 489830 prefix were touched. User should pull the branch and retry Prepare Install Folder; if it still refuses, capture the new exact message and stop before Apply.
+
+
+## Skyrim 1.5.97 PE version-resource compatibility fix
+
+User inspected the actual downloaded 1.5.97 executable at:
+`~/.local/share/wyrd/downgrader/jobs/20261204T104129Z-278e4ca4aa/depots/489833/24914197/SkyrimSE.exe`.
+- PE32+ x86-64, 34,769,792 bytes.
+- SHA-256 `693e5a51ea2680119a68620bcf5080e81745549872b5d06bbd3f51131b67abab`.
+- `strings -el` shows `FileVersion 1.5.97.0` and `ProductVersion 1.5.97.0`, while Wyrd's parser returned `1.0.0.0`.
+- job.json target and all three pinned depot manifests match 1.5.97:
+  489831 `7848722008564294070`, 489832 `8702665189575304780`, 489833 `2289561010626853674`.
+- The 1.6.1170 and 1.6.640 downloaded executables were read correctly by the same parser.
+
+Implemented:
+- `qt-ui/skyrim_version.py`: when PE VS_FIXEDFILEINFO is missing or generic `1.0.0.0`, scan the VERSIONINFO blob for named `FileVersion` then `ProductVersion` string values and use a valid numeric version.
+- `qt-ui/tests/test_skyrim_version.py`: added a unit test for named FileVersion fallback.
+Commits:
+- `9daae45` — Read Skyrim runtime version strings when PE fixed version is generic
+- `5a0a362` — Test fallback to named Skyrim version string
+
+No tests or CI run (still paused). This fix is source-only and not yet runtime-verified against the user's actual exe. After pulling, re-run the Python version command against the existing downloaded 1.5.97 exe; expected output is `1.5.97.0`. Then retry Prepare Install Folder only if the direct version read succeeds. Do not re-download or apply before validation.
+
+Follow-up correction: the initial fallback implementation accidentally emitted escaped backslash-x-zero-zero text literals. Corrected both parser and regression test to use actual Python `\x00` NUL terminators in commit immediately after `18d36ce`.
+
+
+## Downgrader UI — guided layout and duplicate-backup prompt
+
+User selected arrangement A (guided workflow), with downloader output collapsed by
+default and an explicit prompt before creating a duplicate game backup.
+
+Implemented on `v1-extension-downgrader`:
+- The Live Downloader Output panel is now hidden initially behind a
+  `Show downloader output` disclosure control. Expanding it reveals the same
+  read-only transfer console; QR/login and transfer behavior are unchanged.
+- Saved Downloads & Staging and Recovery & Restore are grouped beneath a
+  collapsed `Recovery & storage` disclosure. Their existing selectors,
+  cleanup actions, restore handlers and safety checks are retained.
+- When a verified pre-Apply backup already matches the exact game and Creation
+  Club snapshot used by the stage, Backup Current Skyrim now asks whether to
+  create a separate fresh backup. Choosing No reuses the existing recovery
+  point without overwriting it; choosing Yes starts a new verified backup.
+- The fresh backup path remains separate; existing backups are never overwritten.
+
+Commits:
+- `68250d1` — Collapse downgrader output and recovery panels
+- `7c37ea8` — Ask before creating duplicate Skyrim backup
+
+Scope/limitations:
+- This is a presentation and backup-choice change. It does not alter the
+  download, staging, manifest-protection, Apply, rollback, restore, ContentCatalog,
+  Steam, AppID 489830 prefix, saves or MO2 transaction logic.
+- The existing explicit Prepare Install Folder, Backup Current Skyrim,
+  Protect Steam Manifest and Apply downgrade actions remain separate in this
+  first pass; they have not yet been merged into a single state-driven
+  Continue action. Keep their existing prerequisite checks and confirmations.
+- No tests, CI, compile checks or local GUI verification were run; tests/CI
+  remain paused. Review the layout after pulling before using it for a live
+  operation.
+- Latest branch HEAD at this handover update: `7c37ea82a97fdb7c80b27d0d237b9c5dfe589c0f`.
+
+
+## Downgrader controls — combined download/stage action
+
+Follow-up UI simplification based on the user's screenshot and explicit direction:
+- The target-version combo now expands to use the available row width.
+- The primary action is now **Download & Prepare Install Folder**. It reuses a matching validated saved depot job when available; otherwise it starts the depot download. A successful download automatically continues into the existing staging workflow. The original download/stage worker and their existing validation, quiescence, confirmation and failure handling remain in use.
+- The standalone Prepare Install Folder button is removed from the visible layout (its handler remains for internal reuse).
+- The Backup Current Skyrim button remains visible. After successful staging, Wyrd asks Yes/No whether to create a separate verified backup. If the user declines, it can still offer manifest protection only when an existing verified matching backup is available.
+- After a successful backup, Wyrd asks Yes/No whether to protect the Steam manifest. The existing explicit warning, closed-process check, manifest backup, fingerprint, read-only protection and rollback-on-metadata-failure logic remain unchanged.
+- The separate Protect Steam Manifest button is hidden; the existing handler remains and is invoked only after the guided Yes/No prompt.
+- The two ContentCatalog buttons are replaced by one **ContentCatalog Backup / Restore** control. It asks whether to back up/deactivate or restore; the existing reversible transaction handlers remain unchanged.
+- Existing output and Recovery & storage disclosures remain collapsed by default.
+
+Commits:
+- `cd00f32` — Simplify downgrader primary controls
+- `708f6c4` — Combine depot download and staging workflow
+- `54af227` — Keep manifest protection as a guided confirmation
+- `46b7da8` — Continue guided flow when reusing backup
+
+Important behavior:
+- Apply remains a separate explicit action and still performs its complete preflight.
+- Choosing No for backup does not create a backup. Manifest protection is offered only if Wyrd finds an existing verified pre-Apply backup; otherwise it is skipped.
+- The ContentCatalog chooser defaults to Cancel. Yes means back up/deactivate; No means restore.
+- No tests, CI, compile checks or local GUI verification were run. Tests/CI remain paused. Review this UI before using it for a live downgrade.
+- No local Skyrim files, Steam manifest, AppID 489830 prefix, saves or MO2 data were touched by these source edits.
+- Branch HEAD before this handover update: `46b7da8fcb45163ce02ce468fc2538b9c17aa989`.
+
+
+### Follow-up clarification
+
+- The existing-backup confirmation's button meanings are explicit: **Yes** creates a separate fresh backup; **No** reuses the matching verified backup unchanged. The old backup is never overwritten.
+- Latest source checkpoint before this handover note: `c9e26a9cd61477dcf436b46cfee63bca8d5366e1`.
+
+
+## Downgrader action-row polish
+
+User requested a concise label, a single horizontal action row, and separate
+ContentCatalog backup/deactivation and restore buttons.
+
+Implemented on `v1-extension-downgrader`:
+- Renamed the combined action to **Download & Prepare**.
+- Widened the target version combo to consume the available row width.
+- Placed Download & Prepare, Cancel, Backup Skyrim, Apply downgrade,
+  Back Up Catalog and Restore Catalog on one horizontal action row.
+- Restored separate ContentCatalog actions, wired to the existing reversible
+  deactivate and restore handlers; removed the old combined chooser row.
+- Existing hidden secondary stage/manifest controls and their handler logic
+  remain available to the combined workflow; no transaction checks were
+  removed or bypassed.
+- No download, staging, Apply, manifest or catalog behavior was intentionally
+  changed beyond the visible controls and their placement.
+
+Commits:
+- `e3a3d40` — Align downgrader actions in one row
+- `20b6c6e` — Remove duplicate catalog action row
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Pull and visually check that the horizontal row fits at the
+window width before using the controls.
+Latest branch checkpoint before this handover note: `20b6c6e3292ef9c19c1495c9f7d1b696a5d77688`.
+
+
+## Downgrader action placement follow-up
+
+User asked to restore the older visual flow where progress/status appears before
+the action buttons. Updated `qt-ui/ui_pages.py`:
+- Moved the single horizontal action row (Download + Prepare, Cancel, Backup
+  Skyrim, Apply downgrade, Back Up Catalog, Restore Catalog) below the readiness,
+  next-step, manifest status, progress bar and operation status.
+- Changed the primary label from `Download & Prepare` to `Download + Prepare`
+  to avoid Qt mnemonic/ampersand rendering oddities.
+- No workflow callbacks or safety logic changed.
+
+Commit: `33f06d8` — Move downgrader actions below progress
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused.
+
+
+## Downgrader status copy polish
+
+Rewrote the status text in `qt-ui/depotdownloader_workflow.py` to be shorter
+and more actionable:
+- `Last job` is now `Latest job · Skyrim <version> · <Status>`.
+- Removed the repetitive `Next step:` phrasing; applied jobs now say the job
+  is already applied and suggest selecting another target.
+- Manifest status now uses plain language: Verified, Needs attention, Off, or
+  Not enabled. The warning explains the consequence (automatic updates may
+  still occur) and the available next action.
+- Other prerequisite prompts use direct action wording instead of repeating
+  `Next:`.
+
+Commits:
+- `3d97b7b` — Clarify downgrader status and protection messages
+- `80847bb` — Remove repeated next-step wording
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain
+paused.
+
+
+## Restore visible Steam manifest action
+
+User noticed the Protect Manifest action disappeared from the visible button row.
+It had been hidden when the combined Download + Prepare workflow was introduced.
+Restored it as a visible **Protect Manifest** button in the same horizontal action
+row, between Backup Skyrim and Apply downgrade. It remains wired to the existing
+`_protect_skyrim_manifest` handler and its prerequisite, quiescence, backup,
+confirmation and rollback-on-metadata-failure checks.
+
+Commit: `69361e6` — Restore visible Steam manifest protection button
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain
+paused.
+
+
+## Downgrader action groups and animated disclosures
+
+User requested two action rows, moving manifest restoration beside manifest
+protection, plus better alignment and animated disclosure controls.
+
+Implemented on `v1-extension-downgrader`:
+- First row: Download + Prepare, Cancel, Backup Skyrim, Apply downgrade.
+- Second row: Protect Manifest, Restore original manifest, Back Up Catalog,
+  Restore Catalog.
+- Moved **Restore original manifest** out of the Recovery & Restore panel and
+  into the second action row beside **Protect Manifest**. It remains connected
+  to the existing exact-manifest restore handler and existing enablement logic.
+- Replaced the two ad-hoc disclosure toggles with a shared
+  `_AnimatedDisclosure` widget. Both controls are full-width, same-height,
+  left-aligned disclosure bars with matching dark/Nordic styling, hover/checked
+  states, directional arrows and a short eased height animation.
+- Recovery/storage content and live downloader output remain collapsed initially.
+- Existing callbacks, file operations, quiescence checks, backup/restore
+  behavior, manifest protection and Apply preflight logic are retained.
+
+Commits:
+- `d08a925` — Separate downgrade actions and animate secondary panels
+- `f5d31d5` — Add manifest restore to protection tools row
+- `bfa0247` — Polish animated disclosure controls
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Please pull and inspect both disclosure states; if the height
+animation clips content on your Qt setup, we can adjust it based on the result.
+
+
+## Saved jobs and game-backup picker detection fix
+
+User showed the Saved Downloads & Staging panel stuck at `Checking saved jobs…`
+with an empty combo, and the game-backup restore combo displaying a misleading
+empty/undetected prompt despite backup entries appearing in its popup.
+
+Root cause confirmed for saved jobs:
+- `_refresh_downgrader_jobs()` was connected to the manual Refresh jobs button
+  and called after worker completion, but was not called during initial
+  `_load_downgrader_state()` or when opening the DOWNGRADER tab.
+- Therefore the summary could remain at `Checking saved jobs…` and the combo
+  stayed empty until manually refreshed.
+
+Changes:
+- Call `_refresh_downgrader_jobs()` during downgrader state initialization.
+- Refresh jobs again whenever the user opens the DOWNGRADER page.
+- Game-backup combo now always has an explicit first item:
+  `Select a Skyrim backup to restore…`. Real discovered backups follow it.
+  The restore action is enabled only when an actual backup is selected.
+  This avoids presenting an empty/ambiguous `No Wyrd game backups found`
+  placeholder while entries exist.
+- Clarified the cleanup action label to **Delete depots + stage** and the
+  panel description: it deletes only the selected job's downloaded depot
+  payload and prepared stage; job history, installed Skyrim, game backups,
+  rollback folders, Steam manifest backups and ContentCatalog recovery remain.
+- Existing cleanup confirmation and path-safety checks are unchanged.
+
+Commits:
+- `e68f96c` — Refresh saved jobs and clarify backup selection
+- `123f9e8` — Clarify saved-job cleanup and backup picker
+- `7e5ee2e` — Refresh downgrader jobs when opening the page
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. After pulling, open DOWNGRADER and check that the summary changes
+from Checking saved jobs to the actual count and the backup picker offers a
+selectable backup. No user game files or recovery data were modified.
+
+
+## Backup deletion and staging inventory labels
+
+User requested a way to delete individual game backups and an explicit indicator
+showing whether each saved depot job has a prepared staging folder.
+
+Implemented:
+- Added **Delete selected backup** beside **Restore game backup**.
+- The delete control is enabled only when a real backup is selected and no
+  downgrade operation is running.
+- Deletion requires Steam, MO2 and Skyrim to be closed, validates that the
+  selected path is a discovered Wyrd-owned backup sibling of the active Skyrim
+  folder, checks for SkyrimSE.exe, and asks for explicit confirmation.
+- Deletes only that selected backup directory. It does not touch installed
+  Skyrim, other backups, Steam manifest backups, ContentCatalog recovery,
+  AppID 489830 prefix, saves or MO2.
+- Saved job labels now explicitly include **Stage ready** or **No stage**, as
+  well as depot presence and storage sizes.
+
+Commits:
+- `0615c02` — Show staging state and safely delete selected backups
+- `66102a1` — Add selected Skyrim backup deletion control
+- `51f373c` — Enable backup deletion only for selected backup
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Review the selected backup path in the confirmation dialog
+before deleting.
+
+
+## Remove Recovery & storage disclosure
+
+User clarified that the **Recovery & storage** collapsible bar itself is
+unnecessary. Removed that disclosure wrapper and placed the existing
+Saved Downloads & Staging and Recovery & Restore panels directly in the page.
+Both panels are now visible without an extra click. The individual backup
+selector and restore/delete actions remain; the Downloader output disclosure
+remains collapsed by default.
+
+Commit: `fcb9b73` — Show recovery and storage panels directly
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused.
+
+
+## Reusable downloaded depot cache by exact target manifests
+
+Implemented on `v1-extension-downgrader`:
+- Download + Prepare searches all saved Wyrd jobs for the selected target before starting a new transfer.
+- A cache hit requires the exact target key and all three pinned depot IDs and manifest IDs to match the current catalog.
+- The saved payload is fully revalidated, including safe filesystem entries, depot layout, file count, byte size and recorded output paths.
+- Applied jobs are reusable too: Apply consumes the stage directory but leaves depot payloads in the job, allowing Wyrd to rebuild staging later without another download.
+- Invalid, incomplete, mismatched or unsafe jobs are skipped. Wyrd searches for another valid cache and downloads only when no matching valid copy exists.
+- A cache hit becomes the active job and follows the existing staging workflow.
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI remain paused. No local Skyrim, Steam, prefix, saves or MO2 data were touched.
+
+
+## Downgrader message consistency review
+
+Reviewed the user-facing messages in `depotdownloader.py`, `depotdownloader_workflow.py`,
+and `ui_pages.py` against the reusable-depot cache lifecycle.
+
+Updated:
+- Startup recovery now treats `applied` jobs as completed reusable downloads, not merely as generic latest-job history.
+- The existing-download guard also recognizes an `applied` job, so it does not suggest downloading files that remain reusable.
+- Reusable-download status text explains that Apply consumes the staging directory but leaves depot payloads available to rebuild it.
+- Saved-job dropdown labels distinguish `applied · stage consumed` from `cleaned · history only · payloads deleted`.
+- The no-download-recovered message now explains that cleaned jobs retain history but need depot files downloaded again.
+
+Reviewed but left unchanged:
+- The Saved Downloads & Staging panel description and explicit cleanup confirmation already describe which payload folders are deleted and which recovery data is retained.
+- Download and Prepare button labels/tooltips already communicate matching-download reuse.
+- The stage/apply prompts describe rebuilding from saved depots and consuming the stage during Apply.
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain paused.
+
+
+## Fully cleaned jobs hidden from saved-download picker
+
+- The Saved Downloads & Staging dropdown now omits jobs whose status is `cleaned` and which have neither depot payloads nor a staging folder.
+- The underlying job record remains on disk for history/audit; this is a picker visibility change, not permanent deletion of the job record.
+- Jobs with either depot files or a stage remain visible.
+- No tests, compile checks, CI or GUI verification were run.

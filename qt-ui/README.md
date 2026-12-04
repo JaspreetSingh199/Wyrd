@@ -49,8 +49,13 @@ MO2 remains the owner of profiles, mods, downloads, load order, and virtual file
 ## Normal operation
 
 - **Environment:** inspect Skyrim, Proton, MO2 instance/profile and launch readiness; open MO2 folders/Mod List; launch modded Skyrim or an unmodded direct Steam session.
+- **Skyrim Downgrader:** download one of the pinned full-depot Skyrim versions through the verified SteamRE DepotDownloader, approve Steam sign-in using the in-page QR image overlay, view per-depot download progress, verify and prepare an install-ready stage, create a separate verified backup of the current game, protect the Steam appmanifest on a best-effort basis, explicitly Apply, and separately restore the game or original manifest.
 - **Maintenance:** run environment checks, inspect MO2 installation, manage the Wyrd-managed MO2 program installation, reset Wyrd preferences, and inspect audio compatibility options.
 - **Logs:** inspect application and launch diagnostics.
+
+The Steam QR renderer targets the pinned DepotDownloader 3.4.0 / QRCoder 1.6.0 output, but successful QR display and scanning still require runtime confirmation on the target machine. The raw Unicode QR matrix is filtered out of the text console. During transfer, the progress bar shows the active depot's completed-payload percentage; it is per depot, not a weighted overall job percentage, and can pause while a large file is downloading. DepotDownloader 3.4.0 pins QRCoder 1.6.0, whose default QR output uses two characters for both dark (`██`) and light (`  `) modules. Wyrd preserves those spaces, expects one printed line per module row, and reconstructs the square matrix before rendering. The overlay × and **Cancel download** both use the same confirmation and stop only DepotDownloader; it is not a separate popup.
+
+The Downgrader offers an unchecked-by-default **Remember Steam login (-remember-password)** checkbox. The first remembered login is approved with QR; later runs use `-username jasper180001 -remember-password`. Unchecking the box makes Wyrd use QR again and clears only Wyrd's session-reuse marker. DepotDownloader's own .NET Isolated Storage may still receive refresh-token/Guard data after QR authentication even when the box is unchecked. Wyrd never reads, copies, backs up or deletes that upstream store.
 
 When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim's AppID `489830` manifest and existing prefix, rechecks MO2 instance/profile/target paths, and launches through the established SteamCompat path. If Steam is already ready and minimized, Wyrd avoids invoking Steam again so its window state is preserved.
 
@@ -59,6 +64,11 @@ When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim'
 - Wyrd uses the existing `steamapps/compatdata/489830` prefix. It does not create, reset, or replace it.
 - Wyrd does not copy, move, or symlink saves.
 - Wyrd does not silently change Proton selection.
+- The downgrader writes all downloaded depots to a unique Wyrd job workspace, never Steam's depot cache or the live Skyrim folder. DepotDownloader's own account store remains outside Wyrd job/settings storage and is never manipulated by Wyrd.
+- Prepare Install Folder writes a separate stage beside Skyrim; Steam may remain open, but MO2 and Skyrim must be closed.
+- Backup Current Skyrim creates an additional verified full copy beside the game. Steam may remain open; MO2 and Skyrim must be closed. Wyrd checks source hashes before/after copying and verifies the copied tree, rejecting a copy if the source changes. Symbolic links, including dangling ones, are copied and hashed as link metadata without following targets; special files and hard-linked regular files remain rejected. Apply retains its own immediate rollback folder too.
+- Protect Steam Manifest requires Steam, MO2 and Skyrim closed. It backs up the original `appmanifest_489830.acf`, patches current public build/depot metadata, and makes the ACF read-only. This is an unofficial best-effort workaround, not a guaranteed update lock; Steam may still update when the game is launched or verified ([Steam Support](https://help.steampowered.com/en/faqs/view/71AB-698D-57EB-178C)).
+- Apply and both Restore actions require Steam, MO2 and Skyrim to be closed. The AppID 489830 prefix and saves are not changed.
 - MO2 instance discovery is rebuilt from the live filesystem inventory; no Wyrd registration is required for normal discovery.
 - Removing Wyrd-managed MO2 removes only the verified MO2 program directory. MO2 instances, profiles, mods, downloads, custom storage, Skyrim files, Steam configuration, and saves are not the removal target.
 - Resetting Wyrd settings resets Wyrd preferences. It does not uninstall MO2 or remove Skyrim/Steam data. First-run setup is deferred until the next application launch.

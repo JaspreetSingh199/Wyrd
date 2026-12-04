@@ -314,9 +314,13 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     env["WYRD_LAUNCHED"] = "1"
     env["WYRD_LAUNCH_ID"] = launch_token
     command = [
-        str(proton / "proton"), "run", str(executable),
-        "--logs", "--instance", instance_name,
+        str(proton / "proton"), "run", str(executable), "--logs",
     ]
+    # A portable instance is selected by the ModOrganizer.ini beside the
+    # executable. Passing its display label to --instance makes MO2 search
+    # for a global instance with that name under AppData instead.
+    if not selected_instance.get("is_portable"):
+        command.extend(["--instance", instance_name])
     if profile_name is not None:
         command.extend(["--profile", profile_name])
     command.extend(["run", "--executable", executable_title])

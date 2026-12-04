@@ -315,9 +315,24 @@ def inspect_mo2_instances(prefix_root: Path, install_root: Path | None = None,
                 game_name.strip().casefold() == "skyrim special edition"
                 or game_path_matches
             )
+            # MO2's portable instance is the ModOrganizer.exe directory
+            # itself. It is not a named global instance under
+            # %LOCALAPPDATA%/ModOrganizer, even when both folders happen to
+            # have the same basename (for example, "MO2").
+            is_portable = False
+            if install_root is not None:
+                try:
+                    is_portable = (
+                        directory.resolve(strict=True)
+                        == Path(install_root).expanduser().resolve(strict=True)
+                    )
+                except (OSError, RuntimeError):
+                    is_portable = False
+
             discovered.append({
-                "name": directory.name,
+                "name": "Portable" if is_portable else directory.name,
                 "path": str(directory),
+                "is_portable": is_portable,
                 "config": str(ini),
                 "game_name": game_name,
                 "game_path": game_path,

@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QThread, Signal, QTimer, QUrl
 from PySide6.QtWidgets import QMessageBox
 from PySide6.QtGui import QDesktopServices
 
@@ -15,7 +15,7 @@ from steam_mo2_discovery import (
     inspect_skyrim_prefix_mo2_installation,
     inspect_external_skyrim_prefix_mo2_installation,
 )
-from steam_mo2_management import reset_wyrd_mo2
+from steam_mo2_management import inspect_mo2_removal_plan, remove_mo2_and_instances
 from wyrd_settings import reset_wyrd_settings
 from steam_prefix import APP_ID, steam_compat_prefix
 from ui_path_helpers import _steam_prefix_for_game_path
@@ -26,25 +26,43 @@ from steam_client import activate_steam_client, steam_client_status
 from steam_mo2_launch import _persist_mo2_selected_profile
 
 
+class _Mo2RemovalWorker(QThread):
+    completed = Signal(dict)
+
+    def __init__(self, game_path: Path, proton_path: Path) -> None:
+        super().__init__()
+        self.game_path = Path(game_path)
+        self.proton_path = Path(proton_path)
+
+    def run(self) -> None:
+        try:
+            result = remove_mo2_and_instances(self.game_path, self.proton_path)
+        except Exception as error:
+            result = {
+                "ok": False,
+                "removed": [],
+                "message": f"MO2 removal worker failed safely: {error}",
+            }
+        self.completed.emit(result)
+
 class Mo2ManagementWorkflowMixin:
     def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None) -> None:
-        """Open MO2's native Instance Manager, or a named instance when requested."""
-        # Header-level Open MO2 opens MO2's own Instance Manager, where users
-        # create, remove and manage instances. Per-instance actions pass a name.
+        """Open MO2's native instance picker, or a specifically selected instance."""
+        # Header-level Open MO2 intentionally does not depend on Wyrd's instance
+        # scan. MO2's own Instance Manager is the authority for creating/selecting
+        # an instance, and must remain reachable even when Wyrd discovers none.
         if instance_name is not None:
             inventory = getattr(self, "instance_state", {}) or {}
             instances = list(inventory.get("skyrim_instances", []))
-            selected_instance = next(
-                (item for item in instances if str(item.get("name") or "") == instance_name),
-                None,
-            )
-            if selected_instance is None:
+            available_names = {str(item.get("name") or "") for item in instances}
+            if instance_name not in available_names:
                 QMessageBox.warning(
                     self, "MO2 instance unavailable",
                     "That instance is no longer in the current discovery results. Refresh the environment and try again.",
                 )
                 return
-            if profile_name is not None and profile_name not in selected_instance.get("profiles", []):
+            selected = next((item for item in instances if str(item.get("name") or "") == instance_name), None)
+            if profile_name is not None and (selected is None or profile_name not in selected.get("profiles", [])):
                 QMessageBox.warning(
                     self, "MO2 profile unavailable",
                     "That profile is no longer present in the verified profile list. Refresh the environment and try again.",
@@ -63,7 +81,6 @@ class Mo2ManagementWorkflowMixin:
             self._log("Open MO2 blocked: " + message)
             QMessageBox.warning(self, "Steam unavailable", message)
             return
-
         self._mo2_steam_launch_pending = {
             "instance_name": instance_name,
             "profile_name": profile_name,
@@ -72,8 +89,9 @@ class Mo2ManagementWorkflowMixin:
             "last_status": None,
         }
         self._show_launch_loader(
-            "Opening Steam…",
-            "Waiting for Steam to finish starting before opening Mod Organizer.",
+            "Opening MO2…" if instance_name is None else "Opening MO2 instance…",
+            "Waiting for Steam to become ready before opening MO2's Instance Manager."
+            if instance_name is None else "Waiting for Steam to become ready before opening the selected MO2 instance.",
         )
         if not hasattr(self, "_mo2_steam_wait_timer"):
             self._mo2_steam_wait_timer = QTimer(self)
@@ -81,9 +99,12 @@ class Mo2ManagementWorkflowMixin:
             self._mo2_steam_wait_timer.timeout.connect(self._poll_steam_before_mo2_open)
         self._log(
             "Steam client activation requested for Open MO2 "
-            f"(bootstrap PID {steam_result.get('pid', 'unknown')}); waiting for Steam UI readiness."
+            f"(bootstrap PID {steam_result.get('pid', 'unknown')}); waiting for Steam UI readiness. "
+            + ("MO2 native Instance Manager will be opened." if instance_name is None else f"Instance: {instance_name}.")
         )
-        self.progress_label.setText("Opening Steam… waiting for its client and UI helper before opening MO2.")
+        self.progress_label.setText(
+            "Opening Steam… waiting for its client and UI helper before opening MO2."
+        )
         self._mo2_steam_wait_timer.start()
 
     def _poll_steam_before_mo2_open(self) -> None:
@@ -121,13 +142,14 @@ class Mo2ManagementWorkflowMixin:
             self._mo2_steam_launch_pending = None
             instance_name = pending["instance_name"]
             profile_name = pending.get("profile_name")
-            self._log("Steam is ready. Opening MO2 without launching Skyrim.")
-            self.progress_label.setText("Steam is ready; opening MO2…")
-            self._close_launch_loader("Steam ready", "Opening Mod Organizer.")
-            QTimer.singleShot(
-                0,
-                lambda name=instance_name, profile=profile_name:
-                    self.launch_mo2_gui(instance_name=name, profile_name=profile),
+            self._log("Steam is ready. Checking Skyrim's Bethesda Installed Path before opening MO2.")
+            self.progress_label.setText("Steam is ready; checking Skyrim's registry path…")
+            self._close_launch_loader("Steam ready", "Checking Skyrim's registry path.")
+            self.ensure_skyrim_registry(
+                on_success=lambda name=instance_name, profile=profile_name: QTimer.singleShot(
+                    0,
+                    lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile),
+                )
             )
             return
 
@@ -144,38 +166,87 @@ class Mo2ManagementWorkflowMixin:
             self.progress_label.setText("Steam startup timed out; MO2 was not launched.")
 
     def reset_managed_mo2(self) -> None:
-        """Remove only Wyrd-owned MO2 files; never reset Steam's Skyrim prefix."""
+        """Remove MO2 program files and all discovered instances, but not Skyrim's prefix or saves."""
         if self.worker and self.worker.isRunning():
-            QMessageBox.information(self, "MO2 is busy", "Wait for the current setup operation to finish before resetting MO2.")
+            QMessageBox.information(self, "MO2 is busy", "Wait for the current setup operation to finish before removing MO2.")
             return
-        state = (
-            inspect_skyrim_prefix_mo2_installation(Path(self.game_state["game_dir"]))
-            if self.game_state.get("found")
-            else {"installed": False}
+        current_removal = getattr(self, "_mo2_removal_worker", None)
+        if current_removal is not None and current_removal.isRunning():
+            QMessageBox.information(self, "MO2 removal running", "MO2 removal is already in progress.")
+            return
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "MO2 removal unavailable", "Skyrim Special Edition must be detected before Wyrd can safely identify its MO2 data.")
+            return
+        game_path = Path(self.game_state["game_dir"]).expanduser()
+        plan = inspect_mo2_removal_plan(game_path)
+        if not plan.get("ok"):
+            QMessageBox.warning(self, "MO2 removal refused", plan.get("message", "Wyrd could not safely identify MO2 files to remove."))
+            return
+        targets = plan.get("targets", [])
+        installer_targets = plan.get("installer_targets", [])
+        if (
+            not targets and not installer_targets
+            and not plan.get("registry_cleanup_needed")
+        ):
+            QMessageBox.information(self, "MO2 not found", "No MO2 program, known instances, Wyrd MO2 installer cache or stale MO2 instance registration was found in Skyrim's existing AppID 489830 environment.")
+            return
+        target_lines = "\n".join(f"  • {path}" for path in targets) or "  • No MO2 program/instance folders found"
+        installer_lines = "\n".join(f"  • {path}" for path in installer_targets)
+        retained = plan.get("retained_custom_storage", [])
+        retained_lines = "\n".join(
+            f"  • {item['instance']} — {item['category']}: {item['path']}"
+            for item in retained
         )
-        if not state.get("installed") or not state.get("managed", True):
-            QMessageBox.information(
-                self, "MO2 cannot be removed",
-                "Wyrd could not verify a Wyrd-managed MO2 installation. External or unverified installations will not be removed.",
-            )
-            return
-        install = state.get("install", "Wyrd-managed MO2 directory")
+        storage_note = (
+            "\n\nCUSTOM STORAGE LEFT IN PLACE (outside the dedicated MO2 folders):\n" + retained_lines
+            if retained_lines else
+            "\n\nNo external custom storage paths were detected."
+        )
+        installer_note = "\n\nWyrd MO2 installer cache to remove:\n" + installer_lines if installer_lines else ""
+        registry_note = (
+            "\n\nStale MO2 current-instance reference to clear: "
+            + str(plan.get("current_instance_reference") or "(none)")
+            if plan.get("registry_cleanup_needed") else ""
+        )
         answer = QMessageBox.warning(
-            self, "Remove Wyrd-managed MO2?",
-            "This removes only the verified Wyrd-installed MO2 program directory. Existing MO2 instances and their profiles, mods, downloads and custom storage are preserved.\n\n"
-            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix, Skyrim/game files, saves, external MO2 installations, "
-            "and custom storage outside the managed instance folders.\n\n"
-            f"Installation: {install}\n\nThis cannot be undone. Continue?",
+            self, "Remove MO2 Completely?",
+            "This removes the MO2 program and all discovered MO2 instance folders in Skyrim's existing AppID 489830 prefix, including profiles, mods, downloads, overwrite and cache data stored inside those folders.\n\n"
+            f"Instances found: {plan.get('instance_count', 0)}\n"
+            "MO2 folders to remove:\n" + target_lines + installer_note + registry_note + storage_note + "\n\n"
+            "MO2 and Skyrim must be closed. Steam may remain open.\n\n"
+            "NEVER DELETED: Skyrim's Steam compatdata/489830 prefix itself, Skyrim game files, saves, Proton runtime files, or data outside the listed MO2 folders.\n\n"
+            "This operation cannot be undone. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        result = reset_wyrd_mo2(game_path=Path(self.game_state["game_dir"]))
-        self._log(result.get("message", "MO2 removal attempted."))
+        proton_value = self.proton_combo.currentData()
+        if not proton_value:
+            QMessageBox.warning(
+                self, "MO2 removal unavailable",
+                "Select a valid Proton runtime before Wyrd can clear MO2's stale instance registration.",
+            )
+            return
+        self._log("Starting complete MO2 removal after explicit confirmation.")
+        self._set_interaction_locked(True, "Removing MO2 program and instance data.")
+        self._show_launch_loader(
+            "Removing MO2…",
+            "Removing the MO2 program and discovered instance data. Skyrim's prefix and saves are being preserved.",
+        )
+        worker = _Mo2RemovalWorker(game_path, Path(proton_value))
+        self._mo2_removal_worker = worker
+        worker.completed.connect(self._on_mo2_removal_completed)
+        worker.start()
+
+    def _on_mo2_removal_completed(self, result: dict) -> None:
+        self._set_interaction_locked(False)
+        self._close_launch_loader(
+            "MO2 removed" if result.get("ok") else "MO2 removal stopped",
+            result.get("message", "MO2 removal finished."),
+        )
+        self._log(result.get("message", "MO2 removal completed."))
         if result.get("ok"):
-            # Removing MO2 is a full environment reset from Wyrd's perspective:
-            # clear Wyrd preferences only after the verified MO2 removal succeeds.
             settings_result = reset_wyrd_settings()
             if settings_result.get("ok"):
                 self._saved_settings = {"first_run_completed": False}
@@ -187,22 +258,29 @@ class Mo2ManagementWorkflowMixin:
                 self.proton_combo.blockSignals(False)
                 self.mo2_library_widget.preferred_instance_id = ""
                 self._saved_settings["first_run_completed"] = False
-                self._log("MO2 removed; Wyrd preferences reset. First-launch setup will run next time Wyrd starts.")
-                self.progress_label.setText("MO2 removed. Wyrd settings reset.")
+                self._log("MO2 program and instances removed; Wyrd preferences reset.")
+                self.progress_label.setText("MO2 removed. Wyrd preferences reset.")
+                message = result.get("message", "MO2 was removed.")
+                if result.get("retained_custom_storage"):
+                    message += "\n\nCustom storage outside MO2's dedicated folders was preserved. Review the removal confirmation for its locations if you also want to delete it manually."
                 QMessageBox.information(
-                    self, "MO2 removed",
-                    result["message"] + "\n\nWyrd preferences were also reset. First-launch setup will appear the next time you start Wyrd."
+                    self, "MO2 Removed",
+                    message + "\n\nWyrd preferences were also reset. Skyrim's AppID 489830 prefix and saves were preserved.",
                 )
             else:
                 self._log("MO2 removed, but Wyrd settings could not be reset: " + settings_result.get("message", "Unknown error"))
                 QMessageBox.warning(
                     self, "MO2 removed; settings reset incomplete",
-                    result["message"] + "\n\nMO2 was removed, but Wyrd preferences could not be reset: "
-                    + settings_result.get("message", "Unknown error")
+                    result.get("message", "MO2 was removed.") + "\n\nWyrd preferences could not be reset: "
+                    + settings_result.get("message", "Unknown error"),
                 )
             self._restoring_selection = False
         else:
-            QMessageBox.warning(self, "MO2 removal incomplete", result.get("message", "Reset failed safely."))
+            details = result.get("message", "MO2 removal failed safely.")
+            remaining = result.get("remaining_instances", [])
+            if remaining:
+                details += "\n\nRemaining MO2 data:\n" + "\n".join(remaining)
+            QMessageBox.warning(self, "MO2 removal incomplete", details)
         self.refresh_all()
         self._update_active_instance_from_scan()
 
@@ -384,27 +462,41 @@ class Mo2ManagementWorkflowMixin:
                 "WYRD_LAUNCHED": "1",
                 "WYRD_LAUNCH_ID": launch_token,
             })
-            # Header-level Open MO2 uses --pick for MO2's native Instance
-            # Manager. Per-instance Open MO2 Mod List uses --instance.
-            if instance_name is not None:
+            open_instance_picker = instance_name is None
+            selected_instance = None
+            if open_instance_picker:
+                # Header-level Open MO2 opens MO2's native Instance Manager.
+                # This remains available even when Wyrd has no discovered instances.
+                mo2_args = ["--pick"]
+            else:
+                # Resolve the exact scanned instance. A portable instance lives
+                # beside ModOrganizer.exe; passing its folder name to --instance
+                # makes MO2 look for a global instance under AppData/Local and
+                # produces the "Instance ... not found" error.
                 inventory = self.instance_state.get("skyrim_instances", [])
-                available_names = {str(item.get("name") or "") for item in inventory}
                 selected_instance = next(
                     (item for item in inventory if str(item.get("name") or "") == instance_name),
                     None,
                 )
                 if selected_instance is None:
-                    raise RuntimeError(
-                        "That MO2 instance is no longer in the current discovery results."
-                    )
+                    raise RuntimeError("That MO2 instance is no longer in the current discovery results.")
                 if profile_name is not None:
                     if profile_name not in selected_instance.get("profiles", []):
-                        raise RuntimeError(
-                            "That MO2 profile is no longer present in the verified profile list."
-                        )
+                        raise RuntimeError("That MO2 profile is no longer in the verified profile list.")
                     _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
-            elif profile_name is not None:
-                raise RuntimeError("A profile can only be selected when opening a specific MO2 instance.")
+
+                if selected_instance.get("is_portable"):
+                    # MO2's CLI --instance option only addresses global
+                    # instances. There is no portable-name argument; use the
+                    # supported picker so selecting Portable and pressing Next
+                    # follows MO2's own portable-instance launch path.
+                    open_instance_picker = True
+                    mo2_args = ["--pick"]
+                else:
+                    mo2_args = ["--instance", instance_name]
+                    if profile_name is not None:
+                        mo2_args.extend(["--profile", profile_name])
+
             # Preserve Skyrim's established AppID 489830 Proton context.
             diagnostics = managed_paths()["root"] / "logs" / "skyrim-launch.log"
             diagnostics.parent.mkdir(parents=True, exist_ok=True)
@@ -414,11 +506,6 @@ class Mo2ManagementWorkflowMixin:
                 log.write(f"instance: {instance_name or '<native instance manager>'}\n")
                 log.write("monitoring: session RSS, process/thread count, CPU, winedbg count, host RAM and swap\n")
                 log.flush()
-                mo2_args = (
-                    ["--instance", instance_name]
-                    + (["--profile", profile_name] if profile_name is not None else [])
-                    if instance_name is not None else ["--pick"]
-                )
                 process = subprocess.Popen(
                     [str(proton / "proton"), "run", str(executable), *mo2_args],
                     cwd=str(executable.parent), env=env, stdin=subprocess.DEVNULL,
@@ -440,22 +527,33 @@ class Mo2ManagementWorkflowMixin:
             self._show_launch_loader(
                 "Opening MO2…",
                 (
-                    "Opening Mod Organizer's Instance Manager through Proton."
-                    if instance_name is None
+                    "Opening MO2's Instance Manager through Proton. Select Portable and click Next."
+                    if open_instance_picker and instance_name is not None
+                    else "Opening MO2's native Instance Manager through Proton. Waiting for Mod Organizer to appear."
+                    if open_instance_picker
                     else f"Starting MO2 instance '{instance_name}' through Proton. Waiting for Mod Organizer to appear."
                 ),
             )
             self._mo2_session_timer.start()
             self._log(
                 (
-                    f"MO2 Instance Manager opened (PID {process.pid}); "
-                    if instance_name is None
+                    (
+                        f"MO2 portable instance picker opened (PID {process.pid}); "
+                        if instance_name is not None
+                        else f"MO2 Instance Manager opened (PID {process.pid}); "
+                    )
+                    if open_instance_picker
                     else f"MO2 instance '{instance_name}' opened directly (PID {process.pid}); "
                 ) + "resource monitoring active."
             )
             self.progress_label.setText(
-                "Opening MO2 Instance Manager…" if instance_name is None
-                else f"Opening MO2 mod list for {instance_name}…"
+                (
+                    "Opening MO2 portable instance picker…"
+                    if open_instance_picker and instance_name is not None
+                    else "Opening MO2 Instance Manager…"
+                    if open_instance_picker
+                    else f"Opening MO2 mod list for {instance_name}…"
+                )
             )
         except Exception as error:
             if getattr(self, "_mo2_session_loader_active", False):
@@ -619,7 +717,12 @@ class Mo2ManagementWorkflowMixin:
         self.refresh_button.setEnabled(False)
         self.proton_combo.setEnabled(False)
         self.progress.setValue(0)
-        self.progress_label.setText("Installing MO2 into Skyrim's Steam prefix…")
+        self.progress_label.setText("Starting MO2 installation…")
+        self._show_launch_loader(
+            "Preparing MO2 installer",
+            "Wyrd is preparing the official installer in Skyrim's existing Proton prefix. "
+            "This can take a little while.",
+        )
         self._log("Starting MO2 installation in Skyrim's Steam prefix.")
         self.worker.start()
 
@@ -627,6 +730,27 @@ class Mo2ManagementWorkflowMixin:
     def _on_install_progress(self, value: int, message: str) -> None:
         self.progress.setValue(value)
         self.progress_label.setText(message)
+        if value < 40:
+            title = "Preparing MO2 installer"
+        elif value < 45:
+            title = "Starting MO2 installer"
+        elif value < 100:
+            title = "MO2 installer running"
+        else:
+            title = "Verifying MO2 installation"
+        self._update_launch_loader(title, message)
+        dialog = getattr(self, "_launch_progress_dialog", None)
+        if dialog is not None:
+            if 5 <= value <= 35:
+                # The worker reports real download progress only while bytes
+                # are being transferred. Show a determinate bar for this phase.
+                dialog.setRange(0, 100)
+                dialog.setValue(value)
+                dialog.setLabelText(self._launch_loader_label(message))
+            else:
+                # Download is complete; return to an indeterminate wait while
+                # Proton starts and the user completes the interactive wizard.
+                dialog.setRange(0, 0)
         self._log(message)
 
 
@@ -647,6 +771,10 @@ class Mo2ManagementWorkflowMixin:
                                + verified.get("message", "installation could not be verified."),
                 }
         if result.get("ok"):
+            self._close_launch_loader(
+                "MO2 installed",
+                "The installer has closed and Wyrd verified ModOrganizer.exe and its ownership marker.",
+            )
             self.progress.setValue(100)
             self.progress_label.setText("MO2 installed and verified.")
             self._log(result.get("message", "MO2 setup completed."))
@@ -656,6 +784,10 @@ class Mo2ManagementWorkflowMixin:
                 + "\n\nContinue by creating or connecting an MO2 instance.",
             )
         else:
+            self._close_launch_loader(
+                "MO2 installation stopped",
+                result.get("message", "Wyrd could not verify the MO2 installation."),
+            )
             self.progress_label.setText("Setup stopped. Review the log for details.")
             self._log("MO2 setup failed: " + result.get("message", "Unknown error"))
             QMessageBox.warning(self, "Wyrd setup failed", result.get("message", "MO2 setup failed."))
