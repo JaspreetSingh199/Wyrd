@@ -331,7 +331,7 @@ def inspect_saved_download(job_directory: Path) -> dict:
     """Revalidate a completed saved download without starting DepotDownloader."""
     job = _safe_job_directory(job_directory)
     record = read_job_record(job)
-    if record.get("status") not in {"downloaded", "staged"}:
+    if record.get("status") not in {"downloaded", "staged", "applied"}:
         raise RuntimeError(
             f"Saved job is not marked as a completed download (status: {record.get('status', 'unknown')})."
         )
@@ -387,6 +387,34 @@ def inspect_saved_download(job_directory: Path) -> dict:
     }
 
 
+def discover_reusable_download(target_key: str) -> tuple[Path, dict] | None:
+    """Find a fully validated depot cache for this exact pinned target manifest set."""
+    target = get_downgrade_target(str(target_key))
+    expected_depots = [
+        {"depot_id": str(depot), "manifest_id": str(manifest)}
+        for depot, manifest in target.manifests
+    ]
+    jobs_root = _safe_job_root(create=False)
+    if not jobs_root.is_dir():
+        return None
+    candidates = sorted(
+        (item for item in jobs_root.iterdir() if item.is_dir() and not item.is_symlink()),
+        key=lambda item: item.name,
+        reverse=True,
+    )
+    for candidate in candidates:
+        try:
+            record = read_job_record(candidate)
+            if record.get("status") not in {"downloaded", "staged", "applied"}:
+                continue
+            if record.get("target_key") != target.key or record.get("depots") != expected_depots:
+                continue
+            return candidate, inspect_saved_download(candidate)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 def discover_latest_completed_job() -> Path | None:
     """Find the newest completed, structurally valid Wyrd Skyrim download job."""
     jobs_root = _safe_job_root(create=False)
@@ -400,7 +428,7 @@ def discover_latest_completed_job() -> Path | None:
     for candidate in candidates:
         try:
             record = read_job_record(candidate)
-            if record.get("status") in {"downloaded", "staged"}:
+            if record.get("status") in {"downloaded", "staged", "applied"}:
                 inspect_saved_download(candidate)
                 return candidate
         except (OSError, RuntimeError, ValueError, KeyError, TypeError):
