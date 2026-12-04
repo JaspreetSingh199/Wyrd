@@ -176,6 +176,24 @@ Reviewed implementation paths (read-only; no upstream code copied):
   XAudio2 and all existing variables. Never replace the adapter, use a generic
   Proton launch, or mutate the Steam launch options as a shortcut.
 
+### User-provided Skyrim executable evidence (2026-12-04)
+
+The user ran read-only inspection against:
+`$HOME/.local/share/Steam/steamapps/common/Skyrim Special Edition`.
+
+Observed output:
+- Exact executable: `SkyrimSE.exe` in the game root.
+- `file` identifies it as PE32+, x86-64, Windows GUI executable.
+- `objdump -p` lists imports `d3d11.dll` and `dxgi.dll`.
+- No D3D12 or Vulkan imports were reported by the filtered command.
+- No matching `*d3d11*.log` or `*dxgi*.log` files were found within game-root depth 2.
+
+Interpretation: Skyrim's executable is 64-bit and imports the D3D11/DXGI APIs. This does **not** identify the runtime implementation. Proton commonly supplies these APIs through DXVK, but that remains unverified for this actual launch. Absence of Vulkan imports is expected for a D3D11 application using a translation layer and is not evidence against DXVK.
+
+Next proof step: while Skyrim is running through the normal Wyrd/SteamCompat route, inspect the actual game process and its mapped modules read-only. Use `pgrep -af 'SkyrimSE.exe'` to locate the Wine process; inspect `/proc/<pid>/maps` for DXVK-related module paths and Vulkan loader/driver mappings. If maps are inconclusive, capture Proton/DXVK diagnostic logs from a controlled launch. Do not set persistent Steam launch options, modify the game directory, or touch AppID 489830 prefix files for this check.
+
+The user has not yet provided runtime process-map evidence. Do not claim DXVK is confirmed. Preserve the no-tests/no-live-modification restrictions.
+
 ### Updated technical assessment
 
 The official ReShade installer supports a D3D11 proxy choice, commonly
