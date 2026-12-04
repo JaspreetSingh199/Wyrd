@@ -703,16 +703,6 @@ class MainWindowPagesMixin:
         self._downgrader_status_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_status_label)
 
-        catalog_row = QHBoxLayout()
-        self._downgrader_catalog_button = QPushButton("ContentCatalog Backup / Restore")
-        self._downgrader_catalog_button.setObjectName("secondaryAction")
-        self._downgrader_catalog_button.setToolTip(
-            "Open the reversible ContentCatalog backup/deactivation or restore action. "
-            "Steam, MO2 and Skyrim must be closed."
-        )
-        self._downgrader_catalog_button.clicked.connect(self._choose_content_catalog_action)
-        catalog_row.addWidget(self._downgrader_catalog_button)
-        downloader_layout.addLayout(catalog_row)
         downgrader_layout.addWidget(downloader_panel)
 
         output_panel = panel(
