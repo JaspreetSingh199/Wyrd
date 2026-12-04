@@ -95,7 +95,7 @@ def _read_string_version(data: bytes, version_offset: int, version_size: int) ->
     """
     end = min(len(data), version_offset + version_size)
     for label in ("FileVersion", "ProductVersion"):
-        key = (label + "\\x00").encode("utf-16-le")
+        key = (label + "\x00").encode("utf-16-le")
         cursor = version_offset
         while True:
             found = data.find(key, cursor, end)
@@ -118,7 +118,7 @@ def _read_string_version(data: bytes, version_offset: int, version_size: int) ->
             if value_length <= 0 or value_start + value_bytes > min(end, block_start + block_length):
                 continue
             raw = data[value_start:value_start + value_bytes]
-            value = raw.decode("utf-16-le", errors="ignore").rstrip("\\x00").strip()
+            value = raw.decode("utf-16-le", errors="ignore").rstrip("\x00").strip()
             if value and all(part.isdigit() for part in value.split(".")) and len(value.split(".")) >= 3:
                 return value
     return None
