@@ -130,8 +130,9 @@ performed in this review; tests/CI remain paused.
 ### Follow-up source review (2026-12-04)
 
 Current branch comparison confirms `v1-extension-reshade` is three commits
-ahead of `2ccfe32`, with no commits behind it. Current branch HEAD is
-`12fc17ff0aec2fd98b1263d13c34aac60eb8256c`. The latest commit documents
+ahead of `2ccfe32`, with no commits behind it. Branch HEAD immediately before this handover update was
+`12fc17ff0aec2fd98b1263d13c34aac60eb8256c`; this handover update is committed
+as `f26886ee105ad13d5ffc473917144603037578e8`. The latest prior commit documents
 the external-tool review; the handover's earlier 2ccfe32 HEAD reference was
 stale and has been corrected above.
 
