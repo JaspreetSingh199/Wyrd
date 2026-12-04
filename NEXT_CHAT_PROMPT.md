@@ -604,3 +604,25 @@ Safety notes and remaining verification:
 - If a deactivation is interrupted after the backup is created, the transaction journal and adjacent inactive file are retained; inspect both before retrying.
 - Existing game backups, Steam ACF backup, Skyrim AppID 489830 prefix content other than ContentCatalog, saves, MO2 and the tested steamcompat.py launch chain remain untouched by this feature.
 - This feature is a reversible mitigation candidate, not proof that the catalog is the cause of the repeated crash. Re-test the game only after confirming the downgrade stage and the catalog operation independently.
+
+
+### Depot and staging job cleanup manager — source implementation
+
+Implemented on v1-extension-downgrader after the ContentCatalog work:
+- qt-ui/depotdownloader.py now exposes list_managed_jobs() and cleanup_managed_job().
+- The Downgrader page has a Depot & Staging Jobs panel with a saved-job selector, separate depot/staging size estimates, total retained payload storage, Refresh, Delete depot files, Delete staging, and Delete both.
+- Cleanup removes only the selected job's depots/ payload directory and/or its recorded Wyrd staging directory. The job.json history remains and records what was removed, when, and approximate reclaimed bytes.
+- Deleting depot files while retaining a stage leaves the job marked staged, so it remains eligible for Apply; it can no longer rebuild staging from depots. Deleting staging while retaining depots leaves the job downloaded, so staging can be rebuilt without redownloading.
+- The UI blocks cleanup while a download/stage/backup/apply worker is running and asks for explicit confirmation with selected folder sizes.
+- Game backups, rollback folders, Steam manifest backups, ContentCatalog recovery, live Skyrim, Steam prefix, saves and MO2 are not cleanup targets.
+- Job list refreshes at startup and after worker completion.
+
+Storage layout note:
+- Depot payloads already live separately under each job's downgrader/jobs/<job-id>/depots/.
+- Staging is currently created as a Wyrd-owned hidden sibling directory beside the detected Skyrim installation (.Skyrim Special Edition.wyrd-stage-*), not inside the depot directory. This keeps it separate and on the same filesystem as the game folder, which is important for the existing directory-swap Apply transaction. A future central staging root should only be introduced if it preserves same-filesystem atomic swap semantics; do not casually move stage to a different filesystem.
+- No unified one-button workflow changes were made; that redesign remains deferred until the user's current downgrade/restore validation is complete.
+
+Validation:
+- Source edits only via GitHub. No local runtime, compile, or GUI verification.
+- Tests and CI remain paused by user request; do not run them unless explicitly re-enabled.
+- Before first use, pull this branch and inspect the job list and paths. Start by testing cleanup on a disposable/old job, not the only known-good depot download or stage.
