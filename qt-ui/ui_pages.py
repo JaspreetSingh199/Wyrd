@@ -1,7 +1,7 @@
 """MainWindow page construction, kept separate from window lifecycle/state."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
@@ -35,6 +35,69 @@ class _LoginQrOverlayHost(QFrame):
         self.qr_overlay.setGeometry(self.rect())
         if self.qr_overlay.isVisible():
             self.qr_overlay.raise_()
+
+
+class _AnimatedDisclosure(QWidget):
+    """Full-width, animated disclosure row for secondary page content."""
+
+    def __init__(self, title: str, content: QWidget, parent=None) -> None:
+        super().__init__(parent)
+        self._content = content
+        self._expanded = False
+        self._animation = QPropertyAnimation(content, b"maximumHeight", self)
+        self._animation.setDuration(180)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.finished.connect(self._finish_animation)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.button = QToolButton()
+        self.button.setObjectName("disclosureToggle")
+        self.button.setText(title)
+        self.button.setCheckable(True)
+        self.button.setChecked(False)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.button.setArrowType(Qt.ArrowType.RightArrow)
+        self.button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.button.setFixedHeight(38)
+        self.button.clicked.connect(self.set_expanded)
+        layout.addWidget(self.button)
+
+        content.setMaximumHeight(0)
+        content.hide()
+        layout.addWidget(content)
+
+    def set_expanded(self, expanded: bool) -> None:
+        self._expanded = bool(expanded)
+        self._animation.stop()
+        self.button.setArrowType(
+            Qt.ArrowType.DownArrow if self._expanded else Qt.ArrowType.RightArrow
+        )
+        self.button.setChecked(self._expanded)
+        if self._expanded:
+            self._content.setVisible(True)
+            self._content.layout().activate()
+            target = max(1, self._content.sizeHint().height())
+            start = self._content.maximumHeight()
+            if start >= 16777215:
+                start = 0
+                self._content.setMaximumHeight(0)
+            self._animation.setStartValue(start)
+            self._animation.setEndValue(target)
+        else:
+            self._animation.setStartValue(self._content.height())
+            self._animation.setEndValue(0)
+        self._animation.start()
+
+    def _finish_animation(self) -> None:
+        if self._expanded:
+            self._content.setMaximumHeight(16777215)
+        else:
+            self._content.hide()
+            self._content.setMaximumHeight(0)
+
 
 
 class MainWindowPagesMixin:
@@ -633,9 +696,9 @@ class MainWindowPagesMixin:
         self._downgrader_status_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_status_label)
 
-        # Keep the primary workflow and its recovery choices on one compact row.
-        action_row = QHBoxLayout()
-        action_row.setSpacing(8)
+        # Keep downgrade operations separate from recovery and protection tools.
+        downgrade_row = QHBoxLayout()
+        downgrade_row.setSpacing(8)
 
         self._downgrader_download_button = QPushButton("Download + Prepare")
         self._downgrader_download_button.setObjectName("primaryAction")
@@ -644,13 +707,13 @@ class MainWindowPagesMixin:
             "A matching saved download is reused."
         )
         self._downgrader_download_button.clicked.connect(self._start_download_and_prepare)
-        action_row.addWidget(self._downgrader_download_button)
+        downgrade_row.addWidget(self._downgrader_download_button)
 
         self._downgrader_cancel_button = QPushButton("Cancel")
         self._downgrader_cancel_button.setObjectName("secondaryAction")
         self._downgrader_cancel_button.setEnabled(False)
         self._downgrader_cancel_button.clicked.connect(self._cancel_depot_download)
-        action_row.addWidget(self._downgrader_cancel_button)
+        downgrade_row.addWidget(self._downgrader_cancel_button)
 
         self._downgrader_stage_button = QPushButton("Prepare Install Folder")
         self._downgrader_stage_button.setObjectName("secondaryAction")
@@ -668,8 +731,18 @@ class MainWindowPagesMixin:
         )
         self._downgrader_backup_button.setEnabled(False)
         self._downgrader_backup_button.clicked.connect(self._start_pre_apply_backup)
-        action_row.addWidget(self._downgrader_backup_button)
+        downgrade_row.addWidget(self._downgrader_backup_button)
 
+        self._downgrader_apply_button = QPushButton("Apply downgrade")
+        self._downgrader_apply_button.setObjectName("primaryAction")
+        self._downgrader_apply_button.setEnabled(False)
+        self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
+        downgrade_row.addWidget(self._downgrader_apply_button)
+
+        downloader_layout.addLayout(downgrade_row)
+
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(8)
         self._downgrader_manifest_button = QPushButton("Protect Manifest")
         self._downgrader_manifest_button.setObjectName("secondaryAction")
         self._downgrader_manifest_button.setToolTip(
@@ -677,13 +750,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_manifest_button.setEnabled(False)
         self._downgrader_manifest_button.clicked.connect(self._protect_skyrim_manifest)
-        action_row.addWidget(self._downgrader_manifest_button)
-
-        self._downgrader_apply_button = QPushButton("Apply downgrade")
-        self._downgrader_apply_button.setObjectName("primaryAction")
-        self._downgrader_apply_button.setEnabled(False)
-        self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
-        action_row.addWidget(self._downgrader_apply_button)
+        tools_row.addWidget(self._downgrader_manifest_button)
 
         self._downgrader_catalog_deactivate_button = QPushButton("Back Up Catalog")
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
@@ -692,7 +759,7 @@ class MainWindowPagesMixin:
             "Steam, MO2 and Skyrim must be closed."
         )
         self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
-        action_row.addWidget(self._downgrader_catalog_deactivate_button)
+        tools_row.addWidget(self._downgrader_catalog_deactivate_button)
 
         self._downgrader_catalog_restore_button = QPushButton("Restore Catalog")
         self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
@@ -700,7 +767,7 @@ class MainWindowPagesMixin:
             "Restore the original ContentCatalog from Wyrd's verified recovery copy."
         )
         self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
-        action_row.addWidget(self._downgrader_catalog_restore_button)
+        tools_row.addWidget(self._downgrader_catalog_restore_button)
         downloader_layout.addLayout(action_row)
 
 
@@ -722,24 +789,9 @@ class MainWindowPagesMixin:
         )
         output_panel.layout().addWidget(self._downgrader_output, 1)
         output_panel.hide()
-        self._downgrader_output_toggle = QToolButton()
-        self._downgrader_output_toggle.setText("Show downloader output")
-        self._downgrader_output_toggle.setCheckable(True)
-        self._downgrader_output_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._downgrader_output_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self._downgrader_output_toggle.toggled.connect(
-            lambda expanded: (
-                output_panel.setVisible(expanded),
-                self._downgrader_output_toggle.setArrowType(
-                    Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
-                ),
-                self._downgrader_output_toggle.setText(
-                    "Hide downloader output" if expanded else "Show downloader output"
-                ),
-            )
-        )
-        downgrader_layout.addWidget(self._downgrader_output_toggle)
-        downgrader_layout.addWidget(output_panel)
+        output_disclosure = _AnimatedDisclosure("Downloader output", output_panel)
+        self._downgrader_output_toggle = output_disclosure.button
+        downgrader_layout.addWidget(output_disclosure)
 
         secondary_panels = QGridLayout()
         secondary_panels.setHorizontalSpacing(16)
@@ -806,34 +858,13 @@ class MainWindowPagesMixin:
         self._downgrader_restore_button.setEnabled(False)
         self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
         restore_row.addWidget(self._downgrader_restore_button)
-        self._downgrader_restore_manifest_button = QPushButton("Restore original manifest")
-        self._downgrader_restore_manifest_button.setObjectName("secondaryAction")
-        self._downgrader_restore_manifest_button.setEnabled(False)
-        self._downgrader_restore_manifest_button.setToolTip(
-            "Restore the exact original appmanifest_489830.acf backup and its previous file permissions."
-        )
-        self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
-        restore_row.addWidget(self._downgrader_restore_manifest_button)
         restore_panel.layout().addLayout(restore_row)
         secondary_panels.addWidget(restore_panel, 0, 1)
         secondary_content = QWidget()
         secondary_content.setLayout(secondary_panels)
-        secondary_content.hide()
-        self._downgrader_manage_toggle = QToolButton()
-        self._downgrader_manage_toggle.setText("Recovery & storage")
-        self._downgrader_manage_toggle.setCheckable(True)
-        self._downgrader_manage_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._downgrader_manage_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self._downgrader_manage_toggle.toggled.connect(
-            lambda expanded: (
-                secondary_content.setVisible(expanded),
-                self._downgrader_manage_toggle.setArrowType(
-                    Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
-                ),
-            )
-        )
-        downgrader_layout.addWidget(self._downgrader_manage_toggle)
-        downgrader_layout.addWidget(secondary_content)
+        recovery_disclosure = _AnimatedDisclosure("Recovery & storage", secondary_content)
+        self._downgrader_manage_toggle = recovery_disclosure.button
+        downgrader_layout.addWidget(recovery_disclosure)
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -841,4 +872,6 @@ class MainWindowPagesMixin:
         downgrader_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         downgrader_scroll.setWidget(downgrader_page)
         self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
+        downloader_layout.addLayout(tools_row)
+
 
