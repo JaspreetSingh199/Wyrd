@@ -818,7 +818,7 @@ class MainWindowPagesMixin:
         secondary_panels.setColumnStretch(1, 1)
         jobs_panel = panel(
             "SAVED DOWNLOADS & STAGING",
-            "Manage disk space used by completed downloads and prepared install folders. Job history and recovery backups are kept separately."
+            "Manage saved downloads and prepared install folders. Delete depots + stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
@@ -851,7 +851,7 @@ class MainWindowPagesMixin:
             lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
         )
         jobs_actions.addWidget(delete_stage_button, 1, 0)
-        delete_both_button = QPushButton("Delete both")
+        delete_both_button = QPushButton("Delete depots + stage")
         delete_both_button.setObjectName("secondaryAction")
         delete_both_button.clicked.connect(
             lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
@@ -867,7 +867,7 @@ class MainWindowPagesMixin:
         self._downgrader_backup_combo.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
-        self._downgrader_backup_combo.setPlaceholderText("No Wyrd game backups found")
+        self._downgrader_backup_combo.setToolTip("Choose one of the discovered Wyrd game backups. The current Skyrim installation is retained separately when restoring.")
         style_combo_popup(self._downgrader_backup_combo)
         restore_panel.layout().addWidget(self._downgrader_backup_combo)
         restore_row = QHBoxLayout()
