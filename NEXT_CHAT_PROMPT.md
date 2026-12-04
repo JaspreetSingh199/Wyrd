@@ -674,3 +674,24 @@ Commits:
 - `534744e` — Validate and report staged Skyrim catalog entries
 
 No tests or CI were run (user had paused them). The regression test is added but unverified. No local game files or AppID 489830 prefix were touched. User should pull the branch and retry Prepare Install Folder; if it still refuses, capture the new exact message and stop before Apply.
+
+
+## Skyrim 1.5.97 PE version-resource compatibility fix
+
+User inspected the actual downloaded 1.5.97 executable at:
+`~/.local/share/wyrd/downgrader/jobs/20261204T104129Z-278e4ca4aa/depots/489833/24914197/SkyrimSE.exe`.
+- PE32+ x86-64, 34,769,792 bytes.
+- SHA-256 `693e5a51ea2680119a68620bcf5080e81745549872b5d06bbd3f51131b67abab`.
+- `strings -el` shows `FileVersion 1.5.97.0` and `ProductVersion 1.5.97.0`, while Wyrd's parser returned `1.0.0.0`.
+- job.json target and all three pinned depot manifests match 1.5.97:
+  489831 `7848722008564294070`, 489832 `8702665189575304780`, 489833 `2289561010626853674`.
+- The 1.6.1170 and 1.6.640 downloaded executables were read correctly by the same parser.
+
+Implemented:
+- `qt-ui/skyrim_version.py`: when PE VS_FIXEDFILEINFO is missing or generic `1.0.0.0`, scan the VERSIONINFO blob for named `FileVersion` then `ProductVersion` string values and use a valid numeric version.
+- `qt-ui/tests/test_skyrim_version.py`: added a unit test for named FileVersion fallback.
+Commits:
+- `9daae45` — Read Skyrim runtime version strings when PE fixed version is generic
+- `5a0a362` — Test fallback to named Skyrim version string
+
+No tests or CI run (still paused). This fix is source-only and not yet runtime-verified against the user's actual exe. After pulling, re-run the Python version command against the existing downloaded 1.5.97 exe; expected output is `1.5.97.0`. Then retry Prepare Install Folder only if the direct version read succeeds. Do not re-download or apply before validation.
