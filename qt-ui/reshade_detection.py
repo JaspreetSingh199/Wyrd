@@ -14,7 +14,7 @@ from steam_prefix import steam_compat_prefix
 
 
 _HOOK_DLLS = ("d3d11.dll", "dxgi.dll", "d3dcompiler_47.dll")
-_RESHade_MARKERS = ("ReShade.ini", "reshade.ini")
+_RESHADE_MARKERS = ("ReShade.ini", "reshade.ini")
 
 
 def _inspect_file(path: Path) -> dict[str, Any]:
@@ -58,7 +58,11 @@ def inspect_reshade_environment(game_path: Path, proton_path: Path) -> dict[str,
         if prefix.is_symlink() or not prefix.is_dir():
             prefix_state = {"state": "missing_or_unsafe", "path": str(prefix)}
         else:
-            prefix_state = {"state": "present", "path": str(prefix)}
+            initialized = (prefix / "pfx/drive_c/users").is_dir()
+            prefix_state = {
+                "state": "initialized" if initialized else "present_but_uninitialized",
+                "path": str(prefix),
+            }
     except (OSError, RuntimeError, ValueError) as error:
         prefix_state = {"state": "unresolved", "message": str(error)}
 
