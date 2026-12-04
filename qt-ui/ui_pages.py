@@ -718,80 +718,83 @@ class MainWindowPagesMixin:
         output_panel.layout().addWidget(self._downgrader_output, 1)
         downgrader_layout.addWidget(output_panel, 1)
 
-        jobs_panel = panel(
-            "SAVED DOWNLOADS & STAGING",
-            "Manage disk space used by completed downloads and prepared install folders. Job history and recovery backups are kept separately."
-        )
-        jobs_layout = jobs_panel.layout()
-        self._downgrader_jobs_combo = QComboBox()
-        self._downgrader_jobs_combo.setMinimumWidth(420)
-        self._downgrader_jobs_combo.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self._downgrader_jobs_combo.setPlaceholderText("No saved downgrade jobs")
-        style_combo_popup(self._downgrader_jobs_combo)
-        jobs_layout.addWidget(self._downgrader_jobs_combo)
-        self._downgrader_jobs_summary = QLabel("Checking saved jobs…")
-        self._downgrader_jobs_summary.setObjectName("muted")
-        self._downgrader_jobs_summary.setWordWrap(True)
-        jobs_layout.addWidget(self._downgrader_jobs_summary)
-        jobs_actions = QHBoxLayout()
-        refresh_jobs_button = QPushButton("Refresh jobs")
-        refresh_jobs_button.setObjectName("secondaryAction")
-        refresh_jobs_button.clicked.connect(self._refresh_downgrader_jobs)
-        jobs_actions.addWidget(refresh_jobs_button)
-        delete_depots_button = QPushButton("Delete depot files")
-        delete_depots_button.setObjectName("secondaryAction")
-        delete_depots_button.clicked.connect(
-            lambda: self._cleanup_selected_downgrader_job(depots=True, stage=False)
-        )
-        jobs_actions.addWidget(delete_depots_button)
-        delete_stage_button = QPushButton("Delete staging")
-        delete_stage_button.setObjectName("secondaryAction")
-        delete_stage_button.clicked.connect(
-            lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
-        )
-        jobs_actions.addWidget(delete_stage_button)
-        delete_both_button = QPushButton("Delete both")
-        delete_both_button.setObjectName("secondaryAction")
-        delete_both_button.clicked.connect(
-            lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
-        )
-        jobs_actions.addWidget(delete_both_button)
-        jobs_actions.addStretch(1)
-        jobs_layout.addLayout(jobs_actions)
-        downgrader_layout.addWidget(jobs_panel)
-
-        restore_panel = panel(
-            "RECOVERY & RESTORE",
-            "Restore a previous Skyrim installation or undo downgrade-related protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
-        )
-        restore_row = QHBoxLayout()
-        self._downgrader_backup_combo = QComboBox()
-        self._downgrader_backup_combo.setMinimumWidth(380)
-        self._downgrader_backup_combo.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self._downgrader_backup_combo.setPlaceholderText("No Wyrd game backups found")
-        style_combo_popup(self._downgrader_backup_combo)
-        restore_row.addWidget(self._downgrader_backup_combo, 1)
-        self._downgrader_restore_button = QPushButton("Restore game backup")
-        self._downgrader_restore_button.setObjectName("secondaryAction")
-        self._downgrader_restore_button.setEnabled(False)
-        self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
-        restore_row.addWidget(self._downgrader_restore_button)
-        self._downgrader_restore_manifest_button = QPushButton("Restore original manifest")
-        self._downgrader_restore_manifest_button.setObjectName("secondaryAction")
-        self._downgrader_restore_manifest_button.setEnabled(False)
-        self._downgrader_restore_manifest_button.setToolTip(
-            "Restore the exact original appmanifest_489830.acf backup and its previous file permissions."
-        )
-        self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
-        restore_row.addWidget(self._downgrader_restore_manifest_button)
-        restore_panel.layout().addLayout(restore_row)
-        downgrader_layout.addWidget(restore_panel)
-
-
+        secondary_panels = QGridLayout()
+        secondary_panels.setHorizontalSpacing(16)
+        secondary_panels.setVerticalSpacing(14)
+        secondary_panels.setColumnStretch(0, 1)
+        secondary_panels.setColumnStretch(1, 1)
+                jobs_panel = panel(
+                    "SAVED DOWNLOADS & STAGING",
+                    "Manage disk space used by completed downloads and prepared install folders. Job history and recovery backups are kept separately."
+                )
+                jobs_layout = jobs_panel.layout()
+                self._downgrader_jobs_combo = QComboBox()
+                self._downgrader_jobs_combo.setMinimumWidth(420)
+                self._downgrader_jobs_combo.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                )
+                self._downgrader_jobs_combo.setPlaceholderText("No saved downgrade jobs")
+                style_combo_popup(self._downgrader_jobs_combo)
+                jobs_layout.addWidget(self._downgrader_jobs_combo)
+                self._downgrader_jobs_summary = QLabel("Checking saved jobs…")
+                self._downgrader_jobs_summary.setObjectName("muted")
+                self._downgrader_jobs_summary.setWordWrap(True)
+                jobs_layout.addWidget(self._downgrader_jobs_summary)
+                jobs_actions = QGridLayout()
+                jobs_actions.setHorizontalSpacing(8)
+                jobs_actions.setVerticalSpacing(8)
+                refresh_jobs_button = QPushButton("Refresh jobs")
+                refresh_jobs_button.setObjectName("secondaryAction")
+                refresh_jobs_button.clicked.connect(self._refresh_downgrader_jobs)
+                jobs_actions.addWidget(refresh_jobs_button, 0, 0)
+                delete_depots_button = QPushButton("Delete depot files")
+                delete_depots_button.setObjectName("secondaryAction")
+                delete_depots_button.clicked.connect(
+                    lambda: self._cleanup_selected_downgrader_job(depots=True, stage=False)
+                )
+                jobs_actions.addWidget(delete_depots_button, 0, 1)
+                delete_stage_button = QPushButton("Delete staging")
+                delete_stage_button.setObjectName("secondaryAction")
+                delete_stage_button.clicked.connect(
+                    lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
+                )
+                jobs_actions.addWidget(delete_stage_button, 1, 0)
+                delete_both_button = QPushButton("Delete both")
+                delete_both_button.setObjectName("secondaryAction")
+                delete_both_button.clicked.connect(
+                    lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
+                )
+                jobs_actions.addWidget(delete_both_button, 1, 1)
+                jobs_layout.addLayout(jobs_actions)
+        secondary_panels.addWidget(jobs_panel, 0, 0)
+                restore_panel = panel(
+                    "RECOVERY & RESTORE",
+                    "Restore a previous Skyrim installation or undo downgrade-related protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
+                )
+                self._downgrader_backup_combo = QComboBox()
+                self._downgrader_backup_combo.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                )
+                self._downgrader_backup_combo.setPlaceholderText("No Wyrd game backups found")
+                style_combo_popup(self._downgrader_backup_combo)
+                restore_panel.layout().addWidget(self._downgrader_backup_combo)
+                restore_row = QHBoxLayout()
+                self._downgrader_restore_button = QPushButton("Restore game backup")
+                self._downgrader_restore_button.setObjectName("secondaryAction")
+                self._downgrader_restore_button.setEnabled(False)
+                self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
+                restore_row.addWidget(self._downgrader_restore_button)
+                self._downgrader_restore_manifest_button = QPushButton("Restore original manifest")
+                self._downgrader_restore_manifest_button.setObjectName("secondaryAction")
+                self._downgrader_restore_manifest_button.setEnabled(False)
+                self._downgrader_restore_manifest_button.setToolTip(
+                    "Restore the exact original appmanifest_489830.acf backup and its previous file permissions."
+                )
+                self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
+                restore_row.addWidget(self._downgrader_restore_manifest_button)
+                restore_panel.layout().addLayout(restore_row)
+        secondary_panels.addWidget(restore_panel, 0, 1)
+        downgrader_layout.addLayout(secondary_panels)
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
