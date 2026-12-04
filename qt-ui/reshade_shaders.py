@@ -93,6 +93,8 @@ def _tracked_file(destination: Path, relative: str) -> Path:
     parts = PurePosixPath(relative).parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise ValueError("Shader manifest contains an unsafe relative path.")
+    if destination.is_symlink() or not destination.is_dir():
+        raise ValueError("The shader root is missing or unsafe; files were left untouched.")
     current = destination
     for part in parts[:-1]:
         current = current / part
@@ -184,6 +186,7 @@ def _extract_shader_archive(archive: Path, staging: Path) -> dict[str, str]:
         raise ValueError("The downloaded repository did not contain ReShade .fx effects.")
     if not any(name.startswith("Shaders/") for name in tracked):
         raise ValueError("The downloaded repository did not contain a Shaders folder.")
+    (staging / "Textures").mkdir(exist_ok=True)
     return tracked
 
 
