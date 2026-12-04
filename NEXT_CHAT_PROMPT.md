@@ -915,3 +915,31 @@ No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused. After pulling, open DOWNGRADER and check that the summary changes
 from Checking saved jobs to the actual count and the backup picker offers a
 selectable backup. No user game files or recovery data were modified.
+
+
+## Backup deletion and staging inventory labels
+
+User requested a way to delete individual game backups and an explicit indicator
+showing whether each saved depot job has a prepared staging folder.
+
+Implemented:
+- Added **Delete selected backup** beside **Restore game backup**.
+- The delete control is enabled only when a real backup is selected and no
+  downgrade operation is running.
+- Deletion requires Steam, MO2 and Skyrim to be closed, validates that the
+  selected path is a discovered Wyrd-owned backup sibling of the active Skyrim
+  folder, checks for SkyrimSE.exe, and asks for explicit confirmation.
+- Deletes only that selected backup directory. It does not touch installed
+  Skyrim, other backups, Steam manifest backups, ContentCatalog recovery,
+  AppID 489830 prefix, saves or MO2.
+- Saved job labels now explicitly include **Stage ready** or **No stage**, as
+  well as depot presence and storage sizes.
+
+Commits:
+- `0615c02` — Show staging state and safely delete selected backups
+- `66102a1` — Add selected Skyrim backup deletion control
+- `51f373c` — Enable backup deletion only for selected backup
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Review the selected backup path in the confirmation dialog
+before deleting.
