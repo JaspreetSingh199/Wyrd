@@ -1,10 +1,68 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-downgrader`
+Branch: `v1-extension-reshade`
 
-**Never work on `main`.** Keep this work limited to the Skyrim downgrader.
-The MO2 implementation is accepted; do not refactor it.
+**Never work on `main`.** Current work is ReShade under Modding Tools.
+Preserve the existing MO2, SteamCompat launch and Skyrim Downgrader behavior.
+Tests/CI are paused; do not run them unless the user explicitly re-enables them.
+
+## Current ReShade direction and implementation state (2026-12-04)
+
+The user chose a **hybrid backend architecture**, prioritizing **full official
+ReShade compatibility and presets**:
+- Official ReShade is the primary backend.
+- vkBasalt is a separate optional Vulkan-effects backend, not a ReShade runtime.
+- Do not auto-switch backends or enable both simultaneously by default.
+- Keep ReShade under **Modding Tools → ReShade**, separate from the MO2 Launch
+  and Environment UI.
+- Do not modify the live Skyrim installation, DXVK files, global Vulkan layers,
+  or AppID 489830 prefix during detection/planning.
+- Preserve the existing Skyrim launch adapter and its AppID 489830 Proton
+  environment. Any future ReShade integration must be an optional environment
+  overlay; never bypass or replace the established SteamCompat launch path.
+
+### Current ReShade source changes
+
+- `qt-ui/reshade_detection.py`: read-only inspection of the game-root hook
+  candidates (`d3d11.dll`, `dxgi.dll`, `d3dcompiler_47.dll`), ReShade ini
+  markers, shader directory, selected Proton build and existing AppID 489830
+  prefix. It deliberately treats existing DLL ownership as unknown and marks
+  every existing hook file unsafe to replace.
+- `qt-ui/reshade_workflow.py`: Qt workflow that invokes the read-only detector
+  and reports findings on the page.
+- `qt-ui/ui_pages.py`: adds the ReShade page with Official ReShade primary,
+  vkBasalt clearly separated, and safety messaging.
+- `qt-ui/main.py`: adds Modding Tools navigation and connects the ReShade
+  inspection workflow. Existing page indices remain Launch=0, Maintenance=1,
+  Logs=2, Downgrader=3, ReShade=4.
+- The page inspects automatically when selected and also exposes an explicit
+  Inspect environment button.
+
+The ReShade code has been committed through GitHub file commits on
+`v1-extension-reshade`; latest known commit after these edits is
+`104c922d34b38bc2be29c6e1eaf72b332d12a6c6`. This is remote source editing
+only. No local compile, tests, GUI run, live Proton inspection, installer
+download, or runtime verification has been performed.
+
+### Next ReShade steps
+
+1. Review the new detection/workflow/page code for correctness and edge cases.
+2. Add focused unit tests only after the user re-enables tests; do not run them
+   while paused.
+3. Extend detection to verify renderer/DXVK and identify existing ReShade
+   installations without guessing DLL ownership.
+4. Design a real official ReShade dry-run plan based on the official installer
+   or a verified runtime package. Do not invent target DLLs or overwrite rules.
+5. Prototype official ReShade on an isolated/test game environment before any
+   live Skyrim install. The live AppID 489830 prefix remains protected.
+6. Add presets/shaders only after official runtime compatibility is proven.
+
+---
+
+## Historical downgrader handover (retained context)
+
+The Steam Client Console approach failed and was removed. Do not reintroduce:
 
 ## Current user direction
 
