@@ -716,7 +716,25 @@ class MainWindowPagesMixin:
             "DepotDownloader transfer output will appear here. Wyrd attempts to render Steam QR challenges over the login controls above."
         )
         output_panel.layout().addWidget(self._downgrader_output, 1)
-        downgrader_layout.addWidget(output_panel, 1)
+        output_panel.hide()
+        self._downgrader_output_toggle = QToolButton()
+        self._downgrader_output_toggle.setText("Show downloader output")
+        self._downgrader_output_toggle.setCheckable(True)
+        self._downgrader_output_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._downgrader_output_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self._downgrader_output_toggle.toggled.connect(
+            lambda expanded: (
+                output_panel.setVisible(expanded),
+                self._downgrader_output_toggle.setArrowType(
+                    Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+                ),
+                self._downgrader_output_toggle.setText(
+                    "Hide downloader output" if expanded else "Show downloader output"
+                ),
+            )
+        )
+        downgrader_layout.addWidget(self._downgrader_output_toggle)
+        downgrader_layout.addWidget(output_panel)
 
         secondary_panels = QGridLayout()
         secondary_panels.setHorizontalSpacing(16)
@@ -793,7 +811,24 @@ class MainWindowPagesMixin:
         restore_row.addWidget(self._downgrader_restore_manifest_button)
         restore_panel.layout().addLayout(restore_row)
         secondary_panels.addWidget(restore_panel, 0, 1)
-        downgrader_layout.addLayout(secondary_panels)
+        secondary_content = QWidget()
+        secondary_content.setLayout(secondary_panels)
+        secondary_content.hide()
+        self._downgrader_manage_toggle = QToolButton()
+        self._downgrader_manage_toggle.setText("Recovery & storage")
+        self._downgrader_manage_toggle.setCheckable(True)
+        self._downgrader_manage_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._downgrader_manage_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self._downgrader_manage_toggle.toggled.connect(
+            lambda expanded: (
+                secondary_content.setVisible(expanded),
+                self._downgrader_manage_toggle.setArrowType(
+                    Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
+                ),
+            )
+        )
+        downgrader_layout.addWidget(self._downgrader_manage_toggle)
+        downgrader_layout.addWidget(secondary_content)
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
