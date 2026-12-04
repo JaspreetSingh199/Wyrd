@@ -255,11 +255,14 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
         # verified against Wyrd's own manifest. Preserve a rollback hard link
         # until the replacement manifest has been committed.
         if replacing_owned:
+            previous_manifest = _load_manifest(game) or {}
             fd, backup_name = tempfile.mkstemp(prefix=".reshade-backup-", dir=str(game))
             os.close(fd)
             backup_path = Path(backup_name)
             backup_path.unlink()
             os.link(destination, backup_path, follow_symlinks=False)
+            if _sha256_file(backup_path) != previous_manifest.get("installed_sha256"):
+                raise ValueError("The existing Wyrd-managed ReShade DLL changed during the variant switch; it was left untouched.")
             os.replace(payload_temp, destination)
         else:
             os.link(payload_temp, destination, follow_symlinks=False)
