@@ -176,6 +176,53 @@ Reviewed implementation paths (read-only; no upstream code copied):
   XAudio2 and all existing variables. Never replace the adapter, use a generic
   Proton launch, or mutate the Steam launch options as a shortcut.
 
+### Initial ReShade implementation added (2026-12-04)
+
+The user asked to stop spending time on theoretical compatibility research and
+implement a basic version so they can test it. Initial implementation is now
+committed on `v1-extension-reshade`:
+
+- `qt-ui/reshade_installer.py`: downloads official standard ReShade 6.8.0
+  setup from `https://reshade.me/downloads/ReShade_Setup_6.8.0.exe`, verifies
+  the pinned SHA-256
+  `207aea16205fbf952bc8fe1879966672454cf04002e7ad34237c7990a5b3c0b4`,
+  extracts only `ReShade64.dll` from the ZIP-based setup package, validates
+  the PE signature and x64 architecture, and installs it as `dxgi.dll`.
+  It refuses to overwrite an existing `dxgi.dll`; the install uses an
+  exclusive hard-link operation to avoid replacing a file created during the
+  download. A Wyrd-owned manifest records the installed DLL hash and game path.
+- Uninstall removes only the Wyrd-managed `dxgi.dll` when its current SHA-256
+  still matches the manifest. If the file changed or ownership cannot be
+  verified, it is left untouched. No ReShade.ini, preset, shader directory,
+  DXVK file, global Vulkan layer, or AppID 489830 prefix file is removed or
+  modified by this installer.
+- `qt-ui/reshade_workflow.py`: adds install/uninstall confirmation and
+  refreshes detection state after each operation.
+- `qt-ui/ui_pages.py`: ReShade page now has Install Official ReShade,
+  Uninstall, and Refresh actions.
+- `qt-ui/steam_mo2_launch.py`: on the existing SteamCompat MO2 Skyrim launch
+  path, Wyrd adds `dxgi=n,b` to `WINEDLLOVERRIDES` only when the installed
+  proxy still matches Wyrd's manifest. Existing overrides are merged and the
+  XAudio2 compatibility override is preserved. No alternate Proton launch
+  path was introduced.
+- `qt-ui/reshade_detection.py`: inspection now reports the initial install
+  plan as available after user confirmation, while remaining read-only.
+
+This is deliberately a first testable implementation, not a claim that
+ReShade is compatible with Skyrim/DXVK. It currently supports only the
+standard official x64 build, D3D11/DXGI proxy route, and one pinned version
+(6.8.0). It does not install d3dcompiler_47.dll, shader packs, presets, or
+ReShade add-ons. Download/extraction currently runs synchronously from the UI
+workflow; improve progress/background execution if it becomes noticeable.
+
+**Next user test:** pull `v1-extension-reshade`, open Modding Tools → ReShade,
+refresh, click Install Official ReShade, then launch Skyrim through Wyrd's
+normal Launch Modded flow. Check whether the ReShade overlay appears and
+whether Skyrim still launches/audio remains intact. If it fails, capture
+`skyrim-launch.log` and any ReShade.log/DXVK output. Do not manually delete
+or replace `dxgi.dll`; use Wyrd's Uninstall action if rollback is needed.
+Do not run tests/CI unless the user re-enables them.
+
 ### User-provided Skyrim executable evidence (2026-12-04)
 
 The user ran read-only inspection against:
