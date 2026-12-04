@@ -832,3 +832,18 @@ Commits:
 
 No tests, compile checks, CI or GUI verification were run. Tests/CI remain
 paused.
+
+
+## Restore visible Steam manifest action
+
+User noticed the Protect Manifest action disappeared from the visible button row.
+It had been hidden when the combined Download + Prepare workflow was introduced.
+Restored it as a visible **Protect Manifest** button in the same horizontal action
+row, between Backup Skyrim and Apply downgrade. It remains wired to the existing
+`_protect_skyrim_manifest` handler and its prerequisite, quiescence, backup,
+confirmation and rollback-on-metadata-failure checks.
+
+Commit: `69361e6` — Restore visible Steam manifest protection button
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain
+paused.
