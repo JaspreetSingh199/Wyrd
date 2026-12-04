@@ -950,10 +950,13 @@ class DepotDownloaderWorkflowMixin:
                 depot_bytes = int(job.get("depot_bytes", 0))
                 stage_bytes = int(job.get("stage_bytes", 0))
                 total += depot_bytes + stage_bytes
+                stage_state = "Stage ready" if job.get("has_stage") else "No stage"
+                depot_state = "Depots available" if job.get("has_depots") else "No depot files"
                 label = (
                     f"Skyrim {job['target_key']} · {job['status']} · "
-                    f"Depots {depot_bytes / (1024 ** 3):.1f} GiB · "
-                    f"Stage {stage_bytes / (1024 ** 3):.1f} GiB"
+                    f"{depot_state} · {stage_state} · "
+                    f"{depot_bytes / (1024 ** 3):.1f} GiB depots · "
+                    f"{stage_bytes / (1024 ** 3):.1f} GiB stage"
                 )
                 if job.get("error"):
                     label += " · needs attention"
@@ -1571,6 +1574,61 @@ class DepotDownloaderWorkflowMixin:
             combo.setCurrentIndex(0)
         combo.blockSignals(False)
         self._update_downgrader_controls()
+
+    def _delete_selected_skyrim_backup(self) -> None:
+        selected = self._downgrader_backup_combo.currentData()
+        game_value = self.game_state.get("game_dir")
+        if not selected or not game_value:
+            QMessageBox.information(
+                self, "No backup selected",
+                "Choose a discovered Wyrd Skyrim backup before deleting it.",
+            )
+            return
+        quiescence = inspect_downgrade_quiescence()
+        if not quiescence.get("ok"):
+            QMessageBox.warning(
+                self, "Close Steam, MO2 and Skyrim",
+                quiescence.get("message", "Steam, MO2 and Skyrim must be closed before deleting a backup."),
+            )
+            return
+        try:
+            game = Path(game_value).expanduser().resolve(strict=True)
+            backup = Path(selected).expanduser().resolve(strict=True)
+            allowed_prefixes = (
+                f"{game.name} (Wyrd backup ",
+                f"{game.name} (Wyrd pre-Apply backup ",
+            )
+            if backup.parent != game.parent or not backup.name.startswith(allowed_prefixes):
+                raise RuntimeError("Selected folder is not a recognized Wyrd backup beside the active Skyrim installation.")
+            if not backup.is_dir() or not (backup / "SkyrimSE.exe").is_file():
+                raise RuntimeError("Selected backup is incomplete or is not a regular directory.")
+            known = {Path(item["path"]).resolve(strict=True) for item in discover_game_backups(game)}
+            if backup not in known:
+                raise RuntimeError("Selected folder is no longer present in Wyrd's verified backup inventory.")
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "Backup unavailable", f"Wyrd could not safely validate this backup:\n\n{error}")
+            self._refresh_downgrader_backups()
+            return
+
+        answer = QMessageBox.warning(
+            self, "Delete Skyrim backup permanently?",
+            f"Delete this Wyrd backup?\n\n{backup}\n\n"
+            "This permanently removes that recovery copy. The currently installed Skyrim folder, "
+            "other backups, Steam manifest backups, ContentCatalog recovery, Proton prefix, saves "
+            "and MO2 data will not be touched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            shutil.rmtree(backup)
+            self._log(f"Deleted Wyrd Skyrim backup: {backup.name}")
+            self._downgrader_status_label.setText(f"Deleted backup: {backup.name}")
+            QMessageBox.information(self, "Backup deleted", f"Deleted {backup.name}.")
+        except OSError as error:
+            QMessageBox.critical(self, "Backup deletion failed", f"Wyrd could not completely delete the backup:\n\n{error}")
+        self._refresh_downgrader_backups()
 
     def _restore_skyrim_backup(self) -> None:
         selected = self._downgrader_backup_combo.currentData()
