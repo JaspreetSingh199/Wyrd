@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QMessageBox
-
 from reshade_detection import inspect_reshade_environment
 
 
@@ -12,17 +10,17 @@ class ReShadeWorkflowMixin:
     def refresh_reshade_detection(self) -> None:
         """Inspect the selected Skyrim/Proton environment without changing files."""
         if not self.game_state.get("found"):
-            QMessageBox.warning(
-                self, "Skyrim unavailable",
-                "Detect Skyrim Special Edition in the Launch page before inspecting ReShade.",
+            self.reshade_status_label.setText("Waiting for Skyrim detection")
+            self.reshade_details_label.setText(
+                "Open Launch and refresh the environment scan. No files were inspected or changed."
             )
             return
         game_path = self.game_state.get("game_dir")
         proton_path = self.proton_combo.currentData()
         if not game_path or not proton_path:
-            QMessageBox.warning(
-                self, "Environment incomplete",
-                "A detected Skyrim installation and selected Proton runtime are required.",
+            self.reshade_status_label.setText("Environment incomplete")
+            self.reshade_details_label.setText(
+                "A detected Skyrim installation and selected Proton runtime are required."
             )
             return
         self.reshade_status_label.setText("Inspecting…")
