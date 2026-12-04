@@ -50,7 +50,7 @@ def _game_root(game_path: Path) -> Path:
             raise ValueError("SkyrimSE.exe is not a valid Windows PE executable.")
         pe_offset = struct.unpack_from("<I", dos, 60)[0]
         stream.seek(pe_offset)
-        if stream.read(4) != b"PE\\x00\\x00":
+        if stream.read(4) != b"PE\x00\x00":
             raise ValueError("SkyrimSE.exe has an invalid PE signature.")
         machine = struct.unpack("<H", stream.read(2))[0]
     if machine != 0x8664:
@@ -219,7 +219,7 @@ def install_official_reshade(game_path: Path) -> dict:
                     raise ValueError("Extracted ReShade payload is not a valid PE DLL.")
                 pe_offset = struct.unpack_from("<I", dos, 60)[0]
                 stream.seek(pe_offset)
-                if stream.read(4) != b"PE\\x00\\x00":
+                if stream.read(4) != b"PE\x00\x00":
                     raise ValueError("Extracted ReShade payload has an invalid PE signature.")
                 machine = struct.unpack("<H", stream.read(2))[0]
             if machine != 0x8664:
