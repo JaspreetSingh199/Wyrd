@@ -695,3 +695,5 @@ Commits:
 - `5a0a362` — Test fallback to named Skyrim version string
 
 No tests or CI run (still paused). This fix is source-only and not yet runtime-verified against the user's actual exe. After pulling, re-run the Python version command against the existing downloaded 1.5.97 exe; expected output is `1.5.97.0`. Then retry Prepare Install Folder only if the direct version read succeeds. Do not re-download or apply before validation.
+
+Follow-up correction: the initial fallback implementation accidentally emitted escaped backslash-x-zero-zero text literals. Corrected both parser and regression test to use actual Python `\x00` NUL terminators in commit immediately after `18d36ce`.
