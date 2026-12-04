@@ -991,3 +991,11 @@ Reviewed but left unchanged:
 - The stage/apply prompts describe rebuilding from saved depots and consuming the stage during Apply.
 
 No tests, compile checks, CI or GUI verification were run. Tests/CI remain paused.
+
+
+## Fully cleaned jobs hidden from saved-download picker
+
+- The Saved Downloads & Staging dropdown now omits jobs whose status is `cleaned` and which have neither depot payloads nor a staging folder.
+- The underlying job record remains on disk for history/audit; this is a picker visibility change, not permanent deletion of the job record.
+- Jobs with either depot files or a stage remain visible.
+- No tests, compile checks, CI or GUI verification were run.
