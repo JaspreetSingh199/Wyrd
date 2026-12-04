@@ -924,7 +924,7 @@ class MainWindowPagesMixin:
 
         reshade_runtime_panel = panel(
             "OFFICIAL RESHADE",
-            "Official standard ReShade runtime · x64 · Direct3D 11. "
+            "Official ReShade runtime · x64 · Direct3D 11. Standard and full add-on-support builds are available. "
             "Wyrd verifies the download hash, refuses to overwrite an existing dxgi.dll, and tracks its own installed file."
         )
         self.reshade_status_label = QLabel("Not inspected")
@@ -948,6 +948,14 @@ class MainWindowPagesMixin:
         self.reshade_remove_button.clicked.connect(self.uninstall_official_reshade)
         self.reshade_remove_button.setEnabled(False)
         reshade_actions.addWidget(self.reshade_remove_button)
+        self.reshade_addon_button = QPushButton("Install Add-on Build")
+        self.reshade_addon_button.setObjectName("secondaryAction")
+        self.reshade_addon_button.setToolTip(
+            "Install ReShade with full add-on support, required by Community Shaders compatibility guidance."
+        )
+        self.reshade_addon_button.clicked.connect(self.install_reshade_addon_support)
+        self.reshade_addon_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_addon_button)
         self.reshade_inspect_button = QPushButton("Refresh")
         self.reshade_inspect_button.setObjectName("secondaryAction")
         self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
@@ -958,7 +966,7 @@ class MainWindowPagesMixin:
 
         reshade_shader_panel = panel(
             "SHADERS & EFFECTS",
-            "Install the upstream crosire ReShade shader collection. Wyrd keeps shader ownership separate from the runtime and will not overwrite an existing reshade-shaders folder."
+            "Install ReShade shader effects or import complete preset packages. Wyrd checks active techniques against available .fx effects and bundled includes/textures; Community Shaders and weather requirements are recorded for MO2 profile review."
         )
         self.reshade_shader_status = QLabel("Shader collection not inspected")
         self.reshade_shader_status.setObjectName("muted")
@@ -978,7 +986,7 @@ class MainWindowPagesMixin:
         shader_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(shader_actions)
         preset_actions = QHBoxLayout()
-        import_preset_button = QPushButton("Import Preset")
+        import_preset_button = QPushButton("Import Preset Package")
         import_preset_button.setObjectName("secondaryAction")
         import_preset_button.clicked.connect(self.import_reshade_preset)
         preset_actions.addWidget(import_preset_button)
@@ -988,6 +996,42 @@ class MainWindowPagesMixin:
         preset_actions.addWidget(open_presets_button)
         preset_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(preset_actions)
+
+        managed_preset_row = QHBoxLayout()
+        managed_preset_label = QLabel("Managed package")
+        managed_preset_label.setObjectName("muted")
+        managed_preset_row.addWidget(managed_preset_label)
+        self.reshade_preset_combo = QComboBox()
+        self.reshade_preset_combo.setMinimumWidth(260)
+        self.reshade_preset_combo.setEnabled(False)
+        style_combo_popup(self.reshade_preset_combo)
+        self.reshade_preset_combo.currentIndexChanged.connect(
+            lambda _index: self._update_reshade_preset_summary()
+        )
+        managed_preset_row.addWidget(self.reshade_preset_combo, 1)
+        self.reshade_preset_check_button = QPushButton("Check Dependencies")
+        self.reshade_preset_check_button.setObjectName("secondaryAction")
+        self.reshade_preset_check_button.clicked.connect(self.check_reshade_preset_dependencies)
+        self.reshade_preset_check_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_check_button)
+        preset_package_actions = QHBoxLayout()
+        self.reshade_preset_open_button = QPushButton("Open Package")
+        self.reshade_preset_open_button.setObjectName("secondaryAction")
+        self.reshade_preset_open_button.clicked.connect(self.open_reshade_preset_package)
+        self.reshade_preset_open_button.setEnabled(False)
+        preset_package_actions.addWidget(self.reshade_preset_open_button)
+        self.reshade_preset_remove_button = QPushButton("Remove Package")
+        self.reshade_preset_remove_button.setObjectName("dangerAction")
+        self.reshade_preset_remove_button.clicked.connect(self.remove_reshade_preset_package)
+        self.reshade_preset_remove_button.setEnabled(False)
+        preset_package_actions.addWidget(self.reshade_preset_remove_button)
+        preset_package_actions.addStretch(1)
+        self.reshade_preset_status = QLabel("No managed preset packages")
+        self.reshade_preset_status.setObjectName("muted")
+        self.reshade_preset_status.setWordWrap(True)
+        reshade_shader_panel.layout().addLayout(managed_preset_row)
+        reshade_shader_panel.layout().addLayout(preset_package_actions)
+        reshade_shader_panel.layout().addWidget(self.reshade_preset_status)
         reshade_layout.addWidget(reshade_shader_panel)
 
         reshade_vk_panel = panel(
