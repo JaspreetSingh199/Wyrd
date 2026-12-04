@@ -684,9 +684,26 @@ class MainWindowPagesMixin:
         downloader_layout.addWidget(self._downgrader_status_label)
         downgrader_layout.addWidget(downloader_panel)
 
+        output_panel = panel(
+            "LIVE DOWNLOADER OUTPUT",
+            "Wyrd attempts to render DepotDownloader's Steam QR challenge over the login controls; QR scanning still needs runtime confirmation. This console contains transfer output only and is not written to Wyrd's persistent logs."
+        )
+        self._downgrader_output = QPlainTextEdit()
+        self._downgrader_output.setReadOnly(True)
+        self._downgrader_output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._downgrader_output.setMaximumBlockCount(2500)
+        self._downgrader_output.setFont(
+            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        )
+        self._downgrader_output.setPlaceholderText(
+            "DepotDownloader transfer output will appear here. Wyrd attempts to render Steam QR challenges over the login controls above."
+        )
+        output_panel.layout().addWidget(self._downgrader_output, 1)
+        downgrader_layout.addWidget(output_panel, 1)
+
         jobs_panel = panel(
-            "DEPOT & STAGING JOBS",
-            "Review saved downloads and install stages. Remove either payload independently while keeping the small job history and all game/recovery backups."
+            "SAVED DOWNLOADS & STAGING",
+            "Manage disk space used by completed downloads and prepared install folders. Job history and recovery backups are kept separately."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
@@ -729,8 +746,8 @@ class MainWindowPagesMixin:
         downgrader_layout.addWidget(jobs_panel)
 
         restore_panel = panel(
-            "RESTORE A GAME BACKUP",
-            "Lists both the separate pre-Apply snapshot and the automatic rollback folder retained by Apply. Restoring either keeps the currently installed game as another sibling folder."
+            "RECOVERY & RESTORE",
+            "Restore a previous Skyrim installation or undo downgrade-related protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         restore_row = QHBoxLayout()
         self._downgrader_backup_combo = QComboBox()
@@ -772,23 +789,6 @@ class MainWindowPagesMixin:
         self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
         catalog_row.addWidget(self._downgrader_catalog_restore_button)
         downgrader_layout.addLayout(catalog_row)
-
-        output_panel = panel(
-            "LIVE DOWNLOADER OUTPUT",
-            "Wyrd attempts to render DepotDownloader's Steam QR challenge over the login controls; QR scanning still needs runtime confirmation. This console contains transfer output only and is not written to Wyrd's persistent logs."
-        )
-        self._downgrader_output = QPlainTextEdit()
-        self._downgrader_output.setReadOnly(True)
-        self._downgrader_output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self._downgrader_output.setMaximumBlockCount(2500)
-        self._downgrader_output.setFont(
-            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        )
-        self._downgrader_output.setPlaceholderText(
-            "DepotDownloader transfer output will appear here. Wyrd attempts to render Steam QR challenges over the login controls above."
-        )
-        output_panel.layout().addWidget(self._downgrader_output, 1)
-        downgrader_layout.addWidget(output_panel, 1)
 
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
