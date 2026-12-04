@@ -806,9 +806,9 @@ class DepotDownloaderWorkflowMixin:
             answer = QMessageBox.question(
                 self, "Reuse the existing Skyrim backup?",
                 "A verified pre-Apply backup of the exact game and Creation Club snapshot used by this stage already exists.\n\n"
-                "Yes: reuse this recovery point and keep the existing backup unchanged.\n"
-                "No: create a separate fresh backup. The existing backup will not be overwritten.\n\n"
-                "Do you want to create another backup?",
+                "Yes: create a separate fresh backup. The existing backup will not be overwritten.\n"
+                "No: reuse this recovery point unchanged.\n\n"
+                "Create another backup?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
