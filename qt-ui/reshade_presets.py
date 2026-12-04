@@ -416,14 +416,16 @@ def remove_preset_package(package_id: str) -> dict:
                 folder.rmdir()
             except OSError:
                 pass
-        try:
-            (package / MANIFEST).unlink()
-            package.rmdir()
-            retained = ""
-        except OSError:
+        manifest_path = package / MANIFEST
+        remaining = [path for path in package.rglob("*") if path != manifest_path]
+        if remaining:
             # Keep the manifest when untracked/user-added content remains so
             # the package stays visible and openable in Wyrd's library.
             retained = " Untracked/user-added files or folders were retained; the package remains visible for manual review."
+        else:
+            manifest_path.unlink()
+            package.rmdir()
+            retained = ""
         return {"ok": True, "message": f"Removed Wyrd-managed preset files: {manifest.get('name', package_id)}.{retained}"}
     except (OSError, ValueError) as error:
         return {"ok": False, "message": f"Preset package removal failed safely: {error}"}
