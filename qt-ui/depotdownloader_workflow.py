@@ -96,6 +96,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_readiness_label.setText(
                 "No completed Skyrim download was found. Existing incomplete jobs are retained."
             )
+        self._refresh_downgrader_jobs()
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
@@ -359,7 +360,9 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_remember_checkbox.setEnabled(not running)
         self._downgrader_target_combo.setEnabled(not running)
         self._downgrader_restore_button.setEnabled(
-            not running and self._downgrader_backup_combo.count() > 0
+            not running
+            and self._downgrader_backup_combo.currentIndex() > 0
+            and bool(self._downgrader_backup_combo.currentData())
         )
         self._downgrader_restore_manifest_button.setEnabled(not running and manifest_ready)
 
@@ -1553,17 +1556,19 @@ class DepotDownloaderWorkflowMixin:
         selected = combo.currentData()
         combo.blockSignals(True)
         combo.clear()
+        combo.addItem("Select a Skyrim backup to restore…", None)
         game_value = self.game_state.get("game_dir")
-        if game_value:
-            for item in discover_game_backups(Path(game_value)):
-                combo.addItem(
-                    f"Skyrim {item['version']} · {Path(item['path']).name}",
-                    item["path"],
-                )
+        backups = discover_game_backups(Path(game_value)) if game_value else []
+        for item in backups:
+            combo.addItem(
+                f"Skyrim {item['version']} · {Path(item['path']).name}",
+                item["path"],
+            )
         if selected:
             index = combo.findData(selected)
-            if index >= 0:
-                combo.setCurrentIndex(index)
+            combo.setCurrentIndex(index if index >= 0 else 0)
+        else:
+            combo.setCurrentIndex(0)
         combo.blockSignals(False)
         self._update_downgrader_controls()
 
