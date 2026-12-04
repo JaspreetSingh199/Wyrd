@@ -760,3 +760,9 @@ Important behavior:
 - No tests, CI, compile checks or local GUI verification were run. Tests/CI remain paused. Review this UI before using it for a live downgrade.
 - No local Skyrim files, Steam manifest, AppID 489830 prefix, saves or MO2 data were touched by these source edits.
 - Branch HEAD before this handover update: `46b7da8fcb45163ce02ce468fc2538b9c17aa989`.
+
+
+### Follow-up clarification
+
+- The existing-backup confirmation's button meanings are explicit: **Yes** creates a separate fresh backup; **No** reuses the matching verified backup unchanged. The old backup is never overwritten.
+- Latest source checkpoint before this handover note: `c9e26a9cd61477dcf436b46cfee63bca8d5366e1`.
