@@ -847,3 +847,33 @@ Commit: `69361e6` — Restore visible Steam manifest protection button
 
 No tests, compile checks, CI or GUI verification were run. Tests/CI remain
 paused.
+
+
+## Downgrader action groups and animated disclosures
+
+User requested two action rows, moving manifest restoration beside manifest
+protection, plus better alignment and animated disclosure controls.
+
+Implemented on `v1-extension-downgrader`:
+- First row: Download + Prepare, Cancel, Backup Skyrim, Apply downgrade.
+- Second row: Protect Manifest, Restore original manifest, Back Up Catalog,
+  Restore Catalog.
+- Moved **Restore original manifest** out of the Recovery & Restore panel and
+  into the second action row beside **Protect Manifest**. It remains connected
+  to the existing exact-manifest restore handler and existing enablement logic.
+- Replaced the two ad-hoc disclosure toggles with a shared
+  `_AnimatedDisclosure` widget. Both controls are full-width, same-height,
+  left-aligned disclosure bars with matching dark/Nordic styling, hover/checked
+  states, directional arrows and a short eased height animation.
+- Recovery/storage content and live downloader output remain collapsed initially.
+- Existing callbacks, file operations, quiescence checks, backup/restore
+  behavior, manifest protection and Apply preflight logic are retained.
+
+Commits:
+- `d08a925` — Separate downgrade actions and animate secondary panels
+- `f5d31d5` — Add manifest restore to protection tools row
+- `bfa0247` — Polish animated disclosure controls
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Please pull and inspect both disclosure states; if the height
+animation clips content on your Qt setup, we can adjust it based on the result.
