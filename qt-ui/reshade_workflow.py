@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from reshade_detection import inspect_reshade_environment
 from reshade_installer import (
@@ -11,6 +14,7 @@ from reshade_installer import (
     install_official_reshade,
     remove_official_reshade,
 )
+from reshade_shaders import (inspect_shader_pack, install_default_shader_pack, preset_library_path, remove_default_shader_pack)
 
 
 class ReShadeWorkflowMixin:
@@ -143,3 +147,100 @@ class ReShadeWorkflowMixin:
         else:
             QMessageBox.warning(self, "ReShade removal blocked", result.get("message", "Removal failed safely."))
         self.refresh_reshade_detection()
+
+
+    def refresh_reshade_shader_state(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            self.reshade_shader_status.setText("Waiting for Skyrim detection")
+            self.reshade_shader_install_button.setEnabled(False)
+            self.reshade_shader_remove_button.setEnabled(False)
+            return
+        result = inspect_shader_pack(Path(game_path))
+        state = result.get("state")
+        self.reshade_shader_status.setText(result.get("message", "Shader collection status unavailable."))
+        self.reshade_shader_install_button.setEnabled(state == "not_installed")
+        self.reshade_shader_remove_button.setEnabled(state == "installed")
+
+    def install_reshade_shaders(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before installing shaders.")
+            return
+        answer = QMessageBox.question(
+            self, "Install ReShade shaders",
+            "Download the upstream crosire/reshade-shaders collection (slim branch) "
+            "and install it into Skyrim's reshade-shaders folder?\n\n"
+            "An existing folder is never overwritten. Wyrd tracks installed file hashes "
+            "and removes only unchanged files it installed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.reshade_shader_status.setText("Downloading and installing shader collection…")
+        self.reshade_shader_install_button.setEnabled(False)
+        QApplication.processEvents()
+        result = install_default_shader_pack(Path(game_path))
+        self._log(result.get("message", "ReShade shader installation finished."))
+        if result.get("ok"):
+            QMessageBox.information(self, "ReShade shaders", result["message"])
+        else:
+            QMessageBox.warning(self, "ReShade shader installation", result.get("message", "Installation failed safely."))
+        self.refresh_reshade_shader_state()
+
+    def remove_reshade_shaders(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
+        answer = QMessageBox.question(
+            self, "Remove ReShade shaders",
+            "Remove unchanged shader files installed by Wyrd? Modified and user-added files are retained.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = remove_default_shader_pack(Path(game_path))
+        self._log(result.get("message", "ReShade shader removal finished."))
+        if result.get("ok"):
+            QMessageBox.information(self, "ReShade shaders", result["message"])
+        else:
+            QMessageBox.warning(self, "ReShade shader removal", result.get("message", "Removal failed safely."))
+        self.refresh_reshade_shader_state()
+
+    def import_reshade_preset(self) -> None:
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Import ReShade preset", str(Path.home()),
+            "ReShade presets (*.ini);;All files (*)",
+        )
+        if not source:
+            return
+        try:
+            source_path = Path(source)
+            if source_path.is_symlink() or not source_path.is_file() or source_path.suffix.lower() != ".ini":
+                raise ValueError("Choose a regular .ini preset file.")
+            destination_dir = preset_library_path()
+            destination = destination_dir / source_path.name
+            if destination.exists() or destination.is_symlink():
+                QMessageBox.warning(
+                    self, "Preset already exists",
+                    f"A preset named {source_path.name} is already in Wyrd's library. Rename the file before importing it.",
+                )
+                return
+            shutil.copy2(source_path, destination)
+            self._log(f"Imported ReShade preset: {destination}")
+            QMessageBox.information(
+                self, "Preset imported",
+                f"Preset copied to Wyrd's library:\n{destination}\n\n"
+                "Open the folder, then choose this preset from ReShade's Home tab.",
+            )
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Preset import failed", str(error))
+
+    def open_reshade_preset_library(self) -> None:
+        try:
+            directory = preset_library_path()
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
+        except OSError as error:
+            QMessageBox.warning(self, "Preset library unavailable", str(error))
