@@ -98,6 +98,7 @@ class ReShadeWorkflowMixin:
             f"ReShade environment inspected: install_state={state}, "
             f"{len(present)} hook file(s), {len(markers)} marker(s)."
         )
+        self.refresh_reshade_shader_state()
 
     def install_official_reshade(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
