@@ -1343,3 +1343,77 @@ Latest implementation commit after the above work:
 The latest change additionally rejects a symlinked shader root during ownership
 inspection/removal and ensures the configured Textures directory exists even
 when the upstream branch contains no texture assets.
+
+## ReShade preset packages + Community Shaders compatibility (2026-12-04)
+
+Implemented on `v1-extension-reshade` after the user asked Wyrd to treat
+ReShade presets as complete packages with dependencies, rather than just
+importing individual `.ini` files.
+
+Files changed:
+- `qt-ui/reshade_presets.py` (new)
+  - Imports one ReShade `.ini` or a ZIP package containing exactly one `.ini`.
+  - ZIP packages may include supported `.fx`, `.fxh`, textures, LUTs and
+    documentation. Executable/DLL/add-on/script payloads are blocked.
+  - Rejects unsafe paths, symlinks, unsupported file types, duplicate package
+    names and Wyrd's reserved ownership-manifest filename.
+  - Enforces archive/expanded-size/file-count limits.
+  - Stores packages only in Wyrd's managed ReShade preset library, not in the
+    Skyrim game root. Records SHA-256 hashes and package metadata.
+  - Metadata includes source URL, whether Community Shaders is required,
+    weather requirements, CS feature-module requirements and notes.
+  - Parses active ReShade `Techniques` / fallback `TechniqueSorting`
+    entries, checks referenced `.fx` files and technique declarations,
+    follows local shader `#include` references and inspects referenced texture
+    paths. Reports exact bundled Shaders/Textures folders that should be added
+    to ReShade's Effect/Texture Search Paths.
+  - Removal deletes only unchanged Wyrd-tracked package files; modified or
+    untracked/user-added content is retained.
+- `qt-ui/reshade_installer.py`
+  - Supports the official ReShade 6.8.0 standard and full add-on-support builds.
+  - The add-on installer URL and SHA-256 are pinned; installer downloads are
+    hash-verified before use.
+  - A standard-to-add-on switch is allowed only when the current `dxgi.dll`
+    is still hash-verified as Wyrd-owned. It uses a same-filesystem rollback
+    hard-link and rechecks the hash before replacing the DLL.
+  - The manifest records the runtime variant; the existing DXGI launch override
+    remains enabled only for a hash-verified Wyrd install.
+- `qt-ui/reshade_workflow.py`
+  - Adds an explicit Install Add-on Build action with a confirmation explaining
+    the unsigned build / anti-cheat caveat.
+  - Imports .ini or .zip packages and asks the user to record Community Shaders,
+    feature modules, weather requirements, source link and notes.
+  - Lists packages, checks dependencies, opens a package folder and safely
+    removes a verified package.
+  - Reports missing effect files, technique declarations, includes and
+    textures; reports the full add-on-support build state.
+  - Community Shaders/weather/mod presence is NOT auto-detected from MO2's
+    virtual filesystem. User-supplied metadata is surfaced for manual
+    confirmation in the active MO2 profile.
+- `qt-ui/ui_pages.py`
+  - Adds add-on runtime button and managed preset package selector, import,
+    dependency check, open and remove controls to Modding Tools → ReShade.
+
+Compatibility notes verified against current sources:
+- Community Shaders ReShade compatibility requires the full add-on-support
+  ReShade build.
+- Community Shaders 1.4+ does not support rendering ReShade effects below the
+  UI; ReShade Helper is not compatible with current Community Shaders.
+- ReShade effects that need the depth buffer conflict with Community Shaders
+  frame generation; the user must disable one.
+- Do not apply old pre-1.4 Community Shaders workarounds such as renaming
+  `dxgi.dll` to `Reshade64.dll` to current CS versions.
+- Wyrd does not bundle/redistribute ReShade binaries or shader files. Runtime
+  installer is retrieved from official ReShade; shader sources are fetched
+  from their upstream repository; user-supplied preset packages are imported
+  locally.
+- This is preset-package import and local dependency analysis, not automatic
+  web scraping/downloading of presets from Nexus or author sites and not an MO2
+  mod installer.
+
+No tests, CI, compile checks, or GUI validation were run; they remain paused.
+No game files, ReShade runtime, Steam state, AppID 489830 Proton prefix, saves,
+MO2 data, XAudio2 configuration or launch integration were changed by these
+source-only edits.
+
+Latest branch HEAD after this implementation: `16679aaf6c7ea3add3dc46844c48e2607379d386`.
