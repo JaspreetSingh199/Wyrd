@@ -9,54 +9,139 @@ Tests/CI are paused; do not run them unless the user explicitly re-enables them.
 
 ## Current ReShade direction and implementation state (2026-12-04)
 
-The user chose a **hybrid backend architecture**, prioritizing **full official
-ReShade compatibility and presets**:
-- Official ReShade is the primary backend.
-- vkBasalt is a separate optional Vulkan-effects backend, not a ReShade runtime.
+The user chose a **hybrid backend architecture**, prioritizing the official
+ReShade runtime and native presets:
+- Official ReShade is the primary backend; vkBasalt remains a separate optional
+  Vulkan-effects backend, not a ReShade runtime or compatible preset engine.
 - Do not auto-switch backends or enable both simultaneously by default.
-- Keep ReShade under **Modding Tools → ReShade**, separate from the MO2 Launch
-  and Environment UI.
-- Do not modify the live Skyrim installation, DXVK files, global Vulkan layers,
+- Keep ReShade under **Modding Tools → ReShade**, separate from MO2 Environment.
+- Never modify the live Skyrim installation, DXVK files, global Vulkan layers,
   or AppID 489830 prefix during detection/planning.
-- Preserve the existing Skyrim launch adapter and its AppID 489830 Proton
-  environment. Any future ReShade integration must be an optional environment
-  overlay; never bypass or replace the established SteamCompat launch path.
+- Preserve the existing Skyrim launch adapter and AppID 489830 Proton context.
+  Future activation may only be an optional environment overlay at the existing
+  launch boundary; never replace/bypass SteamCompat.
 
-### Current ReShade source changes
+### Current Wyrd source state
 
-- `qt-ui/reshade_detection.py`: read-only inspection of the game-root hook
-  candidates (`d3d11.dll`, `dxgi.dll`, `d3dcompiler_47.dll`), ReShade ini
-  markers, shader directory, selected Proton build and existing AppID 489830
-  prefix. It deliberately treats existing DLL ownership as unknown and marks
-  every existing hook file unsafe to replace.
-- `qt-ui/reshade_workflow.py`: Qt workflow that invokes the read-only detector
-  and reports findings on the page.
-- `qt-ui/ui_pages.py`: adds the ReShade page with Official ReShade primary,
-  vkBasalt clearly separated, and safety messaging.
-- `qt-ui/main.py`: adds Modding Tools navigation and connects the ReShade
-  inspection workflow. Existing page indices remain Launch=0, Maintenance=1,
-  Logs=2, Downgrader=3, ReShade=4.
-- The page inspects automatically when selected and also exposes an explicit
-  Inspect environment button.
+- Branch: `v1-extension-reshade`
+- Reviewed branch HEAD before this handover update:
+  `2ccfe32fe239867ddd86b58b26c19de364959ccc`
+- `qt-ui/reshade_detection.py`: read-only inspection of game-root
+  `d3d11.dll`, `dxgi.dll`, `d3dcompiler_47.dll`, ReShade ini markers,
+  shader directory, selected Proton build and AppID 489830 prefix. Existing
+  DLL ownership is deliberately unknown; no file is considered safe to replace.
+- `qt-ui/reshade_workflow.py`: synchronous, read-only UI workflow.
+- `qt-ui/ui_pages.py`: dedicated ReShade page under Modding Tools. The copy
+  now explicitly says compatibility with the current Proton/DXVK path is
+  unproven.
+- `qt-ui/main.py`: navigation integration; Launch=0, Maintenance=1, Logs=2,
+  Downgrader=3, ReShade=4. ReShade inspection is invoked when the page is
+  selected and by the explicit Inspect environment button.
 
-The ReShade code has been committed through GitHub file commits on
-`v1-extension-reshade`; latest known commit after these edits is
-`104c922d34b38bc2be29c6e1eaf72b332d12a6c6`. This is remote source editing
-only. No local compile, tests, GUI run, live Proton inspection, installer
-download, or runtime verification has been performed.
+### Review findings and fixes
+
+- Found and fixed a real runtime bug in `reshade_detection.py`: the marker
+  constant was declared as `_RESHADE_MARKERS` but referenced as
+  `_RESHade_MARKERS`. Selecting Inspect would raise `NameError`; the workflow
+  caught it and showed a generic inspection failure. The reference now matches
+  the declaration.
+- Corrected the page intro so it does not imply ReShade compatibility on
+  Skyrim's Proton/DXVK route has already been demonstrated.
+- `_steam_root_for_game(game, Path.home())` matches the current helper
+  signature and resolves the Steam client owning the game's registered
+  library, including secondary libraries. `steam_compat_prefix(steam_root)`
+  resolves only the AppID 489830 compatdata path. Detection reads prefix
+  directory state; it does not initialize or modify it.
+- Existing hook files are not classified by filename as ReShade or DXVK. This
+  conservative behavior is correct and must remain until content/ownership is
+  verified.
+- Current detector checks only the game root. It does not yet locate the actual
+  Skyrim executable directory if that differs, identify PE imports/renderer,
+  distinguish DXVK from native Vulkan, or prove the selected hook route.
+- Inspection currently runs synchronously on the UI thread. It is a small
+  read-only scan today, but should move to a worker if it grows to inspect
+  PE files, prefixes or manifests.
+- Prefix state is informational only. Do not treat an initialized AppID 489830
+  prefix as permission to edit registry or deploy Vulkan layers.
+
+### External tool review — design lessons, not code copied
+
+**LeShade** (PySide6, MIT): useful direct comparator for versioned official
+ReShade downloads, API/architecture selection, shader management and a
+CachyOS-aware compatibility list. Its implementation also demonstrates why
+Wyrd must not copy broad destructive uninstall behavior: it removes matching
+shader directories and filename patterns, and its Vulkan path copies Vulkan
+runtime/ICU components into the game prefix and edits Wine/Vulkan registry
+keys. Do not adopt that prefix-wide Vulkan injection route for Skyrim without
+a separately validated design.
+
+**ReShade Shader Manager (RSM)** (GTK4, GPL-2.0-or-later): strongest backend
+and shader lifecycle reference. It has a CLI sharing the same metadata-driven
+core as the GUI, per-game manifests, version/API/architecture-aware runtime
+selection, and per-repository shader projections using symlinks. Its README
+says removal is binary-only and leaves shader projections and ReShade.ini;
+review its implementation/manifest semantics before adopting any behavior.
+Do not copy GPL code into Wyrd unless licensing compatibility is explicitly
+decided.
+
+**SteamTinkerLaunch (STL)** (GPL-3.0): valuable behavior reference for
+per-game runtime versions, architecture selection, API-specific proxy names,
+shader repository selection and update lifecycle. Its ReShade wiki explicitly
+says Vulkan games are not supported by ReShade on Linux and recommends
+vkBasalt for Vulkan games, including Proton/DXVK/VKD3D. This is a significant
+warning for Skyrim: do not assume that a ReShade installer advertising Vulkan
+support proves compatibility with Skyrim's D3D11-through-DXVK path.
+
+**ReShadeLinux**: useful reference for Wine/Proton installer integration,
+hook selection and dependency handling, but its documented recommendation
+also points DXVK/VKD3D games toward vkBasalt. It does not establish Skyrim
+compatibility.
+
+**modde**: useful architecture reference because it models each tool by its
+activation mechanism (environment variables, wrapper command, config
+generation, file patch/revert, Wine DLL override) rather than pretending every
+tool is one interchangeable backend.
+
+**Kalium**: overlaps Wyrd's Steam/Proton/MO2 environment responsibilities,
+not a direct ReShade manager. Keep Wyrd's narrower product scope; do not
+rebuild Kalium's general environment management.
+
+Reference links:
+- https://github.com/Ishidawg/LeShade
+- https://github.com/zany130/reshadeshadermanager
+- https://github.com/sonic2kk/steamtinkerlaunch
+- https://github.com/asafelobotomy/reshadelinux
+- https://modde.tartanoglu.com/docs/guides/tools.html
+- https://github.com/bobbycomet/Kalium
+
+### Technical conclusion
+
+The biggest unresolved issue is not UI or shader catalog design; it is whether
+official ReShade can hook Skyrim SE's D3D11 renderer through this exact
+Proton/DXVK configuration without conflicting with DXVK. STL's documented
+Linux limitation makes this a proof gate, not an assumption. LeShade's Vulkan
+support must not be conflated with D3D11-through-DXVK support.
+
+Do not start writing an installer or shader manager yet. First establish the
+rendering path and compatible hook strategy using an isolated test game or
+throwaway prefix. No tests, compile, GUI run or runtime validation have been
+performed in this review; tests/CI remain paused.
 
 ### Next ReShade steps
 
-1. Review the new detection/workflow/page code for correctness and edge cases.
-2. Add focused unit tests only after the user re-enables tests; do not run them
-   while paused.
-3. Extend detection to verify renderer/DXVK and identify existing ReShade
-   installations without guessing DLL ownership.
-4. Design a real official ReShade dry-run plan based on the official installer
-   or a verified runtime package. Do not invent target DLLs or overwrite rules.
-5. Prototype official ReShade on an isolated/test game environment before any
-   live Skyrim install. The live AppID 489830 prefix remains protected.
-6. Add presets/shaders only after official runtime compatibility is proven.
+1. Pull the updated branch and verify the Inspect environment action no longer
+   fails on the marker constant.
+2. Review the exact LeShade and RSM code paths for hook selection, manifests,
+   version pinning, file ownership, uninstall and prefix/registry changes.
+3. Inspect Skyrim's actual executable location and PE imports, then establish
+   whether the game is D3D11 through DXVK and what ReShade injection route is
+   technically supported.
+4. Compare official ReShade, LeShade and ReShadeLinux installation mechanics
+   without touching live Skyrim. Prefer a disposable test title/prefix.
+5. Only after that, define an explicit dry-run plan with exact files, hashes,
+   backup locations, rollback and ownership rules.
+6. Keep presets/shader catalog work behind runtime compatibility proof.
+
 
 ---
 
