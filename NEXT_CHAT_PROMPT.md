@@ -1336,3 +1336,10 @@ Important limitations:
   or presets.
 - No AppID 489830 prefix changes, Steam launch changes, XAudio2 changes or
   DXVK modifications are part of this shader/preset work.
+
+
+Latest implementation commit after the above work:
+77c05ce48461bcb07405b0b9490181d8b30ede1e
+The latest change additionally rejects a symlinked shader root during ownership
+inspection/removal and ensures the configured Textures directory exists even
+when the upstream branch contains no texture assets.
