@@ -1516,3 +1516,4 @@ class DepotDownloaderWorkflowMixin:
         elif sender is self._downgrader_apply_worker:
             self._downgrader_apply_worker = None
         self._update_downgrader_controls()
+        self._refresh_downgrader_jobs()
