@@ -45,6 +45,7 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
         self._downgrader_apply_worker: DowngradeApplyWorker | None = None
+        self._downgrader_auto_prepare = False
         self._downgrade_job_directory: Path | None = None
         self._downgrade_job_record: dict | None = None
         self._downgrader_remember_checkbox.setChecked(
@@ -378,6 +379,32 @@ class DepotDownloaderWorkflowMixin:
         edit.insertPlainText(value)
         edit.ensureCursorVisible()
 
+    def _start_download_and_prepare(self) -> None:
+        """Run the complete download -> validated stage path with one action."""
+        target_key = str(self._downgrader_target_combo.currentData())
+        if (
+            self._downgrade_job_directory
+            and self._downgrade_job_record
+            and self._downgrade_job_record.get("target_key") == target_key
+            and self._downgrade_job_record.get("status") in {"downloaded", "staged", "applied"}
+        ):
+            try:
+                ready = inspect_saved_download(self._downgrade_job_directory)
+                self._downgrader_readiness_label.setText(
+                    ready["message"] + " Reusing the existing depot files."
+                )
+                self._downgrader_auto_prepare = True
+                self._start_downgrade_staging()
+                return
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+                self._downgrader_status_label.setText(
+                    f"Saved depot files need attention; starting a fresh download check: {error}"
+                )
+        self._downgrader_auto_prepare = True
+        self._start_depot_download()
+        if self._downgrader_worker is None or not self._downgrader_worker.isRunning():
+            self._downgrader_auto_prepare = False
+
     def _start_depot_download(self) -> None:
         active_protection = (
             (self._downgrade_job_record or {}).get("steam_manifest_protection", {})
@@ -597,7 +624,13 @@ class DepotDownloaderWorkflowMixin:
                 "\n\nWyrd validation passed. The installed Skyrim game has not been changed.\n"
             )
             self._refresh_downgrader_backups()
-            QMessageBox.information(self, "Depot download complete", result.get("message", "All depots were downloaded and validated."))
+            if self._downgrader_auto_prepare:
+                self._downgrader_status_label.setText(
+                    "Depot download validated. Preparing the install folder…"
+                )
+                self._start_downgrade_staging()
+            else:
+                QMessageBox.information(self, "Depot download complete", result.get("message", "All depots were downloaded and validated."))
         elif not result.get("cancelled"):
             QMessageBox.warning(self, "Depot download incomplete", result.get("message", "The download did not complete."))
         else:
@@ -725,8 +758,20 @@ class DepotDownloaderWorkflowMixin:
             )
         self._update_downgrader_controls()
         if result.get("ok"):
-            QMessageBox.information(self, "Staging ready", result.get("message", "Verified staging is ready."))
+            self._downgrader_auto_prepare = False
+            answer = QMessageBox.question(
+                self, "Create a Skyrim backup?",
+                "The install folder is ready. Create a separate verified backup of the currently installed Skyrim folder before proceeding?\n\n"
+                "The existing game remains untouched. Any existing backup is retained; Wyrd will ask before creating a duplicate.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._start_pre_apply_backup()
+            else:
+                self._ask_protect_manifest_after_prepare()
         else:
+            self._downgrader_auto_prepare = False
             QMessageBox.warning(self, "Staging refused", result.get("message", "Staging was refused."))
 
     def _start_pre_apply_backup(self) -> None:
@@ -853,6 +898,7 @@ class DepotDownloaderWorkflowMixin:
         self._update_downgrader_controls()
         if result.get("ok"):
             QMessageBox.information(self, "Skyrim backup verified", result["message"])
+            self._ask_protect_manifest_after_prepare()
         else:
             QMessageBox.warning(
                 self, "Skyrim backup failed",
@@ -860,6 +906,32 @@ class DepotDownloaderWorkflowMixin:
             )
 
 
+
+    def _ask_protect_manifest_after_prepare(self) -> None:
+        record = self._downgrade_job_record or {}
+        backup = record.get("pre_apply_backup") if isinstance(record.get("pre_apply_backup"), dict) else {}
+        backup_path = Path(str(backup.get("directory", ""))) if backup.get("directory") else None
+        backup_ready = bool(
+            backup_path is not None
+            and not backup_path.is_symlink()
+            and backup_path.is_dir()
+            and backup.get("sha256")
+            and (backup_path / "SkyrimSE.exe").is_file()
+        )
+        if not backup_ready:
+            self._downgrader_status_label.setText(
+                "Install folder is ready. Steam manifest protection was skipped because no verified pre-Apply backup exists."
+            )
+            return
+        answer = QMessageBox.question(
+            self, "Protect the Steam manifest?",
+            "The verified game backup is ready. Protect Skyrim's Steam manifest from automatic updates? "
+            "This is best-effort protection, not a guaranteed update lock, and requires Steam, MO2 and Skyrim to be closed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._protect_skyrim_manifest()
 
     def _refresh_downgrader_jobs(self) -> None:
         combo = self._downgrader_jobs_combo
@@ -957,6 +1029,21 @@ class DepotDownloaderWorkflowMixin:
         except (OSError, RuntimeError, ValueError) as error:
             QMessageBox.critical(self, "Cleanup stopped safely", f"{error}\n\nWyrd retained the job history and recovery backups.")
             self._refresh_downgrader_jobs()
+
+    def _choose_content_catalog_action(self) -> None:
+        """Offer the reversible catalog operation through one compact control."""
+        answer = QMessageBox.question(
+            self, "ContentCatalog recovery",
+            "Yes: back up and reversibly deactivate the active ContentCatalog.\n"
+            "No: restore the most recent verified ContentCatalog backup.\n\n"
+            "Steam, MO2 and Skyrim must be closed before either operation.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._deactivate_content_catalog()
+        elif answer == QMessageBox.StandardButton.No:
+            self._restore_content_catalog()
 
     def _deactivate_content_catalog(self) -> None:
         if not self.game_state.get("found") or not self.game_state.get("game_dir"):
