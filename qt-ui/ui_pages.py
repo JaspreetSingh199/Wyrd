@@ -54,7 +54,17 @@ class _AnimatedDisclosure(QWidget):
         layout.setSpacing(6)
 
         self.button = QToolButton()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.button.setObjectName("disclosureToggle")
+        self.button.setStyleSheet(
+            "QToolButton#disclosureToggle {"
+            " text-align: left; padding: 8px 14px; border: 1px solid #64777b;"
+            " border-radius: 7px; background: #192a30; color: #d8dfdc; font-weight: 600;"
+            "}"
+            "QToolButton#disclosureToggle:hover { background: #243a40; border-color: #b49a68; }"
+            "QToolButton#disclosureToggle:checked { background: #263c41; border-color: #b49a68; }"
+        )
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setText(title)
         self.button.setCheckable(True)
         self.button.setChecked(False)
