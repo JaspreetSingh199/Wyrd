@@ -379,7 +379,11 @@ class ReShadeWorkflowMixin:
         report = analyze_preset_package(Path(game_path), package_id)
         if not report.get("ok"):
             self.reshade_preset_status.setText(report.get("message", "Preset report unavailable."))
+            self.reshade_preset_remove_button.setEnabled(False)
             return
+        self.reshade_preset_remove_button.setEnabled(bool(report.get("manifest_verified")))
+        self.reshade_preset_open_button.setEnabled(True)
+        self.reshade_preset_check_button.setEnabled(True)
         missing = sum(len(report.get(key, [])) for key in (
             "missing_effects", "missing_techniques", "missing_includes", "missing_textures"
         ))
