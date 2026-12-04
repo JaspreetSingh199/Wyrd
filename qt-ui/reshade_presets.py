@@ -369,7 +369,9 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
             "manual_requirements_note": (
                 "Wyrd cannot reliably inspect MO2's virtual mod list. Confirm Community Shaders, "
                 "its feature modules and weather requirements in the active MO2 profile. "
-                "Also add the package's listed Shaders/Textures folders to ReShade's Effect and Texture Search Paths."
+                "Community Shaders does not officially support Linux/macOS, although a Linux community guide exists; "
+                "Proton compatibility is not guaranteed. Also add the package's listed Shaders/Textures folders "
+                "to ReShade's Effect and Texture Search Paths."
             ),
         }
     except (OSError, ValueError) as error:
