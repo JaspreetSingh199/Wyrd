@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import struct
 import tempfile
 import urllib.request
 import zipfile
@@ -43,15 +44,27 @@ def _game_root(game_path: Path) -> Path:
     exe = resolved / "SkyrimSE.exe"
     if exe.is_symlink() or not exe.is_file():
         raise ValueError("SkyrimSE.exe was not found in the selected game directory.")
+    with exe.open("rb") as stream:
+        dos = stream.read(64)
+        if len(dos) < 64 or dos[:2] != b"MZ":
+            raise ValueError("SkyrimSE.exe is not a valid Windows PE executable.")
+        pe_offset = struct.unpack_from("<I", dos, 60)[0]
+        stream.seek(pe_offset)
+        if stream.read(4) != b"PE\\x00\\x00":
+            raise ValueError("SkyrimSE.exe has an invalid PE signature.")
+        machine = struct.unpack("<H", stream.read(2))[0]
+    if machine != 0x8664:
+        raise ValueError("This initial ReShade installer supports 64-bit Skyrim SE only.")
     return resolved
 
 
 def _manifest_path(game: Path) -> Path:
     root = managed_paths()["root"]
-    if root.is_symlink():
-        raise OSError("Wyrd data directory is a symlink; refusing ReShade state access.")
+    state_dir = root / "reshade"
+    if root.is_symlink() or state_dir.is_symlink():
+        raise OSError("Wyrd ReShade state directory is a symlink; refusing state access.")
     key = hashlib.sha256(str(game.resolve()).encode("utf-8")).hexdigest()[:16]
-    return root / "reshade" / f"skyrim-{key}.json"
+    return state_dir / f"skyrim-{key}.json"
 
 
 def _load_manifest(game: Path) -> dict | None:
@@ -201,8 +214,16 @@ def install_official_reshade(game_path: Path) -> dict:
         try:
             _extract_payload(installer, payload_temp)
             with payload_temp.open("rb") as stream:
-                if stream.read(2) != b"MZ":
+                dos = stream.read(64)
+                if len(dos) < 64 or dos[:2] != b"MZ":
                     raise ValueError("Extracted ReShade payload is not a valid PE DLL.")
+                pe_offset = struct.unpack_from("<I", dos, 60)[0]
+                stream.seek(pe_offset)
+                if stream.read(4) != b"PE\\x00\\x00":
+                    raise ValueError("Extracted ReShade payload has an invalid PE signature.")
+                machine = struct.unpack("<H", stream.read(2))[0]
+            if machine != 0x8664:
+                raise ValueError("Official package payload is not a 64-bit ReShade DLL.")
             installed_hash = _sha256_file(payload_temp)
             destination = game / RESHADE_PROXY
             # Hard-link creation is atomic and fails rather than overwriting a
