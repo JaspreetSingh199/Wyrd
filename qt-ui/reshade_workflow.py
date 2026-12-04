@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import shutil
-
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -391,6 +389,8 @@ class ReShadeWorkflowMixin:
         parts.append("effect files and assets resolved" if not missing else f"{missing} unresolved effect/resource reference(s)")
         if report.get("requires_community_shaders"):
             parts.append("Community Shaders required · full add-on ReShade build required")
+        if report.get("weather_mods"):
+            parts.append("Weather: " + ", ".join(report["weather_mods"]))
         self.reshade_preset_status.setText(" · ".join(parts))
 
     def check_reshade_preset_dependencies(self) -> None:
