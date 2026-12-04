@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QMessageBox
 from depotdownloader import (
     discover_game_backups,
     discover_latest_completed_job,
+    discover_reusable_download,
     inspect_saved_download,
     list_managed_jobs,
     cleanup_managed_job,
@@ -389,26 +390,46 @@ class DepotDownloaderWorkflowMixin:
         edit.ensureCursorVisible()
 
     def _start_download_and_prepare(self) -> None:
-        """Run the complete download -> validated stage path with one action."""
+        """Reuse an exact, validated depot cache or download, then prepare."""
         target_key = str(self._downgrader_target_combo.currentData())
-        if (
-            self._downgrade_job_directory
-            and self._downgrade_job_record
-            and self._downgrade_job_record.get("target_key") == target_key
-            and self._downgrade_job_record.get("status") in {"downloaded", "staged", "applied"}
-        ):
+        if self._downgrader_worker and self._downgrader_worker.isRunning():
+            return
+        if self._downgrader_stage_worker and self._downgrader_stage_worker.isRunning():
+            return
+
+        try:
+            reusable = discover_reusable_download(target_key)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+            reusable = None
+            self._downgrader_status_label.setText(
+                f"Could not inspect saved depot downloads: {error}"
+            )
+
+        if reusable is not None:
+            job_directory, ready = reusable
             try:
-                ready = inspect_saved_download(self._downgrade_job_directory)
+                record = read_job_record(job_directory)
+                self._downgrade_job_directory = job_directory
+                self._downgrade_job_record = record
+                self._saved_settings["depotdownloader_latest_job"] = str(job_directory)
+                try:
+                    update_settings_fields({"depotdownloader_latest_job": str(job_directory)})
+                except OSError as error:
+                    self._downgrader_status_label.setText(
+                        f"Using the verified saved download; could not save its selection: {error}"
+                    )
+                self._refresh_downgrader_jobs()
                 self._downgrader_readiness_label.setText(
-                    ready["message"] + " Reusing the existing depot files."
+                    ready["message"] + " Reusing the existing depot files; no download is needed."
                 )
                 self._downgrader_auto_prepare = True
                 self._start_downgrade_staging()
                 return
             except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
                 self._downgrader_status_label.setText(
-                    f"Saved depot files need attention; starting a fresh download check: {error}"
+                    f"Saved depot files need attention; checking for another copy: {error}"
                 )
+
         self._downgrader_auto_prepare = True
         self._start_depot_download()
         if self._downgrader_worker is None or not self._downgrader_worker.isRunning():
