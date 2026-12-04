@@ -649,3 +649,28 @@ Latest UI commit: `7562b109606fe76f7c16178b1a7544b89c74d073`. The Back Up & Deac
 ## Downgrader side-by-side panels
 
 Latest UI layout commit: `058b26627e52c84d7caa70190112d54314799afb` (initial layout commit `bbcf566` was immediately corrected for indentation). The Saved Downloads & Staging and Recovery & Restore cards now share a two-column grid, matching the side-by-side Maintenance cards. The saved-job action buttons are arranged in a compact 2x2 grid; the backup selector sits above its restore actions. Main downloader workflow and live output remain full-width. Only UI layout changed. Tests/CI remain paused and were not run.
+
+
+## 1.6.640 staging failure — target-specific Skyrim.ccc
+
+User hit a staging refusal for 1.6.640:
+`Skyrim.ccc registers 1 plugin(s) missing from staged Data: _ResourcePack.esl`.
+
+Root cause found in `qt-ui/skyrim_downgrade_transaction.py`: staging copied depot payloads, then unconditionally overwrote the target depot's `Skyrim.ccc` with the installed game's newer `Skyrim.ccc`. That could import post-1.6.1130 `_ResourcePack.esl` registration into 1.6.640. The inventory also only snapshots installed `cc*`-prefixed Data files, so `_ResourcePack.esl` is not preserved as a CC file.
+
+Research cross-check: Nexus Skyrim stock file list shows 1.6.317–1.6.640 stock files do not include `_ResourcePack.esl/.bsa`, while 1.6.1130+ does. A Nexus guide likewise notes ResourcePack was introduced after 1.6.640. Sources: https://www.nexusmods.com/skyrimspecialedition/articles/6627 and https://www.nexusmods.com/skyrimspecialedition/articles/12377.
+
+Implemented source fix:
+- Keep the installed CC Data file preservation policy.
+- Prefer the target depot's `Skyrim.ccc` when present; do not overwrite it with the installed game's newer catalog.
+- Validate plugin references against the catalog actually staged.
+- For 1.6.640, if the installed catalog contains `_ResourcePack.esl` but the depots did not provide their own `Skyrim.ccc`, fail closed with a clear message rather than reuse the incompatible catalog.
+- Report the staged catalog plugin count, not the installed catalog's count.
+- Added a regression test that gives the installed game a newer catalog and confirms the 1.6.640 depot catalog wins.
+
+Commits:
+- `0219a77` — Use target Skyrim catalog when staging older runtimes
+- `9b3a729` — Cover runtime-specific Skyrim catalog staging
+- `534744e` — Validate and report staged Skyrim catalog entries
+
+No tests or CI were run (user had paused them). The regression test is added but unverified. No local game files or AppID 489830 prefix were touched. User should pull the branch and retry Prepare Install Folder; if it still refuses, capture the new exact message and stop before Apply.
