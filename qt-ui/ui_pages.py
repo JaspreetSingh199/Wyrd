@@ -956,6 +956,40 @@ class MainWindowPagesMixin:
         reshade_runtime_panel.layout().addLayout(reshade_actions)
         reshade_layout.addWidget(reshade_runtime_panel)
 
+        reshade_shader_panel = panel(
+            "SHADERS & EFFECTS",
+            "Install the upstream crosire ReShade shader collection. Wyrd keeps shader ownership separate from the runtime and will not overwrite an existing reshade-shaders folder."
+        )
+        self.reshade_shader_status = QLabel("Shader collection not inspected")
+        self.reshade_shader_status.setObjectName("muted")
+        self.reshade_shader_status.setWordWrap(True)
+        reshade_shader_panel.layout().addWidget(self.reshade_shader_status)
+        shader_actions = QHBoxLayout()
+        self.reshade_shader_install_button = QPushButton("Install Default Shaders")
+        self.reshade_shader_install_button.setObjectName("primaryAction")
+        self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)
+        self.reshade_shader_install_button.setEnabled(False)
+        shader_actions.addWidget(self.reshade_shader_install_button)
+        self.reshade_shader_remove_button = QPushButton("Remove Wyrd Shaders")
+        self.reshade_shader_remove_button.setObjectName("dangerAction")
+        self.reshade_shader_remove_button.clicked.connect(self.remove_reshade_shaders)
+        self.reshade_shader_remove_button.setEnabled(False)
+        shader_actions.addWidget(self.reshade_shader_remove_button)
+        shader_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(shader_actions)
+        preset_actions = QHBoxLayout()
+        import_preset_button = QPushButton("Import Preset")
+        import_preset_button.setObjectName("secondaryAction")
+        import_preset_button.clicked.connect(self.import_reshade_preset)
+        preset_actions.addWidget(import_preset_button)
+        open_presets_button = QPushButton("Open Preset Library")
+        open_presets_button.setObjectName("secondaryAction")
+        open_presets_button.clicked.connect(self.open_reshade_preset_library)
+        preset_actions.addWidget(open_presets_button)
+        preset_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(preset_actions)
+        reshade_layout.addWidget(reshade_shader_panel)
+
         reshade_vk_panel = panel(
             "VULKAN ALTERNATIVE",
             "vkBasalt can provide Vulkan post-processing, but it is not the official ReShade runtime "
