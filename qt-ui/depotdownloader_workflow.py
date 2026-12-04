@@ -14,6 +14,8 @@ from depotdownloader import (
     discover_game_backups,
     discover_latest_completed_job,
     inspect_saved_download,
+    list_managed_jobs,
+    cleanup_managed_job,
     read_job_record,
     write_job_record,
 )
@@ -849,6 +851,104 @@ class DepotDownloaderWorkflowMixin:
                 result.get("message", "The backup was not verified."),
             )
 
+
+
+    def _refresh_downgrader_jobs(self) -> None:
+        combo = self._downgrader_jobs_combo
+        selected = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        try:
+            jobs = list_managed_jobs()
+            total = 0
+            for job in jobs:
+                depot_bytes = int(job.get("depot_bytes", 0))
+                stage_bytes = int(job.get("stage_bytes", 0))
+                total += depot_bytes + stage_bytes
+                label = (
+                    f"Skyrim {job['target_key']} · {job['status']} · "
+                    f"Depots {depot_bytes / (1024 ** 3):.1f} GiB · "
+                    f"Stage {stage_bytes / (1024 ** 3):.1f} GiB"
+                )
+                if job.get("error"):
+                    label += " · needs attention"
+                combo.addItem(label, job["job_directory"])
+            if selected:
+                index = combo.findData(selected)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
+            self._downgrader_jobs_summary.setText(
+                f"{len(jobs)} saved job(s) · {total / (1024 ** 3):.2f} GiB in depot and staging folders"
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            self._downgrader_jobs_summary.setText(f"Could not inspect saved jobs: {error}")
+        finally:
+            combo.blockSignals(False)
+
+    def _cleanup_selected_downgrader_job(self, *, depots: bool, stage: bool) -> None:
+        selected = self._downgrader_jobs_combo.currentData()
+        if not selected:
+            QMessageBox.information(self, "No job selected", "There are no saved jobs to clean up.")
+            return
+        if (
+            (self._downgrader_worker and self._downgrader_worker.isRunning())
+            or (self._downgrader_stage_worker and self._downgrader_stage_worker.isRunning())
+            or (self._downgrader_backup_worker and self._downgrader_backup_worker.isRunning())
+            or (self._downgrader_apply_worker and self._downgrader_apply_worker.isRunning())
+        ):
+            QMessageBox.warning(self, "Wyrd is busy", "Wait for the current downgrade operation to finish.")
+            return
+        try:
+            job = next(
+                item for item in list_managed_jobs()
+                if item["job_directory"] == str(Path(selected).resolve(strict=True))
+            )
+        except (StopIteration, OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "Job unavailable", f"Wyrd could not safely inspect this job: {error}")
+            self._refresh_downgrader_jobs()
+            return
+        if job.get("error"):
+            QMessageBox.warning(
+                self, "Job needs attention",
+                f"Wyrd cannot safely calculate or validate this job's storage:\n\n{job['error']}\n\nNothing was deleted.",
+            )
+            return
+        parts = []
+        if depots:
+            parts.append(f"Depot folder: {job['depot_bytes'] / (1024 ** 3):.2f} GiB")
+        if stage:
+            parts.append(f"Staging folder: {job['stage_bytes'] / (1024 ** 3):.2f} GiB")
+        answer = QMessageBox.warning(
+            self, "Delete selected job data?",
+            f"Job: Skyrim {job['target_key']} · {job['job_id']}\n\n"
+            + "\n".join(parts)
+            + "\n\nOnly the selected payload folders will be deleted. "
+              "The job history, game backups, rollback folders, Steam manifest backups, "
+              "ContentCatalog recovery and installed Skyrim files will be retained. "
+              "This cannot be undone. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = cleanup_managed_job(Path(selected), delete_depots=depots, delete_stage=stage)
+            if self._downgrade_job_directory and Path(selected).resolve() == self._downgrade_job_directory.resolve():
+                self._downgrade_job_record = read_job_record(self._downgrade_job_directory)
+                if self._downgrade_job_record.get("status") == "cleaned":
+                    self._downgrade_job_directory = None
+                    self._downgrade_job_record = None
+                    self._saved_settings["depotdownloader_latest_job"] = ""
+                    try:
+                        update_settings_fields({"depotdownloader_latest_job": ""})
+                    except OSError:
+                        pass
+            QMessageBox.information(self, "Job data cleaned", result["message"])
+            self._refresh_downgrader_jobs()
+            self._update_downgrader_controls()
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.critical(self, "Cleanup stopped safely", f"{error}\n\nWyrd retained the job history and recovery backups.")
+            self._refresh_downgrader_jobs()
 
     def _deactivate_content_catalog(self) -> None:
         if not self.game_state.get("found") or not self.game_state.get("game_dir"):
