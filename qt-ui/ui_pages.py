@@ -915,8 +915,8 @@ class MainWindowPagesMixin:
         reshade_heading.setObjectName("heading")
         reshade_layout.addWidget(reshade_heading)
         reshade_intro = QLabel(
-            "Manage the official ReShade runtime and presets for Skyrim Special Edition. "
-            "Wyrd starts with read-only inspection; no game or Proton files are changed."
+            "Manage the official ReShade runtime and native presets for Skyrim Special Edition. "
+            "Compatibility with this Proton/DXVK path is not yet established; inspection is read-only."
         )
         reshade_intro.setObjectName("muted")
         reshade_intro.setWordWrap(True)
