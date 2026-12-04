@@ -180,7 +180,7 @@ def import_preset_package(source_path: Path, metadata: dict | None = None) -> di
                 "package_path": str(destination), "preset_path": str(destination / preset_relative),
                 "file_count": len(files),
                 "message": f"Imported {details['name']} as a managed preset package ({len(files)} files)."}
-    except (OSError, ValueError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
         return {"ok": False, "message": f"Preset import failed safely: {error}"}
     finally:
         if staging is not None and staging.exists() and not staging.is_symlink():
@@ -410,7 +410,6 @@ def remove_preset_package(package_id: str) -> dict:
             return {"ok": False, "message": f"{message} Package was left untouched."}
         for relative in sorted(manifest["files"], key=lambda item: item.count("/"), reverse=True):
             _tracked(package, relative).unlink()
-        (package / MANIFEST).unlink()
         for folder in sorted((p for p in package.rglob("*") if p.is_dir() and not p.is_symlink()),
                              key=lambda item: len(item.parts), reverse=True):
             try:
@@ -418,10 +417,13 @@ def remove_preset_package(package_id: str) -> dict:
             except OSError:
                 pass
         try:
+            (package / MANIFEST).unlink()
             package.rmdir()
             retained = ""
         except OSError:
-            retained = " Untracked/user-added files or folders were retained in the package directory."
+            # Keep the manifest when untracked/user-added content remains so
+            # the package stays visible and openable in Wyrd's library.
+            retained = " Untracked/user-added files or folders were retained; the package remains visible for manual review."
         return {"ok": True, "message": f"Removed Wyrd-managed preset files: {manifest.get('name', package_id)}.{retained}"}
     except (OSError, ValueError) as error:
         return {"ok": False, "message": f"Preset package removal failed safely: {error}"}
