@@ -87,6 +87,43 @@ def _find_version_resource(
     return None
 
 
+def _read_string_version(data: bytes, version_offset: int, version_size: int) -> str | None:
+    """Read FileVersion/ProductVersion string values from a VS_VERSIONINFO blob.
+
+    Some older Skyrim executables expose the correct runtime in the string
+    table while VS_FIXEDFILEINFO contains a generic 1.0.0.0 value.
+    """
+    end = min(len(data), version_offset + version_size)
+    for label in ("FileVersion", "ProductVersion"):
+        key = (label + "\\x00").encode("utf-16-le")
+        cursor = version_offset
+        while True:
+            found = data.find(key, cursor, end)
+            if found < 0:
+                break
+            cursor = found + len(key)
+            block_start = found - 6
+            if block_start < version_offset:
+                continue
+            try:
+                block_length, value_length, value_type = _checked_unpack(
+                    data, "<HHH", block_start
+                )
+            except (ValueError, struct.error):
+                continue
+            if value_type != 1 or block_length < 6 + len(key):
+                continue
+            value_start = (found + len(key) + 3) & ~3
+            value_bytes = value_length * 2
+            if value_length <= 0 or value_start + value_bytes > min(end, block_start + block_length):
+                continue
+            raw = data[value_start:value_start + value_bytes]
+            value = raw.decode("utf-16-le", errors="ignore").rstrip("\\x00").strip()
+            if value and all(part.isdigit() for part in value.split(".")) and len(value.split(".")) >= 3:
+                return value
+    return None
+
+
 def _parse_pe_file_version(data: bytes) -> str | None:
     if len(data) < 0x40 or data[:2] != b"MZ":
         return None
@@ -155,13 +192,23 @@ def _parse_pe_file_version(data: bytes) -> str | None:
         return None
     fixed_info = (key_end + 3) & ~3
     signature, = _checked_unpack(data, "<I", fixed_info)
-    if signature != _VS_FIXEDFILEINFO_SIGNATURE:
-        return None
-    version_ms, version_ls = _checked_unpack(data, "<II", fixed_info + 8)
-    return ".".join(str(part) for part in (
-        version_ms >> 16, version_ms & 0xFFFF,
-        version_ls >> 16, version_ls & 0xFFFF,
-    ))
+    if signature == _VS_FIXEDFILEINFO_SIGNATURE:
+        version_ms, version_ls = _checked_unpack(data, "<II", fixed_info + 8)
+        fixed_version = ".".join(str(part) for part in (
+            version_ms >> 16, version_ms & 0xFFFF,
+            version_ls >> 16, version_ls & 0xFFFF,
+        ))
+    else:
+        fixed_version = None
+
+    # Prefer the named runtime string when the fixed version is generic. The
+    # Skyrim 1.5.97 executable reports 1.0.0.0 in VS_FIXEDFILEINFO while its
+    # FileVersion and ProductVersion strings correctly report 1.5.97.0.
+    if fixed_version in {None, "1.0.0.0"}:
+        string_version = _read_string_version(data, version_offset, version_size)
+        if string_version:
+            return string_version
+    return fixed_version
 
 
 def read_pe_file_version(executable: Path) -> str | None:
