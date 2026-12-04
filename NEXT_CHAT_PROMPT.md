@@ -644,3 +644,8 @@ Only widget order and two panel headings/descriptions changed. No workflow handl
 ## ContentCatalog controls placement
 
 Latest UI commit: `7562b109606fe76f7c16178b1a7544b89c74d073`. The Back Up & Deactivate ContentCatalog and Restore ContentCatalog buttons now live inside the main DepotDownloader panel, beneath its status/progress information. They are no longer a detached row between Recovery & Restore and Saved Downloads & Staging. Only widget placement changed; callbacks and recovery behavior are unchanged. No tests/CI run.
+
+
+## Downgrader side-by-side panels
+
+Latest UI layout commit: `058b26627e52c84d7caa70190112d54314799afb` (initial layout commit `bbcf566` was immediately corrected for indentation). The Saved Downloads & Staging and Recovery & Restore cards now share a two-column grid, matching the side-by-side Maintenance cards. The saved-job action buttons are arranged in a compact 2x2 grid; the backup selector sits above its restore actions. Main downloader workflow and live output remain full-width. Only UI layout changed. Tests/CI remain paused and were not run.
