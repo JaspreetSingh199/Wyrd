@@ -89,6 +89,21 @@ def _write_manifest(path: Path, payload: dict) -> None:
         raise
 
 
+def _tracked_file(destination: Path, relative: str) -> Path:
+    parts = PurePosixPath(relative).parts
+    if not parts or any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("Shader manifest contains an unsafe relative path.")
+    current = destination
+    for part in parts[:-1]:
+        current = current / part
+        if current.is_symlink() or not current.is_dir():
+            raise ValueError("A shader directory is missing or unsafe; files were left untouched.")
+    target = current / parts[-1]
+    if target.is_symlink():
+        raise ValueError("A tracked shader file is a symlink; files were left untouched.")
+    return target
+
+
 def inspect_shader_pack(game_path: Path) -> dict:
     try:
         game = _game_root(game_path)
@@ -99,8 +114,8 @@ def inspect_shader_pack(game_path: Path) -> dict:
             if isinstance(files, dict) and files:
                 valid = True
                 for relative, expected in files.items():
-                    path = destination / relative
-                    if path.is_symlink() or not path.is_file():
+                    path = _tracked_file(destination, relative)
+                    if not path.is_file():
                         valid = False
                         break
                     if _sha256(path) != expected:
@@ -272,8 +287,8 @@ def remove_default_shader_pack(game_path: Path) -> dict:
         if not isinstance(files, dict) or not files:
             return {"ok": False, "message": "Shader ownership record is incomplete; files were left untouched."}
         for relative, expected in files.items():
-            path = destination / relative
-            if path.is_symlink() or not path.is_file() or _sha256(path) != expected:
+            path = _tracked_file(destination, relative)
+            if not path.is_file() or _sha256(path) != expected:
                 return {"ok": False, "message": "A shader file changed or is missing; the complete shader folder was left untouched."}
         # Only delete the exact files in the manifest. Keep any user-added files.
         for relative in sorted(files, key=lambda value: value.count("/"), reverse=True):
