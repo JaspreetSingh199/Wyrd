@@ -682,6 +682,23 @@ class MainWindowPagesMixin:
         self._downgrader_status_label.setObjectName("muted")
         self._downgrader_status_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_status_label)
+
+        catalog_row = QHBoxLayout()
+        self._downgrader_catalog_deactivate_button = QPushButton("Back Up & Deactivate ContentCatalog")
+        self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
+        self._downgrader_catalog_deactivate_button.setToolTip(
+            "Back up and hash-verify Skyrim's AppID 489830 ContentCatalog.txt, then reversibly deactivate it."
+        )
+        self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
+        catalog_row.addWidget(self._downgrader_catalog_deactivate_button)
+        self._downgrader_catalog_restore_button = QPushButton("Restore ContentCatalog")
+        self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
+        self._downgrader_catalog_restore_button.setToolTip(
+            "Restore the original ContentCatalog from Wyrd's verified recovery copy."
+        )
+        self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
+        catalog_row.addWidget(self._downgrader_catalog_restore_button)
+        downloader_layout.addLayout(catalog_row)
         downgrader_layout.addWidget(downloader_panel)
 
         output_panel = panel(
@@ -773,22 +790,7 @@ class MainWindowPagesMixin:
         restore_row.addWidget(self._downgrader_restore_manifest_button)
         restore_panel.layout().addLayout(restore_row)
         downgrader_layout.addWidget(restore_panel)
-        catalog_row = QHBoxLayout()
-        self._downgrader_catalog_deactivate_button = QPushButton("Back Up & Deactivate ContentCatalog")
-        self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
-        self._downgrader_catalog_deactivate_button.setToolTip(
-            "Back up and hash-verify Skyrim's AppID 489830 ContentCatalog.txt, then reversibly deactivate it."
-        )
-        self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
-        catalog_row.addWidget(self._downgrader_catalog_deactivate_button)
-        self._downgrader_catalog_restore_button = QPushButton("Restore ContentCatalog")
-        self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
-        self._downgrader_catalog_restore_button.setToolTip(
-            "Restore the original ContentCatalog from Wyrd's verified recovery copy."
-        )
-        self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
-        catalog_row.addWidget(self._downgrader_catalog_restore_button)
-        downgrader_layout.addLayout(catalog_row)
+
 
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
