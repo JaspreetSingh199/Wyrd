@@ -1284,3 +1284,55 @@ No tests, compile checks, CI or GUI verification were run. Tests/CI remain pause
 - The underlying job record remains on disk for history/audit; this is a picker visibility change, not permanent deletion of the job record.
 - Jobs with either depot files or a stage remain visible.
 - No tests, compile checks, CI or GUI verification were run.
+
+### ReShade runtime confirmed + shader/preset layer started (2026-12-04)
+
+The user installed the initial Wyrd-managed official ReShade runtime and launched
+Skyrim through the normal Wyrd flow. They supplied a screenshot showing the
+ReShade overlay over Skyrim's main menu. This confirms that the runtime injected
+successfully in this setup. The overlay reported that no .fx effect files were
+found, which is expected because the initial runtime-only installer did not
+include shader repositories or presets.
+
+The user is done testing for today and will test the next implementation
+tomorrow. Continue on v1-extension-reshade; do not touch main. CI/tests
+remain paused. Do not run tests or compile/GUI validation unless asked.
+
+New implementation committed:
+- qt-ui/reshade_shaders.py
+  - Downloads the upstream crosire/reshade-shaders slim branch.
+  - Installs only Shaders/ and Textures/ under Skyrim's reshade-shaders/ folder.
+  - Enforces download and extraction limits, rejects unsafe archive paths and
+    symlinks, and uses a Wyrd manifest with per-file SHA-256 hashes.
+  - Refuses to overwrite any pre-existing reshade-shaders/ directory.
+  - Removal is allowed only when every tracked file still matches its hash;
+    user-added files are retained.
+  - Provides Wyrd's managed preset-library path.
+- qt-ui/reshade_workflow.py
+  - Adds install/remove/inspect shader-pack workflows.
+  - Adds import of user-supplied .ini ReShade presets into Wyrd's managed
+    preset library, without overwriting an existing same-named preset.
+  - Adds opening the preset library in the file manager.
+- qt-ui/ui_pages.py
+  - Adds Install Default Shaders, Remove Wyrd Shaders, Import Preset and
+    Open Preset Library controls to Modding Tools → ReShade.
+
+After installing shaders, the ReShade overlay still needs its paths configured:
+- Effect Search Paths: reshade-shaders/Shaders
+- Texture Search Paths: reshade-shaders/Textures
+Then use ReShade's Reload action. Presets imported into Wyrd's library can be
+selected from ReShade's Home tab after opening the preset library folder.
+
+Important limitations:
+- The preset library currently imports and organizes preset .ini files; it
+  does not edit shader uniforms or create presets on the user's behalf.
+- Shader collection installation currently supports the upstream crosire
+  repository only; it is not yet a multi-repository catalog or automatic
+  updater.
+- Shader installation and import are synchronous UI operations for this first
+  pass. If the download is slow, move it to a worker with visible progress.
+- The runtime and shader collection are separate. Removing shaders does not
+  uninstall ReShade runtime; uninstalling runtime does not remove shader packs
+  or presets.
+- No AppID 489830 prefix changes, Steam launch changes, XAudio2 changes or
+  DXVK modifications are part of this shader/preset work.
