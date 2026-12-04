@@ -87,12 +87,13 @@ def inspect_reshade_environment(game_path: Path, proton_path: Path) -> dict[str,
         "reshade_markers": markers,
         "shader_directory": shader_state,
         "install_plan": {
-            "state": "blocked_pending_runtime_validation",
+            "state": "available_after_user_confirmation",
             "message": (
-                "No files will be replaced until the official ReShade runtime, "
-                "the selected D3D11 hook and any existing DLL ownership are verified."
+                "The initial official x64 D3D11 build can add dxgi.dll when that "
+                "file is absent. Existing files are never overwritten; runtime "
+                "compatibility must be tested by the user after installation."
             ),
-            "proposed_changes": [],
+            "proposed_changes": ["official ReShade 6.8.0 ReShade64.dll as dxgi.dll"],
         },
         "read_only": True,
     }
