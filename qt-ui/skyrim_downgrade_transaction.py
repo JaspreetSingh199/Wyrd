@@ -631,7 +631,8 @@ def prepare_staging_directory(
             copied[relative_key] = (item["sha256"], item["size_bytes"])
             total_bytes += item["size_bytes"]
 
-        if content_snapshot["ccc"] is not None:
+        staged_ccc_plugin_count = 0
+        if (stage / "Skyrim.ccc").is_file() or content_snapshot["ccc"] is not None:
             # The target depot's Skyrim.ccc is runtime-specific. Never overwrite
             # it with the installed game's newer registration list: for example,
             # 1.6.640 predates _ResourcePack.esl, which was introduced in 1.6.1130.
@@ -656,6 +657,7 @@ def prepare_staging_directory(
                 total_bytes += item["size_bytes"]
             staged_catalog = _creation_club_inventory(stage)
             _validate_ccc_plugins(stage, staged_catalog["ccc_entries"])
+            staged_ccc_plugin_count = staged_catalog["plugin_count"]
 
         current_content_snapshot = _creation_club_inventory(game)
         current_game_digest, _current_files, _current_links, _current_bytes = _game_tree_digest(game)
@@ -678,7 +680,7 @@ def prepare_staging_directory(
             "source_game_sha256": source_game_digest,
             "creation_club_manifest_sha256": content_snapshot["sha256"],
             "creation_club_file_count": content_snapshot["file_count"],
-            "creation_club_plugin_count": content_snapshot["plugin_count"],
+            "creation_club_plugin_count": staged_ccc_plugin_count,
             "creation_club_size_bytes": content_snapshot["size_bytes"],
             "creation_club_conflict_count": len(cc_conflicts),
             "creation_club_conflicts": cc_conflicts,
