@@ -6,7 +6,10 @@ import shutil
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QApplication, QFileDialog, QMessageBox, QDialog, QDialogButtonBox,
+    QFormLayout, QLineEdit, QCheckBox, QPlainTextEdit, QLabel,
+)
 
 from reshade_detection import inspect_reshade_environment
 from reshade_installer import (
@@ -14,7 +17,14 @@ from reshade_installer import (
     install_official_reshade,
     remove_official_reshade,
 )
-from reshade_shaders import (inspect_shader_pack, install_default_shader_pack, preset_library_path, remove_default_shader_pack)
+from reshade_shaders import (
+    inspect_shader_pack, install_default_shader_pack, preset_library_path,
+    remove_default_shader_pack,
+)
+from reshade_presets import (
+    analyze_preset_package, import_preset_package, inspect_preset_packages,
+    remove_preset_package,
+)
 
 
 class ReShadeWorkflowMixin:
@@ -71,7 +81,9 @@ class ReShadeWorkflowMixin:
         self.reshade_remove_button.setEnabled(state == "installed")
         if state == "installed":
             self.reshade_status_label.setText(
-                f"ReShade {install_state.get('version', 'unknown')} installed · DXGI override enabled"
+                f"ReShade {install_state.get('version', 'unknown')} · "
+                f"{'full add-on support' if install_state.get('addon_support') else 'standard build'} · "
+                "DXGI override enabled"
             )
         elif state == "not_installed":
             self.reshade_status_label.setText(
@@ -85,10 +97,11 @@ class ReShadeWorkflowMixin:
             f"Proton: {result['proton'].get('name', Path(proton_path).name)}",
             f"AppID 489830 prefix: {result['prefix'].get('state', 'unknown')}",
             f"ReShade: {install_state.get('message', state)}",
+            f"ReShade build: {install_state.get('variant', 'not verified')}",
             "Hook files: " + (", ".join(present) if present else "none detected"),
             "ReShade markers: " + (", ".join(markers) if markers else "none detected"),
             "Shader directory: " + result["shader_directory"]["state"],
-            "The installer uses the official standard x64 ReShade 6.8.0 package and refuses to overwrite an existing dxgi.dll.",
+            "The standard installer refuses to overwrite an unmanaged dxgi.dll. Community Shaders presets require ReShade's full add-on-support build.",
             "The DXGI Proton override is applied only when Wyrd verifies its installed DLL hash.",
         ]
         if unsafe:
@@ -99,6 +112,7 @@ class ReShadeWorkflowMixin:
             f"{len(present)} hook file(s), {len(markers)} marker(s)."
         )
         self.refresh_reshade_shader_state()
+        self.refresh_reshade_preset_state()
 
     def install_official_reshade(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -126,6 +140,36 @@ class ReShadeWorkflowMixin:
             QMessageBox.information(self, "ReShade installation", result["message"])
         else:
             QMessageBox.warning(self, "ReShade installation blocked", result.get("message", "Installation failed safely."))
+        self.refresh_reshade_detection()
+
+    def install_reshade_addon_support(self) -> None:
+        """Install the official full add-on-support build for CS compatibility."""
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before installing ReShade.")
+            return
+        answer = QMessageBox.question(
+            self, "Install ReShade with full add-on support",
+            "Install the official ReShade 6.8.0 build with full add-on support? "
+            "Community Shaders requires this build for ReShade compatibility.\\n\\n"
+            "This build is unsigned. It is intended for single-player use; some anti-cheat "
+            "protected games may reject it. Wyrd will replace dxgi.dll only when its current "
+            "file hash is verified against Wyrd's own install record. No Proton prefix, "
+            "Steam, XAudio2 or other game files will be changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.reshade_status_label.setText("Downloading and verifying ReShade add-on build…")
+        self.reshade_addon_button.setEnabled(False)
+        QApplication.processEvents()
+        result = install_official_reshade(Path(game_path), variant="addon")
+        self._log(result.get("message", "ReShade add-on build installation finished."))
+        if result.get("ok"):
+            QMessageBox.information(self, "ReShade add-on build", result["message"])
+        else:
+            QMessageBox.warning(self, "ReShade add-on build blocked", result.get("message", "Installation failed safely."))
         self.refresh_reshade_detection()
 
     def uninstall_official_reshade(self) -> None:
@@ -162,6 +206,7 @@ class ReShadeWorkflowMixin:
         self.reshade_shader_status.setText(result.get("message", "Shader collection status unavailable."))
         self.reshade_shader_install_button.setEnabled(state == "not_installed")
         self.reshade_shader_remove_button.setEnabled(state == "installed")
+        self.refresh_reshade_preset_state()
 
     def install_reshade_shaders(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -212,32 +257,208 @@ class ReShadeWorkflowMixin:
 
     def import_reshade_preset(self) -> None:
         source, _ = QFileDialog.getOpenFileName(
-            self, "Import ReShade preset", str(Path.home()),
-            "ReShade presets (*.ini);;All files (*)",
+            self, "Import ReShade preset package", str(Path.home()),
+            "ReShade preset or bundle (*.ini *.zip);;All files (*)",
         )
         if not source:
             return
-        try:
-            source_path = Path(source)
-            if source_path.is_symlink() or not source_path.is_file() or source_path.suffix.lower() != ".ini":
-                raise ValueError("Choose a regular .ini preset file.")
-            destination_dir = preset_library_path()
-            destination = destination_dir / source_path.name
-            if destination.exists() or destination.is_symlink():
-                QMessageBox.warning(
-                    self, "Preset already exists",
-                    f"A preset named {source_path.name} is already in Wyrd's library. Rename the file before importing it.",
-                )
-                return
-            shutil.copy2(source_path, destination)
-            self._log(f"Imported ReShade preset: {destination}")
+        source_path = Path(source)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Preset package requirements")
+        dialog.setMinimumWidth(520)
+        layout = QFormLayout(dialog)
+        help_text = QLabel(
+            "Wyrd will keep the preset and bundled shader assets in its managed library. "
+            "It will inspect active effects, shader includes and texture references. "
+            "Record any external Community Shaders or weather requirements below."
+        )
+        help_text.setWordWrap(True)
+        layout.addRow(help_text)
+        name_edit = QLineEdit(source_path.stem)
+        source_edit = QLineEdit()
+        source_edit.setPlaceholderText("HTTPS page where this preset was published")
+        requires_cs = QCheckBox("Requires Community Shaders")
+        weather_edit = QLineEdit()
+        weather_edit.setPlaceholderText("Comma-separated, e.g. NAT III")
+        feature_edit = QLineEdit()
+        feature_edit.setPlaceholderText("Comma-separated Community Shaders feature modules")
+        notes_edit = QPlainTextEdit()
+        notes_edit.setMaximumHeight(76)
+        notes_edit.setPlaceholderText("Install notes or compatibility caveats")
+        layout.addRow("Preset name", name_edit)
+        layout.addRow("Source page", source_edit)
+        layout.addRow("", requires_cs)
+        layout.addRow("Weather mods", weather_edit)
+        layout.addRow("CS feature modules", feature_edit)
+        layout.addRow("Notes", notes_edit)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        metadata = {
+            "name": name_edit.text().strip(),
+            "source_url": source_edit.text().strip(),
+            "requires_community_shaders": requires_cs.isChecked(),
+            "weather_mods": weather_edit.text(),
+            "community_shaders_features": feature_edit.text(),
+            "notes": notes_edit.toPlainText(),
+        }
+        result = import_preset_package(source_path, metadata)
+        self._log(result.get("message", "Preset package import finished."))
+        if result.get("ok"):
+            self.refresh_reshade_preset_state()
             QMessageBox.information(
-                self, "Preset imported",
-                f"Preset copied to Wyrd's library:\n{destination}\n\n"
-                "Open the folder, then choose this preset from ReShade's Home tab.",
+                self, "Preset package imported",
+                result["message"] + "\n\nOpen the package folder to see its .ini and bundled "
+                "assets. In ReShade, select the preset .ini from the Home tab and add any "
+                "package Shaders/ or Textures/ folders to the corresponding search paths.",
             )
-        except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Preset import failed", str(error))
+        else:
+            QMessageBox.warning(self, "Preset package import failed", result.get("message", "Import failed safely."))
+
+    def refresh_reshade_preset_state(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            self.reshade_preset_status.setText("Waiting for Skyrim detection")
+            self.reshade_preset_combo.clear()
+            self.reshade_preset_combo.addItem("No Skyrim detected", "")
+            self.reshade_preset_combo.setEnabled(False)
+            self.reshade_preset_check_button.setEnabled(False)
+            self.reshade_preset_open_button.setEnabled(False)
+            self.reshade_preset_remove_button.setEnabled(False)
+            return
+        try:
+            packages = inspect_preset_packages(Path(game_path))
+        except Exception as error:
+            self.reshade_preset_status.setText(f"Preset inspection failed safely: {error}")
+            return
+        selected = self.reshade_preset_combo.currentData()
+        self.reshade_preset_combo.blockSignals(True)
+        self.reshade_preset_combo.clear()
+        for item in packages:
+            suffix = " · modified" if item.get("state") != "verified" else ""
+            self.reshade_preset_combo.addItem(f"{item['name']}{suffix}", item["package_id"])
+        if selected:
+            index = self.reshade_preset_combo.findData(selected)
+            if index >= 0:
+                self.reshade_preset_combo.setCurrentIndex(index)
+        if not packages:
+            self.reshade_preset_combo.addItem("No managed preset packages", "")
+        self.reshade_preset_combo.setEnabled(bool(packages))
+        self.reshade_preset_combo.blockSignals(False)
+        self.reshade_preset_check_button.setEnabled(bool(packages))
+        self.reshade_preset_open_button.setEnabled(bool(packages))
+        current = next((item for item in packages if item["package_id"] == self.reshade_preset_combo.currentData()), None)
+        self.reshade_preset_remove_button.setEnabled(bool(current and current["state"] == "verified"))
+        if not packages:
+            self.reshade_preset_status.setText(
+                "No managed preset packages yet. Import an .ini or a ZIP containing one .ini and its shader assets."
+            )
+            return
+        self._update_reshade_preset_summary()
+
+    def _update_reshade_preset_summary(self) -> None:
+        package_id = self.reshade_preset_combo.currentData()
+        if not package_id:
+            return
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
+        report = analyze_preset_package(Path(game_path), package_id)
+        if not report.get("ok"):
+            self.reshade_preset_status.setText(report.get("message", "Preset report unavailable."))
+            return
+        missing = sum(len(report.get(key, [])) for key in (
+            "missing_effects", "missing_techniques", "missing_includes", "missing_textures"
+        ))
+        parts = [f"{len(report.get('active_effects', []))} active effect file(s)"]
+        parts.append("effect files and assets resolved" if not missing else f"{missing} unresolved effect/resource reference(s)")
+        if report.get("requires_community_shaders"):
+            parts.append("Community Shaders required · full add-on ReShade build required")
+        self.reshade_preset_status.setText(" · ".join(parts))
+
+    def check_reshade_preset_dependencies(self) -> None:
+        package_id = self.reshade_preset_combo.currentData()
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not package_id or not game_path:
+            return
+        report = analyze_preset_package(Path(game_path), package_id)
+        if not report.get("ok"):
+            QMessageBox.warning(self, "Preset dependency check", report.get("message", "Unable to inspect preset."))
+            return
+        lines = [
+            f"Preset: {report.get('name')}",
+            f"Wyrd package integrity: {'verified' if report.get('manifest_verified') else 'modified / not verified'}",
+            "Active effect files: " + (", ".join(report.get("active_effects", [])) or "none found in Techniques list"),
+        ]
+        for title, key in (
+            ("Missing effect files", "missing_effects"),
+            ("Missing techniques", "missing_techniques"),
+            ("Missing shader includes", "missing_includes"),
+            ("Missing textures", "missing_textures"),
+        ):
+            values = report.get(key, [])
+            lines.append(f"{title}: " + (", ".join(values) if values else "none detected"))
+        lines.append(
+            "Community Shaders: required" if report.get("requires_community_shaders")
+            else "Community Shaders: not declared as a requirement"
+        )
+        if report.get("weather_mods"):
+            lines.append("Required weather mods: " + ", ".join(report["weather_mods"]))
+        if report.get("community_shaders_features"):
+            lines.append("Required CS features: " + ", ".join(report["community_shaders_features"]))
+        if report.get("requires_full_addon_support"):
+            runtime = inspect_reshade_installation(Path(game_path))
+            if runtime.get("state") == "installed" and runtime.get("addon_support"):
+                lines.append("ReShade runtime: full add-on support verified by Wyrd")
+            else:
+                lines.append("ReShade runtime: full add-on support is required but is not currently verified")
+        if not report.get("has_active_techniques_list"):
+            lines.append("Note: the preset has no active Techniques list, so effect validation is incomplete.")
+        lines.append(report.get("manual_requirements_note", ""))
+        if report.get("notes"):
+            lines.append("Package notes: " + report["notes"])
+        if report.get("source_url"):
+            lines.append("Source: " + report["source_url"])
+        text = "\n".join(lines)
+        self.reshade_preset_status.setText(text)
+        QMessageBox.information(self, "Preset dependency report", text)
+
+    def open_reshade_preset_package(self) -> None:
+        package_id = self.reshade_preset_combo.currentData()
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not package_id or not game_path:
+            return
+        report = analyze_preset_package(Path(game_path), package_id)
+        if not report.get("ok"):
+            QMessageBox.warning(self, "Preset package unavailable", report.get("message", "Package could not be opened."))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(report["package_path"]))
+
+    def remove_reshade_preset_package(self) -> None:
+        package_id = self.reshade_preset_combo.currentData()
+        if not package_id:
+            return
+        answer = QMessageBox.question(
+            self, "Remove preset package",
+            "Remove this Wyrd-managed preset package? Removal is allowed only while every tracked "
+            "file still matches its original hash. Modified files will be retained.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = remove_preset_package(package_id)
+        self._log(result.get("message", "Preset package removal finished."))
+        if result.get("ok"):
+            QMessageBox.information(self, "Preset package removed", result["message"])
+        else:
+            QMessageBox.warning(self, "Preset package retained", result.get("message", "Removal failed safely."))
+        self.refresh_reshade_preset_state()
 
     def open_reshade_preset_library(self) -> None:
         try:
