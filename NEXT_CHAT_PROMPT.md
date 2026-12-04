@@ -958,3 +958,16 @@ Commit: `fcb9b73` — Show recovery and storage panels directly
 
 No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused.
+
+
+## Reusable downloaded depot cache by exact target manifests
+
+Implemented on `v1-extension-downgrader`:
+- Download + Prepare searches all saved Wyrd jobs for the selected target before starting a new transfer.
+- A cache hit requires the exact target key and all three pinned depot IDs and manifest IDs to match the current catalog.
+- The saved payload is fully revalidated, including safe filesystem entries, depot layout, file count, byte size and recorded output paths.
+- Applied jobs are reusable too: Apply consumes the stage directory but leaves depot payloads in the job, allowing Wyrd to rebuild staging later without another download.
+- Invalid, incomplete, mismatched or unsafe jobs are skipped. Wyrd searches for another valid cache and downloads only when no matching valid copy exists.
+- A cache hit becomes the active job and follows the existing staging workflow.
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI remain paused. No local Skyrim, Steam, prefix, saves or MO2 data were touched.
