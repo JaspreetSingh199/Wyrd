@@ -971,7 +971,17 @@ class DepotDownloaderWorkflowMixin:
         combo.blockSignals(True)
         combo.clear()
         try:
-            jobs = list_managed_jobs()
+            jobs = [
+                job for job in list_managed_jobs()
+                # Keep the on-disk job record for audit/history, but hide it
+                # from the saved-download picker once both payload folders
+                # have been explicitly deleted.
+                if not (
+                    job.get("status") == "cleaned"
+                    and not job.get("has_depots")
+                    and not job.get("has_stage")
+                )
+            ]
             total = 0
             for job in jobs:
                 depot_bytes = int(job.get("depot_bytes", 0))
