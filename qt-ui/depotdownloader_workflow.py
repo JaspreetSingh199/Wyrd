@@ -364,6 +364,11 @@ class DepotDownloaderWorkflowMixin:
             and self._downgrader_backup_combo.currentIndex() > 0
             and bool(self._downgrader_backup_combo.currentData())
         )
+        backup_selected = (
+            self._downgrader_backup_combo.currentIndex() > 0
+            and bool(self._downgrader_backup_combo.currentData())
+        )
+        self._downgrader_delete_backup_button.setEnabled(not running and backup_selected)
         self._downgrader_restore_manifest_button.setEnabled(not running and manifest_ready)
 
     def _update_downgrader_download_progress(self, percent: int, message: str) -> None:
