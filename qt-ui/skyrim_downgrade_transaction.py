@@ -632,19 +632,30 @@ def prepare_staging_directory(
             total_bytes += item["size_bytes"]
 
         if content_snapshot["ccc"] is not None:
-            item = content_snapshot["ccc"]
+            # The target depot's Skyrim.ccc is runtime-specific. Never overwrite
+            # it with the installed game's newer registration list: for example,
+            # 1.6.640 predates _ResourcePack.esl, which was introduced in 1.6.1130.
+            # Keep the installed catalog in the source fingerprint for Apply's
+            # change detection, but validate the registration list actually staged.
             destination = stage / "Skyrim.ccc"
-            shutil.copy2(item["source"], destination)
-            if _sha256(destination) != item["sha256"] or _sha256(item["source"]) != item["sha256"]:
-                raise RuntimeError("Skyrim.ccc changed during copying or failed verification.")
-            previous = copied.get("Skyrim.ccc")
-            if previous is not None:
-                if previous[0] != item["sha256"]:
-                    cc_conflicts.append("Skyrim.ccc")
-                total_bytes -= previous[1]
-            copied["Skyrim.ccc"] = (item["sha256"], item["size_bytes"])
-            total_bytes += item["size_bytes"]
-            _validate_ccc_plugins(stage, content_snapshot["ccc_entries"])
+            if not destination.is_file():
+                item = content_snapshot["ccc"]
+                if target_key == "1.6.640" and any(
+                    entry.casefold() == "_resourcepack.esl"
+                    for entry in content_snapshot["ccc_entries"]
+                ):
+                    raise RuntimeError(
+                        "The installed Skyrim.ccc contains _ResourcePack.esl, which is newer "
+                        "than Skyrim 1.6.640, and the downloaded 1.6.640 depots did not supply "
+                        "their own Skyrim.ccc. Refusing to reuse an incompatible registration list."
+                    )
+                shutil.copy2(item["source"], destination)
+                if _sha256(destination) != item["sha256"] or _sha256(item["source"]) != item["sha256"]:
+                    raise RuntimeError("Skyrim.ccc changed during copying or failed verification.")
+                copied["Skyrim.ccc"] = (item["sha256"], item["size_bytes"])
+                total_bytes += item["size_bytes"]
+            staged_catalog = _creation_club_inventory(stage)
+            _validate_ccc_plugins(stage, staged_catalog["ccc_entries"])
 
         current_content_snapshot = _creation_club_inventory(game)
         current_game_digest, _current_files, _current_links, _current_bytes = _game_tree_digest(game)
@@ -679,8 +690,8 @@ def prepare_staging_directory(
             "message": (
                 f"Verified staging directory for Skyrim {target.executable_version}. "
                 f"Copied {len(copied):,} unique files ({_format_size(total_bytes)}). "
-                f"Preserved {content_snapshot['file_count']:,} Creation Club Data files and "
-                f"{content_snapshot['plugin_count']:,} Skyrim.ccc plugin registrations; "
+                f"Preserved {content_snapshot['file_count']:,} installed Creation Club Data files; "
+                f"validated the target-compatible staged Skyrim.ccc registration list; "
                 f"{len(cc_conflicts):,} same-path depot conflicts were resolved in favour of the installed CC files. "
                 f"Disk-space preflight reserved {_format_size(space['safety_margin_bytes'])}."
             ),
