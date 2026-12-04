@@ -260,6 +260,7 @@ class MainWindow(
         self.maintenance_nav.setChecked(index == 1)
         self.logs_nav.setChecked(index == 2)
         if index == 3:
+            self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
         if index == 2:
             self.refresh_application_log_view()
