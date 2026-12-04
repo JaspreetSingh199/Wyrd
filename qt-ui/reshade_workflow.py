@@ -432,6 +432,19 @@ class ReShadeWorkflowMixin:
         if not report.get("has_active_techniques_list"):
             lines.append("Note: the preset has no active Techniques list, so effect validation is incomplete.")
         lines.append(report.get("manual_requirements_note", ""))
+        if report.get("shader_search_paths"):
+            lines.append("Add these to ReShade Effect Search Paths: " + "; ".join(report["shader_search_paths"]))
+        if report.get("texture_search_paths"):
+            lines.append("Add these to ReShade Texture Search Paths: " + "; ".join(report["texture_search_paths"]))
+        if report.get("requires_community_shaders"):
+            lines.append(
+                "Community Shaders note: depth-buffer ReShade effects are incompatible with frame generation; "
+                "disable one if the preset uses depth."
+            )
+            lines.append(
+                "Community Shaders v1.4+ does not support rendering ReShade effects below the UI. "
+                "ReShade Helper is not compatible with current Community Shaders."
+            )
         if report.get("notes"):
             lines.append("Package notes: " + report["notes"])
         if report.get("source_url"):
