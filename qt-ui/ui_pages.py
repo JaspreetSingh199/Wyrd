@@ -876,7 +876,18 @@ class MainWindowPagesMixin:
         self._downgrader_restore_button.setEnabled(False)
         self._downgrader_restore_button.clicked.connect(self._restore_skyrim_backup)
         restore_row.addWidget(self._downgrader_restore_button)
+        self._downgrader_delete_backup_button = QPushButton("Delete selected backup")
+        self._downgrader_delete_backup_button.setObjectName("dangerAction")
+        self._downgrader_delete_backup_button.setEnabled(False)
+        self._downgrader_delete_backup_button.setToolTip(
+            "Permanently delete only the selected Wyrd game backup. Installed Skyrim and other recovery data are retained."
+        )
+        self._downgrader_delete_backup_button.clicked.connect(self._delete_selected_skyrim_backup)
+        restore_row.addWidget(self._downgrader_delete_backup_button)
         restore_panel.layout().addLayout(restore_row)
+        self._downgrader_backup_combo.currentIndexChanged.connect(
+            self._update_downgrader_controls
+        )
         secondary_panels.addWidget(restore_panel, 0, 1)
         secondary_content = QWidget()
         secondary_content.setLayout(secondary_panels)
