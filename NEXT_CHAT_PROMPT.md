@@ -1417,3 +1417,13 @@ MO2 data, XAudio2 configuration or launch integration were changed by these
 source-only edits.
 
 Latest branch HEAD after this implementation: `16679aaf6c7ea3add3dc46844c48e2607379d386`.
+
+### ReShade follow-up handover correction
+- Added a guard for the reserved `wyrd-preset.json` name in imported ZIP bundles.
+- Package removal now reports success when it removes all Wyrd-owned files but leaves untracked/user-created files behind; it never deletes those leftovers.
+- Case-insensitive `.fx` filename detection is supported.
+- Dependency results list the exact bundled Shaders/Textures folders to add to ReShade search paths.
+- Current Community Shaders caveats are included in the dependency report: full add-on support required, depth-buffer effects conflict with frame generation, current CS does not support below-UI ReShade rendering and ReShade Helper is incompatible. The report also says Linux/macOS is not officially supported, although a Linux community guide exists.
+- Strengthened the Wyrd preset-library parent symlink check.
+- No validation commands were run. Tests/CI/compile/GUI validation remain paused.
+- Latest branch HEAD: `983c2cbf631a130406c4d90a46b578da1024ca27`.
