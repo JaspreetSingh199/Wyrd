@@ -382,7 +382,16 @@ def inspect_saved_download(job_directory: Path) -> dict:
             f"Skyrim {record['target_key']} is already downloaded and validated: "
             f"{validation['payload_file_count']:,} files "
             f"({int(validation['payload_size_bytes']) / (1024 ** 3):.2f} GiB). "
-            + ("Its install stage is also ready." if stage_ready else "Ready to prepare the install folder.")
+            + (
+                "Its install stage is also ready."
+                if stage_ready
+                else (
+                    "The previous stage was consumed by Apply; these depots remain reusable. "
+                    "Ready to rebuild the install folder."
+                    if record.get("status") == "applied"
+                    else "Ready to prepare the install folder."
+                )
+            )
         ),
     }
 
