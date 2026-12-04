@@ -37,6 +37,8 @@ class ReShadeWorkflowMixin:
             )
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
+            self.reshade_addon_button.setEnabled(False)
+            self.refresh_reshade_preset_state()
             return
         game_path = self.game_state.get("game_dir")
         proton_path = self.proton_combo.currentData()
@@ -47,6 +49,8 @@ class ReShadeWorkflowMixin:
             )
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
+            self.reshade_addon_button.setEnabled(False)
+            self.refresh_reshade_preset_state()
             return
         self.reshade_status_label.setText("Inspecting…")
         self.reshade_details_label.setText("Checking Skyrim files and selected Proton runtime.")
@@ -61,6 +65,7 @@ class ReShadeWorkflowMixin:
             self.reshade_details_label.setText(result.get("message", "ReShade inspection failed."))
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
+            self.reshade_addon_button.setEnabled(False)
             self._log(f"ReShade inspection failed: {result.get('message', 'unknown error')}")
             return
 
@@ -79,6 +84,9 @@ class ReShadeWorkflowMixin:
         state = install_state.get("state")
         self.reshade_install_button.setEnabled(state == "not_installed")
         self.reshade_remove_button.setEnabled(state == "installed")
+        self.reshade_addon_button.setEnabled(
+            state in {"not_installed", "installed"} and not install_state.get("addon_support", False)
+        )
         if state == "installed":
             self.reshade_status_label.setText(
                 f"ReShade {install_state.get('version', 'unknown')} · "
@@ -112,7 +120,6 @@ class ReShadeWorkflowMixin:
             f"{len(present)} hook file(s), {len(markers)} marker(s)."
         )
         self.refresh_reshade_shader_state()
-        self.refresh_reshade_preset_state()
 
     def install_official_reshade(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -151,7 +158,7 @@ class ReShadeWorkflowMixin:
         answer = QMessageBox.question(
             self, "Install ReShade with full add-on support",
             "Install the official ReShade 6.8.0 build with full add-on support? "
-            "Community Shaders requires this build for ReShade compatibility.\\n\\n"
+            "Community Shaders requires this build for ReShade compatibility.\n\n"
             "This build is unsigned. It is intended for single-player use; some anti-cheat "
             "protected games may reject it. Wyrd will replace dxgi.dll only when its current "
             "file hash is verified against Wyrd's own install record. No Proton prefix, "
@@ -200,6 +207,7 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_status.setText("Waiting for Skyrim detection")
             self.reshade_shader_install_button.setEnabled(False)
             self.reshade_shader_remove_button.setEnabled(False)
+            self.refresh_reshade_preset_state()
             return
         result = inspect_shader_pack(Path(game_path))
         state = result.get("state")
