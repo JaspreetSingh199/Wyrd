@@ -697,3 +697,39 @@ Commits:
 No tests or CI run (still paused). This fix is source-only and not yet runtime-verified against the user's actual exe. After pulling, re-run the Python version command against the existing downloaded 1.5.97 exe; expected output is `1.5.97.0`. Then retry Prepare Install Folder only if the direct version read succeeds. Do not re-download or apply before validation.
 
 Follow-up correction: the initial fallback implementation accidentally emitted escaped backslash-x-zero-zero text literals. Corrected both parser and regression test to use actual Python `\x00` NUL terminators in commit immediately after `18d36ce`.
+
+
+## Downgrader UI — guided layout and duplicate-backup prompt
+
+User selected arrangement A (guided workflow), with downloader output collapsed by
+default and an explicit prompt before creating a duplicate game backup.
+
+Implemented on `v1-extension-downgrader`:
+- The Live Downloader Output panel is now hidden initially behind a
+  `Show downloader output` disclosure control. Expanding it reveals the same
+  read-only transfer console; QR/login and transfer behavior are unchanged.
+- Saved Downloads & Staging and Recovery & Restore are grouped beneath a
+  collapsed `Recovery & storage` disclosure. Their existing selectors,
+  cleanup actions, restore handlers and safety checks are retained.
+- When a verified pre-Apply backup already matches the exact game and Creation
+  Club snapshot used by the stage, Backup Current Skyrim now asks whether to
+  create a separate fresh backup. Choosing No reuses the existing recovery
+  point without overwriting it; choosing Yes starts a new verified backup.
+- The fresh backup path remains separate; existing backups are never overwritten.
+
+Commits:
+- `68250d1` — Collapse downgrader output and recovery panels
+- `7c37ea8` — Ask before creating duplicate Skyrim backup
+
+Scope/limitations:
+- This is a presentation and backup-choice change. It does not alter the
+  download, staging, manifest-protection, Apply, rollback, restore, ContentCatalog,
+  Steam, AppID 489830 prefix, saves or MO2 transaction logic.
+- The existing explicit Prepare Install Folder, Backup Current Skyrim,
+  Protect Steam Manifest and Apply downgrade actions remain separate in this
+  first pass; they have not yet been merged into a single state-driven
+  Continue action. Keep their existing prerequisite checks and confirmations.
+- No tests, CI, compile checks or local GUI verification were run; tests/CI
+  remain paused. Review the layout after pulling before using it for a live
+  operation.
+- Latest branch HEAD at this handover update: `7c37ea82a97fdb7c80b27d0d237b9c5dfe589c0f`.
