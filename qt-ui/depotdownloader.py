@@ -582,7 +582,7 @@ def cleanup_managed_job(job_directory: Path, *, delete_depots: bool, delete_stag
     elif depot_exists:
         record["status"] = "downloaded"
     elif stage_exists:
-        record["status"] = "stage_only"
+        record["status"] = "staged"
     else:
         record["status"] = "cleaned"
     record["cleanup_history"] = list(record.get("cleanup_history", [])) + [{
