@@ -943,3 +943,18 @@ Commits:
 No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused. Review the selected backup path in the confirmation dialog
 before deleting.
+
+
+## Remove Recovery & storage disclosure
+
+User clarified that the **Recovery & storage** collapsible bar itself is
+unnecessary. Removed that disclosure wrapper and placed the existing
+Saved Downloads & Staging and Recovery & Restore panels directly in the page.
+Both panels are now visible without an extra click. The individual backup
+selector and restore/delete actions remain; the Downloader output disclosure
+remains collapsed by default.
+
+Commit: `fcb9b73` — Show recovery and storage panels directly
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused.
