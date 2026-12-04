@@ -67,7 +67,7 @@ def inspect_reshade_environment(game_path: Path, proton_path: Path) -> dict[str,
         prefix_state = {"state": "unresolved", "message": str(error)}
 
     hooks = [_inspect_file(game / name) for name in _HOOK_DLLS]
-    markers = [_inspect_file(game / name) for name in _RESHade_MARKERS]
+    markers = [_inspect_file(game / name) for name in _RESHADE_MARKERS]
     shader_dir = game / "reshade-shaders"
     if shader_dir.is_symlink():
         shader_state = {"path": str(shader_dir), "state": "symlink"}
