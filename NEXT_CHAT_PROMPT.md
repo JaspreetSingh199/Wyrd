@@ -971,3 +971,23 @@ Implemented on `v1-extension-downgrader`:
 - A cache hit becomes the active job and follows the existing staging workflow.
 
 No tests, compile checks, CI or local GUI verification were run. Tests/CI remain paused. No local Skyrim, Steam, prefix, saves or MO2 data were touched.
+
+
+## Downgrader message consistency review
+
+Reviewed the user-facing messages in `depotdownloader.py`, `depotdownloader_workflow.py`,
+and `ui_pages.py` against the reusable-depot cache lifecycle.
+
+Updated:
+- Startup recovery now treats `applied` jobs as completed reusable downloads, not merely as generic latest-job history.
+- The existing-download guard also recognizes an `applied` job, so it does not suggest downloading files that remain reusable.
+- Reusable-download status text explains that Apply consumes the staging directory but leaves depot payloads available to rebuild it.
+- Saved-job dropdown labels distinguish `applied · stage consumed` from `cleaned · history only · payloads deleted`.
+- The no-download-recovered message now explains that cleaned jobs retain history but need depot files downloaded again.
+
+Reviewed but left unchanged:
+- The Saved Downloads & Staging panel description and explicit cleanup confirmation already describe which payload folders are deleted and which recovery data is retained.
+- Download and Prepare button labels/tooltips already communicate matching-download reuse.
+- The stage/apply prompts describe rebuilding from saved depots and consuming the stage during Apply.
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain paused.
