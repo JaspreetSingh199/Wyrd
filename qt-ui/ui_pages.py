@@ -604,44 +604,47 @@ class MainWindowPagesMixin:
         qr_text_column.addStretch(1)
         qr_overlay_layout.addLayout(qr_text_column, 1)
 
-        download_row = QHBoxLayout()
-        self._downgrader_download_button = QPushButton("Download & Prepare Install Folder")
-        self._downgrader_download_button.setObjectName("primaryAction")
-        self._downgrader_download_button.clicked.connect(self._start_download_and_prepare)
-        download_row.addWidget(self._downgrader_download_button)
+        # Keep the primary workflow and its recovery choices on one compact row.
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
 
-        self._downgrader_cancel_button = QPushButton("Cancel download")
+        self._downgrader_download_button = QPushButton("Download & Prepare")
+        self._downgrader_download_button.setObjectName("primaryAction")
+        self._downgrader_download_button.setToolTip(
+            "Download the selected three-depot set when needed, then validate it and prepare the separate install folder. "
+            "A matching saved download is reused."
+        )
+        self._downgrader_download_button.clicked.connect(self._start_download_and_prepare)
+        action_row.addWidget(self._downgrader_download_button)
+
+        self._downgrader_cancel_button = QPushButton("Cancel")
         self._downgrader_cancel_button.setObjectName("secondaryAction")
         self._downgrader_cancel_button.setEnabled(False)
         self._downgrader_cancel_button.clicked.connect(self._cancel_depot_download)
-        download_row.addWidget(self._downgrader_cancel_button)
-        download_row.addStretch(1)
-        downloader_layout.addLayout(download_row)
+        action_row.addWidget(self._downgrader_cancel_button)
 
-        install_row = QHBoxLayout()
         self._downgrader_stage_button = QPushButton("Prepare Install Folder")
         self._downgrader_stage_button.setObjectName("secondaryAction")
         self._downgrader_stage_button.setToolTip(
-            "Recheck all three already-downloaded depots and build a separate install-ready Skyrim folder. "
-            "This does not download again. Steam may remain open; MO2 and Skyrim must be closed."
+            "Recheck saved depot files and rebuild the separate install-ready Skyrim folder without downloading again."
         )
         self._downgrader_stage_button.setEnabled(False)
         self._downgrader_stage_button.clicked.connect(self._start_downgrade_staging)
         self._downgrader_stage_button.hide()
 
-        self._downgrader_backup_button = QPushButton("Backup Current Skyrim")
+        self._downgrader_backup_button = QPushButton("Backup Skyrim")
         self._downgrader_backup_button.setObjectName("secondaryAction")
         self._downgrader_backup_button.setToolTip(
-            "Create and verify a separate full copy of the currently installed Skyrim folder."
+            "Create a separate verified backup of the currently installed Skyrim folder."
         )
         self._downgrader_backup_button.setEnabled(False)
         self._downgrader_backup_button.clicked.connect(self._start_pre_apply_backup)
-        install_row.addWidget(self._downgrader_backup_button)
+        action_row.addWidget(self._downgrader_backup_button)
 
-        self._downgrader_manifest_button = QPushButton("Protect Steam Manifest")
+        self._downgrader_manifest_button = QPushButton("Protect Manifest")
         self._downgrader_manifest_button.setObjectName("secondaryAction")
         self._downgrader_manifest_button.setToolTip(
-            "Back up appmanifest_489830.acf, set it to the current public build metadata, and make it read-only."
+            "Back up and protect Skyrim's Steam appmanifest. Steam, MO2 and Skyrim must be closed."
         )
         self._downgrader_manifest_button.setEnabled(False)
         self._downgrader_manifest_button.clicked.connect(self._protect_skyrim_manifest)
@@ -651,9 +654,25 @@ class MainWindowPagesMixin:
         self._downgrader_apply_button.setObjectName("primaryAction")
         self._downgrader_apply_button.setEnabled(False)
         self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
-        install_row.addWidget(self._downgrader_apply_button)
-        install_row.addStretch(1)
-        downloader_layout.addLayout(install_row)
+        action_row.addWidget(self._downgrader_apply_button)
+
+        self._downgrader_catalog_deactivate_button = QPushButton("Back Up Catalog")
+        self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
+        self._downgrader_catalog_deactivate_button.setToolTip(
+            "Back up and reversibly deactivate Skyrim's AppID 489830 ContentCatalog.txt. "
+            "Steam, MO2 and Skyrim must be closed."
+        )
+        self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
+        action_row.addWidget(self._downgrader_catalog_deactivate_button)
+
+        self._downgrader_catalog_restore_button = QPushButton("Restore Catalog")
+        self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
+        self._downgrader_catalog_restore_button.setToolTip(
+            "Restore the original ContentCatalog from Wyrd's verified recovery copy."
+        )
+        self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
+        action_row.addWidget(self._downgrader_catalog_restore_button)
+        downloader_layout.addLayout(action_row)
 
         self._downgrader_readiness_label = QLabel(
             "Checking for previously downloaded Skyrim files…"
