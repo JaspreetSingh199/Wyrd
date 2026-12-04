@@ -179,6 +179,33 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual(applied["installed_version"], "1.6.1170.0")
         self.assertEqual((self.game / "Data" / archive.name).read_bytes(), b"installed CC archive")
 
+    def test_1640_stage_uses_target_depot_catalog_not_newer_installed_catalog(self):
+        data = self.game / "Data"
+        data.mkdir()
+        (data / "ccbgssse001-fish.esm").write_bytes(b"installed fish plugin")
+        (self.game / "Skyrim.ccc").write_text(
+            "ccbgssse001-fish.esm\\n_ResourcePack.esl\\n",
+            encoding="utf-8",
+        )
+        (self.depot_directories["489831"] / "SkyrimSE.exe").write_bytes(
+            make_versioned_pe((1, 6, 640, 0))
+        )
+        target_catalog = self.depot_directories["489831"] / "Skyrim.ccc"
+        target_catalog.write_text("ccbgssse001-fish.esm\\n", encoding="utf-8")
+
+        result = self._prepare("1.6.640")
+        stage = Path(result["stage_directory"])
+
+        self.assertEqual(
+            (stage / "Skyrim.ccc").read_text(encoding="utf-8"),
+            "ccbgssse001-fish.esm\\n",
+        )
+        self.assertNotIn(
+            "_ResourcePack.esl",
+            (stage / "Skyrim.ccc").read_text(encoding="utf-8"),
+        )
+        self.assertTrue((stage / "Data" / "ccbgssse001-fish.esm").is_file())
+
     def test_stage_refuses_skyrim_ccc_entries_without_installed_plugins(self):
         (self.game / "Skyrim.ccc").write_text(
             "ccbgssse099-not-installed.esl\n",
