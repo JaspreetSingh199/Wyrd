@@ -1427,3 +1427,8 @@ Latest branch HEAD after this implementation: `16679aaf6c7ea3add3dc46844c48e2607
 - Strengthened the Wyrd preset-library parent symlink check.
 - No validation commands were run. Tests/CI/compile/GUI validation remain paused.
 - Latest branch HEAD: `983c2cbf631a130406c4d90a46b578da1024ca27`.
+
+### Final preset-package cleanup note
+- ZIP import also reports encrypted/unsupported archive compression failures safely.
+- On package removal, Wyrd removes only unchanged tracked files. If user-added/untracked content remains, the ownership manifest stays so the remaining package folder remains visible/openable for manual review.
+- Latest branch HEAD before this handover-note commit: `4f2227268a10bb8131129154d8d3540345fef940`.
