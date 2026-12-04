@@ -733,3 +733,30 @@ Scope/limitations:
   remain paused. Review the layout after pulling before using it for a live
   operation.
 - Latest branch HEAD at this handover update: `7c37ea82a97fdb7c80b27d0d237b9c5dfe589c0f`.
+
+
+## Downgrader controls — combined download/stage action
+
+Follow-up UI simplification based on the user's screenshot and explicit direction:
+- The target-version combo now expands to use the available row width.
+- The primary action is now **Download & Prepare Install Folder**. It reuses a matching validated saved depot job when available; otherwise it starts the depot download. A successful download automatically continues into the existing staging workflow. The original download/stage worker and their existing validation, quiescence, confirmation and failure handling remain in use.
+- The standalone Prepare Install Folder button is removed from the visible layout (its handler remains for internal reuse).
+- The Backup Current Skyrim button remains visible. After successful staging, Wyrd asks Yes/No whether to create a separate verified backup. If the user declines, it can still offer manifest protection only when an existing verified matching backup is available.
+- After a successful backup, Wyrd asks Yes/No whether to protect the Steam manifest. The existing explicit warning, closed-process check, manifest backup, fingerprint, read-only protection and rollback-on-metadata-failure logic remain unchanged.
+- The separate Protect Steam Manifest button is hidden; the existing handler remains and is invoked only after the guided Yes/No prompt.
+- The two ContentCatalog buttons are replaced by one **ContentCatalog Backup / Restore** control. It asks whether to back up/deactivate or restore; the existing reversible transaction handlers remain unchanged.
+- Existing output and Recovery & storage disclosures remain collapsed by default.
+
+Commits:
+- `cd00f32` — Simplify downgrader primary controls
+- `708f6c4` — Combine depot download and staging workflow
+- `54af227` — Keep manifest protection as a guided confirmation
+- `46b7da8` — Continue guided flow when reusing backup
+
+Important behavior:
+- Apply remains a separate explicit action and still performs its complete preflight.
+- Choosing No for backup does not create a backup. Manifest protection is offered only if Wyrd finds an existing verified pre-Apply backup; otherwise it is skipped.
+- The ContentCatalog chooser defaults to Cancel. Yes means back up/deactivate; No means restore.
+- No tests, CI, compile checks or local GUI verification were run. Tests/CI remain paused. Review this UI before using it for a live downgrade.
+- No local Skyrim files, Steam manifest, AppID 489830 prefix, saves or MO2 data were touched by these source edits.
+- Branch HEAD before this handover update: `46b7da8fcb45163ce02ce468fc2538b9c17aa989`.
