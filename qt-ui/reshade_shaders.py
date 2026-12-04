@@ -318,8 +318,9 @@ def remove_default_shader_pack(game_path: Path) -> dict:
 
 def preset_library_path() -> Path:
     root = managed_paths()["root"]
-    directory = root / "reshade" / "presets"
-    if root.is_symlink() or directory.is_symlink():
+    reshade_root = root / "reshade"
+    directory = reshade_root / "presets"
+    if root.is_symlink() or reshade_root.is_symlink() or directory.is_symlink():
         raise OSError("Wyrd preset library path is a symlink.")
     directory.mkdir(parents=True, exist_ok=True)
     return directory
