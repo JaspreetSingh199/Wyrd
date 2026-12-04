@@ -626,3 +626,16 @@ Validation:
 - Source edits only via GitHub. No local runtime, compile, or GUI verification.
 - Tests and CI remain paused by user request; do not run them unless explicitly re-enabled.
 - Before first use, pull this branch and inspect the job list and paths. Start by testing cleanup on a disposable/old job, not the only known-good depot download or stage.
+
+
+## Downgrader UI flow arrangement
+
+Latest UI-only layout commit: `297c6a0a0069ebcefd10f2cd105d20f38ab82c02`.
+
+The DOWNGRADER tab is now ordered by user intent:
+1. DepotDownloader panel: authentication, download, prepare, backup, manifest protection, apply, readiness and progress.
+2. Live Downloader Output directly below the workflow, so transfer feedback is near the action that produces it.
+3. Recovery & Restore: game backup restore, original Steam manifest restore, and ContentCatalog deactivate/restore controls together.
+4. Saved Downloads & Staging: job history and disk cleanup at the bottom as storage maintenance.
+
+Only widget order and two panel headings/descriptions changed. No workflow handlers, enablement, filesystem operations, or runtime behavior were changed. No tests or CI were run (still paused).
