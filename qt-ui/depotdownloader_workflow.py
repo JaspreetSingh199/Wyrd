@@ -95,7 +95,8 @@ class DepotDownloaderWorkflowMixin:
                 )
         else:
             self._downgrader_readiness_label.setText(
-                "No completed Skyrim download was found. Existing incomplete jobs are retained."
+                "No reusable completed Skyrim download was found. Cleaned jobs retain history only; "
+                "their depot files must be downloaded again. Existing incomplete jobs are retained."
             )
         self._refresh_downgrader_jobs()
         self._refresh_downgrader_backups()
