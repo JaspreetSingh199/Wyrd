@@ -24,8 +24,8 @@ ReShade runtime and native presets:
 ### Current Wyrd source state
 
 - Branch: `v1-extension-reshade`
-- Reviewed branch HEAD before this handover update:
-  `2ccfe32fe239867ddd86b58b26c19de364959ccc`
+- Current reviewed branch HEAD before this handover update:
+  `12fc17ff0aec2fd98b1263d13c34aac60eb8256c`
 - `qt-ui/reshade_detection.py`: read-only inspection of game-root
   `d3d11.dll`, `dxgi.dll`, `d3dcompiler_47.dll`, ReShade ini markers,
   shader directory, selected Proton build and AppID 489830 prefix. Existing
@@ -126,6 +126,82 @@ Do not start writing an installer or shader manager yet. First establish the
 rendering path and compatible hook strategy using an isolated test game or
 throwaway prefix. No tests, compile, GUI run or runtime validation have been
 performed in this review; tests/CI remain paused.
+
+### Follow-up source review (2026-12-04)
+
+Current branch comparison confirms `v1-extension-reshade` is three commits
+ahead of `2ccfe32`, with no commits behind it. Current branch HEAD is
+`12fc17ff0aec2fd98b1263d13c34aac60eb8256c`. The latest commit documents
+the external-tool review; the handover's earlier 2ccfe32 HEAD reference was
+stale and has been corrected above.
+
+Reviewed implementation paths (read-only; no upstream code copied):
+
+- **LeShade**: `scripts_core/script_installation.py` detects PE architecture,
+  chooses a proxy DLL by API, copies the official ReShade DLL directly into
+  the game directory, and writes a minimal ReShade.ini only when empty.
+  Existing proxy DLLs can be overwritten without ownership tracking. The
+  separate Vulkan path delegates to `InstallVulkan`; the UI requires Wine
+  because that path edits Vulkan registry keys. Do not copy this overwrite
+  or prefix-mutation behavior into Wyrd.
+- **RSM**: `reshade_shader_manager/core/reshade.py` resolves official ReShade
+  versions from upstream tags, downloads the setup EXE, extracts its ZIP
+  payload, maps API to proxy DLL, and tracks installed basenames in a per-game
+  manifest. Important weakness: it deletes previously tracked proxy files
+  before resolving/downloading the replacement. A network or extraction
+  failure can therefore leave the game without its prior working runtime.
+  It also copies the new proxy to the destination without proving that an
+  untracked existing file is safe to overwrite. Its manifest records names,
+  not original-file backups or content hashes. Treat its modular backend,
+  CLI/UI separation, and shader-repo lifecycle as architectural references,
+  not a safe installer to transplant. RSM is GPL-2.0-or-later; do not copy code
+  without an explicit licensing decision.
+- **ReShadeLinux**: strongest reference for trust policy and planning. It
+  accepts exact official ReShade download URL shapes, pins installer SHA-256
+  values, pins the d3dcompiler payload, and has a `--dry-run` path that does
+  not write files or contact the network. However, its install path can link
+  d3dcompiler into the Wine/Proton prefix and asks users to set
+  `WINEDLLOVERRIDES` in Steam launch options. Its README explicitly directs
+  DXVK/VKD3D games to vkBasalt instead of ReShade. This does not prove official
+  ReShade works with Skyrim's D3D11-through-DXVK route.
+- **STL**: its ReShade wiki also says Vulkan games are unsupported by ReShade
+  on Linux and recommends vkBasalt. Treat this as a compatibility warning,
+  not as proof about every D3D11 title running through DXVK.
+- **Wyrd launch boundary**: the existing registered Skyrim launch adapter is
+  `qt-ui/steam_mo2_launch.py`, reached through the `steamcompat.py` facade.
+  It builds the Proton/AppID 489830 environment and merges the existing
+  XAudio2 override into `WINEDLLOVERRIDES`. If ReShade activation is ever
+  proven, an opt-in override must be merged at this boundary while preserving
+  XAudio2 and all existing variables. Never replace the adapter, use a generic
+  Proton launch, or mutate the Steam launch options as a shortcut.
+
+### Updated technical assessment
+
+The official ReShade installer supports a D3D11 proxy choice, commonly
+`dxgi.dll` (and in some workflows `d3d11.dll`), but that alone does not
+establish that the proxy can safely chain with the DXVK implementation used
+by Skyrim. Both STL and ReShadeLinux explicitly warn against assuming ReShade
+works on DXVK/VKD3D. LeShade's successful DX11 example is not enough to
+establish the exact renderer/Proton/DXVK combination used here.
+
+Wyrd's current detector remains read-only and conservative, but it only checks
+the game root for candidate DLLs and marker files. It does not yet locate the
+actual executable, parse PE imports, inspect DXVK logs, determine the effective
+DLL override order, or identify existing proxy ownership. Do not infer
+ownership from filenames.
+
+**No installer, downloader, preset manager, or launch override should be
+implemented yet.** The next proof step is local, read-only renderer discovery:
+confirm the exact SkyrimSE.exe path and PE architecture/imports, then gather
+DXVK log evidence from a normal launch. After that, use a separate D3D11 test
+title and disposable Proton prefix with the same selected Proton/DXVK route to
+test official ReShade without touching AppID 489830. Only a successful,
+repeatable test should unlock a narrowly scoped optional ReShade launch
+overlay. Keep vkBasalt as a distinct opt-in Vulkan backend.
+
+No tests, compile, GUI run, downloads, live Skyrim changes, or runtime
+compatibility tests were performed during this source review. Tests/CI remain
+paused by user request.
 
 ### Next ReShade steps
 
