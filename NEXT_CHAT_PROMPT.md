@@ -639,3 +639,8 @@ The DOWNGRADER tab is now ordered by user intent:
 4. Saved Downloads & Staging: job history and disk cleanup at the bottom as storage maintenance.
 
 Only widget order and two panel headings/descriptions changed. No workflow handlers, enablement, filesystem operations, or runtime behavior were changed. No tests or CI were run (still paused).
+
+
+## ContentCatalog controls placement
+
+Latest UI commit: `7562b109606fe76f7c16178b1a7544b89c74d073`. The Back Up & Deactivate ContentCatalog and Restore ContentCatalog buttons now live inside the main DepotDownloader panel, beneath its status/progress information. They are no longer a detached row between Recovery & Restore and Saved Downloads & Staging. Only widget placement changed; callbacks and recovery behavior are unchanged. No tests/CI run.
