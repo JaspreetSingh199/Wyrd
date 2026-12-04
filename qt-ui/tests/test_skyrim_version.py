@@ -25,8 +25,8 @@ class SkyrimVersionTests(unittest.TestCase):
             self.assertEqual(read_skyrim_runtime_version(game), "1.5.97.0")
 
     def test_reads_named_file_version_when_fixed_version_is_generic(self):
-        key = "FileVersion\\x00".encode("utf-16-le")
-        value = "1.5.97.0\\x00".encode("utf-16-le")
+        key = "FileVersion\x00".encode("utf-16-le")
+        value = "1.5.97.0\x00".encode("utf-16-le")
         value_start = (6 + len(key) + 3) & ~3
         blob = bytearray(value_start + len(value))
         import struct
