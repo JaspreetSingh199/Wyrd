@@ -340,11 +340,11 @@ class DepotDownloaderWorkflowMixin:
         elif not game_available:
             apply_reason = "Refresh Wyrd and detect the installed Skyrim folder before continuing."
         elif not staged:
-            apply_reason = "Next: build the install-ready folder."
+            apply_reason = "Prepare the install folder to continue."
         elif not backup_ready:
-            apply_reason = "Next: create and verify the separate Skyrim backup."
+            apply_reason = "Create and verify a Skyrim backup to continue."
         elif not manifest_ready:
-            apply_reason = "Next: protect Steam's appmanifest and retain its original backup."
+            apply_reason = "Protect Steam updates to continue."
         else:
             apply_reason = "Ready to apply. Steam, MO2 and Skyrim must be closed."
         self._downgrader_apply_button.setToolTip(
