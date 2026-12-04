@@ -604,11 +604,40 @@ class MainWindowPagesMixin:
         qr_text_column.addStretch(1)
         qr_overlay_layout.addLayout(qr_text_column, 1)
 
+        self._downgrader_readiness_label = QLabel(
+            "Checking for previously downloaded Skyrim files…"
+        )
+        self._downgrader_readiness_label.setObjectName("muted")
+        self._downgrader_readiness_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_readiness_label)
+
+        self._downgrader_next_step_label = QLabel("Next step: waiting for download check…")
+        self._downgrader_next_step_label.setObjectName("muted")
+        self._downgrader_next_step_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_next_step_label)
+
+        self._downgrader_manifest_status_label = QLabel(
+            "Steam manifest protection: checking saved state…"
+        )
+        self._downgrader_manifest_status_label.setObjectName("muted")
+        self._downgrader_manifest_status_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_manifest_status_label)
+
+        self._downgrader_progress = QProgressBar()
+        self._downgrader_progress.setRange(0, 1)
+        self._downgrader_progress.setValue(0)
+        downloader_layout.addWidget(self._downgrader_progress)
+
+        self._downgrader_status_label = QLabel("Ready. Select a target and start a depot download.")
+        self._downgrader_status_label.setObjectName("muted")
+        self._downgrader_status_label.setWordWrap(True)
+        downloader_layout.addWidget(self._downgrader_status_label)
+
         # Keep the primary workflow and its recovery choices on one compact row.
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
 
-        self._downgrader_download_button = QPushButton("Download & Prepare")
+        self._downgrader_download_button = QPushButton("Download + Prepare")
         self._downgrader_download_button.setObjectName("primaryAction")
         self._downgrader_download_button.setToolTip(
             "Download the selected three-depot set when needed, then validate it and prepare the separate install folder. "
@@ -674,34 +703,6 @@ class MainWindowPagesMixin:
         action_row.addWidget(self._downgrader_catalog_restore_button)
         downloader_layout.addLayout(action_row)
 
-        self._downgrader_readiness_label = QLabel(
-            "Checking for previously downloaded Skyrim files…"
-        )
-        self._downgrader_readiness_label.setObjectName("muted")
-        self._downgrader_readiness_label.setWordWrap(True)
-        downloader_layout.addWidget(self._downgrader_readiness_label)
-
-        self._downgrader_next_step_label = QLabel("Next step: waiting for download check…")
-        self._downgrader_next_step_label.setObjectName("muted")
-        self._downgrader_next_step_label.setWordWrap(True)
-        downloader_layout.addWidget(self._downgrader_next_step_label)
-
-        self._downgrader_manifest_status_label = QLabel(
-            "Steam manifest protection: checking saved state…"
-        )
-        self._downgrader_manifest_status_label.setObjectName("muted")
-        self._downgrader_manifest_status_label.setWordWrap(True)
-        downloader_layout.addWidget(self._downgrader_manifest_status_label)
-
-        self._downgrader_progress = QProgressBar()
-        self._downgrader_progress.setRange(0, 1)
-        self._downgrader_progress.setValue(0)
-        downloader_layout.addWidget(self._downgrader_progress)
-
-        self._downgrader_status_label = QLabel("Ready. Select a target and start a depot download.")
-        self._downgrader_status_label.setObjectName("muted")
-        self._downgrader_status_label.setWordWrap(True)
-        downloader_layout.addWidget(self._downgrader_status_label)
 
         downgrader_layout.addWidget(downloader_panel)
 
