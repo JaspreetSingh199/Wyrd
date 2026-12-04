@@ -811,3 +811,24 @@ Commit: `33f06d8` — Move downgrader actions below progress
 
 No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused.
+
+
+## Downgrader status copy polish
+
+Rewrote the status text in `qt-ui/depotdownloader_workflow.py` to be shorter
+and more actionable:
+- `Last job` is now `Latest job · Skyrim <version> · <Status>`.
+- Removed the repetitive `Next step:` phrasing; applied jobs now say the job
+  is already applied and suggest selecting another target.
+- Manifest status now uses plain language: Verified, Needs attention, Off, or
+  Not enabled. The warning explains the consequence (automatic updates may
+  still occur) and the available next action.
+- Other prerequisite prompts use direct action wording instead of repeating
+  `Next:`.
+
+Commits:
+- `3d97b7b` — Clarify downgrader status and protection messages
+- `80847bb` — Remove repeated next-step wording
+
+No tests, compile checks, CI or GUI verification were run. Tests/CI remain
+paused.
