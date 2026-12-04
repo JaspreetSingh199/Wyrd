@@ -113,6 +113,8 @@ def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
             suffix = Path(parts[-1]).suffix.lower()
             if suffix in BLOCKED:
                 raise ValueError(f"Preset archive contains a blocked executable: {parts[-1]}")
+            if parts[-1].casefold() == MANIFEST.casefold():
+                raise ValueError("Preset bundle contains Wyrd's reserved ownership-manifest filename.")
             if suffix not in ALLOWED:
                 if parts[-1] in {".DS_Store", "Thumbs.db"} or "__MACOSX" in parts:
                     continue
@@ -355,10 +357,19 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
             "source_url": manifest.get("source_url", ""),
             "notes": manifest.get("notes", ""),
             "requires_full_addon_support": bool(manifest.get("requires_community_shaders")),
+            "shader_search_paths": sorted({
+                str(path.resolve()) for path in package.rglob("Shaders")
+                if path.is_dir() and not path.is_symlink()
+            }),
+            "texture_search_paths": sorted({
+                str(path.resolve()) for path in package.rglob("Textures")
+                if path.is_dir() and not path.is_symlink()
+            }),
             "effect_files_ready": not (missing_effects or missing_techniques or missing_includes or missing_textures),
             "manual_requirements_note": (
                 "Wyrd cannot reliably inspect MO2's virtual mod list. Confirm Community Shaders, "
-                "its feature modules and weather requirements in the active MO2 profile."
+                "its feature modules and weather requirements in the active MO2 profile. "
+                "Also add the package's listed Shaders/Textures folders to ReShade's Effect and Texture Search Paths."
             ),
         }
     except (OSError, ValueError) as error:
@@ -404,7 +415,11 @@ def remove_preset_package(package_id: str) -> dict:
                 folder.rmdir()
             except OSError:
                 pass
-        package.rmdir()
-        return {"ok": True, "message": f"Removed Wyrd-managed preset package: {manifest.get('name', package_id)}."}
+        try:
+            package.rmdir()
+            retained = ""
+        except OSError:
+            retained = " Untracked/user-added files or folders were retained in the package directory."
+        return {"ok": True, "message": f"Removed Wyrd-managed preset files: {manifest.get('name', package_id)}.{retained}"}
     except (OSError, ValueError) as error:
         return {"ok": False, "message": f"Preset package removal failed safely: {error}"}
