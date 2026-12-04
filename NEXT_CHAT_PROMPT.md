@@ -877,3 +877,41 @@ Commits:
 No tests, compile checks, CI or local GUI verification were run. Tests/CI
 remain paused. Please pull and inspect both disclosure states; if the height
 animation clips content on your Qt setup, we can adjust it based on the result.
+
+
+## Saved jobs and game-backup picker detection fix
+
+User showed the Saved Downloads & Staging panel stuck at `Checking saved jobs…`
+with an empty combo, and the game-backup restore combo displaying a misleading
+empty/undetected prompt despite backup entries appearing in its popup.
+
+Root cause confirmed for saved jobs:
+- `_refresh_downgrader_jobs()` was connected to the manual Refresh jobs button
+  and called after worker completion, but was not called during initial
+  `_load_downgrader_state()` or when opening the DOWNGRADER tab.
+- Therefore the summary could remain at `Checking saved jobs…` and the combo
+  stayed empty until manually refreshed.
+
+Changes:
+- Call `_refresh_downgrader_jobs()` during downgrader state initialization.
+- Refresh jobs again whenever the user opens the DOWNGRADER page.
+- Game-backup combo now always has an explicit first item:
+  `Select a Skyrim backup to restore…`. Real discovered backups follow it.
+  The restore action is enabled only when an actual backup is selected.
+  This avoids presenting an empty/ambiguous `No Wyrd game backups found`
+  placeholder while entries exist.
+- Clarified the cleanup action label to **Delete depots + stage** and the
+  panel description: it deletes only the selected job's downloaded depot
+  payload and prepared stage; job history, installed Skyrim, game backups,
+  rollback folders, Steam manifest backups and ContentCatalog recovery remain.
+- Existing cleanup confirmation and path-safety checks are unchanged.
+
+Commits:
+- `e68f96c` — Refresh saved jobs and clarify backup selection
+- `123f9e8` — Clarify saved-job cleanup and backup picker
+- `7e5ee2e` — Refresh downgrader jobs when opening the page
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. After pulling, open DOWNGRADER and check that the summary changes
+from Checking saved jobs to the actual count and the backup picker offers a
+selectable backup. No user game files or recovery data were modified.
