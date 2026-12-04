@@ -904,3 +904,69 @@ class MainWindowPagesMixin:
         self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
 
 
+
+
+        reshade_page = QWidget()
+        reshade_layout = QVBoxLayout(reshade_page)
+        reshade_layout.setContentsMargins(18, 18, 18, 18)
+        reshade_layout.setSpacing(14)
+
+        reshade_heading = QLabel("RESHADE")
+        reshade_heading.setObjectName("heading")
+        reshade_layout.addWidget(reshade_heading)
+        reshade_intro = QLabel(
+            "Manage the official ReShade runtime and presets for Skyrim Special Edition. "
+            "Wyrd starts with read-only inspection; no game or Proton files are changed."
+        )
+        reshade_intro.setObjectName("muted")
+        reshade_intro.setWordWrap(True)
+        reshade_layout.addWidget(reshade_intro)
+
+        reshade_runtime_panel = panel(
+            "OFFICIAL RESHADE",
+            "Primary backend · full ReShade runtime and preset compatibility. "
+            "Installation remains unavailable until the D3D11 hook and existing DLL ownership are verified."
+        )
+        self.reshade_status_label = QLabel("Not inspected")
+        self.reshade_status_label.setObjectName("section")
+        self.reshade_status_label.setWordWrap(True)
+        reshade_runtime_panel.layout().addWidget(self.reshade_status_label)
+        self.reshade_details_label = QLabel(
+            "Inspect the detected Skyrim installation and selected Proton runtime."
+        )
+        self.reshade_details_label.setObjectName("muted")
+        self.reshade_details_label.setWordWrap(True)
+        reshade_runtime_panel.layout().addWidget(self.reshade_details_label)
+        reshade_actions = QHBoxLayout()
+        self.reshade_inspect_button = QPushButton("Inspect environment")
+        self.reshade_inspect_button.setObjectName("secondaryAction")
+        self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
+        reshade_actions.addWidget(self.reshade_inspect_button)
+        reshade_actions.addStretch(1)
+        reshade_runtime_panel.layout().addLayout(reshade_actions)
+        reshade_layout.addWidget(reshade_runtime_panel)
+
+        reshade_vk_panel = panel(
+            "VULKAN ALTERNATIVE",
+            "vkBasalt can provide Vulkan post-processing, but it is not the official ReShade runtime "
+            "and does not promise full ReShade preset or overlay compatibility. It will remain a separate optional backend."
+        )
+        reshade_layout.addWidget(reshade_vk_panel)
+
+        reshade_safety_panel = panel(
+            "INSTALLATION SAFETY",
+            "The first inspection is read-only. Existing d3d11.dll, dxgi.dll and compiler files are treated as "
+            "unowned until verified. Wyrd will not replace DXVK files, alter global Vulkan layers, or modify "
+            "the AppID 489830 prefix as part of detection."
+        )
+        reshade_layout.addWidget(reshade_safety_panel)
+        reshade_layout.addStretch(1)
+
+        reshade_scroll = QScrollArea()
+        reshade_scroll.setWidgetResizable(True)
+        reshade_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        reshade_scroll.setWidget(reshade_page)
+        self.tabs.addTab(reshade_scroll, "RESHADE")
+
