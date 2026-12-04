@@ -766,3 +766,31 @@ Important behavior:
 
 - The existing-backup confirmation's button meanings are explicit: **Yes** creates a separate fresh backup; **No** reuses the matching verified backup unchanged. The old backup is never overwritten.
 - Latest source checkpoint before this handover note: `c9e26a9cd61477dcf436b46cfee63bca8d5366e1`.
+
+
+## Downgrader action-row polish
+
+User requested a concise label, a single horizontal action row, and separate
+ContentCatalog backup/deactivation and restore buttons.
+
+Implemented on `v1-extension-downgrader`:
+- Renamed the combined action to **Download & Prepare**.
+- Widened the target version combo to consume the available row width.
+- Placed Download & Prepare, Cancel, Backup Skyrim, Apply downgrade,
+  Back Up Catalog and Restore Catalog on one horizontal action row.
+- Restored separate ContentCatalog actions, wired to the existing reversible
+  deactivate and restore handlers; removed the old combined chooser row.
+- Existing hidden secondary stage/manifest controls and their handler logic
+  remain available to the combined workflow; no transaction checks were
+  removed or bypassed.
+- No download, staging, Apply, manifest or catalog behavior was intentionally
+  changed beyond the visible controls and their placement.
+
+Commits:
+- `e3a3d40` — Align downgrader actions in one row
+- `20b6c6e` — Remove duplicate catalog action row
+
+No tests, compile checks, CI or local GUI verification were run. Tests/CI
+remain paused. Pull and visually check that the horizontal row fits at the
+window width before using the controls.
+Latest branch checkpoint before this handover note: `20b6c6e3292ef9c19c1495c9f7d1b696a5d77688`.
