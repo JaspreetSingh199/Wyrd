@@ -224,6 +224,7 @@ def install_official_reshade(game_path: Path) -> dict:
                 machine = struct.unpack("<H", stream.read(2))[0]
             if machine != 0x8664:
                 raise ValueError("Official package payload is not a 64-bit ReShade DLL.")
+            os.chmod(payload_temp, 0o644)
             installed_hash = _sha256_file(payload_temp)
             destination = game / RESHADE_PROXY
             # Hard-link creation is atomic and fails rather than overwriting a
