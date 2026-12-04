@@ -114,7 +114,9 @@ def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
             if suffix in BLOCKED:
                 raise ValueError(f"Preset archive contains a blocked executable: {parts[-1]}")
             if suffix not in ALLOWED:
-                continue
+                if parts[-1] in {".DS_Store", "Thumbs.db"} or "__MACOSX" in parts:
+                    continue
+                raise ValueError(f"Preset bundle contains an unsupported asset: {parts[-1]}")
             expanded += entry.file_size
             if expanded > MAX_EXPANDED:
                 raise ValueError("Preset archive expands beyond the 384 MB limit.")
@@ -122,13 +124,19 @@ def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
             target = staging.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             digest = hashlib.sha256()
+            actual_size = 0
             with archive.open(entry) as input_stream, target.open("xb") as output_stream:
                 while True:
                     chunk = input_stream.read(1024 * 1024)
                     if not chunk:
                         break
+                    actual_size += len(chunk)
+                    if actual_size > entry.file_size or actual_size + expanded - entry.file_size > MAX_EXPANDED:
+                        raise ValueError("Preset archive expands beyond the declared safety limit.")
                     output_stream.write(chunk)
                     digest.update(chunk)
+            if actual_size != entry.file_size:
+                raise ValueError("Preset archive entry size did not match its declared size.")
             tracked[relative.as_posix()] = digest.hexdigest()
             if suffix == ".ini":
                 presets.append(relative.as_posix())
