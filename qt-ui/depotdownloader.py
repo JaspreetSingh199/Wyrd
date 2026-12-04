@@ -442,3 +442,160 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
                 "kind": kind,
             })
     return sorted(results, key=lambda item: item["path"], reverse=True)
+
+
+def _tree_size_bytes(root: Path) -> int:
+    """Return regular-file bytes without following links."""
+    total = 0
+    for current, directory_names, file_names in os.walk(
+        root, topdown=True, followlinks=False, onerror=_raise_walk_error
+    ):
+        current_path = Path(current)
+        for name in list(directory_names):
+            item = current_path / name
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                raise RuntimeError(f"Unsafe entry in Wyrd-managed job data: {item}")
+        for name in file_names:
+            item = current_path / name
+            info = item.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise RuntimeError(f"Unsafe file in Wyrd-managed job data: {item}")
+            total += info.st_size
+    return total
+
+
+def list_managed_jobs() -> list[dict]:
+    """List job history and separately account for depot and staging storage."""
+    root = _safe_job_root(create=False)
+    if not root.is_dir():
+        return []
+    results = []
+    for directory in sorted(root.iterdir(), key=lambda item: item.name, reverse=True):
+        if directory.is_symlink() or not directory.is_dir():
+            continue
+        try:
+            record = read_job_record(directory)
+            depots = directory / "depots"
+            if depots.exists() or depots.is_symlink():
+                if depots.is_symlink() or not depots.is_dir():
+                    raise RuntimeError("Depot folder is not a safe directory.")
+                depot_bytes = _tree_size_bytes(depots)
+            else:
+                depot_bytes = 0
+            stage_value = str(record.get("stage_directory", "")).strip()
+            stage = Path(stage_value).expanduser() if stage_value else None
+            stage_bytes = 0
+            if stage is not None and (stage.exists() or stage.is_symlink()):
+                if stage.is_symlink() or not stage.is_dir():
+                    raise RuntimeError("Staging folder is not a safe directory.")
+                if not stage.name.startswith(".Skyrim Special Edition.wyrd-stage-"):
+                    raise RuntimeError("Staging path does not match Wyrd's owned stage naming.")
+                if not (stage / "SkyrimSE.exe").is_file():
+                    raise RuntimeError("Staging folder is missing SkyrimSE.exe.")
+                stage_bytes = _tree_size_bytes(stage)
+            results.append({
+                "job_directory": str(directory.resolve(strict=True)),
+                "job_id": str(record.get("job_id", directory.name)),
+                "target_key": str(record.get("target_key", "unknown")),
+                "status": str(record.get("status", "unknown")),
+                "depot_bytes": depot_bytes,
+                "stage_bytes": stage_bytes,
+                "has_depots": depot_bytes > 0,
+                "has_stage": stage_bytes > 0,
+                "record": record,
+            })
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+            results.append({
+                "job_directory": str(directory.resolve(strict=True)),
+                "job_id": directory.name,
+                "target_key": "unknown",
+                "status": "needs attention",
+                "depot_bytes": 0,
+                "stage_bytes": 0,
+                "has_depots": False,
+                "has_stage": False,
+                "error": str(error),
+            })
+    return results
+
+
+def cleanup_managed_job(job_directory: Path, *, delete_depots: bool, delete_stage: bool) -> dict:
+    """Delete only selected job-owned payload folders; retain job history and backups."""
+    if not delete_depots and not delete_stage:
+        raise ValueError("Select depot files, staging files, or both.")
+    job = _safe_job_directory(job_directory)
+    record = read_job_record(job)
+    if record.get("status") in {
+        "preparing", "authenticating", "downloading", "staging",
+        "backing_up", "applying", "restoring",
+    }:
+        raise RuntimeError("This job is active. Wait for its operation to finish before cleanup.")
+
+    removed: list[str] = []
+    reclaimed = 0
+    if delete_depots:
+        depot_root = job / "depots"
+        if depot_root.exists() or depot_root.is_symlink():
+            if depot_root.is_symlink() or not depot_root.is_dir():
+                raise RuntimeError("Depot folder is unsafe; nothing was deleted.")
+            size = _tree_size_bytes(depot_root)
+            shutil.rmtree(depot_root)
+            reclaimed += size
+            removed.append("depot files")
+        record["workspace_relative_output_roots"] = {}
+        record["payload_file_count"] = 0
+        record["payload_size_bytes"] = 0
+        record["downloader_downloaded_bytes"] = 0
+
+    if delete_stage:
+        stage_value = str(record.get("stage_directory", "")).strip()
+        if stage_value:
+            stage = Path(stage_value).expanduser()
+            if stage.is_symlink() or not stage.is_dir():
+                if stage.exists() or stage.is_symlink():
+                    raise RuntimeError("Staging folder is unsafe; refusing to delete it.")
+            else:
+                if not stage.name.startswith(".Skyrim Special Edition.wyrd-stage-"):
+                    raise RuntimeError("Staging path is not a recognized Wyrd-owned stage.")
+                if not (stage / "SkyrimSE.exe").is_file():
+                    raise RuntimeError("Staging folder is missing SkyrimSE.exe; refusing cleanup.")
+                size = _tree_size_bytes(stage)
+                shutil.rmtree(stage)
+                reclaimed += size
+                removed.append("staging folder")
+        record["stage_directory"] = ""
+        for key in (
+            "staged_file_count", "staged_size_bytes", "stage_source_game_version",
+            "stage_source_game_sha256", "stage_creation_club_manifest_sha256",
+            "staged_creation_club_file_count", "staged_creation_club_plugin_count",
+            "staged_creation_club_size_bytes", "staged_creation_club_conflict_count",
+            "staged_creation_club_conflicts",
+        ):
+            record.pop(key, None)
+
+    depot_exists = (job / "depots").is_dir() and not (job / "depots").is_symlink()
+    stage_value = str(record.get("stage_directory", "")).strip()
+    stage_exists = bool(stage_value and Path(stage_value).is_dir() and not Path(stage_value).is_symlink())
+    if depot_exists and stage_exists:
+        record["status"] = "staged"
+    elif depot_exists:
+        record["status"] = "downloaded"
+    elif stage_exists:
+        record["status"] = "stage_only"
+    else:
+        record["status"] = "cleaned"
+    record["cleanup_history"] = list(record.get("cleanup_history", [])) + [{
+        "at": _utc_now(),
+        "deleted": removed,
+        "reclaimed_bytes": reclaimed,
+    }]
+    write_job_record(job, record)
+    return {
+        "message": (
+            "Removed " + (", ".join(removed) if removed else "no payload folders") +
+            f". Reclaimed approximately {reclaimed / (1024 ** 3):.2f} GiB. Job history and recovery backups were retained."
+        ),
+        "reclaimed_bytes": reclaimed,
+        "status": record["status"],
+    }
