@@ -86,7 +86,7 @@ class DepotDownloaderWorkflowMixin:
                             break
                 else:
                     self._downgrader_readiness_label.setText(
-                        f"Last job: Skyrim {record.get('target_key')} · {record.get('status', 'unknown')}"
+                        f"Latest job · Skyrim {record.get('target_key')} · {str(record.get('status', 'unknown')).replace('_', ' ').title()}"
                     )
             except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
                 self._downgrader_readiness_label.setText(
@@ -305,20 +305,21 @@ class DepotDownloaderWorkflowMixin:
             and manifest_protection.get("protected_sha256")
         ):
             manifest_status = (
-                "Steam manifest protection: RECORDED · original ACF backup retained and protected "
-                "fingerprint saved. Live contents are rechecked immediately before Apply."
+                "Steam update protection: Verified. Original manifest backup is retained; "
+                "Wyrd will recheck the live manifest before applying."
             )
         elif manifest_protection.get("active"):
             manifest_status = (
-                "Steam manifest protection: STATE NEEDS ATTENTION · saved job says protected, "
-                "but the backup or read-only ACF check did not pass. Do not assume Steam is protected."
+                "Steam update protection: Needs attention. Wyrd could not verify the manifest backup "
+                "or read-only state, so automatic updates may still occur. Reapply protection "
+                "or restore the original manifest before continuing."
             )
         elif manifest_protection.get("restored_at"):
-            manifest_status = "Steam manifest protection: INACTIVE · original manifest restored."
+            manifest_status = "Steam update protection: Off. The original Steam manifest has been restored."
         elif manifest_protection:
-            manifest_status = "Steam manifest protection: INACTIVE · no active protection recorded."
+            manifest_status = "Steam update protection: Off. No active protection is recorded for this job."
         else:
-            manifest_status = "Steam manifest protection: NOT APPLIED · no protection recorded for this download."
+            manifest_status = "Steam update protection: Not enabled for this job."
         if hasattr(self, "_downgrader_manifest_status_label"):
             self._downgrader_manifest_status_label.setText(manifest_status)
         self._downgrader_backup_button.setEnabled(not running)
@@ -335,7 +336,7 @@ class DepotDownloaderWorkflowMixin:
         # performs a fresh preflight and explains every blocker in a dialog.
         self._downgrader_apply_button.setEnabled(not running)
         if applied:
-            apply_reason = "This download job has already been applied."
+            apply_reason = "This job has already been applied. Select another target to prepare a different runtime."
         elif not game_available:
             apply_reason = "Refresh Wyrd and detect the installed Skyrim folder before continuing."
         elif not staged:
@@ -353,7 +354,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_readiness_label.setToolTip(apply_reason)
         if hasattr(self, "_downgrader_next_step_label"):
             self._downgrader_next_step_label.setText(
-                "Next step: " + ("Apply downgrade" if apply_ready else apply_reason)
+                ("Ready to apply this runtime." if apply_ready else apply_reason)
             )
         self._downgrader_remember_checkbox.setEnabled(not running)
         self._downgrader_target_combo.setEnabled(not running)
