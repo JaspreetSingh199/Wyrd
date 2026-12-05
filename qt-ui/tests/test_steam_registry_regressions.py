@@ -105,9 +105,13 @@ class SkyrimRegistryAliasRegressionTests(unittest.TestCase):
         import inspect
 
         source = inspect.getsource(EnvironmentWorkflowMixin.ensure_skyrim_registry)
-        self.assertNotIn("_SkyrimRegistryRepairWorker(", source)
-        self.assertIn("automatic registry repair was not attempted", source)
-        self.assertIn("def repair_skyrim_registry", inspect.getsource(EnvironmentWorkflowMixin))
+        self.assertIn("QMessageBox.question(", source)
+        self.assertIn("StandardButton.Yes | QMessageBox.StandardButton.No", source)
+        self.assertIn("if answer != QMessageBox.StandardButton.Yes:", source)
+        self.assertIn("self.repair_skyrim_registry(on_success, confirmed=True)", source)
+        repair_source = inspect.getsource(EnvironmentWorkflowMixin.repair_skyrim_registry)
+        self.assertIn("if not confirmed:", repair_source)
+        self.assertIn("_SkyrimRegistryRepairWorker(", repair_source)
 
 
 if __name__ == "__main__":
