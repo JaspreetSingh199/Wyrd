@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox
 
 from skse_manager import (
@@ -19,6 +21,7 @@ class SkseWorkflowMixin:
             self.skse_status_label.setText("Skyrim installation not detected")
             self.skse_details_label.setText("Refresh the Skyrim environment before checking SKSE.")
             self.skse_install_button.setEnabled(False)
+            self.skse_download_button.setEnabled(False)
             self.skse_verify_button.setEnabled(False)
             self.skse_rollback_button.setEnabled(False)
             return
@@ -57,8 +60,35 @@ class SkseWorkflowMixin:
             self.skse_install_button.setText("Install SKSE")
         else:
             self.skse_install_button.setText("Repair / Update SKSE")
+        download_url = result.get("download_url")
+        self.skse_download_button.setEnabled(bool(download_url))
+        if download_url:
+            self.skse_download_button.setToolTip(
+                "Open the official SKSE download page for this exact game runtime. "
+                "Download the archive manually; Wyrd will not fetch it from Nexus."
+            )
         self.skse_verify_button.setEnabled(True)
         self.skse_rollback_button.setEnabled(bool(result.get("rollback_available")))
+
+    def open_skse_download_page(self) -> None:
+        """Open the official download page for the detected SKSE build."""
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "SKSE download", "Skyrim was not detected. Refresh the environment first.")
+            return
+        result = inspect_skse_installation(Path(game_path))
+        url = result.get("download_url")
+        if not url:
+            QMessageBox.information(
+                self, "SKSE download",
+                "There is no external download page required for the currently detected SKSE build.",
+            )
+            return
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                self, "Could not open SKSE download page",
+                "Wyrd could not open your browser. Open this URL manually:\\n" + url,
+            )
 
     def _refresh_modding_tools_tab(self, _index: int | None = None) -> None:
         if self.tabs.currentIndex() != 4:
