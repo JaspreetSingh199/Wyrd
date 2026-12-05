@@ -68,17 +68,9 @@ class ReShadeWorkflowMixin:
             self._log(f"ReShade inspection failed: {result.get('message', 'unknown error')}")
             return
 
-        present = [
-            Path(item["path"]).name for item in result["hook_files"]
-            if item.get("state") == "present"
-        ]
         unsafe = [
             Path(item["path"]).name for item in result["hook_files"]
             if item.get("state") in {"symlink", "not_regular_file", "inspection_error"}
-        ]
-        markers = [
-            Path(item["path"]).name for item in result["reshade_markers"]
-            if item.get("state") == "present"
         ]
         state = install_state.get("state")
         self.reshade_install_button.setEnabled(state == "not_installed")
@@ -109,7 +101,7 @@ class ReShadeWorkflowMixin:
         self.reshade_details_label.setText("\n".join(lines))
         self._log(
             f"ReShade environment inspected: install_state={state}, "
-            f"{len(present)} hook file(s), {len(markers)} marker(s)."
+            f"{len(result['hook_files'])} hook path(s) inspected."
         )
         self.refresh_reshade_shader_state()
 
@@ -199,6 +191,7 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_status.setText("Waiting for Skyrim detection")
             self.reshade_shader_install_button.setEnabled(False)
             self.reshade_shader_remove_button.setEnabled(False)
+            self.reshade_shader_config_button.setText("Configure Search Paths")
             self.reshade_shader_config_button.setEnabled(False)
             self.refresh_reshade_preset_state()
             return
@@ -209,9 +202,6 @@ class ReShadeWorkflowMixin:
         texture_count = shader_result.get("texture_count", 0)
         self.reshade_shader_install_button.setEnabled(state == "not_installed")
         self.reshade_shader_remove_button.setEnabled(state == "installed")
-        self.reshade_shader_config_button.setEnabled(
-            effect_count > 0 and config_result.get("state") != "blocked"
-        )
         if effect_count:
             ownership = "Wyrd-managed starter shaders" if state == "installed" else "Shader files detected"
             details = [f"{ownership}: {effect_count} effects and {texture_count} textures found."]
