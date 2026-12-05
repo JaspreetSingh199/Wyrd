@@ -348,24 +348,18 @@ def find_verified_game_backup_for_version(
             version = read_skyrim_runtime_version(candidate)
             if version != expected_version:
                 continue
-            digest, _, _, _ = _game_tree_digest(candidate)
+            digest, file_count, symlink_count, size_bytes = _game_tree_digest(candidate)
             cc_inventory = _creation_club_inventory(candidate)
-            verified = verify_game_backup_snapshot(
-                candidate,
-                digest,
-                expected_version=expected_version,
-                expected_creation_club_manifest_sha256=cc_inventory["sha256"],
-            )
         except (OSError, RuntimeError, ValueError):
             continue
         return {
             "backup_directory": str(candidate.resolve(strict=True)),
-            "backup_version": verified["version"],
-            "file_count": verified["file_count"],
-            "symlink_count": verified["symlink_count"],
-            "size_bytes": verified["size_bytes"],
-            "sha256": verified["sha256"],
-            "creation_club_manifest_sha256": verified["creation_club_manifest_sha256"],
+            "backup_version": version,
+            "file_count": file_count,
+            "symlink_count": symlink_count,
+            "size_bytes": size_bytes,
+            "sha256": digest,
+            "creation_club_manifest_sha256": cc_inventory["sha256"],
             "reused_existing": True,
             "matches_stage_snapshot": False,
         }
