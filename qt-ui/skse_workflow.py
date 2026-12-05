@@ -3,16 +3,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from skse_manager import (
     inspect_skse_installation,
-    install_skse,
     rollback_skse,
     remove_skse,
 )
+from skse_workers import SkseInstallWorker
 
 
 def _skse_user_guidance(result: dict) -> tuple[str, str]:
@@ -158,6 +158,10 @@ class SkseWorkflowMixin:
             self.refresh_reshade_detection()
 
     def install_skse_from_page(self) -> None:
+        active_worker = getattr(self, "_skse_install_worker", None)
+        if active_worker is not None and active_worker.isRunning():
+            return
+
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
             QMessageBox.warning(self, "SKSE", "Skyrim was not detected. Refresh the environment first.")
@@ -174,11 +178,9 @@ class SkseWorkflowMixin:
         )
         if confirmed != QMessageBox.StandardButton.Yes:
             return
-        self.skse_status_label.setText("Downloading and verifying the official SKSE archive…")
-        self.skse_details_label.setText("Checking archive integrity, runtime-specific DLLs and destination ownership.")
-        self.skse_install_button.setEnabled(False)
+
+        archive_path = None
         try:
-            archive_path = None
             detected = inspect_skse_installation(Path(game_path))
             if detected.get("runtime") == "1.7.104.0":
                 archive_path, _ = QFileDialog.getOpenFileName(
@@ -188,14 +190,78 @@ class SkseWorkflowMixin:
                 if not archive_path:
                     self.refresh_skse_detection()
                     return
-            result = install_skse(Path(game_path), Path(archive_path) if archive_path else None)
         except Exception as error:
-            result = {"ok": False, "message": f"SKSE operation failed safely: {error}"}
-        if result.get("ok"):
-            QMessageBox.information(self, "SKSE", result.get("message", "SKSE installation completed."))
-        else:
-            QMessageBox.warning(self, "SKSE installation blocked", result.get("message", "SKSE was not installed."))
+            QMessageBox.warning(
+                self, "SKSE inspection failed",
+                f"Wyrd could not prepare the SKSE installation safely: {error}",
+            )
+            self.refresh_skse_detection()
+            return
+
+        self.skse_status_label.setText("Installing SKSE…")
+        self.skse_details_label.setText("Preparing the installer. The Skyrim folder will remain protected by Wyrd's ownership checks.")
+        for button in (
+            self.skse_install_button,
+            self.skse_download_button,
+            self.skse_verify_button,
+            self.skse_rollback_button,
+            self.skse_remove_button,
+        ):
+            button.setEnabled(False)
+
+        progress = QProgressDialog("Checking Skyrim and the selected SKSE build…", "", 0, 0, self)
+        progress.setWindowTitle("Installing SKSE")
+        progress.setCancelButton(None)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        self._skse_install_progress_dialog = progress
+        progress.show()
+
+        worker = SkseInstallWorker(
+            Path(game_path),
+            Path(archive_path) if archive_path else None,
+            self,
+        )
+        self._skse_install_worker = worker
+        worker.progress.connect(self._update_skse_install_progress)
+        worker.completed.connect(self._complete_skse_install)
+        worker.start()
+
+    def _update_skse_install_progress(self, message: str) -> None:
+        """Update the visible progress dialog from the background installer."""
+        progress = getattr(self, "_skse_install_progress_dialog", None)
+        if progress is not None:
+            progress.setLabelText(message)
+        self.skse_status_label.setText("Installing SKSE…")
+        self.skse_details_label.setText(message)
+
+    def _complete_skse_install(self, result: dict) -> None:
+        """Close the loader, refresh detection, then show the final result."""
+        progress = getattr(self, "_skse_install_progress_dialog", None)
+        self._skse_install_progress_dialog = None
+        if progress is not None:
+            progress.close()
+            progress.deleteLater()
+
+        worker = getattr(self, "_skse_install_worker", None)
+        self._skse_install_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
         self._refresh_skse_environment()
+        if result.get("ok"):
+            QMessageBox.information(
+                self, "SKSE",
+                result.get("message", "SKSE installation completed."),
+            )
+        else:
+            QMessageBox.warning(
+                self, "SKSE installation blocked",
+                result.get("message", "SKSE was not installed."),
+            )
 
     def _refresh_skse_environment(self) -> None:
         """Refresh live Skyrim, MO2 launch targets and the SKSE status card."""
