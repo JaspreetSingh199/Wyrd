@@ -1640,6 +1640,7 @@ class DepotDownloaderWorkflowMixin:
             )
             self._log("Skyrim downgrade applied and installed executable version verified.")
             QMessageBox.information(self, "Skyrim downgrade complete", result["message"])
+            self.offer_skse_for_current_runtime()
         else:
             self._restore_skse_after_failed_transition(Path(self.game_state.get("game_dir", "")))
             QMessageBox.critical(self, "Skyrim downgrade failed safely", result.get("message", "Apply failed."))
@@ -1647,6 +1648,51 @@ class DepotDownloaderWorkflowMixin:
             self._pending_skse_removal_snapshot = None
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
+
+    def offer_skse_for_current_runtime(self) -> None:
+        """Offer the matching SKSE build after a successful Skyrim version transition."""
+        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_value:
+            return
+        game = Path(game_value)
+        state = inspect_skse_installation(game)
+        if state.get("state") == "installed":
+            return
+        build = state.get("available_skse_version")
+        if not build:
+            return
+        runtime = state.get("runtime") or "unknown"
+        answer = QMessageBox.question(
+            self, "Install matching SKSE?",
+            f"Skyrim {runtime} is now installed. Matching SKSE: {build}.\n\n"
+            "Do you want to install SKSE for this version?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self._log(f"Skipped SKSE installation for Skyrim {runtime} at user request.")
+            return
+        archive_path = None
+        if runtime == "1.7.104.0":
+            archive_path, _ = QFileDialog.getOpenFileName(
+                self, "Select matching SKSE archive", str(Path.home()),
+                "SKSE archives (*.7z *.zip);;All files (*)",
+            )
+            if not archive_path:
+                QMessageBox.information(
+                    self, "SKSE not installed",
+                    "No archive was selected. Skyrim remains installed; SKSE was not changed.",
+                )
+                return
+        result = install_skse(game, Path(archive_path) if archive_path else None)
+        if result.get("ok"):
+            QMessageBox.information(self, "SKSE", result.get("message", "SKSE installation completed."))
+        else:
+            QMessageBox.warning(
+                self, "SKSE was not installed",
+                result.get("message", "The matching SKSE build could not be installed. Skyrim remains unchanged."),
+            )
+        self.refresh_skse_detection()
 
     def _refresh_downgrader_backups(self) -> None:
         combo = self._downgrader_backup_combo
@@ -1761,6 +1807,7 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_status_label.setText(result["message"])
             self._log("Skyrim backup restored; the previously installed game folder was retained.")
             QMessageBox.information(self, "Skyrim backup restored", result["message"])
+            self.offer_skse_for_current_runtime()
         except (OSError, RuntimeError, ValueError) as error:
             self._restore_skse_after_failed_transition(game)
             QMessageBox.critical(self, "Restore failed safely", str(error))
