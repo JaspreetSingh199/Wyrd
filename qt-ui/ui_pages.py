@@ -983,6 +983,14 @@ class MainWindowPagesMixin:
         self.reshade_shader_remove_button.clicked.connect(self.remove_reshade_shaders)
         self.reshade_shader_remove_button.setEnabled(False)
         shader_actions.addWidget(self.reshade_shader_remove_button)
+        self.reshade_shader_config_button = QPushButton("Configure Search Paths")
+        self.reshade_shader_config_button.setObjectName("secondaryAction")
+        self.reshade_shader_config_button.setToolTip(
+            "Add reshade-shaders/Shaders and reshade-shaders/Textures to ReShade.ini without removing existing paths."
+        )
+        self.reshade_shader_config_button.clicked.connect(self.configure_reshade_shader_paths)
+        self.reshade_shader_config_button.setEnabled(False)
+        shader_actions.addWidget(self.reshade_shader_config_button)
         shader_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(shader_actions)
         preset_actions = QHBoxLayout()
