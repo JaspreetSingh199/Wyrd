@@ -25,12 +25,12 @@ from reshade_presets import (
     inspect_preset_packages, is_preset_package_active, remove_preset_package,
 )
 from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
-from reshade_maintenance import ReShadeMaintenanceDialog
 
 
 class ReShadeWorkflowMixin:
     def refresh_reshade_detection(self) -> None:
         """Inspect the selected Skyrim/Proton environment and Wyrd ReShade state."""
+        self.refresh_reshade_maintenance_panel()
         if not self.game_state.get("found"):
             self.reshade_status_label.setText("Waiting for Skyrim detection")
             self.reshade_details_label.setText(
@@ -191,18 +191,13 @@ class ReShadeWorkflowMixin:
         self.refresh_reshade_detection()
 
 
-    def open_reshade_maintenance(self) -> None:
-        """Open the guided ReShade scan and repair dialog."""
-        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
-        if not game_path:
-            QMessageBox.warning(
-                self, "Skyrim unavailable",
-                "Detect Skyrim before opening ReShade Maintenance.",
-            )
+    def refresh_reshade_maintenance_panel(self) -> None:
+        """Keep the embedded ReShade maintenance panel aligned with game detection."""
+        panel = getattr(self, "reshade_maintenance_panel", None)
+        if panel is None:
             return
-        dialog = ReShadeMaintenanceDialog(Path(game_path), self)
-        dialog.exec()
-        self.refresh_reshade_detection()
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        panel.set_game_path(Path(game_path) if game_path else None)
 
     def refresh_reshade_shader_state(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
