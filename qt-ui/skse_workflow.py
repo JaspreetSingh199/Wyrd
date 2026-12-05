@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from skse_manager import (
     inspect_skse_installation,
@@ -123,7 +123,16 @@ class SkseWorkflowMixin:
         self.skse_details_label.setText("Checking archive integrity, runtime-specific DLLs and destination ownership.")
         self.skse_install_button.setEnabled(False)
         try:
-            result = install_skse(Path(game_path))
+            archive_path = None
+        detected = inspect_skse_installation(Path(game_path))
+        if detected.get("runtime") == "1.7.104.0":
+            archive_path, _ = QFileDialog.getOpenFileName(
+                self, "Select matching SKSE archive", str(Path.home()),
+                "SKSE archives (*.7z *.zip);;All files (*)",
+            )
+            if not archive_path:
+                return
+        result = install_skse(Path(game_path), Path(archive_path) if archive_path else None)
         except Exception as error:
             result = {"ok": False, "message": f"SKSE operation failed safely: {error}"}
         if result.get("ok"):

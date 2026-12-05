@@ -587,7 +587,7 @@ def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> No
         manifest_path.unlink(missing_ok=True)
 
 
-def install_skse(game_path: Path) -> dict:
+def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
     """Download, validate, back up and install the catalogued SKSE build."""
     game = _game_root(game_path)
     quiescence = inspect_downgrade_quiescence(allow_steam=True)
@@ -606,10 +606,10 @@ def install_skse(game_path: Path) -> dict:
             "ok": False,
             "message": f"No verified SKSE package is catalogued for {distribution.upper()} Skyrim {runtime or 'unknown'}. Nothing was changed.",
         }
-    if not build.get("installable", True):
+    if not build.get("installable", True) and archive_path is None:
         return {
             "ok": False,
-            "message": f"SKSE {build['skse_version']} matches {distribution.upper()} runtime {runtime}, but the official package requires Nexus acquisition. Automatic installation is not enabled; nothing was changed.",
+            "message": f"SKSE {build['skse_version']} matches {distribution.upper()} runtime {runtime}, but requires a user-provided archive.",
         }
     state = inspect_skse_installation(game)
     if state.get("state") == "installed" and state.get("skse_version") == build["skse_version"]:
@@ -634,7 +634,17 @@ def install_skse(game_path: Path) -> dict:
     if download_root.is_symlink():
         return {"ok": False, "message": "SKSE download cache is a symlink; installation refused."}
     download_root.mkdir(parents=True, exist_ok=True)
-    archive = download_root / build["archive_name"]
+    supplied_archive = Path(archive_path).expanduser() if archive_path is not None else None
+    if supplied_archive is not None:
+        if supplied_archive.is_symlink() or not supplied_archive.is_file():
+            return {"ok": False, "message": "Selected SKSE archive is missing, unsafe, or not a regular file."}
+        if supplied_archive.stat().st_size > 200 * 1024 * 1024:
+            return {"ok": False, "message": "Selected SKSE archive exceeds the 200 MiB safety limit."}
+        archive = supplied_archive.resolve(strict=True)
+        archive_name = archive.name
+    else:
+        archive = download_root / build["archive_name"]
+        archive_name = build["archive_name"]
     work_root = state_root / "work"
     if work_root.is_symlink():
         return {"ok": False, "message": "SKSE temporary directory is a symlink; installation refused."}
@@ -650,8 +660,9 @@ def install_skse(game_path: Path) -> dict:
     snapshot_created = False
     new_files: dict[str, dict] = {}
     try:
-        archive_hash = _download_archive(
-            build["archive_url"], archive, int(build["archive_max_bytes"])
+        archive_hash = (
+            _sha256(archive) if supplied_archive is not None
+            else _download_archive(build["archive_url"], archive, int(build["archive_max_bytes"]))
         )
         payload, extraction_root = _extract_payload(archive, build, work_root)
         for relative, source in payload.items():
@@ -713,8 +724,8 @@ def install_skse(game_path: Path) -> dict:
             "game_runtime": runtime,
             "distribution": distribution,
             "skse_version": build["skse_version"],
-            "archive_name": build["archive_name"],
-            "archive_url": build["archive_url"],
+            "archive_name": archive_name,
+            "archive_url": build.get("archive_url"),
             "archive_sha256": archive_hash,
             "installed_at": _utc_now(),
             "files": new_files,
