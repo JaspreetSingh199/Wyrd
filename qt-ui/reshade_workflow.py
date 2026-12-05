@@ -570,15 +570,10 @@ class ReShadeWorkflowMixin:
         missing = sum(len(report.get(key, [])) for key in (
             "missing_effects", "missing_techniques", "missing_includes", "missing_textures"
         ))
-        if report.get("has_active_techniques_list"):
-            active_count = int(report.get("active_effect_count", len(report.get("active_effects", []))))
-            if active_count:
-                parts = [f"{active_count} active effect file(s)"]
-            else:
-                parts = ["0 active effect files matched to the preset's enabled techniques"]
-        else:
-            parts = ["Active effect files not determined (preset has no Techniques list)"]
-        parts.append("effect files and assets resolved" if not missing else f"{missing} unresolved effect/resource reference(s)")
+        parts = [
+            "Effect files and assets resolved"
+            if not missing else f"{missing} unresolved effect/resource reference(s)"
+        ]
         if report.get("ambiguous_techniques"):
             parts.append(
                 "Ambiguous technique mapping: " + ", ".join(report["ambiguous_techniques"])
