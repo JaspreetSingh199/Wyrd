@@ -19,6 +19,7 @@ from steam_mo2_discovery import (
 )
 from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
+from reshade_compiler import native_compiler_verified
 
 
 def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
@@ -73,6 +74,15 @@ def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
         overrides = [item for item in current.split(";")
                      if item and not item.lower().startswith("xaudio2_7=")]
         overrides.append("xaudio2_7=n,b")
+        env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    # ReShade 6.5+ needs the native Microsoft compiler on Proton for effects
+    # using HLSL attributes such as fastopt. Enable it only when Wyrd verifies
+    # the exact pinned DLL in this game's AppID 489830 system32 directory.
+    if native_compiler_verified(game):
+        current = env.get("WINEDLLOVERRIDES", "")
+        overrides = [item for item in current.split(";")
+                     if item and not item.lower().startswith("d3dcompiler_47=")]
+        overrides.append("d3dcompiler_47=n,b")
         env["WINEDLLOVERRIDES"] = ";".join(overrides)
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
@@ -140,6 +150,15 @@ def launch_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
         overrides = [item for item in current.split(";")
                      if item and not item.lower().startswith("xaudio2_7=")]
         overrides.append("xaudio2_7=n,b")
+        env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    # ReShade 6.5+ needs the native Microsoft compiler on Proton for effects
+    # using HLSL attributes such as fastopt. Enable it only when Wyrd verifies
+    # the exact pinned DLL in this game's AppID 489830 system32 directory.
+    if native_compiler_verified(game):
+        current = env.get("WINEDLLOVERRIDES", "")
+        overrides = [item for item in current.split(";")
+                     if item and not item.lower().startswith("d3dcompiler_47=")]
+        overrides.append("d3dcompiler_47=n,b")
         env["WINEDLLOVERRIDES"] = ";".join(overrides)
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
@@ -312,6 +331,15 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
             if not item.lower().startswith("xaudio2_7=")
         ]
         overrides.append("xaudio2_7=n,b")
+
+    # Native compiler override is added only while the installed DLL matches
+    # Wyrd's pinned Microsoft binary hash. Other user DLL overrides survive.
+    if native_compiler_verified(game):
+        overrides = [
+            item for item in overrides
+            if not item.lower().startswith("d3dcompiler_47=")
+        ]
+        overrides.append("d3dcompiler_47=n,b")
 
     # Enable ReShade only when its Wyrd-owned proxy is still hash-verified.
     # Keep the existing SteamCompat context and merge, rather than replace,
