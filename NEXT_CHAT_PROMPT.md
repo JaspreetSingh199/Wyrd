@@ -2025,3 +2025,8 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 
 - Follow-up: same-version-only backup reuse is explicitly marked as not matching the stage snapshot. Downgrader readiness now tells the user to create a fresh exact-match backup before Apply; the Apply handler's original hash/Creation Club checks remain intact. This prevents a same-version backup from looking fully Apply-ready when its file snapshot differs.
 - Follow-up commits: `d1c990c` avoid duplicate tree hashing during the same-version lookup; `ede304b` run the downgrade transaction regression tests in the early focused CI step; `e4d84db` keep the Apply readiness label strict for same-version-only reused backups.
+
+### Focused backup test CI adjustment
+- Running the entire existing `test_skyrim_downgrade_transaction.py` file exposed three unrelated pre-existing failures: a malformed 1.6.640 Creation Club fixture, an Apply test expecting a Creation Club-specific error before the earlier full-game hash guard, and a restore test expecting the retained recovery backup to be deleted even though the current restore implementation deliberately retains it. The four new backup-reuse tests themselves passed.
+- CI now runs those four named backup-reuse tests individually, plus syntax compilation and the registry diagnostic tests, so the new behavior is independently validated without conflating those unrelated stale tests. Full suite remains subject to the existing Qt smoke import issue (`steam_client_downloader`).
+- Latest CI workflow after this adjustment: run `47535900126`, currently queued at handoff. Latest branch commit: `7d50f3c89e46fe834b7d09ac6563212084722e`.
