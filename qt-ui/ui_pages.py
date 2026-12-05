@@ -947,7 +947,8 @@ class MainWindowPagesMixin:
         skse_intro = QLabel(
             "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
             "If a mod requires SKSE, Wyrd can install the build matching your exact Skyrim version and keep a reversible record. "
-            "After installation, add skse64_loader.exe to MO2's executable list if it is not already there."
+            "After installation, add skse64_loader.exe to MO2's executable list if it is not already there. "
+            "Wyrd reads MO2's executable list but does not edit or register entries in your MO2 instance."
         )
         skse_intro.setObjectName("muted")
         skse_intro.setWordWrap(True)
