@@ -436,7 +436,7 @@ class MainWindowPagesMixin:
         maintenance_layout.addLayout(diagnostics_grid)
 
         recovery_panel = panel(
-            "RECOVERY & MAINTENANCE",
+            "RECOVERY && MAINTENANCE",
             "Rarely needed actions. Wyrd's Python packages are separate from MO2's Proton installation; reset actions do not remove Skyrim saves or Steam files."
         )
         maintenance_row = QHBoxLayout()
@@ -720,7 +720,7 @@ class MainWindowPagesMixin:
         downgrade_row = QHBoxLayout()
         downgrade_row.setSpacing(8)
 
-        self._downgrader_download_button = QPushButton("Download + Prepare")
+        self._downgrader_download_button = QPushButton("Download && Prepare")
         self._downgrader_download_button.setObjectName("primaryAction")
         self._downgrader_download_button.setToolTip(
             "Download the selected three-depot set when needed, then validate it and prepare the separate install folder. "
@@ -837,8 +837,8 @@ class MainWindowPagesMixin:
         secondary_panels.setColumnStretch(0, 1)
         secondary_panels.setColumnStretch(1, 1)
         jobs_panel = panel(
-            "SAVED DOWNLOADS & STAGING",
-            "Manage saved downloads and prepared install folders. Delete depots + stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
+            "SAVED DOWNLOADS && STAGING",
+            "Manage saved downloads and prepared install folders. Delete depots && stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
@@ -871,7 +871,7 @@ class MainWindowPagesMixin:
             lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
         )
         jobs_actions.addWidget(delete_stage_button, 1, 0)
-        delete_both_button = QPushButton("Delete depots + stage")
+        delete_both_button = QPushButton("Delete depots && stage")
         delete_both_button.setObjectName("secondaryAction")
         delete_both_button.clicked.connect(
             lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
@@ -880,7 +880,7 @@ class MainWindowPagesMixin:
         jobs_layout.addLayout(jobs_actions)
         secondary_panels.addWidget(jobs_panel, 0, 0)
         restore_panel = panel(
-            "RECOVERY & RESTORE",
+            "RECOVERY && RESTORE",
             "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         self._downgrader_backup_combo = QComboBox()
@@ -990,7 +990,7 @@ class MainWindowPagesMixin:
         self.skse_download_button.setEnabled(False)
         skse_actions.addWidget(self.skse_download_button)
 
-        self.skse_verify_button = QPushButton("Refresh & Verify")
+        self.skse_verify_button = QPushButton("Refresh && Verify")
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
             "Refresh Skyrim detection and MO2 launch targets, then recheck the SKSE runtime, "
