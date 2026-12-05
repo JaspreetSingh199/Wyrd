@@ -29,6 +29,9 @@ from reshade_config import configure_reshade_search_paths, inspect_reshade_searc
 from reshade_installer import inspect_reshade_installation
 from reshade_presets import inspect_preset_packages
 from reshade_shaders import add_default_uimask_texture, inspect_shader_pack
+from reshade_compiler import (
+    inspect_native_compiler, install_native_compiler, restore_previous_compiler,
+)
 
 
 class _MaintenanceWorker(QThread):
@@ -39,7 +42,7 @@ class _MaintenanceWorker(QThread):
     def __init__(
         self,
         game_path: Path,
-        jobs: list[tuple[str, str, Callable[[], dict]]],
+        jobs: list[tuple[str, str, Callable[[Callable[[int, str], None]], dict]]],
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -62,8 +65,13 @@ class _MaintenanceWorker(QThread):
                 break
             self.progress.emit(int(index * 100 / total), label)
             self.log_line.emit(f"Starting: {label}")
+            def report_progress(local_percent: int, message: str) -> None:
+                local = max(0, min(100, int(local_percent)))
+                overall = int((index + local / 100) * 100 / total)
+                self.progress.emit(overall, message)
+
             try:
-                result = operation()
+                result = operation(report_progress)
             except Exception as error:  # Keep one failed repair from hiding other results.
                 result = {"ok": False, "message": f"Unexpected maintenance error: {error}"}
             results[key] = result
@@ -88,7 +96,7 @@ class ReShadeMaintenanceDialog(QDialog):
         super().__init__(parent)
         self.game_path = Path(game_path)
         self.worker: _MaintenanceWorker | None = None
-        self._jobs: list[tuple[str, str, Callable[[], dict]]] = []
+        self._jobs: list[tuple[str, str, Callable[[Callable[[int, str], None]], dict]]] = []
         self._checkboxes: dict[str, QCheckBox] = {}
         self.setWindowTitle("ReShade Maintenance")
         self.setMinimumSize(650, 590)
@@ -148,18 +156,22 @@ class ReShadeMaintenanceDialog(QDialog):
             "Checks active effects, techniques, shader includes and texture references. Read-only.",
         )
 
-        compiler_box = QCheckBox(
-            "Install Microsoft D3DCompiler 47 into the Skyrim Proton prefix"
+        self._add_task(
+            tasks_layout,
+            "install_compiler",
+            "Install Microsoft D3DCompiler 47 (fix fastopt shader errors)",
+            "Downloads the x64 compiler from Mozilla's fxc2 mirror with a pinned SHA-256, verifies its PE architecture, "
+            "backs up the current system32 entry, then installs it into Skyrim's existing AppID 489830 Proton prefix.",
         )
-        compiler_box.setEnabled(False)
-        compiler_box.setToolTip(
-            "This repair writes into AppID 489830's Proton prefix. Wyrd's current safety policy keeps that prefix untouched."
+        self._add_task(
+            tasks_layout,
+            "restore_compiler",
+            "Restore previous D3DCompiler",
+            "Rolls back only Wyrd's verified compiler installation and restores the exact previous file or symlink.",
         )
-        tasks_layout.addWidget(compiler_box)
         compiler_note = QLabel(
-            "Unavailable while the Skyrim prefix is protected. ReShade 6.5+ on Proton may need Microsoft's native "
-            "compiler in prefix system32 for effects using attributes such as fastopt. Wyrd will not change this prefix "
-            "or run protontricks/winetricks from this dialog."
+            "This repair changes only pfx/drive_c/windows/system32/d3dcompiler_47.dll. It does not reset or recreate "
+            "the prefix. Close Skyrim and Steam before installing or restoring. Wyrd records a backup and offers rollback."
         )
         compiler_note.setObjectName("muted")
         compiler_note.setWordWrap(True)
@@ -216,6 +228,7 @@ class ReShadeMaintenanceDialog(QDialog):
             shaders = inspect_shader_pack(self.game_path)
             paths = inspect_reshade_search_paths(self.game_path)
             presets = inspect_preset_packages(self.game_path)
+            compiler = inspect_native_compiler(self.game_path)
         except Exception as error:
             self.status_label.setText("Maintenance scan failed")
             self.scan_summary.setText(str(error))
@@ -228,6 +241,8 @@ class ReShadeMaintenanceDialog(QDialog):
         runtime_state = runtime.get("state", "unknown")
         shader_state = shaders.get("state", "unknown")
         path_state = paths.get("state", "unknown")
+        compiler_state = compiler.get("state", "unknown")
+        compiler_status = compiler.get("message", "Compiler status unavailable.")
         mask_state = (
             "present (Wyrd-managed)" if shaders.get("uimask_managed")
             else "present (unmanaged)" if shaders.get("uimask_present")
@@ -237,7 +252,8 @@ class ReShadeMaintenanceDialog(QDialog):
             f"Runtime: {runtime_state}. "
             f"Shaders: {effects} effects and {textures} textures ({shader_state}). "
             f"Search paths: {path_state}. UI mask: {mask_state}. "
-            f"Imported presets: {len(presets)}."
+            f"Imported presets: {len(presets)}. "
+            f"Microsoft compiler: {compiler_state}."
         )
         self.scan_summary.setText(summary)
         self.status_label.setText("Scan complete — choose the repairs or checks you want to run.")
@@ -274,11 +290,30 @@ class ReShadeMaintenanceDialog(QDialog):
             default=bool(presets),
         )
 
+        compiler_install_available = compiler_state == "needs_install"
+        self._configure_task(
+            "install_compiler",
+            compiler_install_available,
+            compiler_status,
+            default=False,
+        )
+        compiler_restore_available = (
+            compiler_state == "managed_installed" and compiler.get("rollback_available", False)
+        )
+        self._configure_task(
+            "restore_compiler",
+            compiler_restore_available,
+            "Restore Wyrd's previous compiler backup." if compiler_restore_available
+            else "No Wyrd-managed compiler backup is available.",
+            default=False,
+        )
+
         self._scan_state = {
             "runtime": runtime,
             "shaders": shaders,
             "paths": paths,
             "presets": presets,
+            "compiler": compiler,
         }
 
     def _configure_task(self, key: str, enabled: bool, description: str, default: bool) -> None:
@@ -292,25 +327,61 @@ class ReShadeMaintenanceDialog(QDialog):
             return
         state = getattr(self, "_scan_state", {})
         game = self.game_path
-        jobs: list[tuple[str, str, Callable[[], dict]]] = []
+        jobs: list[tuple[str, str, Callable[[Callable[[int, str], None]], dict]]] = []
 
         if self._checkboxes["repair_paths"].isChecked():
             jobs.append((
                 "repair_paths",
                 "Repairing ReShade search paths",
-                lambda: configure_reshade_search_paths(game),
+                lambda progress: (progress(50, "Updating ReShade.ini search paths"), configure_reshade_search_paths(game))[1],
             ))
         if self._checkboxes["add_blank_mask"].isChecked():
             jobs.append((
                 "add_blank_mask",
                 "Adding the blank UI mask",
-                lambda: add_default_uimask_texture(game),
+                lambda progress: (progress(50, "Adding the neutral UI mask texture"), add_default_uimask_texture(game))[1],
             ))
         if self._checkboxes["check_presets"].isChecked():
             jobs.append((
                 "check_presets",
                 "Checking imported preset dependencies",
-                lambda: self._check_preset_dependencies(game),
+                lambda progress: (progress(40, "Inspecting preset effect and resource dependencies"), self._check_preset_dependencies(game))[1],
+            ))
+
+        install_compiler = self._checkboxes["install_compiler"].isChecked()
+        restore_compiler = self._checkboxes["restore_compiler"].isChecked()
+        if install_compiler and restore_compiler:
+            QMessageBox.warning(
+                self, "Choose one compiler action",
+                "Install and restore cannot run in the same maintenance pass.",
+            )
+            return
+        if install_compiler or restore_compiler:
+            answer = QMessageBox.warning(
+                self,
+                "Modify Skyrim's Proton prefix",
+                "Wyrd will modify only AppID 489830's existing pfx/drive_c/windows/system32/"
+                "d3dcompiler_47.dll. The current file or symlink is backed up before replacement. "
+                "The download is SHA-256 pinned and checked as a 64-bit PE DLL.\n\n"
+                "Close Skyrim and Steam completely before continuing. This does not reset or "
+                "recreate the prefix. You can restore the previous compiler from this same dialog. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        if install_compiler:
+            jobs.append((
+                "install_compiler",
+                "Installing Microsoft D3DCompiler 47",
+                lambda progress: install_native_compiler(game, progress),
+            ))
+        if restore_compiler:
+            jobs.append((
+                "restore_compiler",
+                "Restoring the previous D3DCompiler",
+                lambda progress: (progress(70, "Restoring the verified backup"), restore_previous_compiler(game))[1],
             ))
 
         if not jobs:
