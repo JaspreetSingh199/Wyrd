@@ -2221,3 +2221,13 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Latest verified full Actions run before documentation-only handover updates: `47552387691`, commit `01fca1c774e96f5149c3e18b9842ebd6450ffbe4`. Tests job **154 tests passed**, including Qt main-window smoke and compile checks; release-bundle passed. An intermediate run failed because one progress callback was accidentally placed in the read-only inspector; that was moved into the installer and the subsequent full run passed.
 - Docs update: `qt-ui/tests/README.md` now lists the new ReShade regression files and exact coverage. Check current branch head and Actions after this handover commit before asking the user to pull.
 - When shader restoration completes, Wyrd also configures `EffectSearchPaths` and `TextureSearchPaths` in ReShade.ini while preserving existing entries. Ask the user to open ReShade → Home and press **Reload** to load the new `.fx` collection. Do not modify their actual Skyrim install during this code work; the next test happens on their machine.
+
+
+## ReShade runtime dependency correction (2026-12-05)
+
+- User noticed **Install Default Shaders** stayed enabled even after removing ReShade or before installing the runtime. This was a genuine UI dependency bug: `refresh_reshade_shader_state()` inspected only the shader folder/ownership state and did not check the ReShade runtime.
+- Corrected in `qt-ui/reshade_workflow.py`: the default shader install button now requires `inspect_reshade_installation().state == "installed"` as well as a safe installable/recoverable shader state. Search-path configuration also requires the runtime. Tooltips/status explain that the runtime must be installed first.
+- Added a second guard inside `install_reshade_shaders()` so a stale UI cannot start a download if ReShade was removed after the last refresh. It shows an explanation and refreshes the state instead.
+- A missing Wyrd-managed shader folder remains safely recoverable, but the recovery button stays disabled until ReShade runtime is installed. The status copy now says this explicitly.
+- This is a dependency/UX choice, not a claim that the upstream shader files are dangerous without ReShade: the shader collection can exist as inert files, but Skyrim cannot load those effects without the ReShade runtime. Wyrd's guided install flow should not offer a shader installation action before the runtime exists.
+- Regression coverage added in `test_reshade_workflow.py`: runtime-absent shader install disabled, missing-folder recovery gated on runtime, direct install action rechecks runtime after stale UI. Existing recovery tests now explicitly mock an installed runtime.
