@@ -1,0 +1,50 @@
+# Wyrd test and regression policy
+
+This policy applies to every change on every Wyrd branch. Tests are part of the implementation, not optional follow-up work.
+
+## Required workflow for every code change
+
+1. Inspect the existing tests beside the production code before editing. Identify the contracts and safety boundaries the change can affect.
+2. Add or update tests in the same change as the production code. Do not leave the tests for a later cleanup pass.
+3. For a bug fix, write a regression test that reproduces the reported failure against the old implementation first. Confirm that it fails for the intended reason, then make the smallest production fix and confirm the test passes.
+4. Keep the regression test permanently. A future refactor must continue to satisfy it. Do not delete, skip, weaken, or broaden its assertions merely to make CI green.
+5. When product behavior intentionally changes, update the old test to assert the new explicit contract and add coverage for the replaced behavior. Record why the contract changed. Never change an expected value just because the current code happens to produce it.
+6. Add negative and safety tests as well as the happy path. Cover invalid input, mismatched versions/snapshots, missing files, symlinks/path escapes where relevant, cancellation/rollback, and no-side-effect guarantees.
+7. Keep test fixtures deterministic and isolated in temporary directories. CI tests must not inspect or mutate a real Steam library, Skyrim installation, AppID 489830 prefix, saves, MO2 instance, or user's backup.
+8. For UI changes, update the Qt smoke/contract coverage to check the current UI and meaningful interactions. Remove tests for retired UI only when they are genuinely obsolete, and replace them with equivalent coverage of the current workflow where appropriate.
+
+## Required validation before asking the user to pull
+
+Run checks in this order and report each result truthfully:
+
+1. The new or changed regression test(s).
+2. The directly related module test file(s).
+3. The full test suite.
+4. Python compile checks.
+5. Qt import and current-window smoke tests for UI changes.
+6. Shell syntax checks for shell changes.
+7. GitHub Actions tests and release-bundle jobs.
+
+Do not mark a change ready or ask the user to pull while relevant checks are failing or still running. A passing focused test is not a substitute for the full suite. If CI has a pre-existing failure, identify the exact failing assertion/traceback and fix or explicitly isolate it without hiding it or weakening unrelated coverage.
+
+## Regression test quality
+
+A regression test should:
+
+- Name the bug or invariant it protects.
+- Fail when the original bug is reintroduced.
+- Assert observable behaviour and relevant safety properties, not incidental implementation details.
+- Include the specific input/fixture that triggered the real report where possible.
+- Remain independent of the order in which the suite runs.
+
+Examples of protected Wyrd invariants include:
+
+- Bethesda Installed Path must be read back from Proton's live registry export; registry value-name matching is case-insensitive. Do not replace this with an immediate system.reg filesystem check.
+- Downgrader Apply must reject a backup whose exact staged source game-tree hash or Creation Club inventory hash does not match. A same-runtime backup may satisfy the Manifest Protection prerequisite, but it must not weaken Apply's exact-snapshot requirement.
+- Skyrim AppID 489830 prefix and saves must not be reset, migrated, copied, or symlinked by unrelated workflows.
+- MO2 external instances/profiles and third-party mods must remain untouched by Wyrd maintenance operations.
+- Existing SteamCompat launch context must be preserved; never silently bypass qt-ui/steamcompat.py with a generic Proton launch.
+
+## Updating this policy
+
+When adding a feature or fixing a regression, update the relevant test files and this document if the test process, a protected invariant, or the required validation changes. Also update NEXT_CHAT_PROMPT.md with the new regression coverage, exact test names, CI run and commit. Keep the handoff concise and current.
