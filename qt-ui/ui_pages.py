@@ -1016,6 +1016,24 @@ class MainWindowPagesMixin:
         shader_actions.addWidget(self.reshade_shader_config_button)
         shader_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(shader_actions)
+
+        uimask_actions = QHBoxLayout()
+        uimask_help = QLabel(
+            "UIMask.fx needs UIMask.png. Wyrd can add a neutral blank mask so the effect loads."
+        )
+        uimask_help.setObjectName("muted")
+        uimask_help.setWordWrap(True)
+        uimask_actions.addWidget(uimask_help, 1)
+        self.reshade_uimask_button = QPushButton("Add UI Mask Texture")
+        self.reshade_uimask_button.setObjectName("secondaryAction")
+        self.reshade_uimask_button.setToolTip(
+            "Adds a neutral black UIMask.png only to Wyrd's verified shader collection. "
+            "It makes UIMask load, but you need a custom mask image to hide parts of the UI."
+        )
+        self.reshade_uimask_button.clicked.connect(self.add_reshade_uimask_texture)
+        self.reshade_uimask_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_button)
+        reshade_shader_panel.layout().addLayout(uimask_actions)
         reshade_layout.addWidget(reshade_shader_panel)
 
         reshade_preset_panel = panel(
