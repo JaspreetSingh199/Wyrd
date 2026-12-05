@@ -9,7 +9,8 @@ Wyrd is a Qt 6 Linux desktop application for configuring the Skyrim Special Edit
 - Skyrim Special Edition installed through Steam.
 - Launch Skyrim once through Steam and allow Proton's first-run setup to finish. This creates/initializes the existing Steam AppID `489830` compatibility prefix required by Wyrd.
 - A compatible Proton runtime installed through Steam.
-- Network access for first-run Python dependencies and the official MO2 installer download.
+- Network access for first-run Python dependencies and the official MO2/SKSE downloads.
+- A system 7-Zip command (`7zz` or `7z`) to install SKSE from its official `.7z` archive.
 
 See [Dependencies](../docs/DEPENDENCIES.md) for Python and Linux system-library requirements.
 
