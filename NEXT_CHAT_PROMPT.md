@@ -1923,3 +1923,13 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Verification: code was reviewed through GitHub file reads, but no local execution against the user's Proton runtime has occurred. Do not claim this fixes the user's installation until the user tests the repair on Bessy.
 - CI previously failed on commit `035f8a87e64cab9803b5e8fc1f758ec945441e78` in the Qt main-window smoke step because it imports missing `steam_client_downloader`. This is a separate pre-existing CI blocker and must be investigated before declaring CI green. Do not paper over it by aliasing `steam_client.py`; they are different modules.
 - User requested a strong "do not touch" note. Preserve the existing MO2/SteamCompat launch path, AppID 489830 prefix, saves, and all Downgrader transaction safety boundaries.
+
+
+### Registry export hive-prefix parser correction — 2026-12-05
+- User tested the live-registry export repair on Bessy. The dialog reported: expected `Z:\\home\\jaspreets\\.local\\share\\Steam\\steamapps\\common\\Skyrim Special Edition\\`, exported `(missing)`.
+- Root cause found in `_read_installed_path()`: Wine's backing `system.reg` section names omit the hive prefix, but Windows Registry Editor exports use `[HKEY_LOCAL_MACHINE\\SOFTWARE\\...] `. The parser compared these formats literally and therefore failed to recognize a valid exported key.
+- Corrected the parser to strip a leading `HKEY_LOCAL_MACHINE\\` (case-insensitively) before matching the Bethesda key. This keeps the live `regedit /E` verification approach intact.
+- Existing regression coverage includes a successful live export fixture with the full `HKEY_LOCAL_MACHINE` prefix, plus UTF-16 BOM parsing. The live export test should now exercise the corrected normalization.
+- Do not replace the live export check with a `system.reg` filesystem check. Preserve AppID 489830 prefix/saves and existing SteamCompat launch flow.
+- Commits: parser fix `f0586a423b97148a09e5447e1b7c1073b3fc1e5a`; tests `88e9885496d2c9445bb4b4fd47024a29617b2096`; test-fixture cleanup `9eafb1a2cf8d29dc16ff1ebd898fdbda76e94e93`.
+- Not yet tested locally against Proton or CI at the time of this note. Re-run CI and ask user to pull/test on Bessy only after the suite passes.
