@@ -33,6 +33,7 @@ class FakeInstallWorker:
         self.parent = parent
         self.progress = FakeSignal()
         self.completed = FakeSignal()
+        self.finished = FakeSignal()
         self.started = False
         self.deleted = False
         self.__class__.instances.append(self)
@@ -157,6 +158,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
                 "ok": True,
                 "message": "SKSE 2.2.6 installed.",
             })
+            worker.finished.emit()
 
         self.assertTrue(dialog.closed)
         self.assertTrue(dialog.deleted)
@@ -174,6 +176,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
                 "ok": False,
                 "message": "Install safely refused.",
             })
+            worker.finished.emit()
 
         warning.assert_called_once()
         self.assertTrue(dialog.closed)
