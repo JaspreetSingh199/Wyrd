@@ -1780,3 +1780,27 @@ Latest branch HEAD before this handover-note commit: `ba6b4521bb7efcd15f423107aa
 - The preset selector retains stretch behavior and uses remaining horizontal space. All four actions stay in the same row.
 - Commit: `eeb75200342f406167e22d15c9bc691af8ebd0f0`.
 - No GUI validation or tests run; full regression remains deferred.
+## ReShade V1 feature freeze checkpoint (2026-12-05)
+
+User asked to put ReShade aside and test more later. Treat ReShade V1 as feature-frozen for now: do not add more features or refactor it unless the user explicitly reopens the work. Continue with the next Wyrd feature when asked.
+
+### Latest confirmed user-side results
+- ReShade runtime/overlay works in Skyrim.
+- The True Light II preset recommended in this conversation works.
+- The UI mask integration works; custom mask behavior has been tested by the user (including using a Cyberpunk mask as an experiment).
+- The Maintenance panel crash caused by stale `reshade_maintenance_page_button` references was fixed.
+- Native Microsoft D3DCompiler 47 repair was confirmed by the user to work with True Light II.
+- Preset activation through Wyrd works.
+
+### Last UI changes
+- Preset status summary no longer shows the active effect file count; detailed dependency information remains under Check Requirements.
+- Open Preset Folder is beside Apply to ReShade.
+- Check Requirements, Apply to ReShade, Open Preset Folder, and Remove Preset are aligned in one row with compact fixed dimensions (150, 140, 148, 112 px respectively; 38 px height).
+- Last code commit before this checkpoint: `eeb75200342f406167e22d15c9bc691af8ebd0f0`.
+
+### Deferred work
+- Full regression testing is intentionally deferred until the end of the planned Wyrd work.
+- When user returns to testing, first pull the latest `v1-extension-reshade`, then verify the compact preset row and run targeted ReShade/MO2 launch checks before broader regression.
+- No more ReShade feature work unless the user reports a concrete bug or explicitly asks to continue.
+
+Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f72fb6bed915dd4f99c`.
