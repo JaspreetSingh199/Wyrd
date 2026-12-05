@@ -1118,13 +1118,22 @@ class MainWindowPagesMixin:
         managed_preset_row.addWidget(self.reshade_preset_open_button)
         self.reshade_preset_remove_button = QPushButton("Remove Preset")
         self.reshade_preset_remove_button.setObjectName("dangerAction")
-        self.reshade_preset_remove_button.setFixedWidth(118)
         self.reshade_preset_remove_button.setToolTip(
             "Remove this imported preset package from Wyrd's library. Active presets must be switched first."
         )
         self.reshade_preset_remove_button.clicked.connect(self.remove_reshade_preset_package)
         self.reshade_preset_remove_button.setEnabled(False)
         managed_preset_row.addWidget(self.reshade_preset_remove_button)
+
+        # Compact, consistently sized actions that stay aligned on one row.
+        for button, width in (
+            (self.reshade_preset_check_button, 150),
+            (self.reshade_preset_apply_button, 140),
+            (self.reshade_preset_open_button, 148),
+            (self.reshade_preset_remove_button, 112),
+        ):
+            button.setFixedSize(width, 38)
+
         self.reshade_preset_status = QLabel("No imported presets")
         self.reshade_preset_status.setObjectName("muted")
         self.reshade_preset_status.setWordWrap(True)
