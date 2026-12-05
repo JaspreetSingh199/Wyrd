@@ -777,24 +777,24 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
             # The backing file is deliberately stale. This must not override
             # the live registry export after a successful Proton import.
             (pfx / "system.reg").write_text(
-                '[Software\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n'
-                '"Installed Path"="C:\\\\old\\\\Skyrim Special Edition\\\\"\\n',
+                '[Software\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\n'
+                '"Installed Path"="C:\\\\old\\\\Skyrim Special Edition\\\\"\n',
                 encoding="utf-8",
             )
             proton = home / "Proton"
             proton.mkdir()
             launcher = proton / "proton"
-            launcher.write_text("#!/bin/sh\\n", encoding="utf-8")
-            windows_path = r"S:\\steamapps\\common\\Skyrim Special Edition"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            windows_path = r"S:\steamapps\common\Skyrim Special Edition"
             expected = windows_path + "\\"
 
             def proton_call(command, **_kwargs):
                 if "/E" in command:
                     export_path = Path(command[4])
                     export_path.write_text(
-                        "Windows Registry Editor Version 5.00\\n\\n"
-                        "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
-                        f'"Installed Path"="{expected.replace(chr(92), chr(92) * 2)}"\\n',
+                        "Windows Registry Editor Version 5.00\n\n"
+                        "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
+                        f'"Installed Path"="{expected.replace(chr(92), chr(92) * 2)}"\n',
                         encoding="utf-8",
                     )
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -818,9 +818,9 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
             registry = Path(tmp) / "export.reg"
             registry.write_bytes(
                 (
-                    "Windows Registry Editor Version 5.00\\r\\n\\r\\n"
-                    "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\r\\n"
-                    '"Installed Path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\"\\r\\n'
+                    "Windows Registry Editor Version 5.00\r\n\r\n"
+                    "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\r\n"
+                    '"Installed Path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\"\r\n'
                 ).encode("utf-16")
             )
 
