@@ -100,16 +100,9 @@ class ReShadeWorkflowMixin:
             self.reshade_status_label.setText("Installation blocked · existing file not owned by Wyrd")
 
         lines = [
-            f"Skyrim: {result['game_path']}",
-            f"Proton: {result['proton'].get('name', Path(proton_path).name)}",
-            f"AppID 489830 prefix: {result['prefix'].get('state', 'unknown')}",
-            f"ReShade: {install_state.get('message', state)}",
-            f"ReShade build: {install_state.get('variant', 'not verified')}",
-            "Hook files: " + (", ".join(present) if present else "none detected"),
-            "ReShade markers: " + (", ".join(markers) if markers else "none detected"),
-            "Shader directory: " + result["shader_directory"]["state"],
-            "The standard installer refuses to overwrite an unmanaged dxgi.dll. Community Shaders presets require ReShade's full add-on-support build.",
-            "The DXGI Proton override is applied only when Wyrd verifies its installed DLL hash.",
+            f"Game: {Path(result['game_path']).name}",
+            f"Proton runtime: {result['proton'].get('name', Path(proton_path).name)}",
+            "Wyrd's ReShade DLL is hash-verified. The AppID 489830 Proton prefix is left untouched.",
         ]
         if unsafe:
             lines.append("Unsafe/unreadable hook paths: " + ", ".join(unsafe))
@@ -219,17 +212,29 @@ class ReShadeWorkflowMixin:
         self.reshade_shader_config_button.setEnabled(
             effect_count > 0 and config_result.get("state") != "blocked"
         )
-        details = [shader_result.get("message", "Shader collection status unavailable.")]
         if effect_count:
-            details.append(f"Found {effect_count} .fx effect file(s) and {texture_count} texture file(s).")
-            if config_result.get("state") == "configured":
-                details.append("ReShade search paths are configured.")
+            ownership = "Wyrd-managed starter shaders" if state == "installed" else "Shader files detected"
+            details = [f"{ownership}: {effect_count} effects and {texture_count} textures found."]
+            configured = config_result.get("state") == "configured"
+            if configured:
+                details.append("Search paths ready.")
             else:
-                details.append("ReShade search paths need configuration; press Configure Search Paths, then Reload in ReShade.")
+                details.append("Search paths need setup; choose Configure Search Paths, then press Reload in ReShade.")
         elif state in {"installed", "existing", "modified"}:
-            details.append("No .fx effects were found under reshade-shaders; the folder may be empty or incomplete.")
+            details = ["Shader folder found, but no .fx effects are inside it. Reinstall or inspect the shader files."]
         elif config_result.get("state") == "blocked":
-            details.append(config_result.get("message", "ReShade.ini cannot be edited safely."))
+            details = [config_result.get("message", "ReShade.ini cannot be edited safely.")]
+        else:
+            details = [shader_result.get("message", "Shader collection not installed.")]
+            if state == "not_installed":
+                details.append("Install Default Shaders adds Wyrd's small starter effect collection.")
+        configured = config_result.get("state") == "configured"
+        self.reshade_shader_config_button.setText(
+            "Search Paths Ready" if configured else "Configure Search Paths"
+        )
+        self.reshade_shader_config_button.setEnabled(
+            effect_count > 0 and not configured and config_result.get("state") != "blocked"
+        )
         self.reshade_shader_status.setText(" ".join(details))
         self.refresh_reshade_preset_state()
 
