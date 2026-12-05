@@ -570,8 +570,19 @@ class ReShadeWorkflowMixin:
         missing = sum(len(report.get(key, [])) for key in (
             "missing_effects", "missing_techniques", "missing_includes", "missing_textures"
         ))
-        parts = [f"{len(report.get('active_effects', []))} active effect file(s)"]
+        if report.get("has_active_techniques_list"):
+            active_count = int(report.get("active_effect_count", len(report.get("active_effects", []))))
+            if active_count:
+                parts = [f"{active_count} active effect file(s)"]
+            else:
+                parts = ["0 active effect files matched to the preset's enabled techniques"]
+        else:
+            parts = ["Active effect files not determined (preset has no Techniques list)"]
         parts.append("effect files and assets resolved" if not missing else f"{missing} unresolved effect/resource reference(s)")
+        if report.get("ambiguous_techniques"):
+            parts.append(
+                "Ambiguous technique mapping: " + ", ".join(report["ambiguous_techniques"])
+            )
         if report.get("requires_community_shaders"):
             parts.append("Community Shaders required · full add-on ReShade build required")
         if report.get("weather_mods"):
@@ -613,6 +624,8 @@ class ReShadeWorkflowMixin:
             return
 
         unresolved = []
+        if report.get("ambiguous_techniques"):
+            lines.append("Techniques mapped to multiple .fx files: " + ", ".join(report["ambiguous_techniques"]))
         for title, key in (
             ("Missing effect files", "missing_effects"),
             ("Missing techniques", "missing_techniques"),
@@ -661,7 +674,14 @@ class ReShadeWorkflowMixin:
         lines = [
             f"Preset: {report.get('name')}",
             f"Wyrd package integrity: {'verified' if report.get('manifest_verified') else 'modified / not verified'}",
-            "Active effect files: " + (", ".join(report.get("active_effects", [])) or "none found in Techniques list"),
+            "Active effect files: " + (
+                ", ".join(report.get("active_effects", []))
+                if report.get("active_effects")
+                else "none resolved from the enabled Techniques list"
+                if report.get("has_active_techniques_list")
+                else "not determined — preset has no Techniques list"
+            ),
+            f"Active technique count: {len(report.get('active_techniques', []))}",
         ]
         for title, key in (
             ("Missing effect files", "missing_effects"),
