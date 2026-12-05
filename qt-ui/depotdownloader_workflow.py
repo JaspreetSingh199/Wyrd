@@ -1113,10 +1113,13 @@ class DepotDownloaderWorkflowMixin:
             QMessageBox.information(self, "No ContentCatalog", "No ContentCatalog.txt was found in the Skyrim AppID 489830 prefix.")
             return
         answer = QMessageBox.warning(
-            self, "Back up and deactivate ContentCatalog?",
-            f"{catalog.get('message', '')}\n\nWyrd will copy the exact file into its recovery storage, verify SHA-256, "
-            "then rename the active file out of the way. The original will remain recoverable. "
-            "Any newly generated catalog will be preserved separately during restore.\n\n"
+            self, "Try the pre-menu crash workaround?",
+            f"{catalog.get('message', '')}\n\n"
+            "A ContentCatalog.txt created by a newer Skyrim runtime can be incompatible with an older downgraded runtime. "
+            "This is one possible cause of a crash before the main menu, not a guaranteed diagnosis.\n\n"
+            "Wyrd will first copy this exact file into recovery storage and verify its SHA-256, then reversibly deactivate "
+            "the active file. The original remains recoverable, and any newly generated catalog will be preserved separately "
+            "during restore. No other Proton-prefix files are changed.\n\n"
             "Steam, MO2 and Skyrim must be closed. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
