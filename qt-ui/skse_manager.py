@@ -13,9 +13,7 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
-import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -335,7 +333,7 @@ def _is_pe64_x64(path: Path) -> bool:
         return False
 
 
-def _extract_payload(archive: Path, build: dict, work_root: Path) -> dict[str, Path]:
+def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[str, Path], Path]:
     seven_zip = _seven_zip()
     test = subprocess.run(
         [seven_zip, "t", str(archive)], capture_output=True, text=True,
@@ -437,7 +435,7 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> dict[str, P
         raise ValueError("Official archive contains no compiled SKSE Data/Scripts files.")
     if not payload:
         raise ValueError("Official SKSE archive produced no installable files.")
-    return payload
+    return payload, extract_dir
 
 
 def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> None:
@@ -516,16 +514,20 @@ def install_skse(game_path: Path) -> dict:
         return {"ok": False, "message": "SKSE temporary directory is a symlink; installation refused."}
     work_root.mkdir(parents=True, exist_ok=True)
     snapshot_name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
-    snapshot_dir = state_root / "backups" / snapshot_name
-    extraction_root = work_root / f"install-{uuid.uuid4().hex}"
+    backup_root = state_root / "backups"
+    if backup_root.is_symlink():
+        return {"ok": False, "message": "SKSE backup directory is a symlink; installation refused."}
+    backup_root.mkdir(parents=True, exist_ok=True)
+    snapshot_dir = backup_root / snapshot_name
+    extraction_root: Path | None = None
+    payload: dict[str, Path] = {}
     snapshot_created = False
     new_files: dict[str, dict] = {}
-    changed_paths: list[str] = []
     try:
         archive_hash = _download_archive(
             build["archive_url"], archive, int(build["archive_max_bytes"])
         )
-        payload = _extract_payload(archive, build, work_root)
+        payload, extraction_root = _extract_payload(archive, build, work_root)
         for relative, source in payload.items():
             target = _target_path(game, relative)
             if target.exists():
@@ -561,7 +563,6 @@ def install_skse(game_path: Path) -> dict:
         # from the snapshot just created.
         for relative in previous_files:
             _target_path(game, relative).unlink()
-            changed_paths.append(relative)
 
         for relative, source in payload.items():
             target = _target_path(game, relative, create_parents=True)
@@ -571,7 +572,6 @@ def install_skse(game_path: Path) -> dict:
             shutil.copyfile(source, temporary)
             os.chmod(temporary, 0o644)
             os.replace(temporary, target)
-            changed_paths.append(relative)
             new_files[relative] = {
                 "sha256": _sha256(target),
                 "size": target.stat().st_size,
@@ -591,7 +591,8 @@ def install_skse(game_path: Path) -> dict:
             "rollback": {"snapshot": snapshot_name},
         }
         _write_json_atomic(manifest_path, manifest)
-        shutil.rmtree(extraction_root, ignore_errors=True)
+        if extraction_root is not None:
+            shutil.rmtree(extraction_root, ignore_errors=True)
         return {
             "ok": True, "already_installed": False,
             "skse_version": build["skse_version"], "runtime": runtime,
@@ -619,8 +620,10 @@ def install_skse(game_path: Path) -> dict:
                 _restore_snapshot(game, recovery_files, snapshot_dir)
             except Exception as rollback_error:
                 recovery_error = str(rollback_error)
-        if extraction_root.exists():
+        if extraction_root is not None and extraction_root.exists():
             shutil.rmtree(extraction_root, ignore_errors=True)
+        if not snapshot_created and snapshot_dir.exists():
+            shutil.rmtree(snapshot_dir, ignore_errors=True)
         if recovery_error:
             return {
                 "ok": False,
