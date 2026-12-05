@@ -871,7 +871,7 @@ def apply_staged_downgrade(
 ) -> dict:
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
-        raise RuntimeError("Applying a Skyrim downgrade requires explicit user confirmation.")
+        raise RuntimeError("Applying a Skyrim version switch requires explicit user confirmation.")
     if (
         not expected_source_game_sha256
         or not expected_creation_club_manifest_sha256
