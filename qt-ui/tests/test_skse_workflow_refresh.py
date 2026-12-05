@@ -16,15 +16,22 @@ from skse_workflow import SkseWorkflowMixin
 class SkseWorkflowRefreshTests(unittest.TestCase):
     @staticmethod
     def _window():
-        return SimpleNamespace(
-            game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
-            skse_status_label=SimpleNamespace(setText=Mock()),
-            skse_details_label=SimpleNamespace(setText=Mock()),
-            skse_install_button=SimpleNamespace(setEnabled=Mock()),
-            refresh_all=Mock(),
-            refresh_skse_detection=Mock(),
-            _log=Mock(),
+        class Window(SkseWorkflowMixin):
+            pass
+
+        window = Window()
+        window.game_state = {"found": True, "game_dir": "/tmp/Skyrim Special Edition"}
+        window.skse_status_label = SimpleNamespace(
+            setText=Mock(), text=Mock(return_value="SKSE detected.")
         )
+        window.skse_details_label = SimpleNamespace(
+            setText=Mock(), text=Mock(return_value="Steam · 1.6.1170.0")
+        )
+        window.skse_install_button = SimpleNamespace(setEnabled=Mock())
+        window.refresh_all = Mock()
+        window.refresh_skse_detection = Mock()
+        window._log = Mock()
+        return window
 
     def test_successful_skse_install_refreshes_environment_and_skse_detection(self):
         window = self._window()
