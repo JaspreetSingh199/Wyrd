@@ -99,8 +99,8 @@ class ReShadeMaintenancePanel(QWidget):
         self._checkboxes: dict[str, QCheckBox] = {}
         self.setObjectName("reshadeMaintenancePanel")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(10)
 
         self.status_label = QLabel("Scanning the current ReShade setup…")
         self.status_label.setObjectName("section")
@@ -163,7 +163,7 @@ class ReShadeMaintenancePanel(QWidget):
         tasks_layout.addWidget(compiler_note)
         layout.addWidget(tasks_frame)
 
-        progress_title = QLabel("INSTALLATION PROGRESS")
+        progress_title = QLabel("TASK PROGRESS")
         progress_title.setObjectName("section")
         layout.addWidget(progress_title)
 
@@ -180,8 +180,9 @@ class ReShadeMaintenancePanel(QWidget):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setPlaceholderText("Maintenance activity will appear here.")
-        self.log.setMinimumHeight(125)
-        layout.addWidget(self.log, 1)
+        self.log.setMinimumHeight(120)
+        self.log.setMaximumHeight(220)
+        layout.addWidget(self.log)
 
         actions = QHBoxLayout()
         self.refresh_button = QPushButton("Refresh Scan")
