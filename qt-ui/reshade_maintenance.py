@@ -113,6 +113,13 @@ class ReShadeMaintenancePanel(QWidget):
         self.scan_summary.setWordWrap(True)
         layout.addWidget(self.scan_summary)
 
+        status_legend = QLabel(
+            "Status labels show what is already applied, what needs repair, and which checks are available."
+        )
+        status_legend.setObjectName("muted")
+        status_legend.setWordWrap(True)
+        layout.addWidget(status_legend)
+
         tasks_frame = QFrame()
         tasks_frame.setObjectName("maintenanceTasks")
         tasks_layout = QVBoxLayout(tasks_frame)
@@ -374,13 +381,20 @@ class ReShadeMaintenancePanel(QWidget):
             compiler_status,
             default=False,
         )
-        self._set_task_status(
-            "install_compiler",
+        compiler_status_label = (
             "✓ APPLIED" if compiler_state == "managed_installed"
             else "ALREADY PRESENT" if compiler_state == "verified_native"
             else "NEEDS INSTALL" if compiler_install_available
-            else "CHECK STATUS",
-            "applied" if compiler_already_applied else "attention" if compiler_install_available else "muted",
+            else "CHANGED — REVIEW" if compiler_state == "modified"
+            else "UNAVAILABLE"
+        )
+        compiler_status_style = (
+            "applied" if compiler_already_applied
+            else "attention" if compiler_install_available or compiler_state == "modified"
+            else "muted"
+        )
+        self._set_task_status(
+            "install_compiler", compiler_status_label, compiler_status_style
         )
         compiler_restore_available = (
             compiler_state == "managed_installed" and compiler.get("rollback_available", False)
