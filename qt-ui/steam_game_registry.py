@@ -29,7 +29,7 @@ def _read_installed_path(system_registry: Path) -> str | None:
         raw = system_registry.read_bytes()
         # Wine exports may carry a UTF-16 BOM, while system.reg is normally
         # UTF-8. Decode both formats so the live export is actually inspected.
-        if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
             decoded = raw.decode("utf-16", errors="replace")
         else:
             decoded = raw.decode("utf-8-sig", errors="replace")
