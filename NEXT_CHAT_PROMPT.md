@@ -1330,9 +1330,11 @@ Important limitations:
   updater.
 - Shader installation and import are synchronous UI operations for this first
   pass. If the download is slow, move it to a worker with visible progress.
-- The runtime and shader collection are separate. Removing shaders does not
-  uninstall ReShade runtime; uninstalling runtime does not remove shader packs
-  or presets.
+- Historical behavior: the runtime and shader collection were separate,
+  and removing the runtime left shader packs/presets behind. This is superseded
+  by the user's latest ReShade removal decision recorded at the end of this file:
+  the guided Remove ReShade action should perform a complete cleanup of the
+  ReShade installation and its Wyrd-managed components.
 - No AppID 489830 prefix changes, Steam launch changes, XAudio2 changes or
   DXVK modifications are part of this shader/preset work.
 
@@ -2260,3 +2262,17 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - The user's current visible package symptom remains local-only. Wyrd cannot recover a missing source INI or bundle without the user selecting the original downloaded .ini or .zip again. For a ZIP-origin package, the exact original ZIP should be selected to restore bundled effects/textures; reimporting only the INI would not restore those assets.
 - Latest branch-head verification: v1-extension-enb commit d9629c329ada34f1986ee8a3b48c38aa4ad689a0; Actions run 47554568621 passed both tests and release-bundle. Full V1 suite: 163 tests passed; Qt import/window checks passed in the tests job.
 - Recovery instructions for user: pull v1-extension-enb; open ReShade → Presets → Import Preset; select the exact original .ini or ZIP; Wyrd retains the damaged package in a hidden recovery sibling; once the package integrity status becomes verified, close Skyrim, select it and click Apply to ReShade, then relaunch Skyrim for ReShade to load the new PresetPath.
+
+
+## ReShade removal should be a complete cleanup (2026-12-06)
+
+- User decision: when the user chooses to remove ReShade, Wyrd should remove the whole ReShade setup rather than only the runtime DLL and leave shaders/presets/configuration behind. This supersedes the earlier design where runtime, shader collection and presets were independent removal operations.
+- Next implementation task: redesign the primary **Remove ReShade** action as a complete, clearly confirmed uninstall/cleanup flow. Audit the current runtime, shader pack, UI mask, imported preset packages, ReShade.ini/search-path changes, ownership records and Proton DXGI override so the cleanup is complete and leaves no orphaned Wyrd-managed ReShade state.
+- Cleanup should cover all ReShade components Wyrd installed or explicitly manages: the Wyrd-managed runtime DLL and its install record, Wyrd-managed shader/effect/texture files and UI mask, Wyrd-managed preset package library entries (including imported .ini/ZIP assets), Wyrd-managed ReShade configuration/search-path changes, and the Wyrd-managed Proton DXGI override associated with ReShade.
+- Preserve the user's ability to recover: before destructive cleanup, create or retain a verified recovery/rollback snapshot of managed ReShade files and configuration, and report where it is stored. A failed cleanup must not leave a misleading "ReShade removed" status; it should report exactly what was removed and what still needs attention.
+- Ownership safety still applies. Remove only files/configuration that Wyrd can prove it owns or can safely reverse from a Wyrd-created backup/manifest. Do not delete unrelated game files, unknown third-party hook DLLs, unmanaged shader folders, modified files, or arbitrary user content merely because they are ReShade-adjacent. Detect conflicts and explain them; never force-delete modified/unmanaged items silently.
+- Imported preset packages are user-selected content stored in Wyrd's managed library. The new full-removal confirmation should explicitly say that these imported preset packages will also be removed from Wyrd's library, and should retain a recovery copy as part of the uninstall snapshot so the action is reversible.
+- Remove the ReShade DXGI override only when it is Wyrd-managed and its prior state is recorded; restore the exact previous override state rather than blindly disabling an override that may have existed before ReShade.
+- Keep the lower-level component removal helpers useful for recovery/troubleshooting where appropriate, but the main user-facing action should have one predictable meaning: **Remove ReShade = remove the complete Wyrd-managed ReShade setup**. Avoid leaving the current UI in a state where runtime is removed but shader/preset/configuration artifacts remain and the user has to find separate cleanup buttons.
+- Update the UI wording and confirmation to list what will be removed, include the recovery behavior, and clearly flag anything Wyrd cannot safely remove. Add regression tests for full cleanup, rollback on partial failure, managed vs unmanaged files, modified files, ReShade.ini restoration, preset-library recovery, and Proton override restoration.
+- Do not implement this change in the current prompt-only request. The next coding pass should first map each existing ownership manifest/backup and cleanup API, then design the transaction and tests before changing code.
