@@ -22,7 +22,7 @@ from reshade_shaders import (
 )
 from reshade_presets import (
     activate_preset_package, analyze_preset_package, import_preset_package,
-    inspect_preset_packages, remove_preset_package,
+    inspect_preset_packages, is_preset_package_active, remove_preset_package,
 )
 from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
 
@@ -515,6 +515,8 @@ class ReShadeWorkflowMixin:
         self.reshade_preset_combo.clear()
         for item in packages:
             suffix = " · modified" if item.get("state") != "verified" else ""
+            if item.get("active"):
+                suffix += " · active in ReShade"
             self.reshade_preset_combo.addItem(f"{item['name']}{suffix}", item["package_id"])
         if selected:
             index = self.reshade_preset_combo.findData(selected)
@@ -528,7 +530,9 @@ class ReShadeWorkflowMixin:
         self.reshade_preset_apply_button.setEnabled(False)
         self.reshade_preset_open_button.setEnabled(bool(packages))
         current = next((item for item in packages if item["package_id"] == self.reshade_preset_combo.currentData()), None)
-        self.reshade_preset_remove_button.setEnabled(bool(current and current["state"] == "verified"))
+        self.reshade_preset_remove_button.setEnabled(
+            bool(current and current["state"] == "verified" and not current.get("active"))
+        )
         if not packages:
             self.reshade_preset_status.setText(
                 "No managed preset packages yet. Import an .ini or a ZIP containing one .ini and its shader assets."
@@ -563,6 +567,11 @@ class ReShadeWorkflowMixin:
             parts.append("Community Shaders required · full add-on ReShade build required")
         if report.get("weather_mods"):
             parts.append("Weather: " + ", ".join(report["weather_mods"]))
+        try:
+            if is_preset_package_active(Path(game_path), package_id):
+                parts.append("Currently active in ReShade")
+        except (OSError, ValueError):
+            pass
         self.reshade_preset_status.setText(" · ".join(parts))
 
     def apply_reshade_preset_package(self) -> None:
@@ -694,8 +703,21 @@ class ReShadeWorkflowMixin:
 
     def remove_reshade_preset_package(self) -> None:
         package_id = self.reshade_preset_combo.currentData()
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not package_id:
             return
+        if game_path:
+            try:
+                if is_preset_package_active(Path(game_path), package_id):
+                    QMessageBox.warning(
+                        self, "Preset is active",
+                        "This preset is currently selected in ReShade. Apply a different preset first, "
+                        "then remove this package so ReShade does not point to a missing file.",
+                    )
+                    return
+            except (OSError, ValueError) as error:
+                QMessageBox.warning(self, "Preset state unavailable", str(error))
+                return
         answer = QMessageBox.question(
             self, "Remove preset package",
             "Remove this Wyrd-managed preset package? Removal is allowed only while every tracked "
