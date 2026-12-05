@@ -1,6 +1,8 @@
 """DepotDownloader-backed Skyrim downgrader UI workflow."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 from datetime import datetime, timezone
@@ -71,8 +73,25 @@ def _manifest_protection_record_issue(protection: dict) -> str | None:
         return f"Wyrd could not inspect the live Steam appmanifest permissions: {error}"
     if mode & 0o222:
         return "Steam's appmanifest is writable again; the read-only protection is no longer active."
-    if not str(protection.get("protected_sha256", "")).strip():
+    try:
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        original_bytes = backup_file.read_bytes()
+        live_bytes = manifest.read_bytes()
+    except (OSError, ValueError) as error:
+        return f"Wyrd could not read the manifest backup or live appmanifest: {error}"
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("schema_version") != 1
+        or metadata.get("app_id") != "489830"
+        or Path(str(metadata.get("manifest_path", ""))).resolve() != manifest.resolve()
+        or hashlib.sha256(original_bytes).hexdigest() != metadata.get("original_sha256")
+    ):
+        return "The original appmanifest backup failed its metadata or SHA-256 check."
+    protected_hash = str(protection.get("protected_sha256", "")).strip()
+    if not protected_hash:
         return "The protection record is missing its live appmanifest SHA-256 fingerprint."
+    if hashlib.sha256(live_bytes).hexdigest() != protected_hash:
+        return "The live appmanifest no longer matches Wyrd's saved protection fingerprint."
     return None
 
 
@@ -1639,28 +1658,6 @@ class DepotDownloaderWorkflowMixin:
         protection = (
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
-        )
-        manifest_backup = (
-            Path(str(protection.get("backup_directory", "")))
-            if protection.get("backup_directory") else None
-        )
-        manifest_path = (
-            Path(str(protection.get("manifest_path", "")))
-            if protection.get("manifest_path") else None
-        )
-        manifest_backup_file = (
-            manifest_backup / "appmanifest_489830.acf"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_metadata = (
-            manifest_backup / "backup.json"
-            if manifest_backup is not None else None
-        )
-        manifest_is_read_only = bool(
-            manifest_path is not None
-            and not manifest_path.is_symlink()
-            and manifest_path.is_file()
-            and not (manifest_path.stat().st_mode & 0o222)
         )
         manifest_issue = _manifest_protection_record_issue(protection)
         if manifest_issue:
