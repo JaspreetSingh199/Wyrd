@@ -428,7 +428,14 @@ class DepotDownloaderWorkflowMixin:
 
     def _start_download_and_prepare(self) -> None:
         """Reuse an exact, validated depot cache or download, then prepare."""
-        target_key = str(self._downgrader_target_combo.currentData())
+        target_value = self._downgrader_target_combo.currentData()
+        if not target_value:
+            QMessageBox.information(
+                self, "No downgrade target",
+                "The installed Skyrim runtime is already the only supported target available.",
+            )
+            return
+        target_key = str(target_value)
         if self._downgrader_worker and self._downgrader_worker.isRunning():
             return
         if self._downgrader_stage_worker and self._downgrader_stage_worker.isRunning():
