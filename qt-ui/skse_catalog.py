@@ -18,6 +18,17 @@ SKSE_BUILDS = {
         "archive_max_bytes": 5 * 1024 * 1024,
         "tested": False,
     },
+    ("steam", "1.7.104.0"): {
+        "distribution": "steam",
+        "skse_version": "2.3.1",
+        "archive_name": None,
+        "archive_url": None,
+        "runtime_dll": "skse64_1_7_104.dll",
+        "source": "Official SKSE Steam build hosted on Nexus",
+        "download_provider": "nexus",
+        "installable": False,
+        "tested": False,
+    },
     ("gog", "1.6.1179.0"): {
         "distribution": "gog",
         "skse_version": "2.2.6",
