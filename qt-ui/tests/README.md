@@ -57,3 +57,5 @@ When adding a feature or fixing a regression, update the relevant test files and
 - SKSE install refresh regression in `test_skse_workflow_refresh.py`: after a Wyrd SKSE install attempt, refresh both the full environment/MO2 launch inventory and the SKSE status card. The refresh reads MO2 `customExecutables`; it does not create or modify those entries.
 
 - SKSE full-refresh regression in `test_skse_workflow_refresh.py`: the Wyrd install-completion and explicit Refresh & Verify paths refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
+
+- Manifest protection recovery regressions in `test_depotdownloader_manifest_workflow.py`: an active record must be fully reverified before “already protected” is reported; stale protection may only be repaired from a verified original backup; an invalid/missing backup or pending Steam update work must stop without writing a new manifest patch.
