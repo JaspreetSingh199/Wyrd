@@ -141,7 +141,7 @@ def _download_compiler(progress=None) -> Path:
             )
         _validate_compiler(cached)
         if progress:
-            progress(100, "Using the already verified Microsoft compiler download")
+            progress(80, "Using the already verified Microsoft compiler download")
         return cached
 
     request = urllib.request.Request(
@@ -174,7 +174,7 @@ def _download_compiler(progress=None) -> Path:
         os.chmod(temporary, 0o644)
         os.link(temporary, cached, follow_symlinks=False)
         if progress:
-            progress(100, "Microsoft D3DCompiler download verified")
+            progress(80, "Microsoft D3DCompiler download verified")
         return cached
     finally:
         temporary.unlink(missing_ok=True)
