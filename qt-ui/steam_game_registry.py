@@ -43,6 +43,11 @@ def _read_installed_path(system_registry: Path) -> str | None:
         if stripped.startswith("[") and "]" in stripped:
             section = stripped[1:stripped.index("]")]
             normalized = section.replace("\\\\", "\\").casefold()
+            # Wine system.reg omits the hive prefix, while regedit /E exports
+            # the full HKEY_LOCAL_MACHINE path. Normalize both before matching.
+            hive_prefix = "hkey_local_machine\\"
+            if normalized.startswith(hive_prefix):
+                normalized = normalized[len(hive_prefix):]
             in_target_section = normalized == _REGISTRY_SECTION
             continue
         if not in_target_section:
