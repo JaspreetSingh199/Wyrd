@@ -12,6 +12,7 @@ from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
     create_verified_game_backup,
     find_verified_game_backup,
+    find_verified_game_backup_for_version,
     inspect_skyrim_content_catalog,
     prepare_staging_directory,
     restore_game_backup,
@@ -107,6 +108,31 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
             expected_sha256="0" * 64,
             expected_version=created["backup_version"],
             expected_creation_club_manifest_sha256=created["creation_club_manifest_sha256"],
+        )
+
+        self.assertIsNone(found)
+
+    def test_existing_same_version_backup_is_available_for_manifest_protection(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup_for_version(
+            self.game,
+            expected_version=created["backup_version"],
+        )
+
+        self.assertIsNotNone(found)
+        self.assertTrue(found["reused_existing"])
+        self.assertFalse(found["matches_stage_snapshot"])
+        self.assertEqual(found["backup_version"], "1.7.104.0")
+
+    def test_existing_backup_with_different_runtime_is_not_reused_for_manifest_protection(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup_for_version(
+            self.game,
+            expected_version="1.6.1170.0",
         )
 
         self.assertIsNone(found)
