@@ -820,9 +820,13 @@ def remove_uimask_texture(game_path: Path) -> dict:
         return {"ok": False, "message": f"Could not remove the UI mask safely: {error}"}
 
 
-def remove_default_shader_pack(game_path: Path) -> dict:
+def remove_default_shader_pack(
+    game_path: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
     """Remove only an unmodified shader tree whose complete manifest verifies."""
     try:
+        _notify_progress(progress_callback, "Verifying Wyrd-owned shader files before removal…")
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
         _, manifest_path = _state_paths(game)
@@ -832,12 +836,17 @@ def remove_default_shader_pack(game_path: Path) -> dict:
         files = manifest.get("files")
         if not isinstance(files, dict) or not files:
             return {"ok": False, "message": "Shader ownership record is incomplete; files were left untouched."}
-        for relative, expected in files.items():
+        for index, (relative, expected) in enumerate(files.items(), start=1):
+            if index == 1 or index % 200 == 0:
+                _notify_progress(progress_callback, f"Verifying shader files… {index} of {len(files)}")
             path = _tracked_file(destination, relative)
             if not path.is_file() or _sha256(path) != expected:
                 return {"ok": False, "message": "A shader file changed or is missing; the complete shader folder was left untouched."}
         # Only delete the exact files in the manifest. Keep any user-added files.
-        for relative in sorted(files, key=lambda value: value.count("/"), reverse=True):
+        _notify_progress(progress_callback, "Removing verified Wyrd-managed shader files…")
+        for index, relative in enumerate(sorted(files, key=lambda value: value.count("/"), reverse=True), start=1):
+            if index == 1 or index % 200 == 0:
+                _notify_progress(progress_callback, f"Removing verified shader files… {index} of {len(files)}")
             (destination / relative).unlink()
         for folder in sorted(
             (path for path in destination.rglob("*") if path.is_dir() and not path.is_symlink()),
