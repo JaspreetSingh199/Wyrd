@@ -1735,3 +1735,21 @@ Latest UX request: Troubleshooting/ReShade Maintenance panel looked too tall and
 - Commit: `f269bbd647e1212fdd4e05959a50bf2a16aabd8c`.
 
 No tests, compile, CI or GUI validation run, per user's instruction to defer full regression until end.
+## Fix preset active effect file count for True Light II (2026-12-05)
+
+User noticed the selected True Light II preset summary reported `0 active effect file(s)` despite the preset being applied and ReShade working.
+
+Confirmed root cause in `qt-ui/reshade_presets.py`: `_parse_ini()` only accepted `technique@filename.fx` entries. ReShade preset `Techniques=` lists commonly store bare technique identifiers; Wyrd did not resolve those identifiers back to the `.fx` files that declare them. The Nexus description for True Light II states the shader is an all-in-one pipeline built into a single ReShade technique, so the expected active effect file count for that preset is 1 (assuming the installed package has that technique file). Source: https://www.nexusmods.com/skyrimspecialedition/mods/181432.
+
+Implemented:
+- `_parse_ini()` accepts both explicit `technique@file.fx` entries and bare technique names from the enabled `Techniques=` list.
+- Analyzer indexes `.fx` files, parses their `technique`, `techniqueN` declarations, resolves bare technique names to matching source files, and verifies explicit technique/file pairs case-insensitively.
+- Analyzer returns `active_effect_count` based on unique resolved `.fx` file paths, plus `ambiguous_techniques` when one technique is declared in multiple files.
+- Preset summary now distinguishes a true zero-match case from a preset with no `Techniques=` list; it uses the resolved file count. Dependency report shows effect files and active technique count.
+- Follow-up source review corrected the regex escaping to `^\s*technique(?:\d+)?\s+...` so both whitespace and numbered technique declarations match correctly.
+
+Relevant commits: `d8e02ec` (bare technique resolution), `15de7a4` (summary/report), `245acb0` and `7f7c0a6` (regex corrections).
+
+No tests, CI, compilation or GUI validation run. User asked to defer full regression until the end. After pulling, refresh the selected preset in Wyrd (or reopen Modding Tools → ReShade); expected True Light II status is `1 active effect file(s)` if its technique declaration and `.fx` file are present in the imported package. If it still reports 0, use Check Requirements and inspect its Active technique count / Missing techniques list to identify a package-specific naming mismatch.
+
+Latest branch HEAD before this handover-note commit: `7f7c0a6081f7b096cd39d0bfa48e5033e473a9ba`.
