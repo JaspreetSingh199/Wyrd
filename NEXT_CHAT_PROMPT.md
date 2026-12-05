@@ -2171,3 +2171,15 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Latest green GitHub Actions run: `47547459703`, commit `b5466a28f05012ad0c334258aac3131efbd95768`. Tests job passed with **139 tests**, Qt smoke, Python compile and shell checks; release-bundle job passed.
 - User-facing pull command: `git pull --ff-only origin v1-extension-skse`.
 - No live game files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or user backups were accessed or modified during this code change.
+
+
+## Wyrd UI wording and SKSE loader clarification (2026-12-05)
+
+- User explicitly prefers visible ampersands (&) for joined actions/phrases instead of underscores or developer-looking separators. This overrides the older handover note that switched “Download & Prepare” to “Download + Prepare” due to Qt mnemonic rendering.
+- In Qt widget text, escape a visible literal ampersand as &&; Qt otherwise treats a single & as a mnemonic marker. The current UI source therefore contains && for the visible single ampersand.
+- Standardized the current joined labels/headings: **Download & Prepare**, **Delete depots & stage**, **Refresh & Verify**, **Install & Update SKSE**, **Repair & Update SKSE**, **Recovery & Maintenance**, **Saved Downloads & Staging**, and **Recovery & Restore**. The same separator style is used in explanatory copy and the Skyrim & MO2 application descriptor.
+- Exact technical filenames and machine identifiers must retain underscores, e.g. skse64_loader.exe, appmanifest_489830.acf, Python attributes, and persisted settings keys. Do not globally replace underscores in source code or paths.
+- SKSE requires skse64_loader.exe as its launch executable. Confirmed current Wyrd installer extracts and installs the loader beside SkyrimSE.exe, together with the runtime-specific DLL(s) and base .pex scripts. MO2 still needs a custom executable entry pointing to the loader; Wyrd deliberately reads but does not write the external MO2 customExecutables list.
+- Updated .github/workflows/ci.yml Qt smoke assertions to check the escaped ampersand text values.
+- Latest full CI for the UI-label changes: GitHub Actions run 47548964947, commit 3c75df2d66a8469c2dedc7e844cd0776a70acdd6; tests and release-bundle jobs passed. The tests job ran 139 tests, with Qt smoke, compile, and shell checks included.
+- Continue using ampersands for user-facing conjunctions/joined actions. Keep exact file names, command-line flags, and developer identifiers unchanged.
