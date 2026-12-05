@@ -281,6 +281,7 @@ def find_verified_game_backup(
     prefixes = (
         f"{game.name} (Wyrd pre-Apply backup ",
         f"{game.name} (Wyrd backup ",
+        f"{game.name} (Wyrd before-restore-",
     )
     candidates = sorted(
         (
