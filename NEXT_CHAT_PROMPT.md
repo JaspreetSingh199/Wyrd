@@ -1595,3 +1595,11 @@ User imported a Skyrim preset through Wyrd but ReShade Home still displayed the 
 No tests, CI, compilation or GUI validation were run; user has kept tests paused. Changes were source-only; no local Skyrim files, Steam state, AppID 489830 prefix, saves, MO2, runtime DLLs or ReShade.ini were changed by the source implementation commits. `ReShade.ini` will only be edited when the user explicitly clicks Apply to ReShade.
 
 Latest branch HEAD before this handover-note commit: 123701d982b0e87491dacd9090a03fbd7769e258.
+## V2 roadmap decision: vkBasalt deferred (2026-12-05)
+
+User confirmed ReShade appears to be working and requested moving vkBasalt to V2.
+- Removed the VULKAN ALTERNATIVE / vkBasalt panel from the current ReShade V1 page. No vkBasalt installation or runtime functionality was present in this branch; this removes the V1-facing placeholder only.
+- vkBasalt is explicitly deferred to Wyrd V2 as a separate optional Vulkan post-processing backend. Do not add it to ReShade V1, do not alter global Vulkan layers, and do not make ReShade depend on it.
+- V1 focus remains the working official ReShade runtime, shader effects, preset package import/activation, and diagnostics.
+- No other ReShade behavior changed. No tests, CI, compilation or GUI validation run.
+- Latest branch HEAD before this handover-note commit: `a6992e53db18d108396f2e3f0a2065718c8e6dba`.
