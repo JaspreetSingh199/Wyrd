@@ -1195,6 +1195,10 @@ class MainWindowPagesMixin:
         preset_actions = QHBoxLayout()
         import_preset_button = QPushButton("Import Preset (.ini / .zip)")
         import_preset_button.setObjectName("primaryAction")
+        import_preset_button.setToolTip(
+            "Import a preset or repair an existing Wyrd package whose preset file or bundled assets are missing/modified. "
+            "Wyrd keeps the previous damaged package as a recovery copy."
+        )
         import_preset_button.clicked.connect(self.import_reshade_preset)
         preset_actions.addWidget(import_preset_button)
         open_presets_button = QPushButton("Open Preset Library")
