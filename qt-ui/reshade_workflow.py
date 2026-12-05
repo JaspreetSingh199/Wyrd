@@ -564,13 +564,15 @@ class ReShadeWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        result = remove_default_shader_pack(Path(game_path))
-        self._log(result.get("message", "ReShade shader removal finished."))
-        if result.get("ok"):
-            QMessageBox.information(self, "ReShade shaders", result["message"])
-        else:
-            QMessageBox.warning(self, "ReShade shader removal", result.get("message", "Removal failed safely."))
-        self.refresh_reshade_shader_state()
+        self._start_reshade_background_operation(
+            "Removing default ReShade shaders",
+            "Verifying Wyrd-managed shader files…",
+            "ReShade shaders",
+            lambda progress: remove_default_shader_pack(
+                Path(game_path), progress_callback=progress,
+            ),
+            status_target="shaders",
+        )
 
     def import_reshade_preset(self) -> None:
         source, _ = QFileDialog.getOpenFileName(
