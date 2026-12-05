@@ -39,6 +39,7 @@ class ReShadeWorkflowMixin:
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
             self.reshade_addon_button.setEnabled(False)
+            self.reshade_maintenance_button.setEnabled(False)
             self.refresh_reshade_preset_state()
             return
         game_path = self.game_state.get("game_dir")
@@ -51,6 +52,7 @@ class ReShadeWorkflowMixin:
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
             self.reshade_addon_button.setEnabled(False)
+            self.reshade_maintenance_button.setEnabled(bool(game_path))
             self.refresh_reshade_preset_state()
             return
         self.reshade_status_label.setText("Inspecting…")
@@ -67,6 +69,7 @@ class ReShadeWorkflowMixin:
             self.reshade_install_button.setEnabled(False)
             self.reshade_remove_button.setEnabled(False)
             self.reshade_addon_button.setEnabled(False)
+            self.reshade_maintenance_button.setEnabled(bool(game_path))
             self._log(f"ReShade inspection failed: {result.get('message', 'unknown error')}")
             return
 
@@ -80,6 +83,7 @@ class ReShadeWorkflowMixin:
         self.reshade_addon_button.setEnabled(
             state in {"not_installed", "installed"} and not install_state.get("addon_support", False)
         )
+        self.reshade_maintenance_button.setEnabled(True)
         if state == "installed":
             self.reshade_status_label.setText(
                 f"ReShade {install_state.get('version', 'unknown')} · "
@@ -88,7 +92,7 @@ class ReShadeWorkflowMixin:
             )
         elif state == "not_installed":
             self.reshade_status_label.setText(
-                "Ready to install official ReShade" if not present else "Existing hook files need review"
+                "Ready to install official ReShade"
             )
         else:
             self.reshade_status_label.setText("Installation blocked · existing file not owned by Wyrd")
