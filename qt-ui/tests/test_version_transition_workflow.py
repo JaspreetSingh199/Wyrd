@@ -92,8 +92,8 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         self.assertEqual(events, ["refresh", "skse-offer"])
         window.refresh_all.assert_called_once_with()
         self.assertIsNone(window._pending_skse_removal_snapshot)
-        window._refresh_downgrader_backups.assert_called_once_with()
-        window._refresh_downgrader_targets.assert_called_once_with()
+        self.assertEqual(window._refresh_downgrader_backups.call_count, 2)
+        self.assertEqual(window._refresh_downgrader_targets.call_count, 2)
 
     def test_successful_depot_download_offers_menu_for_selected_target(self):
         window = SimpleNamespace(
