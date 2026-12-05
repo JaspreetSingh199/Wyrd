@@ -400,6 +400,70 @@ class DepotDownloaderWorkflowMixin:
         if self._downgrader_stage_worker and self._downgrader_stage_worker.isRunning():
             return
 
+        # A verified full-game backup for this exact runtime is a faster
+        # recovery path than downloading and staging all three depots again.
+        # Offer it first; declining keeps the existing depot workflow intact.
+        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if game_value:
+            try:
+                game = Path(game_value).expanduser()
+                from skyrim_version import read_skyrim_runtime_version
+                current_version = (
+                    read_skyrim_runtime_version(game)
+                    if game.is_dir() and not game.is_symlink() else None
+                )
+                target_version = next(
+                    (item.executable_version for item in supported_downgrade_targets()
+                     if item.key == target_key),
+                    None,
+                )
+                matching_backups = [
+                    item for item in discover_game_backups(game)
+                    if target_version and item.get("version") == target_version
+                    and item.get("version") != current_version
+                ]
+            except (OSError, RuntimeError, ValueError):
+                matching_backups = []
+
+            if matching_backups:
+                # Backup discovery is newest-first. Use the newest exact-runtime
+                # snapshot, while keeping the user's existing Download path available.
+                backup = Path(matching_backups[0]["path"])
+                prompt = QMessageBox(self)
+                prompt.setWindowTitle("Matching Skyrim backup found")
+                prompt.setIcon(QMessageBox.Icon.Information)
+                prompt.setText(
+                    f"A complete Skyrim {matching_backups[0]['version']} backup is already available."
+                )
+                prompt.setInformativeText(
+                    f"{backup}\n\n"
+                    "Restore this backup directly instead of downloading and staging the same runtime? "
+                    "The currently installed game will be retained as another backup. "
+                    "Steam, the AppID 489830 Proton prefix, saves and MO2 data will not be touched."
+                )
+                use_backup = prompt.addButton("Use Backup", QMessageBox.ButtonRole.AcceptRole)
+                download_instead = prompt.addButton("Download Instead", QMessageBox.ButtonRole.DestructiveRole)
+                prompt.addButton(QMessageBox.StandardButton.Cancel)
+                prompt.setDefaultButton(download_instead)
+                prompt.exec()
+                clicked = prompt.clickedButton()
+                if clicked is use_backup:
+                    self._refresh_downgrader_backups()
+                    index = self._downgrader_backup_combo.findData(str(backup))
+                    if index < 0:
+                        QMessageBox.warning(
+                            self, "Backup unavailable",
+                            "The matching backup is no longer in Wyrd's verified backup inventory. "
+                            "No files were changed.",
+                        )
+                        return
+                    self._downgrader_backup_combo.setCurrentIndex(index)
+                    self._restore_skyrim_backup()
+                    return
+                if clicked is not download_instead:
+                    return
+                # Download Instead falls through to the exact-manifest cache check.
+
         try:
             reusable = discover_reusable_download(target_key)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
