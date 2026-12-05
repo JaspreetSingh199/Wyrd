@@ -2056,3 +2056,27 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - No live Wyrd app, Steam install, Skyrim game files, AppID 489830 prefix, saves, MO2 data, manifests or existing backup folders were changed during CI.
 - Backup feature behavior: Protect Manifest can reuse an intact Wyrd-managed backup from the same runtime version, even if its full file snapshot differs from the newly staged source. Apply continues to require the exact staged source SHA-256 and Creation Club inventory SHA-256. The strict Apply preflight was not relaxed.
 - User may now pull `v1-extension-skse` and test Protect Manifest with an existing same-version backup. Check the status message: it should identify a reused verified backup, without making another game-folder copy. Apply must remain blocked until an exact stage-matching backup is recorded.
+
+
+## Standing development rule — test-first, regression coverage is mandatory
+
+User explicitly requested returning to a safer test-first workflow. This is a permanent rule for Wyrd work, not just the current Downgrader task.
+
+- Before every production change, inspect the existing relevant tests and identify the affected contracts.
+- Add/update tests in the same change. For bug fixes, first add a regression test that reproduces the reported failure and prove it fails on the old implementation; then fix the smallest possible production surface and prove the test passes.
+- Never delete, skip, weaken or relax a regression/safety test simply to make CI green. When behavior intentionally changes, update the test to the new explicit contract and explain why; add replacement coverage for the old invariant where it still matters.
+- Every fix gets happy-path, failure-path and safety/no-side-effect coverage as appropriate. Use isolated temporary fixtures; never let CI touch the real Steam library, Skyrim install, AppID 489830 prefix, saves, MO2 instance, or user backups.
+- UI changes update Qt smoke/contract tests. If the UI workflow has been retired, replace stale assertions with coverage of the actual current workflow; do not reintroduce dead modules to satisfy old tests.
+- Validation order: changed regression tests → relevant module tests → full suite → compile checks → Qt smoke for UI changes → shell checks for shell changes → both GitHub Actions jobs (tests, release-bundle).
+- Do not ask user to pull while a relevant check is failing or queued/in progress. State exact failures and results; never claim green early.
+- Keep regression tests permanently and make them fail if the original bug returns. Prefer assertions on user-visible behavior and safety properties over implementation details.
+- Update the regression policy in qt-ui/tests/README.md when invariants or workflow change, and update this handoff with exact test names, CI run, and commit.
+
+### Current protected regression tests/invariants
+- Registry: retain live Proton regedit /E read-back; accept case-insensitive Installed Path value names; never substitute immediate system.reg filesystem reads.
+- Downgrader: exact staged game-tree SHA-256 and Creation Club inventory remain mandatory for Apply, even when same-runtime backup reuse is allowed for Manifest Protection.
+- Steam/AppID 489830 prefix and saves remain untouched by unrelated operations.
+- MO2 external instances/profiles and third-party mods remain untouched by Wyrd maintenance.
+- Skyrim launch continues through the existing SteamCompat integration and prefix context.
+
+Latest test baseline before this policy addition: Actions run 47537175865 passed both jobs; full V1 suite reported 117 tests, all passed. Policy file added as qt-ui/tests/README.md.
