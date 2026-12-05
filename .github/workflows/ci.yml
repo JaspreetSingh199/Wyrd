@@ -35,7 +35,7 @@ jobs:
         run: |
           python3 -m py_compile steam_game_registry.py diagnose_skyrim_registry.py skyrim_downgrade_transaction.py depotdownloader_workflow.py tests/test_registry_diagnostic_script.py tests/test_skyrim_downgrade_transaction.py
           python3 -m unittest discover -v -s tests -p 'test_registry_diagnostic_script.py'
-          python3 -m unittest -v \
+          PYTHONPATH=tests python3 -m unittest -v \
             test_skyrim_downgrade_transaction.SkyrimDowngradeTransactionTests.test_existing_backup_is_reused_only_for_exact_version_and_snapshot \
             test_skyrim_downgrade_transaction.SkyrimDowngradeTransactionTests.test_existing_backup_with_same_exe_version_but_different_files_is_not_reused \
             test_skyrim_downgrade_transaction.SkyrimDowngradeTransactionTests.test_existing_same_version_backup_is_available_for_manifest_protection \
