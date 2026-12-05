@@ -1603,3 +1603,44 @@ User confirmed ReShade appears to be working and requested moving vkBasalt to V2
 - V1 focus remains the working official ReShade runtime, shader effects, preset package import/activation, and diagnostics.
 - No other ReShade behavior changed. No tests, CI, compilation or GUI validation run.
 - Latest branch HEAD before this handover-note commit: `a6992e53db18d108396f2e3f0a2065718c8e6dba`.
+## ReShade Maintenance: opt-in Microsoft D3DCompiler 47 repair (2026-12-05)
+
+User agreed that a targeted modification to Skyrim's AppID 489830 Proton prefix is acceptable, provided it is scoped and reversible. This is an explicit exception to the previous prefix-untouched preference; it does not authorize prefix resets, recreation, migration, or unrelated changes.
+
+### Diagnosis
+- The user's ReShade error was `E5017: Aborting due to not yet implemented feature: Unhandled attribute 'fastopt'` from `ReshadeTrueLight.fx`.
+- Current Linux/ReShade community reports identify this exact wording as Wine/vkd3d-shader's built-in HLSL compiler limitation. Native Microsoft `d3dcompiler_47.dll` is the documented workaround for this specific error. ReShade 6.5+ loads the compiler from the Wine/Proton Windows DLL search path. Sources: https://github.com/24high/DLSS5-Reshade-Linux-Steam ; https://github.com/faisalkindi/DLSS5oneclick ; ReShade forum https://reshade.me/forum/troubleshooting/10027-several-older-games-refuse-to-work-with-update-6-5-1 ; ReShadeLinux https://github.com/asafelobotomy/reshadelinux.
+- ReShadeLinux uses the Mozilla fxc2 Microsoft compiler binary and pins x64 SHA-256 `4432bbd1a390874f3f0a503d45cc48d346abc3a8c0213c289f4b615bf0ee84f3`, matching this implementation. Source URL: https://raw.githubusercontent.com/mozilla/fxc2/master/dll/d3dcompiler_47.dll.
+
+### Implementation
+- `qt-ui/reshade_compiler.py` (new):
+  - Locates only the existing Steam AppID 489830 prefix through the discovered Steam library that owns Skyrim.
+  - Targets only `pfx/drive_c/windows/system32/d3dcompiler_47.dll` (Skyrim is x64). Refuses symlinked prefix directory components and will not create or initialize a missing prefix.
+  - Downloads Microsoft D3DCompiler from Mozilla fxc2 with pinned SHA-256; validates PE headers and x86-64 architecture before install.
+  - Backs up an existing regular file (with hash and mode) or records the exact symlink target; absent file is recorded as absent. Stages the replacement in system32 and rechecks the target hasn't changed before swapping.
+  - Writes a Wyrd ownership manifest and exposes exact rollback (`restore_previous_compiler`). Rollback only proceeds if the installed DLL still matches Wyrd's pinned hash; user-modified files are never overwritten.
+  - Exposes `native_compiler_verified()` for launch-time gating.
+- `qt-ui/reshade_maintenance.py`:
+  - Maintenance dialog now detects compiler state (`needs_install`, `verified_native`, `managed_installed`, `modified`, `unavailable`).
+  - Adds checkbox **Install Microsoft D3DCompiler 47 (fix fastopt shader errors)**, default unchecked and only enabled when the prefix is already initialized and safe.
+  - Adds **Restore previous D3DCompiler**, enabled only after Wyrd-managed install with rollback available.
+  - Both install/restore require an explicit confirmation that Skyrim and Steam must be closed. Confirmation identifies the exact single target file.
+  - Jobs run in the existing QThread worker; compiler download reports progress stages. Cancellation remains after-current-step.
+  - Existing search-path repair, add blank UIMask texture, and preset-dependency checks remain available.
+- `qt-ui/steam_mo2_launch.py`:
+  - All three Skyrim/MO2 launch adapters check the native compiler hash. Only when the exact pinned DLL is present do they merge `d3dcompiler_47=n,b` into `WINEDLLOVERRIDES`.
+  - Existing XAudio2 override, ReShade DXGI override, and unrelated user overrides are preserved. No persistent Wine registry overrides or Steam launch options are edited.
+- `qt-ui/ui_pages.py` retains the existing Maintenance button entry point.
+
+### User steps
+1. Pull `v1-extension-reshade`.
+2. Close Skyrim and Steam completely.
+3. Open Modding Tools → ReShade → Maintenance.
+4. Confirm the scan says Microsoft compiler needs installation; check **Install Microsoft D3DCompiler 47 (fix fastopt shader errors)**.
+5. Run Selected and wait for the download/verification/backup/install progress to complete.
+6. Start Skyrim through Wyrd so the verified compiler override is added to the launch environment. ReShade should then retry compiling the preset effects.
+7. If needed, reopen Maintenance and choose **Restore previous D3DCompiler** to restore the precise prior file/symlink or remove Wyrd's installed DLL if none existed before.
+
+No tests, CI, compilation or GUI validation were run; the user's paused-testing preference remains in force. No local game or prefix was modified by the source-code commits. The prefix will only be modified after the user checks the Maintenance box, confirms, and runs the operation.
+
+Latest branch HEAD before this handover-note commit: `85ddb328613e5793d0c9ec3ae520f335b24cbb43`.
