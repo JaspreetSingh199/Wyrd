@@ -1987,3 +1987,23 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - On workflow run \`47534216821\`, the focused **Validate Skyrim registry diagnostic script** step passed, and **Verify Qt application imports** passed. The later Qt main-window smoke step still fails because \`steam_client_downloader\` is missing from the branch; the full unit/compile steps are skipped after that unrelated failure. Do not claim full CI green.
 - User should pull latest \`v1-extension-skse\` and rerun only the read-only command \`python3 qt-ui/diagnose_skyrim_registry.py\`. Do not run \`--repair\` again unless a fresh read-only report proves the live value is still missing or mismatched.
 - The uploaded live exports show the matching Installed Path existed before the explicit repair and remained identical after it; the main reported failure was parser casing, not a missing live registry value.
+
+
+## Confirmed registry parser fix — preserve this behavior
+
+- User ran the updated read-only diagnostic on Bessy after pulling `bb97a10`. It now reports `Result: OK` and the exact live exported Installed Path: `Z:\home\jaspreets\.local\share\Steam\steamapps\common\Skyrim Special Edition\`.
+- Root cause was registry value-name case sensitivity: Proton exported `"installed path"` while the parser looked for `"Installed Path"`. The value existed before and after the explicit repair; the two exported files were byte-identical.
+- **DO NOT revert the case-insensitive match in `qt-ui/steam_game_registry.py::_read_installed_path()`.** Preserve the regression test for Proton's lowercase `"installed path"` export. Do not change this back to exact-case matching or replace live Proton export verification with an immediate `system.reg` filesystem check.
+- The registry issue is confirmed resolved by the user's Bessy read-only run. No further registry repair/import is needed.
+
+## Downgrader — reuse an existing verified Skyrim backup for manifest protection
+
+- User reported the **Protect Manifest** action showed “Backup required — Create and verify the separate Skyrim backup first” even though a backup may already exist for the currently installed Skyrim version.
+- Correct behavior: do not create duplicate backups merely to enable manifest protection. Before blocking, search the installed game's sibling directories for Wyrd-managed `pre-Apply backup` / `backup` folders and verify candidates.
+- **Version equality alone is not sufficient for Apply safety.** Reuse only a backup whose executable runtime version, complete game-tree SHA-256 and Creation Club inventory hash match the exact source snapshot recorded for the current stage. This ensures the reused backup is safe for the current Apply transaction, not merely a same-version but different install.
+- When a match is found, attach its verified metadata to the active job's `pre_apply_backup` record (`reused_existing: true`) and persist the job record. The existing Apply-time exact snapshot check remains unchanged.
+- If no exact match is found, keep the “matching backup required” block and direct the user to create a verified backup. Never silently accept an unverified folder, overwrite an existing backup, or weaken the Apply preflight.
+- Implemented helper `find_verified_game_backup()` in `qt-ui/skyrim_downgrade_transaction.py`, used by `_protect_skyrim_manifest()` in `qt-ui/depotdownloader_workflow.py`.
+- Added transaction tests for reuse of an exact matching backup and rejection of a same-version backup with changed game files.
+- No Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or existing backup folders are changed by the lookup/reuse path; it only hashes and reads candidates.
+- Validate CI and inspect the diff before asking the user to pull. Test the Protect Manifest flow with (a) a verified matching existing backup and (b) no matching backup. Apply must still reject a backup that does not match the staged source snapshot.
