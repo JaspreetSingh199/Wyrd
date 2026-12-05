@@ -1657,3 +1657,27 @@ User requested moving the ReShade Maintenance button from the ReShade page into 
 - No tests, compilation, CI or GUI validation run, respecting user's paused-testing preference.
 
 Latest branch HEAD before this handover-note commit: `cd91dc55e6a5297eaeed158cf3c889e1a4704828`.
+## ReShade Maintenance inline Troubleshooting page (2026-12-05)
+
+User asked to remove the **Open ReShade Maintenance** button and embed the maintenance controls directly in the left-side Troubleshooting page. The popup clipped some options because it had a fixed/minimum height.
+
+### Implemented
+- `qt-ui/reshade_maintenance.py`: refactored `ReShadeMaintenanceDialog(QDialog)` into `ReShadeMaintenancePanel(QWidget)`. Removed dialog title, fixed 650x590 minimum size, QDialogButtonBox, Close/accept and closeEvent handling. The same scan/check/repair/compiler install/rollback operations remain.
+- The widget can be initialized with no detected game path and later updated with `set_game_path()`. It displays a waiting state until Skyrim is detected; then scans the current setup.
+- Replaced modal footer with inline **Refresh Scan**, **Run Selected**, and a **Cancel After Current Step** action that appears only while jobs are running. Worker-thread progress, live activity log, compiler confirmation, and after-current-step cancellation remain.
+- Embedded panel's internal margins set to zero/few points so it sits cleanly inside the existing Wyrd card. Activity log has its own 120–220 px scrollable area; the full maintenance content now participates in the Troubleshooting page's parent QScrollArea rather than a constrained popup.
+- `qt-ui/ui_pages.py`: the top-of-Troubleshooting card is now **RESHADE MAINTENANCE** with the full inline `ReShadeMaintenancePanel`; removed the Open ReShade Maintenance button completely.
+- `qt-ui/reshade_workflow.py`: removed dialog imports and modal `open_reshade_maintenance()`; added `refresh_reshade_maintenance_panel()` to supply the currently detected Skyrim path and refresh the embedded widget.
+- `qt-ui/main.py`: selecting left-side Troubleshooting (stacked-page index 1) refreshes the embedded panel. Modding Tools' ReShade detection also refreshes its game path.
+- The Troubleshooting tab remains in the scroll area, so the compiler row and lower controls should be accessible by scrolling the page. No fixed dialog height remains.
+
+### Commits
+- `7fc3d7280e1aace5f57cbd29b65279390830be5b` — convert maintenance dialog to inline QWidget panel.
+- `2ab6950a4a30dab85c197803cd1b2115269d0833` — embed full panel in Troubleshooting page and remove button.
+- `aae9b01c87644b1987b30a82747cf18187edc735` — remove modal workflow and add panel refresh wiring.
+- `656efcb408d13823cf2356d9a8857d47548c170c` — refresh panel on Troubleshooting navigation.
+- `0d86c12de879416f2886c5e607c74adc3c6dcda3` and `eb02d30d029b89467f1626813a161dfb01641aac` — spacing, log sizing and wording polish.
+
+No tests, compile, CI or GUI validation run; the user continues to prefer testing paused. Source-reference review confirms the old QDialog class, fixed minimum size, Open button and modal workflow entrypoint are absent; the inline widget and navigation refresh references are present.
+
+Latest branch HEAD: `eb02d30d029b89467f1626813a161dfb01641aac`.
