@@ -327,7 +327,7 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
             declarations = {
                 match.casefold()
                 for match in re.findall(
-                    r"(?im)^\s*technique(?:\\d+)?\\s+([A-Za-z_][A-Za-z0-9_]*)", code
+                    r"(?im)^\s*technique(?:\d+)?\s+([A-Za-z_][A-Za-z0-9_]*)", code
                 )
             }
             declarations_by_file[shader] = declarations
