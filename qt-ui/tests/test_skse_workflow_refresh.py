@@ -42,6 +42,17 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.refresh_all.assert_called_once_with()
         window.refresh_skse_detection.assert_called_once_with()
 
+    def test_verify_action_refreshes_environment_and_skse_status(self):
+        window = self._window()
+        window.skse_status_label.text = Mock(return_value="SKSE detected.")
+        window.skse_details_label.text = Mock(return_value="Steam · 1.6.1170.0")
+
+        with patch.object(skse_workflow.QMessageBox, "information"):
+            SkseWorkflowMixin.verify_skse_from_page(window)
+
+        window.refresh_all.assert_called_once_with()
+        window.refresh_skse_detection.assert_called_once_with()
+
     def test_failed_skse_install_still_refreshes_environment_state(self):
         window = self._window()
         detected = {"runtime": "1.6.1170.0"}
