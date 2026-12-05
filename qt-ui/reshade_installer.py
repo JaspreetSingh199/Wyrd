@@ -232,6 +232,7 @@ def install_official_reshade(
             try:
                 with urllib.request.urlopen(request, timeout=90) as response, open(temp_name, "wb") as target:
                     received = 0
+                    last_reported_mib = 0
                     try:
                         content_length = int(response.headers.get("Content-Length", "0"))
                     except (TypeError, ValueError):
