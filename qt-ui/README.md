@@ -96,3 +96,24 @@ The standalone bundle includes Python, PySide6, and Qt application runtime. Stea
 - [Known limitations and troubleshooting](../docs/TROUBLESHOOTING.md)
 - [V1 scope](../docs/WYRD-V1-SCOPE.md)
 - [V1 completion checklist](../docs/WYRD-V1-COMPLETION-CHECKLIST.md)
+
+
+## Skyrim registry diagnostics
+
+When Bethesda's **Installed Path** repair fails, run the read-only diagnostic from the repository root:
+
+```bash
+python3 qt-ui/diagnose_skyrim_registry.py
+```
+
+It follows Wyrd's saved Skyrim and Proton selections, verifies the owning Steam library and existing AppID `489830` prefix, records the current Bethesda registry section, and runs a live Proton `regedit /E` export of that one key. Skyrim must be closed; Steam and MO2 may remain open. The probe does not import or write registry values.
+
+To capture the complete import-and-export sequence while running the existing repair:
+
+```bash
+python3 qt-ui/diagnose_skyrim_registry.py --repair
+```
+
+The script requires you to type `REPAIR` before it proceeds. It records the import file, exact commands, selected compatibility environment variables, exit codes, timings, stdout/stderr, and exported registry file. It changes only the same Bethesda Installed Path value as Wyrd's GUI repair; it does not reset the prefix or touch saves, MO2 data, or Skyrim game files.
+
+The JSON trace is saved under `~/.local/share/wyrd/diagnostics/` by default. It contains local paths and the exported Bethesda key, so review it before sharing.
