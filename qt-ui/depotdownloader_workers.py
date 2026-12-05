@@ -722,3 +722,33 @@ class DowngradeApplyWorker(QThread):
                 "ok": False,
                 "message": f"Apply failed safely: {error}",
             })
+
+
+class SkyrimBackupRestoreWorker(QThread):
+    """Restore a verified full-game backup without blocking the Qt event loop."""
+
+    status = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(self, game_directory: Path, backup_directory: Path) -> None:
+        super().__init__()
+        self.game_directory = Path(game_directory)
+        self.backup_directory = Path(backup_directory)
+
+    def run(self) -> None:
+        try:
+            from skyrim_downgrade_transaction import restore_game_backup
+            self.status.emit("Validating the selected Skyrim backup…")
+            self.status.emit("Copying the full game backup. This can take several minutes…")
+            result = restore_game_backup(
+                self.game_directory,
+                self.backup_directory,
+                confirmed=True,
+            )
+            self.status.emit("Verifying the restored Skyrim installation…")
+            self.completed.emit(result)
+        except Exception as error:
+            self.completed.emit({
+                "ok": False,
+                "message": f"Skyrim backup restore failed safely: {error}",
+            })
