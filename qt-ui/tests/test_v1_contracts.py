@@ -813,6 +813,21 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
             self.assertIn("/E", run.call_args.args[0])
             self.assertEqual(result["windows_path"], expected)
 
+    def test_registry_export_parser_accepts_full_hive_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "export.reg"
+            registry.write_text(
+                "Windows Registry Editor Version 5.00\\n\\n"
+                "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
+                '"Installed Path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\\\\\\\n',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                steam_game_registry._read_installed_path(registry),
+                "S:\\steamapps\\common\\Skyrim Special Edition\\",
+            )
+
     def test_registry_export_parser_accepts_utf16_bom(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = Path(tmp) / "export.reg"
