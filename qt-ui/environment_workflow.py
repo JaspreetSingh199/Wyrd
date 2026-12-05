@@ -409,37 +409,24 @@ class EnvironmentWorkflowMixin:
                 on_success()
             return True
 
-        # A missing or stale value is repaired only in Skyrim's existing
-        # AppID 489830 prefix. Steam and MO2 may remain open; Skyrim may not.
-        quiescence = inspect_downgrade_quiescence(allow_steam=True, allow_mo2=True)
-        if not quiescence.get("ok"):
-            QMessageBox.warning(
-                self, "Skyrim Registry Path",
-                quiescence.get(
-                    "message",
-                    "Close Skyrim before setting the Bethesda Installed Path. Steam and MO2 may remain open.",
-                ),
+        # Environment refresh/readiness checks are strictly read-only.
+        # Never launch regedit implicitly: only the dedicated Repair Registry
+        # action below may write the single Installed Path value.
+        QMessageBox.warning(
+            self, "Skyrim Registry Path",
+            already.get(
+                "message",
+                "The existing Bethesda Installed Path does not resolve to the detected game. "
+                "No registry changes were made. Use Repair Skyrim Registry only if you intend to change it.",
             )
-            return False
-
-        self._registry_repair_silent = True
-        self._registry_repair_on_success = on_success
-        self._registry_repair_button_owner = False
-        self._set_interaction_locked(True, "Checking Skyrim's Bethesda registry path.")
-        self._show_launch_loader(
-            "Checking Skyrim Registry…",
-            "The Installed Path is missing or incorrect. Wyrd is updating that one value in Skyrim's existing AppID 489830 prefix.",
+            + "\\n\\nNo changes were made to Skyrim's AppID 489830 prefix.",
         )
         self._log(
-            "Bethesda Installed Path is missing or incorrect; repairing "
-            + windows_game_path + " in the existing AppID 489830 prefix."
+            "Bethesda Installed Path check failed read-only; automatic registry repair was not attempted: "
+            + already.get("message", "unknown registry mismatch")
         )
-        worker = _SkyrimRegistryRepairWorker(
-            prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
-        )
-        self._registry_repair_worker = worker
-        worker.completed.connect(self._on_skyrim_registry_repair_completed)
-        worker.start()
+        return False
+
         return True
 
     def repair_skyrim_registry(self, on_success=None) -> None:
