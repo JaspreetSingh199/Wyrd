@@ -106,10 +106,32 @@ def _tracked_file(destination: Path, relative: str) -> Path:
     return target
 
 
+def _shader_inventory(destination: Path) -> dict:
+    if destination.is_symlink() or not destination.is_dir():
+        return {"effect_count": 0, "texture_count": 0, "effect_path": str(destination / "Shaders"), "texture_path": str(destination / "Textures")}
+    effects = 0
+    textures = 0
+    for path in destination.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        suffix = path.suffix.casefold()
+        if suffix == ".fx":
+            effects += 1
+        elif suffix in {".png", ".jpg", ".jpeg", ".bmp", ".dds", ".tga", ".tif", ".tiff", ".hdr"}:
+            textures += 1
+    return {
+        "effect_count": effects,
+        "texture_count": textures,
+        "effect_path": str(destination / "Shaders"),
+        "texture_path": str(destination / "Textures"),
+    }
+
+
 def inspect_shader_pack(game_path: Path) -> dict:
     try:
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
+        inventory = _shader_inventory(destination)
         manifest = _load_manifest(game)
         if manifest and manifest.get("repository") == SHADER_REPOSITORY:
             files = manifest.get("files", {})
@@ -128,20 +150,27 @@ def inspect_shader_pack(game_path: Path) -> dict:
                         "state": "installed",
                         "message": f"Official shader collection is installed ({len(files)} tracked files).",
                         "file_count": len(files),
+                        **inventory,
                     }
                 return {
                     "state": "modified",
                     "message": "Shader files changed since Wyrd installed them. Wyrd will not overwrite or remove them.",
                     "file_count": len(files),
+                    **inventory,
                 }
         if destination.is_symlink():
             return {"state": "blocked", "message": "reshade-shaders is a symlink; Wyrd will not use it."}
         if destination.exists():
             return {
                 "state": "existing",
-                "message": "reshade-shaders already exists but is not verified as Wyrd-managed. It will be left untouched.",
+                "message": (
+                    "reshade-shaders already exists but is not verified as Wyrd-managed. "
+                    "Wyrd will not overwrite it. "
+                    + (f"Found {inventory['effect_count']} .fx effect file(s)." if inventory["effect_count"] else "No .fx effect files were found.")
+                ),
+                **inventory,
             }
-        return {"state": "not_installed", "message": "The official shader collection is not installed."}
+        return {"state": "not_installed", "message": "The official shader collection is not installed.", **inventory}
     except (OSError, ValueError) as error:
         return {"state": "error", "message": str(error)}
 
