@@ -30,11 +30,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python3 -c "from PySide6.QtWidgets import QApplication; import main; print('Qt application imports successfully')"
-      - name: Validate Skyrim registry diagnostic script
+      - name: Validate registry diagnostics and downgrade backup safety
         working-directory: qt-ui
         run: |
-          python3 -m py_compile steam_game_registry.py diagnose_skyrim_registry.py tests/test_registry_diagnostic_script.py
+          python3 -m py_compile steam_game_registry.py diagnose_skyrim_registry.py skyrim_downgrade_transaction.py depotdownloader_workflow.py tests/test_registry_diagnostic_script.py tests/test_skyrim_downgrade_transaction.py
           python3 -m unittest discover -v -s tests -p 'test_registry_diagnostic_script.py'
+          python3 -m unittest discover -v -s tests -p 'test_skyrim_downgrade_transaction.py'
       - name: Construct and paint the Qt main window
         working-directory: qt-ui
         env:
