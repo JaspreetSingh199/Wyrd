@@ -134,7 +134,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
                 "question",
                 return_value=depotdownloader_workflow.QMessageBox.StandardButton.Yes,
             ) as question,
-            patch.object(depotdownloader_workflow, "install_skse") as install,
         ):
             DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window, "1.6.1170.0")
 
@@ -143,6 +142,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
         window._select_page.assert_called_once_with(4)
+
     def test_no_keeps_current_page_and_does_not_install_skse(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
