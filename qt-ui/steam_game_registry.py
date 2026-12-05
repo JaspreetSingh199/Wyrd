@@ -55,7 +55,10 @@ def _read_installed_path(system_registry: Path) -> str | None:
         # Registry value names are case-insensitive. Proton currently exports
         # the imported value as "installed path" (lowercase), even though the
         # .reg import uses "Installed Path". Do not treat that as missing.
-        match = re.match(r'^"Installed Path"="(.*)"$'
+        match = re.match(r'^"Installed Path"="(.*)"$', stripped, flags=re.IGNORECASE)
+        if match:
+            return match.group(1).replace("\\\\", "\\")
+    return None
 
 def repair_skyrim_se_registry(
     prefix_root: Path, game_path: Path, steam_root: Path,
