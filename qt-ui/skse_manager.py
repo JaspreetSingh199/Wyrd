@@ -244,7 +244,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
                 "installed_runtime": installed_runtime,
                 "installed_distribution": installed_distribution,
                 "installable": bool(build and build.get("installable", True)),
-                "download_url": build.get("download_url") if build else None,
+                "download_url": (build.get("download_url") or build.get("archive_url")) if build else None,
                 "file_count": len(owned_files), "rollback_available": rollback_available,
                 "message": (
                     f"SKSE {manifest.get('skse_version', 'unknown')} is installed and all "
@@ -291,8 +291,10 @@ def inspect_skse_installation(game_path: Path) -> dict:
             return {
                 "ok": False, "state": "unmanaged", "runtime": runtime,
                 "distribution": distribution,
-                "skse_version": build["skse_version"], "file_count": 0,
-                "rollback_available": False,
+                "skse_version": build["skse_version"], "available_skse_version": build["skse_version"],
+                "file_count": 0, "rollback_available": False,
+                "installable": bool(build.get("installable", True)),
+                "download_url": build.get("download_url") or build.get("archive_url"),
                 "message": "SKSE-like root files already exist but are not owned by Wyrd. They are left untouched.",
                 "unmanaged_files": [name for name in ["skse64_loader.exe", *other_loaders] if (game / name).exists()],
             }
