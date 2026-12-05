@@ -409,25 +409,27 @@ class EnvironmentWorkflowMixin:
                 on_success()
             return True
 
-        # Environment refresh/readiness checks are strictly read-only.
-        # Never launch regedit implicitly: only the dedicated Repair Registry
-        # action below may write the single Installed Path value.
-        QMessageBox.warning(
+        # Keep the check read-only until the user explicitly approves repair.
+        reason = already.get(
+            "message",
+            "The existing Bethesda Installed Path does not resolve to the detected game.",
+        )
+        answer = QMessageBox.question(
             self, "Skyrim Registry Path",
-            already.get(
-                "message",
-                "The existing Bethesda Installed Path does not resolve to the detected game. "
-                "No registry changes were made. Use Repair Skyrim Registry only if you intend to change it.",
-            )
-            + "\n\nNo changes were made to Skyrim's AppID 489830 prefix.",
+            reason + "\n\nWould you like Wyrd to repair the Bethesda Installed Path now?\n\n"
+            "Wyrd will update only this one value in the existing Skyrim AppID 489830 prefix. "
+            "The prefix will not be reset, and saves or MO2 data will not be touched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        self._log(
-            "Bethesda Installed Path check failed read-only; automatic registry repair was not attempted: "
-            + already.get("message", "unknown registry mismatch")
-        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self._log("Bethesda registry repair declined; no changes were made.")
+            return False
+        self._log("User approved Bethesda registry repair from the environment check.")
+        self.repair_skyrim_registry(on_success, confirmed=True)
         return False
 
-    def repair_skyrim_registry(self, on_success=None) -> None:
+    def repair_skyrim_registry(self, on_success=None, *, confirmed: bool = False) -> None:
         """Explicitly repair Skyrim's Bethesda Installed Path in its existing prefix."""
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(
@@ -502,19 +504,21 @@ class EnvironmentWorkflowMixin:
             QMessageBox.information(self, "Registry Path Already Correct", message)
             return
 
-        answer = QMessageBox.question(
-            self, "Repair Skyrim Registry",
-            "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
-            "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
-            "then verify the persisted value directly in the existing system.reg.\n\n"
-            "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
-            "Saves, MO2 instances, profiles, mods and game files will not be touched.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-
+        if not confirmed:
+            answer = QMessageBox.question(
+                self, "Repair Skyrim Registry",
+                "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
+                "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
+                "then verify the persisted value directly in the existing system.reg.\n\n"
+                "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
+                "Saves, MO2 instances, profiles, mods and game files will not be touched.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+    
+    
         self.repair_skyrim_registry_button.setEnabled(False)
         self._set_interaction_locked(True, "Skyrim registry repair is running.")
         self._log(
