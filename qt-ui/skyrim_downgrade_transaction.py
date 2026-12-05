@@ -260,6 +260,61 @@ def verify_game_backup_snapshot(
 
 
 
+def find_verified_game_backup(
+    game_directory: Path,
+    *,
+    expected_sha256: str,
+    expected_version: str,
+    expected_creation_club_manifest_sha256: str,
+) -> dict | None:
+    """Find an existing Wyrd backup matching the exact staged source snapshot.
+
+    Version equality alone is not sufficient: two installs can report the same
+    executable version while containing different files. Reuse is allowed only
+    after the complete game-tree digest, runtime version and Creation Club
+    inventory all match the snapshot used to build the current stage.
+    """
+    game = _safe_directory(Path(game_directory), "installed Skyrim")
+    if not expected_sha256 or not expected_version or not expected_creation_club_manifest_sha256:
+        return None
+
+    prefixes = (
+        f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd backup ",
+    )
+    candidates = sorted(
+        (
+            item for item in game.parent.iterdir()
+            if item.name.startswith(prefixes)
+        ),
+        key=lambda item: item.name.casefold(),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            verified = verify_game_backup_snapshot(
+                candidate,
+                expected_sha256,
+                expected_version=expected_version,
+                expected_creation_club_manifest_sha256=expected_creation_club_manifest_sha256,
+            )
+        except (OSError, RuntimeError, ValueError):
+            continue
+        return {
+            "backup_directory": str(candidate.resolve(strict=True)),
+            "backup_version": verified["version"],
+            "file_count": verified["file_count"],
+            "symlink_count": verified["symlink_count"],
+            "size_bytes": verified["size_bytes"],
+            "sha256": verified["sha256"],
+            "creation_club_manifest_sha256": verified["creation_club_manifest_sha256"],
+            "reused_existing": True,
+        }
+    return None
+
+
 def _raise_game_walk_error(error: OSError) -> None:
     raise error
 
