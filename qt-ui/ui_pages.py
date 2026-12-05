@@ -12,6 +12,7 @@ from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
 from ui_components import add_info_button, panel, style_combo_popup
 from ui_path_helpers import initial_mo2_dialog_paths
+from reshade_maintenance import ReShadeMaintenancePanel
 
 
 class _LoginQrOverlayHost(QFrame):
@@ -337,6 +338,15 @@ class MainWindowPagesMixin:
         maintenance_layout.setContentsMargins(18, 20, 18, 18)
         maintenance_layout.setSpacing(18)
         maintenance_layout.addWidget(self.precheck_panel)
+
+        reshade_support_panel = panel(
+            "RESHADE MAINTENANCE",
+            "Check and repair ReShade directly from this page. Select the tasks you need, watch live progress, "
+            "and review the activity log below. Compiler installation is optional and can be rolled back."
+        )
+        self.reshade_maintenance_panel = ReShadeMaintenancePanel(None, reshade_support_panel)
+        reshade_support_panel.layout().addWidget(self.reshade_maintenance_panel)
+        maintenance_layout.addWidget(reshade_support_panel)
         mo2_tools_panel = panel(
             "MO2 INSTALLATION TOOLS",
             "Inspect the current MO2 installation or open its verified program folder. "
@@ -457,7 +467,7 @@ class MainWindowPagesMixin:
         maintenance_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         maintenance_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         maintenance_scroll.setWidget(maintenance_page)
-        self.tabs.addTab(maintenance_scroll, "MAINTENANCE")
+        self.tabs.addTab(maintenance_scroll, "TROUBLESHOOTING")
 
         logs_page = QWidget()
         logs_layout = QVBoxLayout(logs_page)
@@ -751,6 +761,15 @@ class MainWindowPagesMixin:
 
         downloader_layout.addLayout(downgrade_row)
 
+        catalog_help = QLabel(
+            "Downgraded Skyrim crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
+            "with older 1.6.x runtimes. Try the reversible workaround below: Wyrd backs it up before disabling it. "
+            "This is one possible cause, not a guaranteed fix."
+        )
+        catalog_help.setObjectName("muted")
+        catalog_help.setWordWrap(True)
+        downloader_layout.addWidget(catalog_help)
+
         tools_row = QHBoxLayout()
         tools_row.setSpacing(8)
         self._downgrader_manifest_button = QPushButton("Protect Manifest")
@@ -771,16 +790,17 @@ class MainWindowPagesMixin:
         self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
         tools_row.addWidget(self._downgrader_restore_manifest_button)
 
-        self._downgrader_catalog_deactivate_button = QPushButton("Back Up Catalog")
+        self._downgrader_catalog_deactivate_button = QPushButton("Try Catalog Workaround")
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
         self._downgrader_catalog_deactivate_button.setToolTip(
-            "Back up and reversibly deactivate Skyrim's AppID 489830 ContentCatalog.txt. "
+            "Create a verified recovery copy, then reversibly deactivate ContentCatalog.txt in the AppID 489830 prefix. "
+            "Use this only as a troubleshooting step for a downgraded game that crashes before the main menu. "
             "Steam, MO2 and Skyrim must be closed."
         )
         self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
         tools_row.addWidget(self._downgrader_catalog_deactivate_button)
 
-        self._downgrader_catalog_restore_button = QPushButton("Restore Catalog")
+        self._downgrader_catalog_restore_button = QPushButton("Restore Original Catalog")
         self._downgrader_catalog_restore_button.setObjectName("secondaryAction")
         self._downgrader_catalog_restore_button.setToolTip(
             "Restore the original ContentCatalog from Wyrd's verified recovery copy."
@@ -903,4 +923,239 @@ class MainWindowPagesMixin:
         downgrader_scroll.setWidget(downgrader_page)
         self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
 
+
+
+
+        reshade_page = QWidget()
+        reshade_layout = QVBoxLayout(reshade_page)
+        reshade_layout.setContentsMargins(18, 18, 18, 18)
+        reshade_layout.setSpacing(14)
+
+        reshade_heading = QLabel("RESHADE")
+        reshade_heading.setObjectName("heading")
+        reshade_layout.addWidget(reshade_heading)
+        reshade_intro = QLabel(
+            "The runtime makes the ReShade overlay work in Skyrim. Standard is enough for ordinary ReShade presets; "
+            "use the add-on build only when Community Shaders or a specific add-on requires it."
+        )
+        reshade_intro.setObjectName("muted")
+        reshade_intro.setWordWrap(True)
+        reshade_layout.addWidget(reshade_intro)
+
+        reshade_runtime_panel = panel(
+            "RESHADE RUNTIME",
+            "Installs the ReShade overlay inside Skyrim. Wyrd verifies the official download and will not replace an "
+            "unmanaged dxgi.dll. The add-on build is only for integrations that explicitly need add-on support."
+        )
+        self.reshade_status_label = QLabel("Not inspected")
+        self.reshade_status_label.setObjectName("section")
+        self.reshade_status_label.setWordWrap(True)
+        reshade_runtime_panel.layout().addWidget(self.reshade_status_label)
+        self.reshade_details_label = QLabel(
+            "Inspect the detected Skyrim installation and selected Proton runtime."
+        )
+        self.reshade_details_label.setObjectName("muted")
+        self.reshade_details_label.setWordWrap(True)
+        reshade_runtime_panel.layout().addWidget(self.reshade_details_label)
+        reshade_actions = QHBoxLayout()
+        self.reshade_install_button = QPushButton("Install Standard Build")
+        self.reshade_install_button.setObjectName("primaryAction")
+        self.reshade_install_button.clicked.connect(self.install_official_reshade)
+        self.reshade_install_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_install_button)
+        self.reshade_remove_button = QPushButton("Remove ReShade Runtime")
+        self.reshade_remove_button.setObjectName("dangerAction")
+        self.reshade_remove_button.clicked.connect(self.uninstall_official_reshade)
+        self.reshade_remove_button.setEnabled(False)
+        self.reshade_remove_button.setToolTip(
+            "Removes only Wyrd's verified ReShade runtime. Imported presets and shader effects are kept."
+        )
+        reshade_actions.addWidget(self.reshade_remove_button)
+        self.reshade_addon_button = QPushButton("Switch to Add-on Build")
+        self.reshade_addon_button.setObjectName("secondaryAction")
+        self.reshade_addon_button.setToolTip(
+            "Switches the Wyrd-managed runtime to full add-on support. Use this when Community Shaders or a ReShade add-on requires it; ordinary ReShade presets do not need it."
+        )
+        self.reshade_addon_button.clicked.connect(self.install_reshade_addon_support)
+        self.reshade_addon_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_addon_button)
+        self.reshade_inspect_button = QPushButton("Refresh Status")
+        self.reshade_inspect_button.setObjectName("secondaryAction")
+        self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
+        reshade_actions.addWidget(self.reshade_inspect_button)
+        reshade_actions.addStretch(1)
+        reshade_runtime_panel.layout().addLayout(reshade_actions)
+        reshade_layout.addWidget(reshade_runtime_panel)
+
+        reshade_shader_panel = panel(
+            "SHADER EFFECTS",
+            "Install the starter .fx effects here. The UI mask action adds a tiny blank UIMask.png so UIMask.fx can load; "
+            "it does not hide any UI until you provide a custom mask image. This is not a visual preset."
+        )
+        self.reshade_shader_status = QLabel("Shader collection not inspected")
+        self.reshade_shader_status.setObjectName("muted")
+        self.reshade_shader_status.setWordWrap(True)
+        reshade_shader_panel.layout().addWidget(self.reshade_shader_status)
+        shader_actions = QHBoxLayout()
+        self.reshade_shader_install_button = QPushButton("Install Default Shaders")
+        self.reshade_shader_install_button.setObjectName("primaryAction")
+        self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)
+        self.reshade_shader_install_button.setEnabled(False)
+        self.reshade_shader_install_button.setToolTip(
+            "Install Wyrd's small starter collection of ReShade .fx effects."
+        )
+        shader_actions.addWidget(self.reshade_shader_install_button)
+        self.reshade_shader_remove_button = QPushButton("Remove Default Shaders")
+        self.reshade_shader_remove_button.setObjectName("dangerAction")
+        self.reshade_shader_remove_button.clicked.connect(self.remove_reshade_shaders)
+        self.reshade_shader_remove_button.setEnabled(False)
+        self.reshade_shader_remove_button.setToolTip(
+            "Remove only unchanged shader files installed by Wyrd. Other shader files and presets are retained."
+        )
+        shader_actions.addWidget(self.reshade_shader_remove_button)
+        self.reshade_shader_config_button = QPushButton("Configure Search Paths")
+        self.reshade_shader_config_button.setObjectName("secondaryAction")
+        self.reshade_shader_config_button.setToolTip(
+            "Tell ReShade where Wyrd's Shaders and Textures folders are. Existing search paths are preserved."
+        )
+        self.reshade_shader_config_button.clicked.connect(self.configure_reshade_shader_paths)
+        self.reshade_shader_config_button.setEnabled(False)
+        self.reshade_shader_config_button.setToolTip(
+            "Adds Wyrd's Shaders and Textures folders to ReShade.ini without removing your existing paths."
+        )
+        shader_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(shader_actions)
+
+        uimask_heading = QLabel("UI MASK TEXTURE")
+        uimask_heading.setObjectName("section")
+        reshade_shader_panel.layout().addWidget(uimask_heading)
+        uimask_help = QLabel(
+            "A blank mask only stops the missing-file error; it does not hide UI. For a real mask, upload your own PNG "
+            "made for your Skyrim UI and display resolution. Start from a screenshot with the UI visible: paint UI areas "
+            "white (protected from effects) and the areas where effects should remain black. Save as UIMask.png."
+        )
+        uimask_help.setObjectName("muted")
+        uimask_help.setWordWrap(True)
+        reshade_shader_panel.layout().addWidget(uimask_help)
+        uimask_actions = QHBoxLayout()
+        self.reshade_uimask_button = QPushButton("Add Blank Mask")
+        self.reshade_uimask_button.setObjectName("secondaryAction")
+        self.reshade_uimask_button.setToolTip(
+            "Adds a neutral 1×1 black UIMask.png so UIMask.fx can load. It does not mask any UI."
+        )
+        self.reshade_uimask_button.clicked.connect(self.add_reshade_uimask_texture)
+        self.reshade_uimask_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_button)
+        self.reshade_uimask_upload_button = QPushButton("Upload Custom Mask PNG")
+        self.reshade_uimask_upload_button.setObjectName("primaryAction")
+        self.reshade_uimask_upload_button.setToolTip(
+            "Choose your own UIMask PNG. White areas protect UI from effects; black areas remain affected. "
+            "Wyrd validates it and replaces only a mask already managed by Wyrd."
+        )
+        self.reshade_uimask_upload_button.clicked.connect(self.upload_reshade_uimask_texture)
+        self.reshade_uimask_upload_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_upload_button)
+        self.reshade_uimask_remove_button = QPushButton("Remove UI Mask PNG")
+        self.reshade_uimask_remove_button.setObjectName("dangerAction")
+        self.reshade_uimask_remove_button.setToolTip(
+            "Remove only the unchanged UIMask.png recorded in Wyrd's shader ownership manifest."
+        )
+        self.reshade_uimask_remove_button.clicked.connect(self.remove_reshade_uimask_texture)
+        self.reshade_uimask_remove_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_remove_button)
+        uimask_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(uimask_actions)
+        reshade_layout.addWidget(reshade_shader_panel)
+
+        reshade_preset_panel = panel(
+            "PRESETS",
+            "A preset (.ini) chooses which effects to use and how they look. Import an .ini or ZIP to Wyrd's managed "
+            "library, select it below, then click Apply to ReShade. Wyrd updates ReShade.ini to point at the preset "
+            "and its bundled shader/texture folders. Close Skyrim before applying, then relaunch it."
+        )
+        preset_actions = QHBoxLayout()
+        import_preset_button = QPushButton("Import Preset (.ini / .zip)")
+        import_preset_button.setObjectName("primaryAction")
+        import_preset_button.clicked.connect(self.import_reshade_preset)
+        preset_actions.addWidget(import_preset_button)
+        open_presets_button = QPushButton("Open Preset Library")
+        open_presets_button.setObjectName("secondaryAction")
+        open_presets_button.clicked.connect(self.open_reshade_preset_library)
+        preset_actions.addWidget(open_presets_button)
+        preset_actions.addStretch(1)
+        reshade_preset_panel.layout().addLayout(preset_actions)
+
+        managed_preset_row = QHBoxLayout()
+        managed_preset_label = QLabel("Imported preset")
+        managed_preset_label.setObjectName("muted")
+        managed_preset_row.addWidget(managed_preset_label)
+        self.reshade_preset_combo = QComboBox()
+        self.reshade_preset_combo.setMinimumWidth(260)
+        self.reshade_preset_combo.setEnabled(False)
+        style_combo_popup(self.reshade_preset_combo)
+        self.reshade_preset_combo.currentIndexChanged.connect(
+            lambda _index: self._update_reshade_preset_summary()
+        )
+        managed_preset_row.addWidget(self.reshade_preset_combo, 1)
+        self.reshade_preset_check_button = QPushButton("Check Requirements")
+        self.reshade_preset_check_button.setObjectName("secondaryAction")
+        self.reshade_preset_check_button.clicked.connect(self.check_reshade_preset_dependencies)
+        self.reshade_preset_check_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_check_button)
+        self.reshade_preset_apply_button = QPushButton("Apply to ReShade")
+        self.reshade_preset_apply_button.setObjectName("primaryAction")
+        self.reshade_preset_apply_button.setToolTip(
+            "Set this imported preset as ReShade's active preset and add its bundled shader/texture folders to ReShade.ini. "
+            "Restart Skyrim to load it."
+        )
+        self.reshade_preset_apply_button.clicked.connect(self.apply_reshade_preset_package)
+        self.reshade_preset_apply_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_apply_button)
+        self.reshade_preset_open_button = QPushButton("Open Preset Folder")
+        self.reshade_preset_open_button.setObjectName("secondaryAction")
+        self.reshade_preset_open_button.clicked.connect(self.open_reshade_preset_package)
+        self.reshade_preset_open_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_open_button)
+        self.reshade_preset_remove_button = QPushButton("Remove Preset")
+        self.reshade_preset_remove_button.setObjectName("dangerAction")
+        self.reshade_preset_remove_button.setToolTip(
+            "Remove this imported preset package from Wyrd's library. Active presets must be switched first."
+        )
+        self.reshade_preset_remove_button.clicked.connect(self.remove_reshade_preset_package)
+        self.reshade_preset_remove_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_remove_button)
+
+        # Compact, consistently sized actions that stay aligned on one row.
+        for button, width in (
+            (self.reshade_preset_check_button, 150),
+            (self.reshade_preset_apply_button, 140),
+            (self.reshade_preset_open_button, 148),
+            (self.reshade_preset_remove_button, 112),
+        ):
+            button.setFixedSize(width, 38)
+
+        self.reshade_preset_status = QLabel("No imported presets")
+        self.reshade_preset_status.setObjectName("muted")
+        self.reshade_preset_status.setWordWrap(True)
+        reshade_preset_panel.layout().addLayout(managed_preset_row)
+        reshade_preset_panel.layout().addWidget(self.reshade_preset_status)
+        reshade_layout.addWidget(reshade_preset_panel)
+
+        reshade_safety_panel = panel(
+            "INSTALLATION SAFETY",
+            "Wyrd installs only when dxgi.dll is absent and removes it only while its content hash matches "
+            "Wyrd's record. Existing hook files are never overwritten. The AppID 489830 prefix and "
+            "global Vulkan layers are not modified. ReShade activation is applied at the existing "
+            "SteamCompat launch boundary and preserves other DLL overrides."
+        )
+        reshade_layout.addWidget(reshade_safety_panel)
+        reshade_layout.addStretch(1)
+
+        reshade_scroll = QScrollArea()
+        reshade_scroll.setWidgetResizable(True)
+        reshade_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        reshade_scroll.setWidget(reshade_page)
+        self.tabs.addTab(reshade_scroll, "RESHADE")
 

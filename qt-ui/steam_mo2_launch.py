@@ -18,6 +18,8 @@ from steam_mo2_discovery import (
     inspect_external_skyrim_prefix_mo2_installation,
 )
 from mo2_targets import inspect_skyrim_launch_targets
+from reshade_installer import reshade_launch_override
+from reshade_compiler import native_compiler_verified
 
 
 def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
@@ -72,6 +74,15 @@ def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
         overrides = [item for item in current.split(";")
                      if item and not item.lower().startswith("xaudio2_7=")]
         overrides.append("xaudio2_7=n,b")
+        env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    # ReShade 6.5+ needs the native Microsoft compiler on Proton for effects
+    # using HLSL attributes such as fastopt. Enable it only when Wyrd verifies
+    # the exact pinned DLL in this game's AppID 489830 system32 directory.
+    if native_compiler_verified(game):
+        current = env.get("WINEDLLOVERRIDES", "")
+        overrides = [item for item in current.split(";")
+                     if item and not item.lower().startswith("d3dcompiler_47=")]
+        overrides.append("d3dcompiler_47=n,b")
         env["WINEDLLOVERRIDES"] = ";".join(overrides)
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
@@ -139,6 +150,15 @@ def launch_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
         overrides = [item for item in current.split(";")
                      if item and not item.lower().startswith("xaudio2_7=")]
         overrides.append("xaudio2_7=n,b")
+        env["WINEDLLOVERRIDES"] = ";".join(overrides)
+    # ReShade 6.5+ needs the native Microsoft compiler on Proton for effects
+    # using HLSL attributes such as fastopt. Enable it only when Wyrd verifies
+    # the exact pinned DLL in this game's AppID 489830 system32 directory.
+    if native_compiler_verified(game):
+        current = env.get("WINEDLLOVERRIDES", "")
+        overrides = [item for item in current.split(";")
+                     if item and not item.lower().startswith("d3dcompiler_47=")]
+        overrides.append("d3dcompiler_47=n,b")
         env["WINEDLLOVERRIDES"] = ";".join(overrides)
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
@@ -303,11 +323,35 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         "STEAM_COMPAT_APP_ID": APP_ID,
         "STEAM_COMPAT_DATA_PATH": str(prefix.resolve()),
     })
+    current_overrides = env.get("WINEDLLOVERRIDES", "")
+    overrides = [item for item in current_overrides.split(";") if item]
     if xaudio2_compat:
-        current = env.get("WINEDLLOVERRIDES", "")
-        overrides = [item for item in current.split(";")
-                     if item and not item.lower().startswith("xaudio2_7=")]
+        overrides = [
+            item for item in overrides
+            if not item.lower().startswith("xaudio2_7=")
+        ]
         overrides.append("xaudio2_7=n,b")
+
+    # Native compiler override is added only while the installed DLL matches
+    # Wyrd's pinned Microsoft binary hash. Other user DLL overrides survive.
+    if native_compiler_verified(game):
+        overrides = [
+            item for item in overrides
+            if not item.lower().startswith("d3dcompiler_47=")
+        ]
+        overrides.append("d3dcompiler_47=n,b")
+
+    # Enable ReShade only when its Wyrd-owned proxy is still hash-verified.
+    # Keep the existing SteamCompat context and merge, rather than replace,
+    # other Proton DLL overrides (including the user's XAudio2 compatibility).
+    reshade_override = reshade_launch_override(game)
+    if reshade_override:
+        overrides = [
+            item for item in overrides
+            if not item.lower().startswith("dxgi=")
+        ]
+        overrides.append(reshade_override)
+    if overrides:
         env["WINEDLLOVERRIDES"] = ";".join(overrides)
 
     launch_token = uuid.uuid4().hex
@@ -339,6 +383,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 f"working_directory: {matches[0].get('working_directory') or wanted.parent}\n"
                 f"arguments: {matches[0].get('arguments', '')}\n"
                 f"audio_mode: {'xaudio2_compat' if xaudio2_compat else 'default'}\n"
+                f"reshade_dxgi_override: {'enabled' if reshade_override else 'disabled'}\n"
             )
             log.write("command: " + json.dumps(command) + "\n")
             log.write("SteamAppId: 489830\n")

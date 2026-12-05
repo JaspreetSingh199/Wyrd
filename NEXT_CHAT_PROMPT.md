@@ -1,10 +1,295 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-downgrader`
+Branch: `v1-extension-reshade`
 
-**Never work on `main`.** Keep this work limited to the Skyrim downgrader.
-The MO2 implementation is accepted; do not refactor it.
+**Never work on `main`.** Current work is ReShade under Modding Tools.
+Preserve the existing MO2, SteamCompat launch and Skyrim Downgrader behavior.
+Tests/CI are paused; do not run them unless the user explicitly re-enables them.
+
+## Current ReShade direction and implementation state (2026-12-04)
+
+The user chose a **hybrid backend architecture**, prioritizing the official
+ReShade runtime and native presets:
+- Official ReShade is the primary backend; vkBasalt remains a separate optional
+  Vulkan-effects backend, not a ReShade runtime or compatible preset engine.
+- Do not auto-switch backends or enable both simultaneously by default.
+- Keep ReShade under **Modding Tools → ReShade**, separate from MO2 Environment.
+- Never modify the live Skyrim installation, DXVK files, global Vulkan layers,
+  or AppID 489830 prefix during detection/planning.
+- Preserve the existing Skyrim launch adapter and AppID 489830 Proton context.
+  Future activation may only be an optional environment overlay at the existing
+  launch boundary; never replace/bypass SteamCompat.
+
+### Current Wyrd source state
+
+- Branch: `v1-extension-reshade`
+- Current reviewed branch HEAD before this handover update:
+  `12fc17ff0aec2fd98b1263d13c34aac60eb8256c`
+- `qt-ui/reshade_detection.py`: read-only inspection of game-root
+  `d3d11.dll`, `dxgi.dll`, `d3dcompiler_47.dll`, ReShade ini markers,
+  shader directory, selected Proton build and AppID 489830 prefix. Existing
+  DLL ownership is deliberately unknown; no file is considered safe to replace.
+- `qt-ui/reshade_workflow.py`: synchronous, read-only UI workflow.
+- `qt-ui/ui_pages.py`: dedicated ReShade page under Modding Tools. The copy
+  now explicitly says compatibility with the current Proton/DXVK path is
+  unproven.
+- `qt-ui/main.py`: navigation integration; Launch=0, Maintenance=1, Logs=2,
+  Downgrader=3, ReShade=4. ReShade inspection is invoked when the page is
+  selected and by the explicit Inspect environment button.
+
+### Review findings and fixes
+
+- Found and fixed a real runtime bug in `reshade_detection.py`: the marker
+  constant was declared as `_RESHADE_MARKERS` but referenced as
+  `_RESHade_MARKERS`. Selecting Inspect would raise `NameError`; the workflow
+  caught it and showed a generic inspection failure. The reference now matches
+  the declaration.
+- Corrected the page intro so it does not imply ReShade compatibility on
+  Skyrim's Proton/DXVK route has already been demonstrated.
+- `_steam_root_for_game(game, Path.home())` matches the current helper
+  signature and resolves the Steam client owning the game's registered
+  library, including secondary libraries. `steam_compat_prefix(steam_root)`
+  resolves only the AppID 489830 compatdata path. Detection reads prefix
+  directory state; it does not initialize or modify it.
+- Existing hook files are not classified by filename as ReShade or DXVK. This
+  conservative behavior is correct and must remain until content/ownership is
+  verified.
+- Current detector checks only the game root. It does not yet locate the actual
+  Skyrim executable directory if that differs, identify PE imports/renderer,
+  distinguish DXVK from native Vulkan, or prove the selected hook route.
+- Inspection currently runs synchronously on the UI thread. It is a small
+  read-only scan today, but should move to a worker if it grows to inspect
+  PE files, prefixes or manifests.
+- Prefix state is informational only. Do not treat an initialized AppID 489830
+  prefix as permission to edit registry or deploy Vulkan layers.
+
+### External tool review — design lessons, not code copied
+
+**LeShade** (PySide6, MIT): useful direct comparator for versioned official
+ReShade downloads, API/architecture selection, shader management and a
+CachyOS-aware compatibility list. Its implementation also demonstrates why
+Wyrd must not copy broad destructive uninstall behavior: it removes matching
+shader directories and filename patterns, and its Vulkan path copies Vulkan
+runtime/ICU components into the game prefix and edits Wine/Vulkan registry
+keys. Do not adopt that prefix-wide Vulkan injection route for Skyrim without
+a separately validated design.
+
+**ReShade Shader Manager (RSM)** (GTK4, GPL-2.0-or-later): strongest backend
+and shader lifecycle reference. It has a CLI sharing the same metadata-driven
+core as the GUI, per-game manifests, version/API/architecture-aware runtime
+selection, and per-repository shader projections using symlinks. Its README
+says removal is binary-only and leaves shader projections and ReShade.ini;
+review its implementation/manifest semantics before adopting any behavior.
+Do not copy GPL code into Wyrd unless licensing compatibility is explicitly
+decided.
+
+**SteamTinkerLaunch (STL)** (GPL-3.0): valuable behavior reference for
+per-game runtime versions, architecture selection, API-specific proxy names,
+shader repository selection and update lifecycle. Its ReShade wiki explicitly
+says Vulkan games are not supported by ReShade on Linux and recommends
+vkBasalt for Vulkan games, including Proton/DXVK/VKD3D. This is a significant
+warning for Skyrim: do not assume that a ReShade installer advertising Vulkan
+support proves compatibility with Skyrim's D3D11-through-DXVK path.
+
+**ReShadeLinux**: useful reference for Wine/Proton installer integration,
+hook selection and dependency handling, but its documented recommendation
+also points DXVK/VKD3D games toward vkBasalt. It does not establish Skyrim
+compatibility.
+
+**modde**: useful architecture reference because it models each tool by its
+activation mechanism (environment variables, wrapper command, config
+generation, file patch/revert, Wine DLL override) rather than pretending every
+tool is one interchangeable backend.
+
+**Kalium**: overlaps Wyrd's Steam/Proton/MO2 environment responsibilities,
+not a direct ReShade manager. Keep Wyrd's narrower product scope; do not
+rebuild Kalium's general environment management.
+
+Reference links:
+- https://github.com/Ishidawg/LeShade
+- https://github.com/zany130/reshadeshadermanager
+- https://github.com/sonic2kk/steamtinkerlaunch
+- https://github.com/asafelobotomy/reshadelinux
+- https://modde.tartanoglu.com/docs/guides/tools.html
+- https://github.com/bobbycomet/Kalium
+
+### Technical conclusion
+
+The biggest unresolved issue is not UI or shader catalog design; it is whether
+official ReShade can hook Skyrim SE's D3D11 renderer through this exact
+Proton/DXVK configuration without conflicting with DXVK. STL's documented
+Linux limitation makes this a proof gate, not an assumption. LeShade's Vulkan
+support must not be conflated with D3D11-through-DXVK support.
+
+Do not start writing an installer or shader manager yet. First establish the
+rendering path and compatible hook strategy using an isolated test game or
+throwaway prefix. No tests, compile, GUI run or runtime validation have been
+performed in this review; tests/CI remain paused.
+
+### Follow-up source review (2026-12-04)
+
+Current branch comparison confirms `v1-extension-reshade` is three commits
+ahead of `2ccfe32`, with no commits behind it. Branch HEAD immediately before this handover update was
+`12fc17ff0aec2fd98b1263d13c34aac60eb8256c`; this handover update is committed
+as `f26886ee105ad13d5ffc473917144603037578e8`. The latest prior commit documents
+the external-tool review; the handover's earlier 2ccfe32 HEAD reference was
+stale and has been corrected above.
+
+Reviewed implementation paths (read-only; no upstream code copied):
+
+- **LeShade**: `scripts_core/script_installation.py` detects PE architecture,
+  chooses a proxy DLL by API, copies the official ReShade DLL directly into
+  the game directory, and writes a minimal ReShade.ini only when empty.
+  Existing proxy DLLs can be overwritten without ownership tracking. The
+  separate Vulkan path delegates to `InstallVulkan`; the UI requires Wine
+  because that path edits Vulkan registry keys. Do not copy this overwrite
+  or prefix-mutation behavior into Wyrd.
+- **RSM**: `reshade_shader_manager/core/reshade.py` resolves official ReShade
+  versions from upstream tags, downloads the setup EXE, extracts its ZIP
+  payload, maps API to proxy DLL, and tracks installed basenames in a per-game
+  manifest. Important weakness: it deletes previously tracked proxy files
+  before resolving/downloading the replacement. A network or extraction
+  failure can therefore leave the game without its prior working runtime.
+  It also copies the new proxy to the destination without proving that an
+  untracked existing file is safe to overwrite. Its manifest records names,
+  not original-file backups or content hashes. Treat its modular backend,
+  CLI/UI separation, and shader-repo lifecycle as architectural references,
+  not a safe installer to transplant. RSM is GPL-2.0-or-later; do not copy code
+  without an explicit licensing decision.
+- **ReShadeLinux**: strongest reference for trust policy and planning. It
+  accepts exact official ReShade download URL shapes, pins installer SHA-256
+  values, pins the d3dcompiler payload, and has a `--dry-run` path that does
+  not write files or contact the network. However, its install path can link
+  d3dcompiler into the Wine/Proton prefix and asks users to set
+  `WINEDLLOVERRIDES` in Steam launch options. Its README explicitly directs
+  DXVK/VKD3D games to vkBasalt instead of ReShade. This does not prove official
+  ReShade works with Skyrim's D3D11-through-DXVK route.
+- **STL**: its ReShade wiki also says Vulkan games are unsupported by ReShade
+  on Linux and recommends vkBasalt. Treat this as a compatibility warning,
+  not as proof about every D3D11 title running through DXVK.
+- **Wyrd launch boundary**: the existing registered Skyrim launch adapter is
+  `qt-ui/steam_mo2_launch.py`, reached through the `steamcompat.py` facade.
+  It builds the Proton/AppID 489830 environment and merges the existing
+  XAudio2 override into `WINEDLLOVERRIDES`. If ReShade activation is ever
+  proven, an opt-in override must be merged at this boundary while preserving
+  XAudio2 and all existing variables. Never replace the adapter, use a generic
+  Proton launch, or mutate the Steam launch options as a shortcut.
+
+### Initial ReShade implementation added (2026-12-04)
+
+The user asked to stop spending time on theoretical compatibility research and
+implement a basic version so they can test it. Initial implementation is now
+committed on `v1-extension-reshade`:
+
+- `qt-ui/reshade_installer.py`: downloads official standard ReShade 6.8.0
+  setup from `https://reshade.me/downloads/ReShade_Setup_6.8.0.exe`, verifies
+  the pinned SHA-256
+  `207aea16205fbf952bc8fe1879966672454cf04002e7ad34237c7990a5b3c0b4`,
+  extracts only `ReShade64.dll` from the ZIP-based setup package, validates
+  the PE signature and x64 architecture, and installs it as `dxgi.dll`.
+  It refuses to overwrite an existing `dxgi.dll`; the install uses an
+  exclusive hard-link operation to avoid replacing a file created during the
+  download. A Wyrd-owned manifest records the installed DLL hash and game path.
+- Uninstall removes only the Wyrd-managed `dxgi.dll` when its current SHA-256
+  still matches the manifest. If the file changed or ownership cannot be
+  verified, it is left untouched. No ReShade.ini, preset, shader directory,
+  DXVK file, global Vulkan layer, or AppID 489830 prefix file is removed or
+  modified by this installer.
+- `qt-ui/reshade_workflow.py`: adds install/uninstall confirmation and
+  refreshes detection state after each operation.
+- `qt-ui/ui_pages.py`: ReShade page now has Install Official ReShade,
+  Uninstall, and Refresh actions.
+- `qt-ui/steam_mo2_launch.py`: on the existing SteamCompat MO2 Skyrim launch
+  path, Wyrd adds `dxgi=n,b` to `WINEDLLOVERRIDES` only when the installed
+  proxy still matches Wyrd's manifest. Existing overrides are merged and the
+  XAudio2 compatibility override is preserved. No alternate Proton launch
+  path was introduced.
+- `qt-ui/reshade_detection.py`: inspection now reports the initial install
+  plan as available after user confirmation, while remaining read-only.
+
+This is deliberately a first testable implementation, not a claim that
+ReShade is compatible with Skyrim/DXVK. It currently supports only the
+standard official x64 build, D3D11/DXGI proxy route, and one pinned version
+(6.8.0). It does not install d3dcompiler_47.dll, shader packs, presets, or
+ReShade add-ons. Download/extraction currently runs synchronously from the UI
+workflow; improve progress/background execution if it becomes noticeable.
+
+**Next user test:** pull `v1-extension-reshade`, open Modding Tools → ReShade,
+refresh, click Install Official ReShade, then launch Skyrim through Wyrd's
+normal Launch Modded flow. Check whether the ReShade overlay appears and
+whether Skyrim still launches/audio remains intact. If it fails, capture
+`skyrim-launch.log` and any ReShade.log/DXVK output. Do not manually delete
+or replace `dxgi.dll`; use Wyrd's Uninstall action if rollback is needed.
+Do not run tests/CI unless the user re-enables them.
+
+### User-provided Skyrim executable evidence (2026-12-04)
+
+The user ran read-only inspection against:
+`$HOME/.local/share/Steam/steamapps/common/Skyrim Special Edition`.
+
+Observed output:
+- Exact executable: `SkyrimSE.exe` in the game root.
+- `file` identifies it as PE32+, x86-64, Windows GUI executable.
+- `objdump -p` lists imports `d3d11.dll` and `dxgi.dll`.
+- No D3D12 or Vulkan imports were reported by the filtered command.
+- No matching `*d3d11*.log` or `*dxgi*.log` files were found within game-root depth 2.
+
+Interpretation: Skyrim's executable is 64-bit and imports the D3D11/DXGI APIs. This does **not** identify the runtime implementation. Proton commonly supplies these APIs through DXVK, but that remains unverified for this actual launch. Absence of Vulkan imports is expected for a D3D11 application using a translation layer and is not evidence against DXVK.
+
+Next proof step: while Skyrim is running through the normal Wyrd/SteamCompat route, inspect the actual game process and its mapped modules read-only. Use `pgrep -af 'SkyrimSE.exe'` to locate the Wine process; inspect `/proc/<pid>/maps` for DXVK-related module paths and Vulkan loader/driver mappings. If maps are inconclusive, capture Proton/DXVK diagnostic logs from a controlled launch. Do not set persistent Steam launch options, modify the game directory, or touch AppID 489830 prefix files for this check.
+
+The user has not yet provided runtime process-map evidence. Do not claim DXVK is confirmed. Preserve the no-tests/no-live-modification restrictions.
+
+### Updated technical assessment
+
+The official ReShade installer supports a D3D11 proxy choice, commonly
+`dxgi.dll` (and in some workflows `d3d11.dll`), but that alone does not
+establish that the proxy can safely chain with the DXVK implementation used
+by Skyrim. Both STL and ReShadeLinux explicitly warn against assuming ReShade
+works on DXVK/VKD3D. LeShade's successful DX11 example is not enough to
+establish the exact renderer/Proton/DXVK combination used here.
+
+Wyrd's current detector remains read-only and conservative, but it only checks
+the game root for candidate DLLs and marker files. It does not yet locate the
+actual executable, parse PE imports, inspect DXVK logs, determine the effective
+DLL override order, or identify existing proxy ownership. Do not infer
+ownership from filenames.
+
+**No installer, downloader, preset manager, or launch override should be
+implemented yet.** The next proof step is local, read-only renderer discovery:
+confirm the exact SkyrimSE.exe path and PE architecture/imports, then gather
+DXVK log evidence from a normal launch. After that, use a separate D3D11 test
+title and disposable Proton prefix with the same selected Proton/DXVK route to
+test official ReShade without touching AppID 489830. Only a successful,
+repeatable test should unlock a narrowly scoped optional ReShade launch
+overlay. Keep vkBasalt as a distinct opt-in Vulkan backend.
+
+No tests, compile, GUI run, downloads, live Skyrim changes, or runtime
+compatibility tests were performed during this source review. Tests/CI remain
+paused by user request.
+
+### Next ReShade steps
+
+1. Pull the updated branch and verify the Inspect environment action no longer
+   fails on the marker constant.
+2. Review the exact LeShade and RSM code paths for hook selection, manifests,
+   version pinning, file ownership, uninstall and prefix/registry changes.
+3. Inspect Skyrim's actual executable location and PE imports, then establish
+   whether the game is D3D11 through DXVK and what ReShade injection route is
+   technically supported.
+4. Compare official ReShade, LeShade and ReShadeLinux installation mechanics
+   without touching live Skyrim. Prefer a disposable test title/prefix.
+5. Only after that, define an explicit dry-run plan with exact files, hashes,
+   backup locations, rollback and ownership rules.
+6. Keep presets/shader catalog work behind runtime compatibility proof.
+
+
+---
+
+## Historical downgrader handover (retained context)
+
+The Steam Client Console approach failed and was removed. Do not reintroduce:
 
 ## Current user direction
 
@@ -999,3 +1284,523 @@ No tests, compile checks, CI or GUI verification were run. Tests/CI remain pause
 - The underlying job record remains on disk for history/audit; this is a picker visibility change, not permanent deletion of the job record.
 - Jobs with either depot files or a stage remain visible.
 - No tests, compile checks, CI or GUI verification were run.
+
+### ReShade runtime confirmed + shader/preset layer started (2026-12-04)
+
+The user installed the initial Wyrd-managed official ReShade runtime and launched
+Skyrim through the normal Wyrd flow. They supplied a screenshot showing the
+ReShade overlay over Skyrim's main menu. This confirms that the runtime injected
+successfully in this setup. The overlay reported that no .fx effect files were
+found, which is expected because the initial runtime-only installer did not
+include shader repositories or presets.
+
+The user is done testing for today and will test the next implementation
+tomorrow. Continue on v1-extension-reshade; do not touch main. CI/tests
+remain paused. Do not run tests or compile/GUI validation unless asked.
+
+New implementation committed:
+- qt-ui/reshade_shaders.py
+  - Downloads the upstream crosire/reshade-shaders slim branch.
+  - Installs only Shaders/ and Textures/ under Skyrim's reshade-shaders/ folder.
+  - Enforces download and extraction limits, rejects unsafe archive paths and
+    symlinks, and uses a Wyrd manifest with per-file SHA-256 hashes.
+  - Refuses to overwrite any pre-existing reshade-shaders/ directory.
+  - Removal is allowed only when every tracked file still matches its hash;
+    user-added files are retained.
+  - Provides Wyrd's managed preset-library path.
+- qt-ui/reshade_workflow.py
+  - Adds install/remove/inspect shader-pack workflows.
+  - Adds import of user-supplied .ini ReShade presets into Wyrd's managed
+    preset library, without overwriting an existing same-named preset.
+  - Adds opening the preset library in the file manager.
+- qt-ui/ui_pages.py
+  - Adds Install Default Shaders, Remove Wyrd Shaders, Import Preset and
+    Open Preset Library controls to Modding Tools → ReShade.
+
+After installing shaders, the ReShade overlay still needs its paths configured:
+- Effect Search Paths: reshade-shaders/Shaders
+- Texture Search Paths: reshade-shaders/Textures
+Then use ReShade's Reload action. Presets imported into Wyrd's library can be
+selected from ReShade's Home tab after opening the preset library folder.
+
+Important limitations:
+- The preset library currently imports and organizes preset .ini files; it
+  does not edit shader uniforms or create presets on the user's behalf.
+- Shader collection installation currently supports the upstream crosire
+  repository only; it is not yet a multi-repository catalog or automatic
+  updater.
+- Shader installation and import are synchronous UI operations for this first
+  pass. If the download is slow, move it to a worker with visible progress.
+- The runtime and shader collection are separate. Removing shaders does not
+  uninstall ReShade runtime; uninstalling runtime does not remove shader packs
+  or presets.
+- No AppID 489830 prefix changes, Steam launch changes, XAudio2 changes or
+  DXVK modifications are part of this shader/preset work.
+
+
+Latest implementation commit after the above work:
+77c05ce48461bcb07405b0b9490181d8b30ede1e
+The latest change additionally rejects a symlinked shader root during ownership
+inspection/removal and ensures the configured Textures directory exists even
+when the upstream branch contains no texture assets.
+
+## ReShade preset packages + Community Shaders compatibility (2026-12-04)
+
+Implemented on `v1-extension-reshade` after the user asked Wyrd to treat
+ReShade presets as complete packages with dependencies, rather than just
+importing individual `.ini` files.
+
+Files changed:
+- `qt-ui/reshade_presets.py` (new)
+  - Imports one ReShade `.ini` or a ZIP package containing exactly one `.ini`.
+  - ZIP packages may include supported `.fx`, `.fxh`, textures, LUTs and
+    documentation. Executable/DLL/add-on/script payloads are blocked.
+  - Rejects unsafe paths, symlinks, unsupported file types, duplicate package
+    names and Wyrd's reserved ownership-manifest filename.
+  - Enforces archive/expanded-size/file-count limits.
+  - Stores packages only in Wyrd's managed ReShade preset library, not in the
+    Skyrim game root. Records SHA-256 hashes and package metadata.
+  - Metadata includes source URL, whether Community Shaders is required,
+    weather requirements, CS feature-module requirements and notes.
+  - Parses active ReShade `Techniques` / fallback `TechniqueSorting`
+    entries, checks referenced `.fx` files and technique declarations,
+    follows local shader `#include` references and inspects referenced texture
+    paths. Reports exact bundled Shaders/Textures folders that should be added
+    to ReShade's Effect/Texture Search Paths.
+  - Removal deletes only unchanged Wyrd-tracked package files; modified or
+    untracked/user-added content is retained.
+- `qt-ui/reshade_installer.py`
+  - Supports the official ReShade 6.8.0 standard and full add-on-support builds.
+  - The add-on installer URL and SHA-256 are pinned; installer downloads are
+    hash-verified before use.
+  - A standard-to-add-on switch is allowed only when the current `dxgi.dll`
+    is still hash-verified as Wyrd-owned. It uses a same-filesystem rollback
+    hard-link and rechecks the hash before replacing the DLL.
+  - The manifest records the runtime variant; the existing DXGI launch override
+    remains enabled only for a hash-verified Wyrd install.
+- `qt-ui/reshade_workflow.py`
+  - Adds an explicit Install Add-on Build action with a confirmation explaining
+    the unsigned build / anti-cheat caveat.
+  - Imports .ini or .zip packages and asks the user to record Community Shaders,
+    feature modules, weather requirements, source link and notes.
+  - Lists packages, checks dependencies, opens a package folder and safely
+    removes a verified package.
+  - Reports missing effect files, technique declarations, includes and
+    textures; reports the full add-on-support build state.
+  - Community Shaders/weather/mod presence is NOT auto-detected from MO2's
+    virtual filesystem. User-supplied metadata is surfaced for manual
+    confirmation in the active MO2 profile.
+- `qt-ui/ui_pages.py`
+  - Adds add-on runtime button and managed preset package selector, import,
+    dependency check, open and remove controls to Modding Tools → ReShade.
+
+Compatibility notes verified against current sources:
+- Community Shaders ReShade compatibility requires the full add-on-support
+  ReShade build.
+- Community Shaders 1.4+ does not support rendering ReShade effects below the
+  UI; ReShade Helper is not compatible with current Community Shaders.
+- ReShade effects that need the depth buffer conflict with Community Shaders
+  frame generation; the user must disable one.
+- Do not apply old pre-1.4 Community Shaders workarounds such as renaming
+  `dxgi.dll` to `Reshade64.dll` to current CS versions.
+- Wyrd does not bundle/redistribute ReShade binaries or shader files. Runtime
+  installer is retrieved from official ReShade; shader sources are fetched
+  from their upstream repository; user-supplied preset packages are imported
+  locally.
+- This is preset-package import and local dependency analysis, not automatic
+  web scraping/downloading of presets from Nexus or author sites and not an MO2
+  mod installer.
+
+No tests, CI, compile checks, or GUI validation were run; they remain paused.
+No game files, ReShade runtime, Steam state, AppID 489830 Proton prefix, saves,
+MO2 data, XAudio2 configuration or launch integration were changed by these
+source-only edits.
+
+Latest branch HEAD after this implementation: `16679aaf6c7ea3add3dc46844c48e2607379d386`.
+
+### ReShade follow-up handover correction
+- Added a guard for the reserved `wyrd-preset.json` name in imported ZIP bundles.
+- Package removal now reports success when it removes all Wyrd-owned files but leaves untracked/user-created files behind; it never deletes those leftovers.
+- Case-insensitive `.fx` filename detection is supported.
+- Dependency results list the exact bundled Shaders/Textures folders to add to ReShade search paths.
+- Current Community Shaders caveats are included in the dependency report: full add-on support required, depth-buffer effects conflict with frame generation, current CS does not support below-UI ReShade rendering and ReShade Helper is incompatible. The report also says Linux/macOS is not officially supported, although a Linux community guide exists.
+- Strengthened the Wyrd preset-library parent symlink check.
+- No validation commands were run. Tests/CI/compile/GUI validation remain paused.
+- Latest branch HEAD: `983c2cbf631a130406c4d90a46b578da1024ca27`.
+
+### Final preset-package cleanup note
+- ZIP import also reports encrypted/unsupported archive compression failures safely.
+- On package removal, Wyrd removes only unchanged tracked files. If user-added/untracked content remains, the ownership manifest stays so the remaining package folder remains visible/openable for manual review.
+- Latest branch HEAD before this handover-note commit: `4f2227268a10bb8131129154d8d3540345fef940`.
+
+## ReShade default shader detection + search-path fix (2026-12-05)
+
+User supplied screenshots showing:
+- ReShade Home reported no `.fx` files and displayed its Effect Search Paths as the Skyrim root:
+  `S:\steamapps\common\Skyrim Special Edition\`.
+- The preset file picker showed the game's `reshade-shaders` directory exists.
+This indicates the search path is wrong or the folder contents need checking; a folder entry alone does not prove effects were installed.
+
+Implemented on `v1-extension-reshade`:
+- `qt-ui/reshade_shaders.py`
+  - Inspects the shader tree for actual `.fx` effect files and common texture assets.
+  - Reports counts and absolute folder paths for both Wyrd-managed and pre-existing/unmanaged trees.
+  - Existing unmanaged shader directories remain protected from overwrite/removal.
+- `qt-ui/reshade_config.py` (new)
+  - Inspects and safely appends the official relative ReShade paths under `[GENERAL]`:
+    `.\reshade-shaders\Shaders\**`
+    `.\reshade-shaders\Textures\**`
+  - Preserves existing effect/texture search paths and all unrelated ReShade.ini content.
+  - Rejects symlinks/non-regular ReShade.ini, checks for concurrent changes, and writes atomically.
+  - Does not modify the Steam/Proton prefix or any ReShade runtime DLL.
+- `qt-ui/reshade_workflow.py`
+  - Shows actual effect/texture file counts and whether ReShade search paths are configured.
+  - Adds Configure Search Paths action; can configure paths for existing unmanaged packs when .fx files are present.
+  - Runs path configuration automatically after a successful Default Shaders install.
+- `qt-ui/ui_pages.py`
+  - Adds **Configure Search Paths** next to Install/Remove Default Shaders.
+
+User workflow after pulling:
+1. Open Modding Tools → ReShade.
+2. Check the shader status. If effects are found, click **Configure Search Paths**.
+3. Return to the ReShade overlay → Home → **Reload**.
+4. The proper paths should now point into `reshade-shaders/Shaders` and `reshade-shaders/Textures`, instead of only the Skyrim root.
+
+Reference: Official crosire/reshade-shaders README instructs adding the extracted Shaders directory to Effect Search Paths and Textures directory to Texture Search Paths, then Reload. ReShade's setup source initializes those paths as `.\reshade-shaders\Shaders\**` and `.\reshade-shaders\Textures\**`.
+
+No tests, CI, compile checks or GUI validation were run; tests remain paused. No local game was touched; only repository source files changed.
+Latest branch HEAD before this handover note: `2970dfd5110448e92c166da76e7eb22bf0bac874`.
+## Downgrader crash guidance + ReShade page simplification (2026-12-05)
+
+User showed the Downgrader catalog buttons and the ReShade page and asked:
+- Add guidance/action for a downgraded Skyrim that crashes before the main menu.
+- Make the ReShade controls easier to understand.
+
+### Downgrader changes
+- Added visible guidance above the recovery tool row: a newer (1.7+) ContentCatalog.txt can be incompatible with older 1.6.x runtimes; it is one possible pre-menu crash cause, not a guaranteed diagnosis.
+- Renamed 'Back Up Catalog' to 'Try Catalog Workaround' and 'Restore Catalog' to 'Restore Original Catalog'.
+- The button calls the existing _deactivate_content_catalog() operation; no new file operation was added. It still requires Steam, MO2 and Skyrim closed, checks the catalog path/state, creates a recovery copy, verifies the backup SHA-256, writes a durable journal, and only then renames the active file aside. Restore remains available through _restore_content_catalog().
+- Confirmation now says this is one possible cause rather than a guaranteed fix, explains the backup/deactivation, and says no other Proton-prefix files are changed.
+- Source research supports the compatibility caveat: current downgrade guides and community tools document a newer ContentCatalog format causing crashes on older downgraded runtimes. This is troubleshooting guidance only; Wyrd does not run the operation automatically.
+
+### ReShade changes
+- Reorganized the page into three distinct sections:
+  1. ReShade Runtime — provides the in-game overlay. Standard build is sufficient for ordinary presets; switch to the add-on build only when Community Shaders or a particular add-on needs it.
+  2. Shader Effects — installs .fx effect files; this starter collection is not a visual preset. Kept user's requested 'Install Default Shaders' and 'Remove Default Shaders' wording.
+  3. Presets — imports a standalone .ini or a ZIP bundle, lists imported packages, checks requirements, opens the package folder and removes imported packages. Explains that the user must select the imported .ini in ReShade Home to apply it.
+- Runtime controls clarified: Install Standard Build, Remove ReShade Runtime, Switch to Add-on Build, Refresh Status.
+- Shader-path action now displays 'Search Paths Ready' and is disabled once Wyrd detects the required paths; otherwise it remains 'Configure Search Paths' only when .fx files are present and the config is safe to edit.
+- Shader status is shortened to effect/texture counts and path readiness. ReShade runtime details no longer dump the full prefix state and all marker names into the visible UI.
+- Added button tooltips to distinguish the runtime, starter shader collection, and safe removal behaviour.
+
+No tests, CI, compile checks or local GUI validation were run; tests remain paused. These are source/UI edits only. The catalog workaround has not been executed. No local Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data or runtime DLLs were modified by this work.
+
+Latest branch HEAD before this handover-note commit: 61cb16086da8622fcdff7922d32a3ef43c4e6465.
+## ReShade DisplayDepth and UIMask troubleshooting (2026-12-05)
+
+User supplied two screenshots:
+- DisplayDepth diagnostic shows the normal-map half on the left and a black depth half on the right.
+- ReShade Home shows a red 'There were errors loading some effects' banner and UIMask_Top/UIMask_Bottom techniques.
+
+### Diagnosis grounded in source
+- DisplayDepth intentionally shows a normal map on the left and depth visualization on the right. A black depth half indicates either a reversed/wrong depth interpretation or that the selected depth buffer is empty/not accessible. Not a shader-installation problem by itself.
+- Skyrim-specific preset instructions recommend switching RESHADE_DEPTH_INPUT_IS_REVERSED from 0 to 1 when the right half is black. ReShade's Generic Depth add-on can also expose several candidate depth buffers and includes 'Copy depth buffer before clear operations'. Change one setting at a time and verify in an actual 3D gameplay scene, not only the main menu.
+- The crosire/reshade-shaders slim branch contains Shaders/UIMask.fx but its Textures folder contains only FontAtlas.png and lut.png; it does not include UIMask.png.
+- UIMask.fx declares UIMASK_TEXTURE as 'UIMask.png' by default and loads it as MaskTex. The absence of that resource is a concrete missing dependency. The ReShade forum's UIMask guide also states that the shader expects UIMask.png in the texture folder. A black mask is a no-op because the shader lerps back to the original image by the mask value; the user needs a custom black/white mask if they actually want UI regions excluded from effects.
+- The global red effect-load banner can also represent other compile/resource failures; the exact ReShade Log tab lines are still needed if errors remain after this repair.
+
+### Wyrd source fix implemented
+- qt-ui/reshade_shaders.py now generates a 1x1 black grayscale UIMask.png if the upstream slim archive does not supply it. The file is added to the ownership hash manifest for safe removal.
+- Added inspect flag `uimask_present`.
+- Added `add_default_uimask_texture(game_path)` to add the neutral resource to an existing intact Wyrd-managed shader pack only. It refuses unmanaged/modified packs, symlinks and existing files; it updates Wyrd ownership metadata atomically.
+- qt-ui/reshade_workflow.py exposes this repair and reports when UIMask.png is missing.
+- qt-ui/ui_pages.py adds the **Add UI Mask Texture** action in the Shader Effects section. It is enabled only for an intact Wyrd-managed shader collection that lacks the texture.
+- This is a source-only change until the user pulls and chooses Add UI Mask Texture. It does not alter any game files automatically.
+
+### User-side DisplayDepth next steps
+1. Test in a loaded 3D world. Enable DisplayDepth.
+2. Home → turn Performance Mode off → Edit global preprocessor definitions. Change `RESHADE_DEPTH_INPUT_IS_REVERSED` from 0 to 1, close the editor and Reload. If the output becomes worse, revert to 0.
+3. If still black, Add-ons → Generic Depth: inspect the candidate buffers and select one that shows the actual world depth; try 'Copy depth buffer before clear operations' one toggle at a time.
+4. If the effect-load banner persists after adding UIMask.png and Reload, capture the ReShade Log tab error lines; do not guess at further shader changes.
+
+No tests, CI, compilation or GUI validation were run; they remain paused. No live game files, ReShade.ini, Steam state, AppID 489830 prefix, MO2, saves or runtime DLLs were touched by the implementation commits.
+
+Latest branch HEAD before this handover-note commit: db692ee7a7910f710b23b7b7b909232955a789a0.
+### ReShade UI mask action layout polish (2026-12-05)
+- User pointed out the Add UI Mask Texture action was visually detached from the other Shader Effects actions and its purpose was unclear.
+- Moved the button into the main shader actions row, alongside Install Default Shaders, Remove Default Shaders and Configure Search Paths.
+- Removed the separate bottom row. Updated the Shader Effects panel description to explain that the action adds a tiny blank/neutral UIMask.png so UIMask.fx loads; it does not hide UI until a custom mask image is supplied. Expanded button tooltip with the same explanation.
+- No workflow, texture-generation, ownership, or file-operation behavior changed. UI-only adjustment.
+- No GUI validation or tests run.
+- Commit: `50f17eb86659619b1bf26c45cf86f8c94e8b3cdd`.
+## UI mask upload / replace / remove workflow (2026-12-05)
+
+User asked for a Remove UI PNG action and an upload button, and asked whether real UI masking requires user-provided files.
+
+### User-facing behavior
+- A neutral 1x1 black placeholder only satisfies UIMask.fx's required UIMask.png texture resource; it does not mask any UI. For actual UI masking, users must provide a custom PNG made for their Skyrim UI/layout and render resolution.
+- ReShade UIMask instructions (crosire/reshade-shaders UIMask.fx) describe starting from a game screenshot with UI visible, making a black mask layer, painting the UI areas white, then saving as UIMask.png. White protects UI pixels from ReShade effects; black leaves effects enabled.
+- Modding Tools → ReShade → Shader Effects now has a grouped **UI MASK TEXTURE** subsection and three controls:
+  - **Add Blank Mask** — adds the neutral Wyrd placeholder if no mask exists.
+  - **Upload Custom Mask PNG** — opens a PNG file picker; copies the user's PNG into game/reshade-shaders/Textures/UIMask.png. Prompts before replacing a current Wyrd-managed mask.
+  - **Remove UI Mask PNG** — removes only a mask in Wyrd's ownership manifest and only when its SHA-256 still matches. Shader effects, presets and other textures remain.
+- The help text explains the blank placeholder, the user-provided PNG requirement, same UI/game resolution, and white/black mask meaning.
+- Shader status distinguishes missing mask, neutral placeholder, custom uploaded mask, and an existing but unmanaged image. Upload/remove are disabled for unmanaged PNG files; Wyrd never silently overwrites or deletes them.
+
+### Source implementation
+- qt-ui/reshade_shaders.py:
+  - New strict PNG validation (signature, IHDR, dimensions <= 8192, <=64 MP, <=32 MB, chunk CRCs and end marker).
+  - New upload_custom_uimask_texture() stages the new PNG in the texture folder, validates it again after copying, only replaces an unchanged Wyrd-tracked mask, atomically updates the ownership manifest, and restores the prior mask if metadata update fails.
+  - New remove_uimask_texture() removes only a tracked file whose hash still matches; ownership manifest updated with rollback handling.
+  - Manifest marks the mask as placeholder or custom. New installs include the neutral placeholder; current packs can add it via Add Blank Mask.
+- qt-ui/reshade_workflow.py wires upload/remove flows, confirmation, file picker, status and Reload guidance.
+- qt-ui/ui_pages.py adds the grouped UI MASK TEXTURE help and buttons.
+- GitHub commits for these changes: `23d1ce1` (core PNG upload/removal), `c5e1740` (workflow), `1528559` (UI), `ba82ac9` (ownership check ordering).
+
+No tests, CI, compilation or GUI validation were run; user preference remains to keep tests paused. Source was reviewed through GitHub file fetches only. No local game files, ReShade.ini, Steam state, AppID 489830 prefix, saves, MO2 data or runtime DLLs were changed.
+
+Latest branch HEAD before this handover-note commit: ba82ac91e7b5bf67e9de8c337f2e4d99942d82e9.
+## ReShade imported preset activation (2026-12-05)
+
+User imported a Skyrim preset through Wyrd but ReShade Home still displayed the old `ReShadePreset` selector value. Source review confirmed a UX/functionality gap: `Import Preset (.ini / .zip)` only copied the package into Wyrd's private library; it did not set ReShade's active preset.
+
+### Implemented
+- `qt-ui/reshade_presets.py` adds `activate_preset_package(game_path, package_id)`.
+  - Verifies Wyrd's package manifest and every tracked file hash before activation.
+  - Sets `[GENERAL] PresetPath` in the game's `ReShade.ini` to the imported `.ini` via Proton's standard Z: drive path, e.g. `Z:\home\...\Wyrd\reshade\presets\packages\...\preset.ini`.
+  - If `StartupPresetPath` already has a non-empty override, updates it to the selected preset as well so it won't override the user's selection on next launch.
+  - Adds any bundled `Shaders` and `Textures` directories from the managed package to ReShade's `EffectSearchPaths` and `TextureSearchPaths`, preserving existing paths.
+  - Writes `ReShade.ini` atomically, preserves BOM/line endings/permissions, rejects symlinks and concurrent file changes.
+  - No shader/preset files are copied into Skyrim's game directory; ReShade reads them directly from Wyrd's library through the Proton Z: mapping.
+- `is_preset_package_active()` detects the currently selected Wyrd package from `ReShade.ini`.
+- `inspect_preset_packages()` marks active package; Wyrd selector displays `active in ReShade`.
+- `remove_reshade_preset_package()` refuses to remove a package while ReShade still points at it.
+- `qt-ui/reshade_workflow.py` adds `Apply to ReShade`; it checks package integrity/dependencies, warns if unresolved effects/resources are detected, asks the user to close Skyrim, applies the path configuration, and asks them to relaunch Skyrim.
+- Import success now auto-selects the package in Wyrd's selector and explains that import stores the package only; the user must click Apply to ReShade to make it active.
+- `qt-ui/ui_pages.py` adds the Apply to ReShade button beside Check Requirements and explains import-versus-apply in the Presets panel.
+
+### External source check
+- Nexus page for Reshade True Light II (Skyrim SE mod 181432) states its main file includes a preset and shader, installation extracts files under `reshade-shaders/Shaders`, and it requires ReShade with full add-on support. It also lists an optional Community Shaders preset. Source: https://www.nexusmods.com/skyrimspecialedition/mods/181432 and its Files tab.
+- ReShade stores the current preset in `[GENERAL] PresetPath`; `StartupPresetPath` is an optional startup override. Reference: ReShade forum documentation at https://reshade.me/forum/general-discussion/9075-documentation-of-reshade-ini-settings.
+- The new code uses Z: because Proton/Wine normally exposes the host filesystem root through the Z: drive. This depends on the user's Proton prefix retaining the standard Z: mapping. If ReShade still cannot read the managed file after relaunch, check that mapping / use the ReShade file picker as fallback.
+
+### User steps after pull
+1. Close Skyrim fully.
+2. Pull `v1-extension-reshade`.
+3. In Modding Tools → ReShade → Presets, select the already-imported package.
+4. Click **Apply to ReShade**. Wyrd writes the preset path and package shader/texture paths into `ReShade.ini`.
+5. Relaunch Skyrim. ReShade Home should display the selected preset name instead of the old `ReShadePreset` value.
+6. If Wyrd reports missing effects/resources, open Check Requirements. Import the full preset-and-shader ZIP rather than the `.ini` alone if the `.fx` package file is missing.
+
+No tests, CI, compilation or GUI validation were run; user has kept tests paused. Changes were source-only; no local Skyrim files, Steam state, AppID 489830 prefix, saves, MO2, runtime DLLs or ReShade.ini were changed by the source implementation commits. `ReShade.ini` will only be edited when the user explicitly clicks Apply to ReShade.
+
+Latest branch HEAD before this handover-note commit: 123701d982b0e87491dacd9090a03fbd7769e258.
+## V2 roadmap decision: vkBasalt deferred (2026-12-05)
+
+User confirmed ReShade appears to be working and requested moving vkBasalt to V2.
+- Removed the VULKAN ALTERNATIVE / vkBasalt panel from the current ReShade V1 page. No vkBasalt installation or runtime functionality was present in this branch; this removes the V1-facing placeholder only.
+- vkBasalt is explicitly deferred to Wyrd V2 as a separate optional Vulkan post-processing backend. Do not add it to ReShade V1, do not alter global Vulkan layers, and do not make ReShade depend on it.
+- V1 focus remains the working official ReShade runtime, shader effects, preset package import/activation, and diagnostics.
+- No other ReShade behavior changed. No tests, CI, compilation or GUI validation run.
+- Latest branch HEAD before this handover-note commit: `a6992e53db18d108396f2e3f0a2065718c8e6dba`.
+## ReShade Maintenance: opt-in Microsoft D3DCompiler 47 repair (2026-12-05)
+
+User agreed that a targeted modification to Skyrim's AppID 489830 Proton prefix is acceptable, provided it is scoped and reversible. This is an explicit exception to the previous prefix-untouched preference; it does not authorize prefix resets, recreation, migration, or unrelated changes.
+
+### Diagnosis
+- The user's ReShade error was `E5017: Aborting due to not yet implemented feature: Unhandled attribute 'fastopt'` from `ReshadeTrueLight.fx`.
+- Current Linux/ReShade community reports identify this exact wording as Wine/vkd3d-shader's built-in HLSL compiler limitation. Native Microsoft `d3dcompiler_47.dll` is the documented workaround for this specific error. ReShade 6.5+ loads the compiler from the Wine/Proton Windows DLL search path. Sources: https://github.com/24high/DLSS5-Reshade-Linux-Steam ; https://github.com/faisalkindi/DLSS5oneclick ; ReShade forum https://reshade.me/forum/troubleshooting/10027-several-older-games-refuse-to-work-with-update-6-5-1 ; ReShadeLinux https://github.com/asafelobotomy/reshadelinux.
+- ReShadeLinux uses the Mozilla fxc2 Microsoft compiler binary and pins x64 SHA-256 `4432bbd1a390874f3f0a503d45cc48d346abc3a8c0213c289f4b615bf0ee84f3`, matching this implementation. Source URL: https://raw.githubusercontent.com/mozilla/fxc2/master/dll/d3dcompiler_47.dll.
+
+### Implementation
+- `qt-ui/reshade_compiler.py` (new):
+  - Locates only the existing Steam AppID 489830 prefix through the discovered Steam library that owns Skyrim.
+  - Targets only `pfx/drive_c/windows/system32/d3dcompiler_47.dll` (Skyrim is x64). Refuses symlinked prefix directory components and will not create or initialize a missing prefix.
+  - Downloads Microsoft D3DCompiler from Mozilla fxc2 with pinned SHA-256; validates PE headers and x86-64 architecture before install.
+  - Backs up an existing regular file (with hash and mode) or records the exact symlink target; absent file is recorded as absent. Stages the replacement in system32 and rechecks the target hasn't changed before swapping.
+  - Writes a Wyrd ownership manifest and exposes exact rollback (`restore_previous_compiler`). Rollback only proceeds if the installed DLL still matches Wyrd's pinned hash; user-modified files are never overwritten.
+  - Exposes `native_compiler_verified()` for launch-time gating.
+- `qt-ui/reshade_maintenance.py`:
+  - Maintenance dialog now detects compiler state (`needs_install`, `verified_native`, `managed_installed`, `modified`, `unavailable`).
+  - Adds checkbox **Install Microsoft D3DCompiler 47 (fix fastopt shader errors)**, default unchecked and only enabled when the prefix is already initialized and safe.
+  - Adds **Restore previous D3DCompiler**, enabled only after Wyrd-managed install with rollback available.
+  - Both install/restore require an explicit confirmation that Skyrim and Steam must be closed. Confirmation identifies the exact single target file.
+  - Jobs run in the existing QThread worker; compiler download reports progress stages. Cancellation remains after-current-step.
+  - Existing search-path repair, add blank UIMask texture, and preset-dependency checks remain available.
+- `qt-ui/steam_mo2_launch.py`:
+  - All three Skyrim/MO2 launch adapters check the native compiler hash. Only when the exact pinned DLL is present do they merge `d3dcompiler_47=n,b` into `WINEDLLOVERRIDES`.
+  - Existing XAudio2 override, ReShade DXGI override, and unrelated user overrides are preserved. No persistent Wine registry overrides or Steam launch options are edited.
+- `qt-ui/ui_pages.py` retains the existing Maintenance button entry point.
+
+### User steps
+1. Pull `v1-extension-reshade`.
+2. Close Skyrim and Steam completely.
+3. Open Modding Tools → ReShade → Maintenance.
+4. Confirm the scan says Microsoft compiler needs installation; check **Install Microsoft D3DCompiler 47 (fix fastopt shader errors)**.
+5. Run Selected and wait for the download/verification/backup/install progress to complete.
+6. Start Skyrim through Wyrd so the verified compiler override is added to the launch environment. ReShade should then retry compiling the preset effects.
+7. If needed, reopen Maintenance and choose **Restore previous D3DCompiler** to restore the precise prior file/symlink or remove Wyrd's installed DLL if none existed before.
+
+No tests, CI, compilation or GUI validation were run; the user's paused-testing preference remains in force. No local game or prefix was modified by the source-code commits. The prefix will only be modified after the user checks the Maintenance box, confirms, and runs the operation.
+
+Latest branch HEAD before this handover-note commit: `85ddb328613e5793d0c9ec3ae520f335b24cbb43`.
+## Navigation and ReShade Maintenance entry-point polish (2026-12-05)
+
+User requested moving the ReShade Maintenance button from the ReShade page into the left-side Maintenance destination, making it look nicer, and renaming the left navigation item to Troubleshooting.
+- `qt-ui/main.py`: sidebar navigation label changed from `⚒ Maintenance` to `⚒ Troubleshooting`. Navigation target/index remains unchanged.
+- `qt-ui/ui_pages.py`: removed the standalone `Maintenance…` button from the ReShade Runtime action row. Added a dedicated `RESHADE TROUBLESHOOTING` panel at the top of the existing Troubleshooting page, directly after the environment precheck panel. It explains the available scan/repair work and includes a primary **Open ReShade Maintenance** action with a larger click target and tooltip.
+- The hidden stacked-page tab label is also changed from MAINTENANCE to TROUBLESHOOTING for consistency.
+- `qt-ui/reshade_workflow.py`: re-wired detected-game availability state to `reshade_maintenance_page_button`; it is disabled until Skyrim is detected and remains available when game path exists even if Proton/ReShade inspection needs attention. Removed all old references to the former ReShade-page button.
+- Updated ReShade status detail copy to say compiler repair is available in Troubleshooting and that the prefix is not reset; avoids the old inaccurate blanket statement that the prefix is always untouched.
+- Maintenance dialog and its actual checks/repairs were not changed.
+- Commits: `386aa07ed0aa1db3055d0d6c2e3932ab8fcb1bdd` (page move/card), `62d458d9c4e0270d2110531e140658927aa9bfc9` (sidebar rename), `cd91dc55e6a5297eaeed158cf3c889e1a4704828` (workflow state wiring).
+- No tests, compilation, CI or GUI validation run, respecting user's paused-testing preference.
+
+Latest branch HEAD before this handover-note commit: `cd91dc55e6a5297eaeed158cf3c889e1a4704828`.
+## ReShade Maintenance inline Troubleshooting page (2026-12-05)
+
+User asked to remove the **Open ReShade Maintenance** button and embed the maintenance controls directly in the left-side Troubleshooting page. The popup clipped some options because it had a fixed/minimum height.
+
+### Implemented
+- `qt-ui/reshade_maintenance.py`: refactored `ReShadeMaintenanceDialog(QDialog)` into `ReShadeMaintenancePanel(QWidget)`. Removed dialog title, fixed 650x590 minimum size, QDialogButtonBox, Close/accept and closeEvent handling. The same scan/check/repair/compiler install/rollback operations remain.
+- The widget can be initialized with no detected game path and later updated with `set_game_path()`. It displays a waiting state until Skyrim is detected; then scans the current setup.
+- Replaced modal footer with inline **Refresh Scan**, **Run Selected**, and a **Cancel After Current Step** action that appears only while jobs are running. Worker-thread progress, live activity log, compiler confirmation, and after-current-step cancellation remain.
+- Embedded panel's internal margins set to zero/few points so it sits cleanly inside the existing Wyrd card. Activity log has its own 120–220 px scrollable area; the full maintenance content now participates in the Troubleshooting page's parent QScrollArea rather than a constrained popup.
+- `qt-ui/ui_pages.py`: the top-of-Troubleshooting card is now **RESHADE MAINTENANCE** with the full inline `ReShadeMaintenancePanel`; removed the Open ReShade Maintenance button completely.
+- `qt-ui/reshade_workflow.py`: removed dialog imports and modal `open_reshade_maintenance()`; added `refresh_reshade_maintenance_panel()` to supply the currently detected Skyrim path and refresh the embedded widget.
+- `qt-ui/main.py`: selecting left-side Troubleshooting (stacked-page index 1) refreshes the embedded panel. Modding Tools' ReShade detection also refreshes its game path.
+- The Troubleshooting tab remains in the scroll area, so the compiler row and lower controls should be accessible by scrolling the page. No fixed dialog height remains.
+
+### Commits
+- `7fc3d7280e1aace5f57cbd29b65279390830be5b` — convert maintenance dialog to inline QWidget panel.
+- `2ab6950a4a30dab85c197803cd1b2115269d0833` — embed full panel in Troubleshooting page and remove button.
+- `aae9b01c87644b1987b30a82747cf18187edc735` — remove modal workflow and add panel refresh wiring.
+- `656efcb408d13823cf2356d9a8857d47548c170c` — refresh panel on Troubleshooting navigation.
+- `0d86c12de879416f2886c5e607c74adc3c6dcda3` and `eb02d30d029b89467f1626813a161dfb01641aac` — spacing, log sizing and wording polish.
+
+No tests, compile, CI or GUI validation run; the user continues to prefer testing paused. Source-reference review confirms the old QDialog class, fixed minimum size, Open button and modal workflow entrypoint are absent; the inline widget and navigation refresh references are present.
+
+Latest branch HEAD: `eb02d30d029b89467f1626813a161dfb01641aac`.
+## ReShade Maintenance applied-state indicators (2026-12-05)
+
+User asked to make it obvious which maintenance actions are already applied.
+- `qt-ui/reshade_maintenance.py`: each maintenance task row now has a right-aligned status chip using existing Wyrd status styles.
+- Repair search paths shows **✓ APPLIED** and its checkbox is disabled when `ReShade.ini` has both required paths; shows **NEEDS REPAIR** when effect files are available but paths are not configured; otherwise **NOT AVAILABLE**.
+- Blank UI mask shows **✓ APPLIED** only when `UIMask.png` is present and verified as Wyrd-managed. An existing unmanaged file shows **PRESENT** (not falsely marked managed/applied); missing but addable shows **AVAILABLE**.
+- Preset requirement check is a read-only action, not a persistent repair: shows count **n TO CHECK** or **NO PRESETS** and remains selectable when packages exist.
+- Microsoft compiler install shows **✓ APPLIED** for Wyrd-managed verified install, **ALREADY PRESENT** for an independently present matching compiler, **NEEDS INSTALL** when absent, **CHANGED — REVIEW** when its installed file differs from the Wyrd record, or **UNAVAILABLE** otherwise.
+- Restore action shows **ROLLBACK READY** only when a Wyrd-managed compiler installation and rollback are available; otherwise **NO BACKUP**.
+- Added one-line legend explaining the status labels. Green uses existing `launchReady` QSS; amber uses `launchBlocked`; neutral uses `instanceTarget`.
+- Completed actions are not left checked as pending jobs; the green status badge communicates completion while keeping the selected-action checkboxes semantically separate.
+
+Source reference review verified state mappings and references. No tests, compilation, CI, or GUI validation run.
+
+Latest branch HEAD before this handover-note commit: `f2dbbfbc46fb9e37e317424819075581bee5328f`.
+## Fix: stale maintenance-button reference crash (2026-12-05)
+
+User reported app crash when selecting Modding Tools:
+`AttributeError: 'MainWindow' object has no attribute 'reshade_maintenance_page_button'. Did you mean: 'reshade_maintenance_panel'?`
+
+Root cause: Maintenance was refactored from a button that opened a modal into an inline `ReShadeMaintenancePanel`, but `refresh_reshade_detection()` in `qt-ui/reshade_workflow.py` retained four references to the removed `self.reshade_maintenance_page_button` (disabled/enabled branches).
+
+Fix committed:
+- Removed all four obsolete button `setEnabled(...)` references from `qt-ui/reshade_workflow.py`.
+- Kept `refresh_reshade_maintenance_panel()` at the start of ReShade detection; it updates the actual embedded `self.reshade_maintenance_panel` from the detected game path.
+- Confirmed by source fetch that `reshade_maintenance_page_button` has zero remaining occurrences in `qt-ui/reshade_workflow.py`, the embedded panel exists in `ui_pages.py`, and the Troubleshooting page navigation refresh remains wired in `main.py`.
+- `KeyboardInterrupt` in `process_workflow.py` is from the user's Ctrl+C after the earlier exception, not the initiating defect. The pip upgrade notice is unrelated.
+
+No tests, compilation, CI or GUI validation run. This is a narrow source fix.
+
+Latest branch HEAD before this handover-note commit: `8e11f84df1c51154962fd1954e5123eba9d95572`.
+## ReShade V1 compact Troubleshooting maintenance layout + latest user verification (2026-12-05)
+
+User supplied a screenshot and confirmed: **native D3DCompiler repair with ReShade True Light II worked**. Update ReShade V1 status to verified/working for native compiler repair with True Light II. User explicitly wants full regression testing deferred until the end; do not run tests/CI/compile/GUI validation until requested.
+
+ReShade V1 status:
+- ReShade runtime/overlay: working.
+- True Light II: working after native D3DCompiler 47 repair.
+- Custom/UI mask integration: working.
+- Maintenance panel crash fix: fixed (user already confirmed fixed).
+- Native compiler repair with True Light II: confirmed working by user.
+- Full regression: intentionally deferred until end of planned work.
+
+Latest UX request: Troubleshooting/ReShade Maintenance panel looked too tall and overwhelming. On `qt-ui/reshade_maintenance.py`:
+- Changed each maintenance task from checkbox/status row + separate full-width description label into one compact row: checkbox/task name left, status chip right. Full detail is available as a tooltip on task and status.
+- Reduced task container spacing from 9 to 5 and trimmed redundant prose.
+- Removed separate compiler disclaimer block; placed essential specifics and close-Steam/Skyrim warning in the compiler install tooltip.
+- Shortened scan summary to a compact facts line: effects, textures, path state, mask state, preset count, compiler state.
+- Kept applied-state chips (`✓ APPLIED`, `ALREADY PRESENT`, `ROLLBACK READY`, `NEEDS REPAIR`, `NEEDS INSTALL`) and task enabling logic unchanged.
+- Progress title and current activity label now share one row; activity log reduced to 88–150 px so the embedded Troubleshooting page is more compact.
+- No repair behavior or worker-thread logic was intentionally changed.
+- Commit: `f269bbd647e1212fdd4e05959a50bf2a16aabd8c`.
+
+No tests, compile, CI or GUI validation run, per user's instruction to defer full regression until end.
+## Fix preset active effect file count for True Light II (2026-12-05)
+
+User noticed the selected True Light II preset summary reported `0 active effect file(s)` despite the preset being applied and ReShade working.
+
+Confirmed root cause in `qt-ui/reshade_presets.py`: `_parse_ini()` only accepted `technique@filename.fx` entries. ReShade preset `Techniques=` lists commonly store bare technique identifiers; Wyrd did not resolve those identifiers back to the `.fx` files that declare them. The Nexus description for True Light II states the shader is an all-in-one pipeline built into a single ReShade technique, so the expected active effect file count for that preset is 1 (assuming the installed package has that technique file). Source: https://www.nexusmods.com/skyrimspecialedition/mods/181432.
+
+Implemented:
+- `_parse_ini()` accepts both explicit `technique@file.fx` entries and bare technique names from the enabled `Techniques=` list.
+- Analyzer indexes `.fx` files, parses their `technique`, `techniqueN` declarations, resolves bare technique names to matching source files, and verifies explicit technique/file pairs case-insensitively.
+- Analyzer returns `active_effect_count` based on unique resolved `.fx` file paths, plus `ambiguous_techniques` when one technique is declared in multiple files.
+- Preset summary now distinguishes a true zero-match case from a preset with no `Techniques=` list; it uses the resolved file count. Dependency report shows effect files and active technique count.
+- Follow-up source review corrected the regex escaping to `^\s*technique(?:\d+)?\s+...` so both whitespace and numbered technique declarations match correctly.
+
+Relevant commits: `d8e02ec` (bare technique resolution), `15de7a4` (summary/report), `245acb0` and `7f7c0a6` (regex corrections).
+
+No tests, CI, compilation or GUI validation run. User asked to defer full regression until the end. After pulling, refresh the selected preset in Wyrd (or reopen Modding Tools → ReShade); expected True Light II status is `1 active effect file(s)` if its technique declaration and `.fx` file are present in the imported package. If it still reports 0, use Check Requirements and inspect its Active technique count / Missing techniques list to identify a package-specific naming mismatch.
+
+Latest branch HEAD before this handover-note commit: `7f7c0a6081f7b096cd39d0bfa48e5033e473a9ba`.
+## Preset status summary cleanup (2026-12-05)
+
+User asked to remove the displayed active `.fx` file count because it is unnecessary in the everyday preset status.
+- `qt-ui/reshade_workflow.py`: removed the active effect file count / zero-match wording from `_update_reshade_preset_summary()`.
+- The compact preset status now focuses on whether effect files/assets are resolved, unresolved dependency count, relevant Community Shaders/weather notes, and whether the preset is currently active in ReShade.
+- The detailed **Check Requirements** report still includes active effect file names and active technique count for troubleshooting. The analyzer and corrected technique-to-file matching logic remain intact.
+- Commit: `ba6b4521bb7efcd15f423107aac97fda0053bf60`.
+- No tests or GUI validation run; full regression remains deferred.
+
+Latest branch HEAD before this handover-note commit: `ba6b4521bb7efcd15f423107aac97fda0053bf60`.
+## Preset action row layout polish (2026-12-05)
+- Moved **Open Preset Folder** from the secondary package-actions row into the managed preset row, immediately beside **Apply to ReShade**.
+- The lower row now contains only **Remove Imported Preset**. Button signal, enabled-state logic and behavior are unchanged.
+- File: `qt-ui/ui_pages.py`; commit: `af6b3c820a5e411e7a045e1fcbf7533dad70fbee`.
+- No tests or GUI validation run; full regression remains deferred.
+## Preset row compact remove action (2026-12-05)
+- Moved **Remove Imported Preset** into the same `managed_preset_row` as the imported preset selector, Check Requirements, Apply to ReShade and Open Preset Folder.
+- Shortened label to **Remove Preset** and fixed width to 118 px so it takes less space and remains visually secondary/destructive.
+- Removed the now-unused second `preset_package_actions` row and its layout insertion. Remove workflow, confirmation, active-preset protection and enabled-state behavior are unchanged.
+- File: `qt-ui/ui_pages.py`; commit: `517bdce1b72d10facf8087bf6d5c4620fa78394b`.
+- No tests or GUI validation run; full regression remains deferred.
+## Preset action row compact sizing (2026-12-05)
+- User asked to apply the compact sizing treatment to all buttons in the preset action row, not just Remove.
+- `qt-ui/ui_pages.py`: Check Requirements = 150×38 px; Apply to ReShade = 140×38 px; Open Preset Folder = 148×38 px; Remove Preset = 112×38 px. All use fixed dimensions for consistent alignment; Remove remains narrower as the destructive secondary action.
+- The preset selector retains stretch behavior and uses remaining horizontal space. All four actions stay in the same row.
+- Commit: `eeb75200342f406167e22d15c9bc691af8ebd0f0`.
+- No GUI validation or tests run; full regression remains deferred.
+## ReShade V1 feature freeze checkpoint (2026-12-05)
+
+User asked to put ReShade aside and test more later. Treat ReShade V1 as feature-frozen for now: do not add more features or refactor it unless the user explicitly reopens the work. Continue with the next Wyrd feature when asked.
+
+### Latest confirmed user-side results
+- ReShade runtime/overlay works in Skyrim.
+- The True Light II preset recommended in this conversation works.
+- The UI mask integration works; custom mask behavior has been tested by the user (including using a Cyberpunk mask as an experiment).
+- The Maintenance panel crash caused by stale `reshade_maintenance_page_button` references was fixed.
+- Native Microsoft D3DCompiler 47 repair was confirmed by the user to work with True Light II.
+- Preset activation through Wyrd works.
+
+### Last UI changes
+- Preset status summary no longer shows the active effect file count; detailed dependency information remains under Check Requirements.
+- Open Preset Folder is beside Apply to ReShade.
+- Check Requirements, Apply to ReShade, Open Preset Folder, and Remove Preset are aligned in one row with compact fixed dimensions (150, 140, 148, 112 px respectively; 38 px height).
+- Last code commit before this checkpoint: `eeb75200342f406167e22d15c9bc691af8ebd0f0`.
+
+### Deferred work
+- Full regression testing is intentionally deferred until the end of the planned Wyrd work.
+- When user returns to testing, first pull the latest `v1-extension-reshade`, then verify the compact preset row and run targeted ReShade/MO2 launch checks before broader regression.
+- No more ReShade feature work unless the user reports a concrete bug or explicitly asks to continue.
+
+Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f72fb6bed915dd4f99c`.

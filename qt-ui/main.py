@@ -29,6 +29,7 @@ from audio_workflow import AudioWorkflowMixin
 from mo2_management_workflow import Mo2ManagementWorkflowMixin
 from setup_workflow import SetupWorkflowMixin
 from depotdownloader_workflow import DepotDownloaderWorkflowMixin
+from reshade_workflow import ReShadeWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -44,6 +45,7 @@ class MainWindow(
     Mo2ManagementWorkflowMixin,
     SetupWorkflowMixin,
     DepotDownloaderWorkflowMixin,
+    ReShadeWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
 ):
@@ -121,7 +123,7 @@ class MainWindow(
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
-        self.maintenance_nav = QPushButton("⚒   Maintenance")
+        self.maintenance_nav = QPushButton("⚒   Troubleshooting")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
         self.logs_nav = QPushButton("☷   Logs")
@@ -132,10 +134,15 @@ class MainWindow(
         self.downgrader_nav.setObjectName("navButton")
         self.downgrader_nav.setCheckable(True)
         self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
+        self.modding_tools_nav = QPushButton("✧   Modding Tools")
+        self.modding_tools_nav.setObjectName("navButton")
+        self.modding_tools_nav.setCheckable(True)
+        self.modding_tools_nav.clicked.connect(lambda: self._select_page(4))
         self.maintenance_nav.clicked.connect(lambda: self._select_page(1))
         self.logs_nav.clicked.connect(lambda: self._select_page(2))
         sidebar_layout.addWidget(self.environment_nav)
         sidebar_layout.addWidget(self.downgrader_nav)
+        sidebar_layout.addWidget(self.modding_tools_nav)
         sidebar_layout.addWidget(self.maintenance_nav)
         sidebar_layout.addWidget(self.logs_nav)
         sidebar_layout.addStretch(1)
@@ -257,11 +264,16 @@ class MainWindow(
         self.tabs.setCurrentIndex(index)
         self.environment_nav.setChecked(index == 0)
         self.downgrader_nav.setChecked(index == 3)
+        self.modding_tools_nav.setChecked(index == 4)
         self.maintenance_nav.setChecked(index == 1)
         self.logs_nav.setChecked(index == 2)
+        if index == 1:
+            self.refresh_reshade_maintenance_panel()
         if index == 3:
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
+        if index == 4:
+            self.refresh_reshade_detection()
         if index == 2:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
