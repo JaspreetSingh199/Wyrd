@@ -1533,3 +1533,30 @@ Latest branch HEAD before this handover-note commit: db692ee7a7910f710b23b7b7b90
 - No workflow, texture-generation, ownership, or file-operation behavior changed. UI-only adjustment.
 - No GUI validation or tests run.
 - Commit: `50f17eb86659619b1bf26c45cf86f8c94e8b3cdd`.
+## UI mask upload / replace / remove workflow (2026-12-05)
+
+User asked for a Remove UI PNG action and an upload button, and asked whether real UI masking requires user-provided files.
+
+### User-facing behavior
+- A neutral 1x1 black placeholder only satisfies UIMask.fx's required UIMask.png texture resource; it does not mask any UI. For actual UI masking, users must provide a custom PNG made for their Skyrim UI/layout and render resolution.
+- ReShade UIMask instructions (crosire/reshade-shaders UIMask.fx) describe starting from a game screenshot with UI visible, making a black mask layer, painting the UI areas white, then saving as UIMask.png. White protects UI pixels from ReShade effects; black leaves effects enabled.
+- Modding Tools → ReShade → Shader Effects now has a grouped **UI MASK TEXTURE** subsection and three controls:
+  - **Add Blank Mask** — adds the neutral Wyrd placeholder if no mask exists.
+  - **Upload Custom Mask PNG** — opens a PNG file picker; copies the user's PNG into game/reshade-shaders/Textures/UIMask.png. Prompts before replacing a current Wyrd-managed mask.
+  - **Remove UI Mask PNG** — removes only a mask in Wyrd's ownership manifest and only when its SHA-256 still matches. Shader effects, presets and other textures remain.
+- The help text explains the blank placeholder, the user-provided PNG requirement, same UI/game resolution, and white/black mask meaning.
+- Shader status distinguishes missing mask, neutral placeholder, custom uploaded mask, and an existing but unmanaged image. Upload/remove are disabled for unmanaged PNG files; Wyrd never silently overwrites or deletes them.
+
+### Source implementation
+- qt-ui/reshade_shaders.py:
+  - New strict PNG validation (signature, IHDR, dimensions <= 8192, <=64 MP, <=32 MB, chunk CRCs and end marker).
+  - New upload_custom_uimask_texture() stages the new PNG in the texture folder, validates it again after copying, only replaces an unchanged Wyrd-tracked mask, atomically updates the ownership manifest, and restores the prior mask if metadata update fails.
+  - New remove_uimask_texture() removes only a tracked file whose hash still matches; ownership manifest updated with rollback handling.
+  - Manifest marks the mask as placeholder or custom. New installs include the neutral placeholder; current packs can add it via Add Blank Mask.
+- qt-ui/reshade_workflow.py wires upload/remove flows, confirmation, file picker, status and Reload guidance.
+- qt-ui/ui_pages.py adds the grouped UI MASK TEXTURE help and buttons.
+- GitHub commits for these changes: `23d1ce1` (core PNG upload/removal), `c5e1740` (workflow), `1528559` (UI), `ba82ac9` (ownership check ordering).
+
+No tests, CI, compilation or GUI validation were run; user preference remains to keep tests paused. Source was reviewed through GitHub file fetches only. No local game files, ReShade.ini, Steam state, AppID 489830 prefix, saves, MO2 data or runtime DLLs were changed.
+
+Latest branch HEAD before this handover-note commit: ba82ac91e7b5bf67e9de8c337f2e4d99942d82e9.
