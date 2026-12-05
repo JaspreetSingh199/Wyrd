@@ -35,6 +35,9 @@ class FakeButton:
     def setText(self, value):
         self.text = value
 
+    def setToolTip(self, value):
+        self.tooltip = value
+
     def isEnabled(self):
         return self.enabled
 
