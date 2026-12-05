@@ -1902,3 +1902,24 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Follow-up transition integration: `qt-ui/depotdownloader_workflow.py` now checks SKSE ownership before Apply Downgrade and Restore Skyrim Backup. A verified Wyrd-managed SKSE install is removed before the game-folder transition; modified/uncertain Wyrd-managed files block the transition rather than being deleted. Unmanaged SKSE is not touched.
 - If Apply or Restore fails, Wyrd calls `restore_removed_skse()` with the retained snapshot to put the previous managed SKSE files and manifest back. On success, the current SKSE is left removed and the recovery snapshot remains available on disk.
 - This transition cleanup applies to the active game folder only. The selected Skyrim backup is preserved intact; any SKSE files already contained in that backup remain part of that backup's contents.
+
+
+---
+
+## Skyrim Bethesda registry repair regression — 2026-12-05
+
+- Work branch: `v1-extension-skse`. Never work on `main`.
+- User reported that the Skyrim Bethesda registry repair had worked before the Downgrader work, but now reports that the registry import completed while verification claims the expected Installed Path is missing from `system.reg`.
+- Investigation compared the earlier `steamcompat.py` implementation and the later extracted registry module. The likely regression was the change to treat an immediate filesystem read of `pfx/system.reg` as the sole proof of registry repair success. Proton/Wine may not have flushed or normalized the backing file at that point.
+- Updated `qt-ui/steam_game_registry.py`: after the existing explicit registry import, Wyrd now uses Proton's live `regedit /E` export for the exact Bethesda Skyrim Special Edition key and validates the exported Installed Path. It no longer treats a stale `system.reg` read as proof that the live registry import failed.
+- The live export is written to a temporary file, checked for symlink/regular-file safety, parsed, and deleted in a `finally` block. Export parser supports UTF-8 and UTF-16 BOM files.
+- The existing read-only refresh check remains read-only. The repair remains explicit/confirmed, scoped to the Bethesda Installed Path value, and uses the existing Skyrim AppID 489830 compatdata prefix. No prefix reset, save changes, MO2 instance/profile changes, or game-file changes are introduced.
+- Added regression tests in `qt-ui/tests/test_v1_contracts.py`:
+  - A deliberately stale `system.reg` must not override a matching live Proton registry export after successful import.
+  - UTF-16 BOM registry exports are parsed correctly.
+  - Existing read-only refresh tests remain.
+- **DO NOT REMOVE OR REPLACE** the live `regedit /E` verification block in `repair_skyrim_se_registry()` with an immediate `system.reg` read. The code contains an explicit warning comment. This distinction is the point of the regression fix.
+- Latest source commit: `f353c3576444797df18e5e95124f07129c91d4c4` (verify branch HEAD before continuing).
+- Verification: code was reviewed through GitHub file reads, but no local execution against the user's Proton runtime has occurred. Do not claim this fixes the user's installation until the user tests the repair on Bessy.
+- CI previously failed on commit `035f8a87e64cab9803b5e8fc1f758ec945441e78` in the Qt main-window smoke step because it imports missing `steam_client_downloader`. This is a separate pre-existing CI blocker and must be investigated before declaring CI green. Do not paper over it by aliasing `steam_client.py`; they are different modules.
+- User requested a strong "do not touch" note. Preserve the existing MO2/SteamCompat launch path, AppID 489830 prefix, saves, and all Downgrader transaction safety boundaries.
