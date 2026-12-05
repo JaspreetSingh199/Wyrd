@@ -12,6 +12,7 @@ from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
 from ui_components import add_info_button, panel, style_combo_popup
 from ui_path_helpers import initial_mo2_dialog_paths
+from reshade_maintenance import ReShadeMaintenancePanel
 
 
 class _LoginQrOverlayHost(QFrame):
@@ -339,30 +340,12 @@ class MainWindowPagesMixin:
         maintenance_layout.addWidget(self.precheck_panel)
 
         reshade_support_panel = panel(
-            "RESHADE TROUBLESHOOTING",
-            "Diagnose ReShade setup problems and apply targeted repairs. Check the Microsoft shader compiler, "
-            "repair effect and texture paths, add a missing UI mask, and inspect imported preset requirements."
+            "RESHADE MAINTENANCE",
+            "Check and repair ReShade directly from this page. Select the tasks you need, watch live progress, "
+            "and review the activity log below. Compiler installation is optional and can be rolled back."
         )
-        reshade_support_row = QHBoxLayout()
-        reshade_support_row.setContentsMargins(0, 2, 0, 0)
-        reshade_support_row.setSpacing(12)
-        reshade_support_summary = QLabel(
-            "Includes a guided scan, selectable repairs, installation progress and an activity log. "
-            "Compiler changes are optional and can be rolled back."
-        )
-        reshade_support_summary.setObjectName("muted")
-        reshade_support_summary.setWordWrap(True)
-        reshade_support_row.addWidget(reshade_support_summary, 1)
-        self.reshade_maintenance_page_button = QPushButton("Open ReShade Maintenance")
-        self.reshade_maintenance_page_button.setObjectName("primaryAction")
-        self.reshade_maintenance_page_button.setMinimumHeight(40)
-        self.reshade_maintenance_page_button.setToolTip(
-            "Scan ReShade and run selected repairs in a guided progress window."
-        )
-        self.reshade_maintenance_page_button.clicked.connect(self.open_reshade_maintenance)
-        self.reshade_maintenance_page_button.setEnabled(False)
-        reshade_support_row.addWidget(self.reshade_maintenance_page_button)
-        reshade_support_panel.layout().addLayout(reshade_support_row)
+        self.reshade_maintenance_panel = ReShadeMaintenancePanel(None, reshade_support_panel)
+        reshade_support_panel.layout().addWidget(self.reshade_maintenance_panel)
         maintenance_layout.addWidget(reshade_support_panel)
         mo2_tools_panel = panel(
             "MO2 INSTALLATION TOOLS",
