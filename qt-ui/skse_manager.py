@@ -601,7 +601,7 @@ def install_skse(game_path: Path) -> dict:
     state = inspect_skse_installation(game)
     if state.get("state") == "installed" and state.get("skse_version") == build["skse_version"]:
         return {"ok": True, "already_installed": True, "message": state["message"]}
-    if state.get("state") in {"modified", "unmanaged", "error"}:
+    if state.get("state") in {"modified", "unmanaged", "distribution_mismatch", "unsupported_distribution", "error"}:
         return {
             "ok": False,
             "message": state.get("message", "Existing SKSE files are not safely manageable; nothing was changed."),
