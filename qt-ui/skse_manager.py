@@ -663,12 +663,25 @@ def install_skse(game_path: Path) -> dict:
                 # Include every newly copied payload file, even if an exception
                 # occurred before its ownership entry was appended to new_files.
                 recovery_files = {}
-                for relative, source in payload.items():
+                impacted_paths = set(payload) | set(previous_files)
+                for relative in impacted_paths:
                     target = _target_path(game, relative)
-                    if target.is_file() and not target.is_symlink():
-                        current_hash = _sha256(target)
-                        if current_hash == _sha256(source):
-                            recovery_files[relative] = {"sha256": current_hash}
+                    if not target.exists():
+                        continue
+                    if target.is_symlink() or not target.is_file():
+                        raise OSError(f"An affected SKSE path became unsafe during recovery: {relative}")
+                    current_hash = _sha256(target)
+                    allowed_hashes = set()
+                    source = payload.get(relative)
+                    if source is not None:
+                        allowed_hashes.add(_sha256(source))
+                    previous_info = previous_files.get(relative)
+                    if previous_info:
+                        allowed_hashes.add(previous_info["sha256"])
+                    if current_hash not in allowed_hashes:
+                        raise OSError(f"An affected SKSE file changed during recovery: {relative}")
+                    if source is not None and current_hash == _sha256(source):
+                        recovery_files[relative] = {"sha256": current_hash}
                 _restore_snapshot(game, recovery_files, snapshot_dir)
             except Exception as rollback_error:
                 recovery_error = str(rollback_error)
