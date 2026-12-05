@@ -1317,6 +1317,8 @@ class DepotDownloaderWorkflowMixin:
                 backup_verified = (
                     verified["sha256"] == pre_backup.get("sha256")
                     and verified["version"] == pre_backup.get("version")
+                    and verified["creation_club_manifest_sha256"]
+                    == pre_backup.get("creation_club_manifest_sha256")
                 )
             except (OSError, RuntimeError, ValueError):
                 backup_verified = False
