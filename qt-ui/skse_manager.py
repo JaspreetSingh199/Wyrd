@@ -397,16 +397,23 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[
             item for item in files if item.name.casefold() == "skse64_loader.exe"
         ]
         package_root = None
+        runtime_dll = None
         for loader in loader_candidates:
-            if (loader.parent / build["runtime_dll"]).is_file():
+            matching_dll = next(
+                (item for item in loader.parent.iterdir()
+                 if item.is_file() and not item.is_symlink()
+                 and item.name.casefold() == build["runtime_dll"].casefold()),
+                None,
+            )
+            if matching_dll is not None:
                 package_root = loader.parent
+                runtime_dll = matching_dll
                 break
-        if package_root is None:
+        if package_root is None or runtime_dll is None:
             raise ValueError(
                 f"Official archive does not contain skse64_loader.exe and {build['runtime_dll']} together."
             )
         loader = package_root / "skse64_loader.exe"
-        runtime_dll = package_root / build["runtime_dll"]
         if not _is_pe64_x64(loader) or not _is_pe64_x64(runtime_dll):
             raise ValueError("SKSE loader/runtime DLL are not valid 64-bit Windows PE files.")
     
@@ -502,8 +509,11 @@ def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> No
     for relative, backup in backup_files.items():
         target = _target_path(game, relative, create_parents=True)
         temp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.rollback")
-        shutil.copy2(backup, temp)
-        os.replace(temp, target)
+        try:
+            shutil.copy2(backup, temp)
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
     manifest_path = _manifest_path(game)
     if isinstance(previous_manifest, dict):
         _write_json_atomic(manifest_path, previous_manifest)
@@ -608,9 +618,12 @@ def install_skse(game_path: Path) -> dict:
             if target.exists():
                 raise OSError(f"Unexpected file appeared during installation: {relative}")
             temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.skse")
-            shutil.copyfile(source, temporary)
-            os.chmod(temporary, 0o644)
-            os.replace(temporary, target)
+            try:
+                shutil.copyfile(source, temporary)
+                os.chmod(temporary, 0o644)
+                os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
             new_files[relative] = {
                 "sha256": _sha256(target),
                 "size": target.stat().st_size,
