@@ -16,8 +16,8 @@ from reshade_installer import (
     remove_official_reshade,
 )
 from reshade_shaders import (
-    inspect_shader_pack, install_default_shader_pack, preset_library_path,
-    remove_default_shader_pack,
+    add_default_uimask_texture, inspect_shader_pack, install_default_shader_pack,
+    preset_library_path, remove_default_shader_pack,
 )
 from reshade_presets import (
     analyze_preset_package, import_preset_package, inspect_preset_packages,
@@ -191,6 +191,7 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_status.setText("Waiting for Skyrim detection")
             self.reshade_shader_install_button.setEnabled(False)
             self.reshade_shader_remove_button.setEnabled(False)
+            self.reshade_uimask_button.setEnabled(False)
             self.reshade_shader_config_button.setText("Configure Search Paths")
             self.reshade_shader_config_button.setEnabled(False)
             self.refresh_reshade_preset_state()
@@ -202,9 +203,15 @@ class ReShadeWorkflowMixin:
         texture_count = shader_result.get("texture_count", 0)
         self.reshade_shader_install_button.setEnabled(state == "not_installed")
         self.reshade_shader_remove_button.setEnabled(state == "installed")
+        uimask_present = bool(shader_result.get("uimask_present", False))
+        self.reshade_uimask_button.setEnabled(state == "installed" and not uimask_present)
         if effect_count:
             ownership = "Wyrd-managed starter shaders" if state == "installed" else "Shader files detected"
             details = [f"{ownership}: {effect_count} effects and {texture_count} textures found."]
+            if uimask_present:
+                details.append("UI Mask texture present.")
+            elif state == "installed":
+                details.append("UIMask.png is missing; the UIMask effects may fail to load.")
             configured = config_result.get("state") == "configured"
             if configured:
                 details.append("Search paths ready.")
@@ -227,6 +234,29 @@ class ReShadeWorkflowMixin:
         )
         self.reshade_shader_status.setText(" ".join(details))
         self.refresh_reshade_preset_state()
+
+    def add_reshade_uimask_texture(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before repairing the UI mask.")
+            return
+        answer = QMessageBox.question(
+            self, "Add default UI mask texture",
+            "Add a 1×1 black UIMask.png to Wyrd's verified shader collection? "
+            "This lets UIMask.fx load as a neutral no-op. It does not mask any UI by itself; "
+            "you can create a custom mask later. Existing files are never overwritten.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = add_default_uimask_texture(Path(game_path))
+        if result.get("ok"):
+            QMessageBox.information(self, "UI mask texture", result.get("message", "UI mask texture ready."))
+        else:
+            QMessageBox.warning(self, "UI mask repair blocked", result.get("message", "The UI mask texture was not changed."))
+        self._log(result.get("message", "UI mask repair finished."))
+        self.refresh_reshade_shader_state()
 
     def configure_reshade_shader_paths(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
