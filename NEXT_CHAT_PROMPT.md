@@ -1496,3 +1496,33 @@ User showed the Downgrader catalog buttons and the ReShade page and asked:
 No tests, CI, compile checks or local GUI validation were run; tests remain paused. These are source/UI edits only. The catalog workaround has not been executed. No local Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data or runtime DLLs were modified by this work.
 
 Latest branch HEAD before this handover-note commit: 61cb16086da8622fcdff7922d32a3ef43c4e6465.
+## ReShade DisplayDepth and UIMask troubleshooting (2026-12-05)
+
+User supplied two screenshots:
+- DisplayDepth diagnostic shows the normal-map half on the left and a black depth half on the right.
+- ReShade Home shows a red 'There were errors loading some effects' banner and UIMask_Top/UIMask_Bottom techniques.
+
+### Diagnosis grounded in source
+- DisplayDepth intentionally shows a normal map on the left and depth visualization on the right. A black depth half indicates either a reversed/wrong depth interpretation or that the selected depth buffer is empty/not accessible. Not a shader-installation problem by itself.
+- Skyrim-specific preset instructions recommend switching RESHADE_DEPTH_INPUT_IS_REVERSED from 0 to 1 when the right half is black. ReShade's Generic Depth add-on can also expose several candidate depth buffers and includes 'Copy depth buffer before clear operations'. Change one setting at a time and verify in an actual 3D gameplay scene, not only the main menu.
+- The crosire/reshade-shaders slim branch contains Shaders/UIMask.fx but its Textures folder contains only FontAtlas.png and lut.png; it does not include UIMask.png.
+- UIMask.fx declares UIMASK_TEXTURE as 'UIMask.png' by default and loads it as MaskTex. The absence of that resource is a concrete missing dependency. The ReShade forum's UIMask guide also states that the shader expects UIMask.png in the texture folder. A black mask is a no-op because the shader lerps back to the original image by the mask value; the user needs a custom black/white mask if they actually want UI regions excluded from effects.
+- The global red effect-load banner can also represent other compile/resource failures; the exact ReShade Log tab lines are still needed if errors remain after this repair.
+
+### Wyrd source fix implemented
+- qt-ui/reshade_shaders.py now generates a 1x1 black grayscale UIMask.png if the upstream slim archive does not supply it. The file is added to the ownership hash manifest for safe removal.
+- Added inspect flag `uimask_present`.
+- Added `add_default_uimask_texture(game_path)` to add the neutral resource to an existing intact Wyrd-managed shader pack only. It refuses unmanaged/modified packs, symlinks and existing files; it updates Wyrd ownership metadata atomically.
+- qt-ui/reshade_workflow.py exposes this repair and reports when UIMask.png is missing.
+- qt-ui/ui_pages.py adds the **Add UI Mask Texture** action in the Shader Effects section. It is enabled only for an intact Wyrd-managed shader collection that lacks the texture.
+- This is a source-only change until the user pulls and chooses Add UI Mask Texture. It does not alter any game files automatically.
+
+### User-side DisplayDepth next steps
+1. Test in a loaded 3D world. Enable DisplayDepth.
+2. Home → turn Performance Mode off → Edit global preprocessor definitions. Change `RESHADE_DEPTH_INPUT_IS_REVERSED` from 0 to 1, close the editor and Reload. If the output becomes worse, revert to 0.
+3. If still black, Add-ons → Generic Depth: inspect the candidate buffers and select one that shows the actual world depth; try 'Copy depth buffer before clear operations' one toggle at a time.
+4. If the effect-load banner persists after adding UIMask.png and Reload, capture the ReShade Log tab error lines; do not guess at further shader changes.
+
+No tests, CI, compilation or GUI validation were run; they remain paused. No live game files, ReShade.ini, Steam state, AppID 489830 prefix, MO2, saves or runtime DLLs were touched by the implementation commits.
+
+Latest branch HEAD before this handover-note commit: db692ee7a7910f710b23b7b7b909232955a789a0.
