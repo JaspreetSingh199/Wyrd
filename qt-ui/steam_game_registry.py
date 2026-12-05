@@ -245,10 +245,6 @@ def configure_skyrim_se_registry(prefix_root: Path, game_path: Path,
         }
     except (OSError, ValueError, RuntimeError) as error:
         return {"ok": False, "message": str(error)}
-, stripped, flags=re.IGNORECASE)
-        if match:
-            return match.group(1).replace("\\\\", "\\")
-    return None
 
 
 def repair_skyrim_se_registry(
