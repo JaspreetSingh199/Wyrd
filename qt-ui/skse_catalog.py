@@ -18,6 +18,16 @@ SKSE_BUILDS = {
         "archive_max_bytes": 5 * 1024 * 1024,
         "tested": False,
     },
+    ("steam", "1.6.640.0"): {
+        "distribution": "steam",
+        "skse_version": "2.2.3",
+        "archive_name": "skse64_2_02_03.7z",
+        "archive_url": "https://skse.silverlock.org/beta/skse64_2_02_03.7z",
+        "runtime_dll": "skse64_1_6_640.dll",
+        "source": "Official archived SKSE Anniversary Edition build (Steam)",
+        "archive_max_bytes": 5 * 1024 * 1024,
+        "tested": False,
+    },
     ("steam", "1.7.104.0"): {
         "distribution": "steam",
         "skse_version": "2.3.1",
