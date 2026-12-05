@@ -693,7 +693,7 @@ def prepare_staging_directory(
 
     if set(depot_directories) != set(STEAM_DEPOT_IDS):
         raise RuntimeError(
-            "A complete Skyrim downgrade requires downloaded depot directories "
+            "A complete Skyrim version switch requires downloaded depot directories "
             + ", ".join(STEAM_DEPOT_IDS) + ". No staging was created."
         )
 
