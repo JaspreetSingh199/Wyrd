@@ -192,6 +192,49 @@ def import_preset_package(
             f"{hashlib.sha256((details['name'] + _hash(staging / preset_relative)).encode()).hexdigest()[:8]}"
         )
         destination = root / package_id
+
+        # The original import dialog may have used a friendly display name
+        # different from the source filename. On re-import, the default name
+        # becomes the filename stem. Match one unverified Wyrd package by the
+        # recorded preset INI hash, filename and complete asset-name set so a
+        # repair still targets the original package instead of creating a
+        # second entry. Ambiguous matches are deliberately not guessed.
+        if not destination.exists():
+            source_preset_hash = files.get(preset_relative)
+            source_asset_names = sorted(
+                PurePosixPath(relative).name.casefold() for relative in files
+            )
+            repair_candidates = []
+            for candidate in root.iterdir():
+                if candidate.name.startswith(".") or candidate.is_symlink() or not candidate.is_dir():
+                    continue
+                candidate_manifest = _manifest(candidate)
+                if not candidate_manifest:
+                    continue
+                old_preset_relative = candidate_manifest.get("preset_file")
+                old_files = candidate_manifest.get("files")
+                if (
+                    not isinstance(old_preset_relative, str)
+                    or not isinstance(old_files, dict)
+                    or old_files.get(old_preset_relative) != source_preset_hash
+                    or PurePosixPath(old_preset_relative).name.casefold()
+                        != PurePosixPath(preset_relative).name.casefold()
+                ):
+                    continue
+                old_asset_names = sorted(
+                    PurePosixPath(relative).name.casefold()
+                    for relative in old_files if isinstance(relative, str)
+                )
+                if old_asset_names != source_asset_names:
+                    continue
+                existing_verified, _ = _verify(candidate, candidate_manifest)
+                if not existing_verified:
+                    repair_candidates.append((candidate, candidate_manifest))
+            if len(repair_candidates) == 1:
+                candidate, candidate_manifest = repair_candidates[0]
+                destination = candidate
+                package_id = candidate.name
+                details["name"] = str(candidate_manifest.get("name") or details["name"])
         existing_backup = None
         if destination.is_symlink():
             raise ValueError("A preset package path is a symlink; Wyrd will not replace it.")
