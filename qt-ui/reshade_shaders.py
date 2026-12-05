@@ -197,7 +197,6 @@ def _valid_shader_manifest(game: Path, manifest: dict) -> bool:
 
 def inspect_shader_pack(game_path: Path) -> dict:
     try:
-        _notify_progress(progress_callback, "Checking the Skyrim shader folder and Wyrd ownership record…")
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
         state_dir, manifest_path = _state_paths(game)
@@ -371,6 +370,7 @@ def install_default_shader_pack(
     archive_path: Path | None = None
     staging: Path | None = None
     try:
+        _notify_progress(progress_callback, "Checking the Skyrim shader folder and Wyrd ownership record…")
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
         current = inspect_shader_pack(game)
