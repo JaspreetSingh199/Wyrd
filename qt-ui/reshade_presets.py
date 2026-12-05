@@ -252,13 +252,21 @@ def _parse_ini(path: Path) -> tuple[set[tuple[str, str]], bool]:
     raw = values.get("techniques") or values.get("techniquesorting", "")
     pairs = set()
     for item in raw.split(","):
-        if "@" not in item:
+        item = item.strip()
+        if not item:
             continue
-        technique, effect = item.split("@", 1)
-        effect = Path(effect.strip()).name.casefold()
-        technique = technique.strip()
-        if technique and effect.endswith(".fx"):
-            pairs.add((technique, effect))
+        if "@" in item:
+            technique, effect = item.split("@", 1)
+            effect = Path(effect.strip().strip('"')).name.casefold()
+            technique = technique.strip()
+            if technique and effect.endswith(".fx"):
+                pairs.add((technique, effect))
+        else:
+            # ReShade's normal Techniques list commonly stores technique
+            # identifiers only. Resolve these against declarations in .fx files.
+            technique = item.strip().strip('"')
+            if technique:
+                pairs.add((technique, ""))
     return pairs, bool(values.get("techniques"))
 
 
@@ -304,29 +312,55 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
             if child.is_dir() and not child.is_symlink():
                 roots.append(child)
         index = _fx_index(roots)
+        shader_files = {
+            path.resolve(): path
+            for matches in index.values()
+            for path in matches
+        }
+        declarations_by_file: dict[Path, set[str]] = {}
+        files_by_technique: dict[str, set[Path]] = {}
+        for shader in shader_files.values():
+            try:
+                code = shader.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError:
+                continue
+            declarations = {
+                match.casefold()
+                for match in re.findall(
+                    r"(?im)^\\s*technique(?:\\d+)?\\s+([A-Za-z_][A-Za-z0-9_]*)", code
+                )
+            }
+            declarations_by_file[shader] = declarations
+            for declaration in declarations:
+                files_by_technique.setdefault(declaration, set()).add(shader)
+
         missing_effects, missing_techniques = set(), set()
         missing_includes, missing_textures = set(), set()
-        resolved_effects = []
-        effects_for_technique: dict[str, set[str]] = {}
+        resolved_effects: set[Path] = set()
+        ambiguous_techniques = set()
         for technique, effect in pairs:
-            effects_for_technique.setdefault(effect, set()).add(technique)
-        for effect, techniques in effects_for_technique.items():
-            matches = index.get(effect, [])
-            if not matches:
-                missing_effects.add(effect)
-                continue
-            resolved_effects.extend(matches)
-            declarations = set()
-            for shader in matches:
-                code = shader.read_text(encoding="utf-8-sig", errors="replace")
-                declarations.update(re.findall(
-                    r"(?im)^\s*technique(?:\d+)?\s+([A-Za-z_][A-Za-z0-9_]*)", code
-                ))
-            for technique in techniques:
-                if technique not in declarations:
+            if effect:
+                matches = index.get(effect, [])
+                if not matches:
+                    missing_effects.add(effect)
+                    continue
+                resolved_effects.update(matches)
+                if not any(
+                    technique.casefold() in declarations_by_file.get(shader, set())
+                    for shader in matches
+                ):
                     missing_techniques.add(f"{technique}@{effect}")
+            else:
+                matches = files_by_technique.get(technique.casefold(), set())
+                if not matches:
+                    missing_techniques.add(technique)
+                    continue
+                resolved_effects.update(matches)
+                if len(matches) > 1:
+                    ambiguous_techniques.add(technique)
 
-        for shader in resolved_effects:
+        resolved_effect_list = sorted(resolved_effects, key=lambda path: (path.name.casefold(), str(path).casefold()))
+        for shader in resolved_effect_list:
             code = shader.read_text(encoding="utf-8-sig", errors="replace")
             for include in re.findall(r'(?im)^\s*#include\s+"([^"]+)"', code):
                 candidates = [shader.parent / include, package / include]
@@ -345,9 +379,11 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
             "ok": True, "package_id": package_id, "name": manifest.get("name", package_id),
             "package_path": str(package), "preset_path": str(preset),
             "manifest_verified": verified, "verification_message": verification,
-            "active_effects": sorted(effects_for_technique),
+            "active_effects": sorted({shader.name for shader in resolved_effect_list}, key=str.casefold),
+            "active_effect_count": len(resolved_effect_list),
             "active_techniques": sorted(t for t, _ in pairs),
             "has_active_techniques_list": has_active_list,
+            "ambiguous_techniques": sorted(ambiguous_techniques),
             "missing_effects": sorted(missing_effects),
             "missing_techniques": sorted(missing_techniques),
             "missing_includes": sorted(missing_includes),
