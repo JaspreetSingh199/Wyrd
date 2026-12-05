@@ -415,10 +415,12 @@ class EnvironmentWorkflowMixin:
             "The existing Bethesda Installed Path does not resolve to the detected game.",
         )
         answer = QMessageBox.question(
-            self, "Skyrim Registry Path",
-            reason + "\n\nWould you like Wyrd to repair the Bethesda Installed Path now?\n\n"
-            "Wyrd will update only this one value in the existing Skyrim AppID 489830 prefix. "
-            "The prefix will not be reset, and saves or MO2 data will not be touched.",
+            self, "Fix Skyrim's game location?",
+            "Wyrd found that Skyrim's saved game location is missing or does not match the detected installation. "
+            "Some Skyrim tools may not be able to find the game correctly.\n\n"
+            "Would you like Wyrd to fix this now?\n\n"
+            "Wyrd will update only Skyrim's game-location entry in its existing Steam compatibility data. "
+            "It will not reset the compatibility prefix or touch your saves, MO2 instances, profiles, or mods.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -506,12 +508,13 @@ class EnvironmentWorkflowMixin:
 
         if not confirmed:
             answer = QMessageBox.question(
-                self, "Repair Skyrim Registry",
-                "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
-                "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
-                "then verify the persisted value directly in the existing system.reg.\n\n"
-                "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
-                "Saves, MO2 instances, profiles, mods and game files will not be touched.",
+                self, "Fix Skyrim's game location?",
+                "Wyrd will update the saved game-location entry used by Skyrim's compatibility environment, "
+                "then verify that the new location was saved correctly.\n\n"
+                "Only this one entry will be changed in the existing Skyrim Steam compatibility data. "
+                "The compatibility prefix will not be reset, and saves, MO2 instances, profiles, mods, and game files "
+                "will not be touched.\n\n"
+                "Close Skyrim before continuing. Steam and MO2 may remain open.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
