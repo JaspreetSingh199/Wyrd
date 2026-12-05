@@ -1753,3 +1753,13 @@ Relevant commits: `d8e02ec` (bare technique resolution), `15de7a4` (summary/repo
 No tests, CI, compilation or GUI validation run. User asked to defer full regression until the end. After pulling, refresh the selected preset in Wyrd (or reopen Modding Tools → ReShade); expected True Light II status is `1 active effect file(s)` if its technique declaration and `.fx` file are present in the imported package. If it still reports 0, use Check Requirements and inspect its Active technique count / Missing techniques list to identify a package-specific naming mismatch.
 
 Latest branch HEAD before this handover-note commit: `7f7c0a6081f7b096cd39d0bfa48e5033e473a9ba`.
+## Preset status summary cleanup (2026-12-05)
+
+User asked to remove the displayed active `.fx` file count because it is unnecessary in the everyday preset status.
+- `qt-ui/reshade_workflow.py`: removed the active effect file count / zero-match wording from `_update_reshade_preset_summary()`.
+- The compact preset status now focuses on whether effect files/assets are resolved, unresolved dependency count, relevant Community Shaders/weather notes, and whether the preset is currently active in ReShade.
+- The detailed **Check Requirements** report still includes active effect file names and active technique count for troubleshooting. The analyzer and corrected technique-to-file matching logic remain intact.
+- Commit: `ba6b4521bb7efcd15f423107aac97fda0053bf60`.
+- No tests or GUI validation run; full regression remains deferred.
+
+Latest branch HEAD before this handover-note commit: `ba6b4521bb7efcd15f423107aac97fda0053bf60`.
