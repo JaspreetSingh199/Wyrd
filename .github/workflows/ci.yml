@@ -61,7 +61,7 @@ jobs:
               "LAUNCH",
               "TROUBLESHOOTING",
               "LOGS",
-              "DOWNGRADER",
+              "VERSION MANAGER",
               "MODDING TOOLS",
           ]
           actual_pages = [
@@ -89,12 +89,12 @@ jobs:
           assert window.session_detail_label.isVisible()
           assert window.mo2_library_widget.instances is not None
 
-          # Verify the current Downgrader actions. The standalone staging
+          # Verify the current Version Manager actions. The standalone staging
           # button is intentionally hidden; Download + Prepare owns that flow.
           controls = {
               "Download + Prepare": window._downgrader_download_button,
               "Backup Skyrim": window._downgrader_backup_button,
-              "Apply downgrade": window._downgrader_apply_button,
+              "Switch version": window._downgrader_apply_button,
               "Protect Manifest": window._downgrader_manifest_button,
               "Restore original manifest": window._downgrader_restore_manifest_button,
               "Restore game backup": window._downgrader_restore_button,
@@ -105,7 +105,7 @@ jobs:
           assert all(isValid(control) for control in controls.values()), controls
           assert controls["Download + Prepare"].text() == "Download + Prepare"
           assert controls["Backup Skyrim"].text() == "Backup Skyrim"
-          assert controls["Apply downgrade"].text() == "Apply downgrade"
+          assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert window._downgrader_stage_button.isHidden()
 
@@ -115,7 +115,7 @@ jobs:
 
           window.close()
           app.processEvents()
-          print("Current Wyrd pages, Downgrader actions, SKSE/ReShade tabs and Launch UI verified")
+          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade tabs and Launch UI verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
