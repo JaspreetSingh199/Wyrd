@@ -897,21 +897,38 @@ def restore_game_backup(
         raise RuntimeError("The retained-game destination must be beside the installed game directory.")
     if retained.exists() or retained.is_symlink():
         raise RuntimeError("The retained-game destination already exists; no files were changed.")
+
+    # Restore from a verified copy. The selected backup is a reusable recovery
+    # point and must remain in the backup inventory after a successful restore.
+    backup_digest, _, _, _ = _game_tree_digest(backup)
+    temporary = Path(tempfile.mkdtemp(
+        prefix=f".{game.name}.wyrd-restore-",
+        dir=str(game.parent),
+    ))
+    shutil.rmtree(temporary)
     try:
+        shutil.copytree(backup, temporary, copy_function=shutil.copy2, symlinks=True)
+        copied_digest, _, _, _ = _game_tree_digest(temporary)
+        backup_digest_after, _, _, _ = _game_tree_digest(backup)
+        if copied_digest != backup_digest or backup_digest_after != backup_digest:
+            raise RuntimeError("The backup changed during restore verification; no game files were changed.")
+        copied_version = read_skyrim_runtime_version(temporary)
+        if copied_version != backup_version:
+            raise RuntimeError(
+                f"Copied backup runtime mismatch: expected {backup_version}, found {copied_version or 'unknown'}."
+            )
         if retained.exists() or retained.is_symlink():
             raise RuntimeError("The retained-game destination is no longer available.")
         game.rename(retained)
-        backup.rename(game)
-    except OSError as error:
-        if not game.exists() and retained.is_dir():
-            try:
-                retained.rename(game)
-            except OSError as rollback_error:
-                raise RuntimeError(
-                    f"Restore failed ({error}) and rollback failed ({rollback_error}). "
-                    f"The current game remains at {retained}; backup remains at {backup}."
-                ) from rollback_error
-        raise RuntimeError(f"Could not restore the backup; current game was restored: {error}") from error
+        try:
+            temporary.rename(game)
+        except OSError:
+            retained.rename(game)
+            raise
+    except BaseException:
+        if temporary.exists():
+            shutil.rmtree(temporary, ignore_errors=True)
+        raise
 
     restored_version = read_skyrim_runtime_version(game)
     if restored_version != backup_version:
@@ -919,16 +936,16 @@ def restore_game_backup(
         try:
             game.rename(failed)
             retained.rename(game)
-            failed.rename(backup)
+            shutil.rmtree(failed)
         except OSError as rollback_error:
             raise RuntimeError(
                 f"Restored version verification failed and rollback needs manual attention. "
-                f"Current game: {retained}; backup: {failed if failed.exists() else backup}. "
-                f"Rollback error: {rollback_error}"
+                f"Current game: {retained}; failed copy: {failed}. "
+                f"The original reusable backup remains at {backup}. Rollback error: {rollback_error}"
             ) from rollback_error
         raise RuntimeError(
             f"Restored executable reports {restored_version or 'unknown'}, not {backup_version}. "
-            "The pre-restore game was put back."
+            "The pre-restore game was put back; the reusable backup remains intact."
         )
 
     return {
@@ -936,8 +953,9 @@ def restore_game_backup(
         "game_directory": str(game),
         "restored_version": restored_version,
         "retained_current_directory": str(retained),
+        "backup_directory": str(backup),
         "message": (
-            f"Restored Skyrim {restored_version}. The previously installed {current_version} "
-            f"game was retained at {retained}."
+            f"Restored Skyrim {restored_version} from a verified copy. The original backup remains at {backup}. "
+            f"The previously installed {current_version} game was retained at {retained}."
         ),
     }
