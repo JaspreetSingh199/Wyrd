@@ -1121,13 +1121,6 @@ class MainWindowPagesMixin:
         reshade_preset_panel.layout().addWidget(self.reshade_preset_status)
         reshade_layout.addWidget(reshade_preset_panel)
 
-        reshade_vk_panel = panel(
-            "VULKAN ALTERNATIVE",
-            "vkBasalt can provide Vulkan post-processing, but it is not the official ReShade runtime "
-            "and does not promise full ReShade preset or overlay compatibility. It will remain a separate optional backend."
-        )
-        reshade_layout.addWidget(reshade_vk_panel)
-
         reshade_safety_panel = panel(
             "INSTALLATION SAFETY",
             "Wyrd installs only when dxgi.dll is absent and removes it only while its content hash matches "
