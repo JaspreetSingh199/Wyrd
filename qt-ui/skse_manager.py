@@ -39,7 +39,7 @@ def detect_skyrim_distribution(game_path: Path) -> str | None:
     if steam_manifest.is_file() and not steam_manifest.is_symlink():
         try:
             manifest_text = steam_manifest.read_text(encoding="utf-8", errors="replace")
-            if re.search(r'"appid"\\s+"489830"', manifest_text):
+            if re.search(r'"appid"\s+"489830"', manifest_text):
                 return "steam"
         except OSError:
             pass
