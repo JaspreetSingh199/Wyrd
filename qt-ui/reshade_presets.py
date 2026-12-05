@@ -473,6 +473,18 @@ def activate_preset_package(game_path: Path, package_id: str) -> dict:
 
         preset_windows_path = _reshade_z_path(preset)
         changes = _set_general_value(lines, "PresetPath", preset_windows_path)
+        general_start, general_end = _general_section(lines)
+        if general_start is not None and general_end is not None:
+            has_startup_override = any(
+                "=" in lines[index]
+                and lines[index].split("=", 1)[0].strip().casefold() == "startuppresetpath"
+                and lines[index].split("=", 1)[1].strip().strip('"')
+                for index in range(general_start + 1, general_end)
+            )
+            if has_startup_override:
+                changes = _set_general_value(
+                    lines, "StartupPresetPath", preset_windows_path
+                ) or changes
 
         effect_dirs = sorted({
             path for path in package.rglob("Shaders")
