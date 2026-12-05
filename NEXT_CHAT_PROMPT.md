@@ -2183,3 +2183,16 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Updated .github/workflows/ci.yml Qt smoke assertions to check the escaped ampersand text values.
 - Latest full CI for the UI-label changes: GitHub Actions run 47548964947, commit 3c75df2d66a8469c2dedc7e844cd0776a70acdd6; tests and release-bundle jobs passed. The tests job ran 139 tests, with Qt smoke, compile, and shell checks included.
 - Continue using ampersands for user-facing conjunctions/joined actions. Keep exact file names, command-line flags, and developer identifiers unchanged.
+
+
+## SKSE install not responding / background loader follow-up (2026-12-05)
+
+- User clarified that by “loader” they meant a visible loading indicator while clicking **Install SKSE**, not `skse64_loader.exe`. The screenshot showed the Wyrd title bar marked **Not Responding** even though SKSE ultimately installed successfully.
+- Root cause: `SkseWorkflowMixin.install_skse_from_page()` called `install_skse()` synchronously on the Qt main thread. Network download, 7-Zip integrity/list/extract subprocesses, archive validation, backup copies, and installation writes all blocked the GUI event loop. The worker-thread approach is required; a spinner alone on the UI thread would not fix responsiveness.
+- Added `qt-ui/skse_workers.py` with `SkseInstallWorker(QThread)`. It runs the existing safe `install_skse()` operation off the GUI thread and emits progress/completed signals.
+- `install_skse()` accepts an optional progress callback. It reports connection/download progress (percent when Content-Length is available), archive integrity check, archive listing, extraction, loader/runtime-DLL/base-script validation, verified recovery copy, replacement of previous Wyrd-managed files, per-file installation, installation-record save, and safe recovery after a failure.
+- SKSE page Install now opens a window-modal **Installing SKSE** indeterminate progress dialog immediately, with no cancel button (the operation is transactional and should not be interrupted). The stage text updates live. The Install button changes to **Installing SKSE…** and the other SKSE actions are disabled during the operation. The GUI remains event-responsive while the worker downloads/extracts/copies.
+- On completion, Wyrd closes the dialog, refreshes the full environment/MO2 inventory and SKSE status, then shows the success/failure result. A completed worker is released only after its QThread `finished` signal. Reset and close-event guards now include the SKSE worker so Wyrd cannot destroy a still-running thread.
+- Added `qt-ui/tests/test_skse_workers.py` for progress forwarding and safe error result emission; rewrote `qt-ui/tests/test_skse_workflow_refresh.py` to assert the Install action starts the background worker, shows/updates/closes the progress dialog, refreshes after completion, and handles failures.
+- Exact technical file name `skse64_loader.exe` remains unchanged; the progress indicator is now a distinct concept from the SKSE executable loader.
+- No tests have yet been confirmed for this change. Check latest GitHub Actions on `v1-extension-skse` before giving the pull command.
