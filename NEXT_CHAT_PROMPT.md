@@ -2038,3 +2038,10 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - The Qt smoke test in `.github/workflows/ci.yml` was stale and imported removed `steam_client_downloader.py` / asserted retired Steam spew console UI. Replaced it with assertions for current five-page navigation, SKSE/ReShade tabs, Launch hero, Downgrader controls and MO2 widget. No retired steam-client bridge was reintroduced.
 - Current workflow after these changes: run `47536739392`, commit `3e4d419680f606d3e7b0af0df8aab969ee35f60a`, was in progress when this note was written. Recheck its focused diagnostic + full downgrade transaction tests, Qt smoke test, compile, and full test suite before asking user to pull.
 - Do not modify `main`; all work remains on `v1-extension-skse`.
+
+### Follow-up full-suite CI cleanup — 2026-12-05
+- The prior run `47536847191` passed the focused registry/downgrade tests (including all 22 transaction tests), current Qt window smoke test, and Python compile-all. The full V1 suite then found two stale test errors:
+  1. `test_specific_steam_library_mapping_wins_over_z_root` called `mkdir(parents=True)` for `Library/steamapps` after `game.mkdir(parents=True)` had already created it. The fixture now uses `exist_ok=True`.
+  2. `test_v1_contracts.py` imported the retired `downgrader_workflow` module and tested a Steam spew formatter that no longer exists on this branch. Removed that obsolete module import and its two retired Steam spew report tests; current Downgrader tests cover the present implementation.
+- The trailing-backslash raw string fixture in `test_steam_registry_regressions.py` was also corrected to concatenate a normal backslash string, so `compileall` passes.
+- Latest branch commit: `e5823ed08cbc5df60fdbbba1dcd220c70a417739`. Latest CI run: `47536964496`, queued/in progress at handoff. Inspect full suite result; do not claim green until both `tests` and `release-bundle` complete successfully.
