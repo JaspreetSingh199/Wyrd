@@ -1696,3 +1696,19 @@ User asked to make it obvious which maintenance actions are already applied.
 Source reference review verified state mappings and references. No tests, compilation, CI, or GUI validation run.
 
 Latest branch HEAD before this handover-note commit: `f2dbbfbc46fb9e37e317424819075581bee5328f`.
+## Fix: stale maintenance-button reference crash (2026-12-05)
+
+User reported app crash when selecting Modding Tools:
+`AttributeError: 'MainWindow' object has no attribute 'reshade_maintenance_page_button'. Did you mean: 'reshade_maintenance_panel'?`
+
+Root cause: Maintenance was refactored from a button that opened a modal into an inline `ReShadeMaintenancePanel`, but `refresh_reshade_detection()` in `qt-ui/reshade_workflow.py` retained four references to the removed `self.reshade_maintenance_page_button` (disabled/enabled branches).
+
+Fix committed:
+- Removed all four obsolete button `setEnabled(...)` references from `qt-ui/reshade_workflow.py`.
+- Kept `refresh_reshade_maintenance_panel()` at the start of ReShade detection; it updates the actual embedded `self.reshade_maintenance_panel` from the detected game path.
+- Confirmed by source fetch that `reshade_maintenance_page_button` has zero remaining occurrences in `qt-ui/reshade_workflow.py`, the embedded panel exists in `ui_pages.py`, and the Troubleshooting page navigation refresh remains wired in `main.py`.
+- `KeyboardInterrupt` in `process_workflow.py` is from the user's Ctrl+C after the earlier exception, not the initiating defect. The pip upgrade notice is unrelated.
+
+No tests, compilation, CI or GUI validation run. This is a narrow source fix.
+
+Latest branch HEAD before this handover-note commit: `8e11f84df1c51154962fd1954e5123eba9d95572`.
