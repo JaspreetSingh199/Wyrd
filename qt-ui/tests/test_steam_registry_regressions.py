@@ -106,6 +106,8 @@ class SkyrimRegistryAliasRegressionTests(unittest.TestCase):
 
         source = inspect.getsource(EnvironmentWorkflowMixin.ensure_skyrim_registry)
         self.assertIn("QMessageBox.question(", source)
+        self.assertIn('"Fix Skyrim\'s game location?"', source)
+        self.assertIn("Would you like Wyrd to fix this now?", source)
         self.assertIn("StandardButton.Yes | QMessageBox.StandardButton.No", source)
         self.assertIn("if answer != QMessageBox.StandardButton.Yes:", source)
         self.assertIn("self.repair_skyrim_registry(on_success, confirmed=True)", source)
