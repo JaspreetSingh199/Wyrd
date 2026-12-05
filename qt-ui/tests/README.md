@@ -63,3 +63,12 @@ When adding a feature or fixing a regression, update the relevant test files and
 - Bidirectional Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: Steam 1.5.97.0 → 1.6.1170.0 is supported, and Wyrd-managed SKSE cleanup is performed only after the original full-game/Creation Club stage snapshot passes. The transaction then verifies the post-cleanup game-tree digest immediately before the directory swap. Unexpected game changes before cleanup still block Apply.
 
 - SKSE install responsiveness regressions in `test_skse_workflow_refresh.py` and `test_skse_workers.py`: the Install SKSE action starts a `QThread`, shows a non-cancellable indeterminate progress dialog, forwards stage updates, closes the dialog only on completion, refreshes Skyrim/MO2/SKSE detection, and releases the worker only after its `finished` signal. The manager reports download percentage when the server provides a content length, plus archive check, extraction, validation, recovery-copy, file-install and record-save stages.
+
+
+## ReShade repair regressions
+
+- `test_reshade_shaders.py` covers the reported missing-shader-folder state with a still-valid Wyrd ownership manifest, safe reinstallation and manifest replacement, network-failure preservation, invalid-record refusal, unmanaged-folder protection, and shader-root symlink refusal.
+- `test_reshade_workflow.py` covers the ReShade page enabling Install Default Shaders only for a genuinely recoverable missing folder, keeping an unmanaged folder blocked, and running the shader restore in a background worker with live progress.
+- `test_reshade_workers.py` covers progress forwarding and safe worker error reporting.
+- `test_reshade_presets_workflow.py` covers ambiguous technique warnings without a NameError and makes unverified package integrity explicit while keeping Apply disabled.
+- ReShade standard/add-on runtime downloads, default shader install/removal, and preset ZIP imports use `ReShadeOperationWorker`; ReShade maintenance already had its own worker. Preset dependency scans, preset activation, custom mask upload/removal, and small ReShade.ini edits remain synchronous and should be moved only if user-visible delays justify it.
