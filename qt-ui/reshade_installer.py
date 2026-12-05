@@ -251,8 +251,11 @@ def install_official_reshade(
                             if percent != last_percent:
                                 _notify_progress(progress_callback, f"Downloading ReShade installer… {percent}%")
                                 last_percent = percent
-                        elif received % (1024 * 1024) < 1024 * 1024:
-                            _notify_progress(progress_callback, f"Downloading ReShade installer… {received // (1024 * 1024)} MiB")
+                        else:
+                            received_mib = received // (1024 * 1024)
+                            if received_mib > last_reported_mib:
+                                _notify_progress(progress_callback, f"Downloading ReShade installer… {received_mib} MiB")
+                                last_reported_mib = received_mib
                     target.flush()
                     os.fsync(target.fileno())
                 _notify_progress(progress_callback, "Verifying the official ReShade installer SHA-256…")
