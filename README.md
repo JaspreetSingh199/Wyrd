@@ -20,7 +20,7 @@ It was originally made for personal use, not conceived as a commercial product o
 - Launches MO2 and modded Skyrim through the existing Steam AppID `489830` context.
 - Offers a direct Steam launch for an unmodded baseline.
 - Downloads pinned full-depot Skyrim versions through SteamRE DepotDownloader, validates the separate depot outputs, stages the selected runtime, and provides explicit Apply/Restore actions with a retained backup.
-- Installs the catalogued official SKSE64 build matching Skyrim 1.6.1170.0, verifies runtime-specific files, and keeps a reversible ownership record.
+- Installs the catalogued official SKSE64 build matching Skyrim 1.5.97.0 (SKSE 2.0.20), verifies runtime-specific files, and keeps a reversible ownership record.
 - Monitors launch/session state and provides application and launch diagnostics.
 
 MO2 remains responsible for profiles, mods, downloads, load order, and its virtual filesystem. Wyrd is an environment and launch companion, not a replacement mod manager.
