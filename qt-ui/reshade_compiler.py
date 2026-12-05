@@ -238,7 +238,7 @@ def native_compiler_verified(game_path: Path) -> bool:
     """Return True only when the exact pinned native compiler is present in system32."""
     try:
         _prefix, target = _compiler_paths(game_path)
-        if target.is_symlink() or not target.is_file():
+        if not target.is_file():
             return False
         return _sha256(target) == COMPILER_SHA256
     except (OSError, RuntimeError, ValueError):
