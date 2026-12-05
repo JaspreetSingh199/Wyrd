@@ -1774,3 +1774,9 @@ Latest branch HEAD before this handover-note commit: `ba6b4521bb7efcd15f423107aa
 - Removed the now-unused second `preset_package_actions` row and its layout insertion. Remove workflow, confirmation, active-preset protection and enabled-state behavior are unchanged.
 - File: `qt-ui/ui_pages.py`; commit: `517bdce1b72d10facf8087bf6d5c4620fa78394b`.
 - No tests or GUI validation run; full regression remains deferred.
+## Preset action row compact sizing (2026-12-05)
+- User asked to apply the compact sizing treatment to all buttons in the preset action row, not just Remove.
+- `qt-ui/ui_pages.py`: Check Requirements = 150×38 px; Apply to ReShade = 140×38 px; Open Preset Folder = 148×38 px; Remove Preset = 112×38 px. All use fixed dimensions for consistent alignment; Remove remains narrower as the destructive secondary action.
+- The preset selector retains stretch behavior and uses remaining horizontal space. All four actions stay in the same row.
+- Commit: `eeb75200342f406167e22d15c9bc691af8ebd0f0`.
+- No GUI validation or tests run; full regression remains deferred.
