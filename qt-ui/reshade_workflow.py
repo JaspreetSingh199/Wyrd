@@ -326,16 +326,22 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_config_button.setEnabled(False)
             self.refresh_reshade_preset_state()
             return
+        runtime_result = inspect_reshade_installation(Path(game_path))
+        runtime_installed = runtime_result.get("state") == "installed"
         shader_result = inspect_shader_pack(Path(game_path))
         config_result = inspect_reshade_search_paths(Path(game_path))
         state = shader_result.get("state")
         effect_count = shader_result.get("effect_count", 0)
         texture_count = shader_result.get("texture_count", 0)
         self.reshade_shader_install_button.setEnabled(
-            state in {"not_installed", "missing"}
+            runtime_installed and state in {"not_installed", "missing"}
         )
         self.reshade_shader_remove_button.setEnabled(state == "installed")
-        if state == "missing":
+        if not runtime_installed:
+            self.reshade_shader_install_button.setToolTip(
+                "Install the ReShade runtime first. Shader effects are useful only after ReShade is installed."
+            )
+        elif state == "missing":
             self.reshade_shader_install_button.setToolTip(
                 "Restore Wyrd's missing shader collection. The old ownership record is verified and no shader folder exists to overwrite."
             )
@@ -378,14 +384,17 @@ class ReShadeWorkflowMixin:
             details = [config_result.get("message", "ReShade.ini cannot be edited safely.")]
         else:
             details = [shader_result.get("message", "Shader collection not installed.")]
-            if state == "not_installed":
+            if not runtime_installed:
+                details.append("Install the ReShade runtime first; shader installation is disabled until then.")
+            elif state == "not_installed":
                 details.append("Install Default Shaders adds Wyrd's small starter effect collection.")
         configured = config_result.get("state") == "configured"
         self.reshade_shader_config_button.setText(
             "Search Paths Ready" if configured else "Configure Search Paths"
         )
         self.reshade_shader_config_button.setEnabled(
-            effect_count > 0 and not configured and config_result.get("state") != "blocked"
+            runtime_installed and effect_count > 0 and not configured
+            and config_result.get("state") != "blocked"
         )
         self.reshade_shader_status.setText(" ".join(details))
         self.refresh_reshade_preset_state()
@@ -515,6 +524,16 @@ class ReShadeWorkflowMixin:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
             QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before installing shaders.")
+            return
+        runtime_state = inspect_reshade_installation(Path(game_path))
+        if runtime_state.get("state") != "installed":
+            QMessageBox.information(
+                self,
+                "ReShade runtime required",
+                "Install the official ReShade runtime before installing the default shader collection. "
+                "Shader effects alone cannot be loaded by Skyrim.",
+            )
+            self.refresh_reshade_shader_state()
             return
         answer = QMessageBox.question(
             self, "Install ReShade shaders",
