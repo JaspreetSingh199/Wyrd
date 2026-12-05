@@ -17,7 +17,8 @@ from reshade_installer import (
 )
 from reshade_shaders import (
     add_default_uimask_texture, inspect_shader_pack, install_default_shader_pack,
-    preset_library_path, remove_default_shader_pack,
+    preset_library_path, remove_default_shader_pack, remove_uimask_texture,
+    upload_custom_uimask_texture,
 )
 from reshade_presets import (
     analyze_preset_package, import_preset_package, inspect_preset_packages,
@@ -192,6 +193,8 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_install_button.setEnabled(False)
             self.reshade_shader_remove_button.setEnabled(False)
             self.reshade_uimask_button.setEnabled(False)
+            self.reshade_uimask_upload_button.setEnabled(False)
+            self.reshade_uimask_remove_button.setEnabled(False)
             self.reshade_shader_config_button.setText("Configure Search Paths")
             self.reshade_shader_config_button.setEnabled(False)
             self.refresh_reshade_preset_state()
@@ -204,14 +207,24 @@ class ReShadeWorkflowMixin:
         self.reshade_shader_install_button.setEnabled(state == "not_installed")
         self.reshade_shader_remove_button.setEnabled(state == "installed")
         uimask_present = bool(shader_result.get("uimask_present", False))
+        uimask_managed = bool(shader_result.get("uimask_managed", False))
         self.reshade_uimask_button.setEnabled(state == "installed" and not uimask_present)
+        self.reshade_uimask_upload_button.setEnabled(
+            state == "installed" and (not uimask_present or uimask_managed)
+        )
+        self.reshade_uimask_remove_button.setEnabled(
+            state == "installed" and uimask_present and uimask_managed
+        )
         if effect_count:
             ownership = "Wyrd-managed starter shaders" if state == "installed" else "Shader files detected"
             details = [f"{ownership}: {effect_count} effects and {texture_count} textures found."]
-            if uimask_present:
-                details.append("UI Mask texture present.")
+            if uimask_present and uimask_managed:
+                kind = shader_result.get("uimask_kind", "managed")
+                details.append("UI mask: blank placeholder." if kind == "placeholder" else "UI mask: custom PNG installed.")
+            elif uimask_present:
+                details.append("A UI mask PNG exists but is unmanaged; Wyrd will not replace or remove it.")
             elif state == "installed":
-                details.append("UIMask.png is missing; the UIMask effects may fail to load.")
+                details.append("UIMask.png is missing. Add a blank placeholder or upload your own custom PNG.")
             configured = config_result.get("state") == "configured"
             if configured:
                 details.append("Search paths ready.")
@@ -256,6 +269,83 @@ class ReShadeWorkflowMixin:
         else:
             QMessageBox.warning(self, "UI mask repair blocked", result.get("message", "The UI mask texture was not changed."))
         self._log(result.get("message", "UI mask repair finished."))
+        self.refresh_reshade_shader_state()
+
+    def upload_reshade_uimask_texture(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before uploading a UI mask.")
+            return
+        source, _ = QFileDialog.getOpenFileName(
+            self, "Choose custom UI mask PNG", str(Path.home()),
+            "PNG images (*.png)",
+        )
+        if not source:
+            return
+        state = inspect_shader_pack(Path(game_path))
+        if state.get("state") != "installed":
+            QMessageBox.warning(
+                self, "Shader collection unavailable",
+                "Upload is available only for an intact Wyrd-managed shader collection. "
+                "Install Default Shaders or repair the collection first.",
+            )
+            return
+        if state.get("uimask_present") and not state.get("uimask_managed"):
+            QMessageBox.warning(
+                self, "Existing UI mask left untouched",
+                "A UIMask.png already exists but is not recorded as Wyrd-managed. "
+                "Wyrd will not overwrite it. Back it up and manage it manually first.",
+            )
+            return
+        replacing = bool(state.get("uimask_present"))
+        prompt = (
+            "Replace the current Wyrd-managed UI mask with this PNG? Wyrd keeps the existing file "
+            "until the new PNG is validated and its ownership record is updated."
+            if replacing else
+            "Copy this PNG into reshade-shaders/Textures/UIMask.png? Wyrd validates the PNG and records its hash."
+        )
+        answer = QMessageBox.question(
+            self, "Upload custom UI mask", prompt,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = upload_custom_uimask_texture(Path(game_path), Path(source))
+        if result.get("ok"):
+            QMessageBox.information(
+                self, "Custom UI mask installed",
+                result.get("message", "Custom UI mask installed.") + "\n\n"
+                "Return to ReShade → Home and click Reload.",
+            )
+        else:
+            QMessageBox.warning(
+                self, "Custom UI mask not changed",
+                result.get("message", "Wyrd could not install the PNG."),
+            )
+        self._log(result.get("message", "Custom UI mask upload finished."))
+        self.refresh_reshade_shader_state()
+
+    def remove_reshade_uimask_texture(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
+        answer = QMessageBox.warning(
+            self, "Remove UI mask PNG",
+            "Remove the Wyrd-managed UIMask.png? This removes the custom or blank mask texture only. "
+            "Shader effects, presets and all other textures are left untouched. "
+            "The UIMask effect may show a missing-texture error until another mask is added.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = remove_uimask_texture(Path(game_path))
+        if result.get("ok"):
+            QMessageBox.information(self, "UI mask removed", result.get("message", "UIMask.png removed."))
+        else:
+            QMessageBox.warning(self, "UI mask not removed", result.get("message", "Wyrd could not remove the PNG."))
+        self._log(result.get("message", "UI mask removal finished."))
         self.refresh_reshade_shader_state()
 
     def configure_reshade_shader_paths(self) -> None:
