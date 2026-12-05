@@ -174,7 +174,6 @@ def configure_skyrim_se_registry(prefix_root: Path, game_path: Path,
         if mapped != resolved_game:
             raise RuntimeError("Generated Wine game path does not resolve to the detected Skyrim directory.")
 
-        windows_path = windows_game_path.rstrip("\\") + "\\"
         system_registry = resolved_prefix / "pfx/system.reg"
         existing_path = _read_installed_path(system_registry)
         if not existing_path:
@@ -182,9 +181,13 @@ def configure_skyrim_se_registry(prefix_root: Path, game_path: Path,
                 "Skyrim's Bethesda Installed Path registry value is missing. "
                 "Refresh did not start Proton or modify the Steam prefix."
             )
-        if existing_path.casefold() != windows_path.casefold():
+        # The registry may already use another valid drive alias (e.g. S:)
+        # that resolves to the same Linux game directory as the newly derived
+        # mapping. Compare resolved destinations, not literal path strings.
+        existing_game = _resolve_windows_path(existing_path.rstrip("\\\\"), resolved_prefix)
+        if existing_game is None or existing_game.resolve(strict=True) != resolved_game:
             raise RuntimeError(
-                "Skyrim's Bethesda Installed Path registry value does not match the detected game. "
+                "Skyrim's Bethesda Installed Path registry value does not resolve to the detected game. "
                 "Refresh did not start Proton or modify the Steam prefix."
             )
         return {
