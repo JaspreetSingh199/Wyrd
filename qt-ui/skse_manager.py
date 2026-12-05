@@ -244,6 +244,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
                 "installed_runtime": installed_runtime,
                 "installed_distribution": installed_distribution,
                 "installable": bool(build and build.get("installable", True)),
+                "download_url": build.get("download_url") if build else None,
                 "file_count": len(owned_files), "rollback_available": rollback_available,
                 "message": (
                     f"SKSE {manifest.get('skse_version', 'unknown')} is installed and all "
@@ -301,6 +302,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
             "skse_version": build["skse_version"], "file_count": 0,
             "rollback_available": False,
             "installable": bool(build.get("installable", True)),
+            "download_url": build.get("download_url"),
             "message": (
                 f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available."
                 if build.get("installable", True) else
