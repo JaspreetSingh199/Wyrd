@@ -48,6 +48,7 @@ class ProtectManifestBackupPrerequisiteTests(unittest.TestCase):
                 game_state={"found": True, "game_dir": str(game_directory)},
                 _downgrader_progress=Mock(),
                 _downgrader_status_label=Mock(),
+                _update_downgrader_controls=Mock(),
                 _log=Mock(),
             )
 
