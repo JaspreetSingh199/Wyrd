@@ -156,44 +156,115 @@ def _shader_inventory(destination: Path) -> dict:
     }
 
 
+def _valid_shader_manifest(game: Path, manifest: dict) -> bool:
+    """Validate that a stale manifest is genuinely Wyrd's shader-pack record."""
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema_version") != 1
+        or manifest.get("game_path") != str(game)
+        or manifest.get("repository") != SHADER_REPOSITORY
+        or manifest.get("branch") != SHADER_BRANCH
+    ):
+        return False
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not files:
+        return False
+    for relative, digest in files.items():
+        if not isinstance(relative, str) or not isinstance(digest, str):
+            return False
+        parts = PurePosixPath(relative).parts
+        if (
+            len(parts) < 2
+            or parts[0] not in {"Shaders", "Textures"}
+            or PurePosixPath(relative).is_absolute()
+            or any(part in {"", ".", ".."} for part in parts)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest.casefold())
+        ):
+            return False
+    return True
+
+
 def inspect_shader_pack(game_path: Path) -> dict:
     try:
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
-        inventory = _shader_inventory(destination)
+        state_dir, manifest_path = _state_paths(game)
+        if manifest_path.is_symlink():
+            return {
+                "state": "blocked",
+                "message": "Wyrd's shader ownership record is a symlink; installation and removal are blocked.",
+            }
+        manifest_exists = manifest_path.exists()
         manifest = _load_manifest(game)
-        if manifest and manifest.get("repository") == SHADER_REPOSITORY:
-            files = manifest.get("files", {})
-            if isinstance(files, dict) and files:
-                valid = True
-                for relative, expected in files.items():
-                    path = _tracked_file(destination, relative)
-                    if not path.is_file():
-                        valid = False
-                        break
-                    if _sha256(path) != expected:
-                        valid = False
-                        break
-                if valid:
-                    mask_key = "Textures/UIMask.png"
-                    mask_managed = mask_key in files and inventory["uimask_present"]
-                    return {
-                        "state": "installed",
-                        "message": f"Official shader collection is installed ({len(files)} tracked files).",
-                        "file_count": len(files),
-                        "uimask_managed": mask_managed,
-                        "uimask_kind": (
-                            manifest.get("uimask_kind", "managed")
-                            if mask_managed else ("unmanaged" if inventory["uimask_present"] else "missing")
-                        ),
-                        **inventory,
-                    }
+        inventory = _shader_inventory(destination)
+
+        if manifest_exists and manifest is None:
+            return {
+                "state": "blocked",
+                "message": "A shader ownership record exists but is unreadable or belongs to another game. Wyrd will not replace it.",
+                **inventory,
+            }
+
+        if manifest is not None:
+            if not _valid_shader_manifest(game, manifest):
                 return {
-                    "state": "modified",
-                    "message": "Shader files changed since Wyrd installed them. Wyrd will not overwrite or remove them.",
+                    "state": "blocked",
+                    "message": "The existing shader ownership record is invalid or does not match this Wyrd shader collection. Files were left untouched.",
+                    **inventory,
+                }
+            files = manifest["files"]
+            if destination.is_symlink():
+                return {
+                    "state": "blocked",
+                    "message": "reshade-shaders is a symlink; Wyrd will not use or replace it.",
+                    **inventory,
+                }
+            if not destination.exists():
+                return {
+                    "state": "missing",
+                    "message": (
+                        "Wyrd's previous shader collection folder is missing, but its ownership record is intact. "
+                        "No shader files are present to overwrite. Install Default Shaders can safely restore the collection."
+                    ),
+                    "recoverable": True,
                     "file_count": len(files),
                     **inventory,
                 }
+            if not destination.is_dir():
+                return {
+                    "state": "blocked",
+                    "message": "The reshade-shaders path exists but is not a directory; files were left untouched.",
+                    **inventory,
+                }
+
+            valid = True
+            for relative, expected in files.items():
+                path = _tracked_file(destination, relative)
+                if not path.is_file() or _sha256(path) != expected:
+                    valid = False
+                    break
+            if valid:
+                mask_key = "Textures/UIMask.png"
+                mask_managed = mask_key in files and inventory["uimask_present"]
+                return {
+                    "state": "installed",
+                    "message": f"Official shader collection is installed ({len(files)} tracked files).",
+                    "file_count": len(files),
+                    "uimask_managed": mask_managed,
+                    "uimask_kind": (
+                        manifest.get("uimask_kind", "managed")
+                        if mask_managed else ("unmanaged" if inventory["uimask_present"] else "missing")
+                    ),
+                    **inventory,
+                }
+            return {
+                "state": "modified",
+                "message": "Shader files changed or are missing since Wyrd installed them. Wyrd will not overwrite or remove them.",
+                "file_count": len(files),
+                **inventory,
+            }
+
         if destination.is_symlink():
             return {"state": "blocked", "message": "reshade-shaders is a symlink; Wyrd will not use it."}
         if destination.exists():
@@ -206,7 +277,11 @@ def inspect_shader_pack(game_path: Path) -> dict:
                 ),
                 **inventory,
             }
-        return {"state": "not_installed", "message": "The official shader collection is not installed.", **inventory}
+        return {
+            "state": "not_installed",
+            "message": "The official shader collection is not installed.",
+            **inventory,
+        }
     except (OSError, ValueError) as error:
         return {"state": "error", "message": str(error)}
 
@@ -277,13 +352,23 @@ def install_default_shader_pack(game_path: Path) -> dict:
         current = inspect_shader_pack(game)
         if current["state"] == "installed":
             return {"ok": True, "already_installed": True, "message": current["message"]}
-        if current["state"] != "not_installed":
+        recovering_missing_pack = current.get("state") == "missing" and current.get("recoverable") is True
+        if current["state"] != "not_installed" and not recovering_missing_pack:
             return {"ok": False, "message": current["message"]}
 
         state_dir, manifest_path = _state_paths(game)
         state_dir.mkdir(parents=True, exist_ok=True)
-        if state_dir.is_symlink() or manifest_path.exists() or manifest_path.is_symlink():
+        if state_dir.is_symlink() or manifest_path.is_symlink():
+            return {"ok": False, "message": "The shader state directory or ownership record is unsafe; installation was blocked."}
+        if recovering_missing_pack:
+            previous_manifest = _load_manifest(game)
+            if not _valid_shader_manifest(game, previous_manifest or {}) or destination.exists() or destination.is_symlink():
+                return {"ok": False, "message": "The missing shader pack or stale ownership record changed during recovery. Nothing was installed."}
+            previous_manifest_hash = _sha256(manifest_path)
+        elif manifest_path.exists():
             return {"ok": False, "message": "A shader state record already exists; inspect it before installing."}
+        else:
+            previous_manifest_hash = None
 
         fd, archive_name = tempfile.mkstemp(prefix="reshade-shaders-", suffix=".zip", dir=str(state_dir))
         os.close(fd)
@@ -307,9 +392,19 @@ def install_default_shader_pack(game_path: Path) -> dict:
 
         staging = Path(tempfile.mkdtemp(prefix=".reshade-shaders-stage-", dir=str(game)))
         files = _extract_shader_archive(archive_path, staging)
-        # Refuse a destination created while the download was in progress.
+        # Refuse any destination or ownership change while the download was in progress.
         if destination.exists() or destination.is_symlink():
             raise ValueError("reshade-shaders appeared during installation; nothing was overwritten.")
+        if recovering_missing_pack:
+            if (
+                manifest_path.is_symlink()
+                or not manifest_path.is_file()
+                or _sha256(manifest_path) != previous_manifest_hash
+                or not _valid_shader_manifest(game, _load_manifest(game) or {})
+            ):
+                raise ValueError("The stale Wyrd shader ownership record changed during recovery; nothing was overwritten.")
+        elif manifest_path.exists() or manifest_path.is_symlink():
+            raise ValueError("A shader ownership record appeared during installation; nothing was overwritten.")
         os.rename(staging, destination)
         staging = None
         manifest = {
