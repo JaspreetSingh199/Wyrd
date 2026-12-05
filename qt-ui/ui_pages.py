@@ -978,7 +978,7 @@ class MainWindowPagesMixin:
         self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)
         self.reshade_shader_install_button.setEnabled(False)
         shader_actions.addWidget(self.reshade_shader_install_button)
-        self.reshade_shader_remove_button = QPushButton("Remove Wyrd Shaders")
+        self.reshade_shader_remove_button = QPushButton("Remove Default Shaders")
         self.reshade_shader_remove_button.setObjectName("dangerAction")
         self.reshade_shader_remove_button.clicked.connect(self.remove_reshade_shaders)
         self.reshade_shader_remove_button.setEnabled(False)
