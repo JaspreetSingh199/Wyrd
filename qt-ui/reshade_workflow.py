@@ -725,6 +725,13 @@ class ReShadeWorkflowMixin:
             "Effect files and assets resolved"
             if not missing else f"{missing} unresolved effect/resource reference(s)"
         ]
+        if report.get("manifest_verified"):
+            parts.append("Wyrd package integrity verified")
+        else:
+            parts.append(
+                "Wyrd package integrity is not verified; Apply is disabled. "
+                + str(report.get("verification_message") or "One or more package files changed or are missing.")
+            )
         if report.get("ambiguous_techniques"):
             parts.append(
                 "Ambiguous technique mapping: " + ", ".join(report["ambiguous_techniques"])
@@ -771,7 +778,10 @@ class ReShadeWorkflowMixin:
 
         unresolved = []
         if report.get("ambiguous_techniques"):
-            lines.append("Techniques mapped to multiple .fx files: " + ", ".join(report["ambiguous_techniques"]))
+            unresolved.append(
+                "Techniques mapped to multiple .fx files: "
+                + ", ".join(report["ambiguous_techniques"])
+            )
         for title, key in (
             ("Missing effect files", "missing_effects"),
             ("Missing techniques", "missing_techniques"),
