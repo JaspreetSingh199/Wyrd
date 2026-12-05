@@ -200,6 +200,7 @@ class SkseWorkflowMixin:
 
         self.skse_status_label.setText("Installing SKSE…")
         self.skse_details_label.setText("Preparing the installer. The Skyrim folder will remain protected by Wyrd's ownership checks.")
+        self.skse_install_button.setText("Installing SKSE…")
         for button in (
             self.skse_install_button,
             self.skse_download_button,
@@ -228,6 +229,7 @@ class SkseWorkflowMixin:
         self._skse_install_worker = worker
         worker.progress.connect(self._update_skse_install_progress)
         worker.completed.connect(self._complete_skse_install)
+        worker.finished.connect(self._skse_install_worker_finished)
         worker.start()
 
     def _update_skse_install_progress(self, message: str) -> None:
@@ -245,11 +247,6 @@ class SkseWorkflowMixin:
         if progress is not None:
             progress.close()
             progress.deleteLater()
-
-        worker = getattr(self, "_skse_install_worker", None)
-        self._skse_install_worker = None
-        if worker is not None:
-            worker.deleteLater()
 
         self._refresh_skse_environment()
         if result.get("ok"):
