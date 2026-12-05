@@ -241,21 +241,21 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         data.mkdir()
         (data / "ccbgssse001-fish.esm").write_bytes(b"installed fish plugin")
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse001-fish.esm\\n_ResourcePack.esl\\n",
+            "ccbgssse001-fish.esm\n_ResourcePack.esl\n",
             encoding="utf-8",
         )
         (self.depot_directories["489831"] / "SkyrimSE.exe").write_bytes(
             make_versioned_pe((1, 6, 640, 0))
         )
         target_catalog = self.depot_directories["489831"] / "Skyrim.ccc"
-        target_catalog.write_text("ccbgssse001-fish.esm\\n", encoding="utf-8")
+        target_catalog.write_text("ccbgssse001-fish.esm\n", encoding="utf-8")
 
         result = self._prepare("1.6.640")
         stage = Path(result["stage_directory"])
 
         self.assertEqual(
             (stage / "Skyrim.ccc").read_text(encoding="utf-8"),
-            "ccbgssse001-fish.esm\\n",
+            "ccbgssse001-fish.esm\n",
         )
         self.assertNotIn(
             "_ResourcePack.esl",
@@ -424,7 +424,11 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
             read_version(retained),
             "1.6.1170.0",
         )
-        self.assertFalse(backup.exists())
+        # A successful restore retains the selected source backup as a
+        # reusable recovery point; it is never consumed or deleted.
+        self.assertTrue(backup.is_dir())
+        self.assertEqual(read_version(backup), "1.7.104.0")
+        self.assertEqual((backup / "manual_root_plugin.dll").read_text(), "keep in backup")
 
     def test_failed_stage_swap_rolls_back_the_original_game(self):
         result = self._prepare()
