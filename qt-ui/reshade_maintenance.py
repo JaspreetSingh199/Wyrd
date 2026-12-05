@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QWidget,
@@ -97,6 +97,7 @@ class ReShadeMaintenancePanel(QWidget):
         self.worker: _MaintenanceWorker | None = None
         self._jobs: list[tuple[str, str, Callable[[Callable[[int, str], None]], dict]]] = []
         self._checkboxes: dict[str, QCheckBox] = {}
+        self._task_statuses: dict[str, QLabel] = {}
         self.setObjectName("reshadeMaintenancePanel")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 0)
@@ -207,15 +208,40 @@ class ReShadeMaintenancePanel(QWidget):
         self._scan_setup()
 
     def _add_task(self, layout: QVBoxLayout, key: str, title: str, description: str) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(10)
         checkbox = QCheckBox(title)
         checkbox.setEnabled(False)
         self._checkboxes[key] = checkbox
-        layout.addWidget(checkbox)
+        row.addWidget(checkbox, 1)
+        status = QLabel("SCANNING")
+        status.setObjectName("instanceTarget")
+        status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        status.setMinimumWidth(112)
+        self._task_statuses[key] = status
+        row.addWidget(status)
+        layout.addLayout(row)
+
         detail = QLabel(description)
         detail.setObjectName("muted")
         detail.setWordWrap(True)
         detail.setContentsMargins(22, 0, 0, 2)
         layout.addWidget(detail)
+
+    def _set_task_status(self, key: str, label: str, state: str = "muted") -> None:
+        status = self._task_statuses.get(key)
+        if status is None:
+            return
+        object_name = {
+            "applied": "launchReady",
+            "attention": "launchBlocked",
+            "muted": "instanceTarget",
+        }.get(state, "instanceTarget")
+        status.setObjectName(object_name)
+        status.setText(label)
+        # Re-polish so the existing Wyrd status palette applies immediately.
+        status.style().unpolish(status)
+        status.style().polish(status)
 
     def set_game_path(self, game_path: Path | None) -> None:
         """Update the selected Skyrim path and refresh the inline maintenance state."""
@@ -237,18 +263,20 @@ class ReShadeMaintenancePanel(QWidget):
                 "when Wyrd detects the Skyrim installation."
             )
             self.log.appendPlainText("Scan skipped: Skyrim has not been detected.")
-            for checkbox in self._checkboxes.values():
+            for key, checkbox in self._checkboxes.items():
                 checkbox.setEnabled(False)
                 checkbox.setChecked(False)
+                self._set_task_status(key, "WAITING", "muted")
             self.run_button.setEnabled(False)
             self.refresh_button.setEnabled(True)
             return
         self.status_label.setText("Scanning the current ReShade setup…")
         self.scan_summary.setText("")
         self.run_button.setEnabled(False)
-        for checkbox in self._checkboxes.values():
+        for key, checkbox in self._checkboxes.items():
             checkbox.setEnabled(False)
             checkbox.setChecked(False)
+            self._set_task_status(key, "SCANNING", "muted")
         try:
             runtime = inspect_reshade_installation(self.game_path)
             shaders = inspect_shader_pack(self.game_path)
@@ -259,6 +287,8 @@ class ReShadeMaintenancePanel(QWidget):
             self.status_label.setText("Maintenance scan failed")
             self.scan_summary.setText(str(error))
             self.log.appendPlainText(f"Scan failed: {error}")
+            for key in self._checkboxes:
+                self._set_task_status(key, "SCAN FAILED", "attention")
             self.run_button.setEnabled(False)
             self.refresh_button.setEnabled(True)
             return
@@ -291,22 +321,36 @@ class ReShadeMaintenancePanel(QWidget):
             effects > 0 and path_state == "needs_configuration"
             and shader_state in {"installed", "existing"}
         )
+        repair_applied = path_state == "configured"
         self._configure_task(
             "repair_paths",
-            repair_paths,
-            "Search paths are already configured." if path_state == "configured"
+            repair_paths and not repair_applied,
+            "Search paths are already configured." if repair_applied
             else "No effect files are available or ReShade.ini cannot be edited safely."
             if not repair_paths else "Search paths need repair.",
-            default=repair_paths,
+            default=repair_paths and not repair_applied,
+        )
+        self._set_task_status(
+            "repair_paths",
+            "✓ APPLIED" if repair_applied else "NEEDS REPAIR" if repair_paths else "NOT AVAILABLE",
+            "applied" if repair_applied else "attention" if repair_paths else "muted",
         )
 
-        add_mask = shader_state == "installed" and not shaders.get("uimask_present", False)
+        mask_present = bool(shaders.get("uimask_present", False))
+        mask_managed = bool(shaders.get("uimask_managed", False))
+        add_mask = shader_state == "installed" and not mask_present
         self._configure_task(
             "add_blank_mask",
             add_mask,
             "UI mask already exists, or the shader collection is not verified as Wyrd-managed."
             if not add_mask else "A blank UIMask.png can be added safely.",
             default=False,
+        )
+        self._set_task_status(
+            "add_blank_mask",
+            "✓ APPLIED" if mask_present and mask_managed
+            else "PRESENT" if mask_present else "AVAILABLE" if add_mask else "NOT AVAILABLE",
+            "applied" if mask_present else "muted",
         )
 
         self._configure_task(
@@ -316,13 +360,27 @@ class ReShadeMaintenancePanel(QWidget):
             else f"Check dependencies for {len(presets)} imported preset package(s).",
             default=bool(presets),
         )
+        self._set_task_status(
+            "check_presets",
+            f"{len(presets)} TO CHECK" if presets else "NO PRESETS",
+            "muted",
+        )
 
         compiler_install_available = compiler_state == "needs_install"
+        compiler_already_applied = compiler_state in {"managed_installed", "verified_native"}
         self._configure_task(
             "install_compiler",
-            compiler_install_available,
+            compiler_install_available and not compiler_already_applied,
             compiler_status,
             default=False,
+        )
+        self._set_task_status(
+            "install_compiler",
+            "✓ APPLIED" if compiler_state == "managed_installed"
+            else "ALREADY PRESENT" if compiler_state == "verified_native"
+            else "NEEDS INSTALL" if compiler_install_available
+            else "CHECK STATUS",
+            "applied" if compiler_already_applied else "attention" if compiler_install_available else "muted",
         )
         compiler_restore_available = (
             compiler_state == "managed_installed" and compiler.get("rollback_available", False)
@@ -333,6 +391,11 @@ class ReShadeMaintenancePanel(QWidget):
             "Restore Wyrd's previous compiler backup." if compiler_restore_available
             else "No Wyrd-managed compiler backup is available.",
             default=False,
+        )
+        self._set_task_status(
+            "restore_compiler",
+            "ROLLBACK READY" if compiler_restore_available else "NO BACKUP",
+            "attention" if compiler_restore_available else "muted",
         )
 
         self._scan_state = {
