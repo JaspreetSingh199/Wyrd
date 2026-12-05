@@ -1560,3 +1560,38 @@ User asked for a Remove UI PNG action and an upload button, and asked whether re
 No tests, CI, compilation or GUI validation were run; user preference remains to keep tests paused. Source was reviewed through GitHub file fetches only. No local game files, ReShade.ini, Steam state, AppID 489830 prefix, saves, MO2 data or runtime DLLs were changed.
 
 Latest branch HEAD before this handover-note commit: ba82ac91e7b5bf67e9de8c337f2e4d99942d82e9.
+## ReShade imported preset activation (2026-12-05)
+
+User imported a Skyrim preset through Wyrd but ReShade Home still displayed the old `ReShadePreset` selector value. Source review confirmed a UX/functionality gap: `Import Preset (.ini / .zip)` only copied the package into Wyrd's private library; it did not set ReShade's active preset.
+
+### Implemented
+- `qt-ui/reshade_presets.py` adds `activate_preset_package(game_path, package_id)`.
+  - Verifies Wyrd's package manifest and every tracked file hash before activation.
+  - Sets `[GENERAL] PresetPath` in the game's `ReShade.ini` to the imported `.ini` via Proton's standard Z: drive path, e.g. `Z:\home\...\Wyrd\reshade\presets\packages\...\preset.ini`.
+  - If `StartupPresetPath` already has a non-empty override, updates it to the selected preset as well so it won't override the user's selection on next launch.
+  - Adds any bundled `Shaders` and `Textures` directories from the managed package to ReShade's `EffectSearchPaths` and `TextureSearchPaths`, preserving existing paths.
+  - Writes `ReShade.ini` atomically, preserves BOM/line endings/permissions, rejects symlinks and concurrent file changes.
+  - No shader/preset files are copied into Skyrim's game directory; ReShade reads them directly from Wyrd's library through the Proton Z: mapping.
+- `is_preset_package_active()` detects the currently selected Wyrd package from `ReShade.ini`.
+- `inspect_preset_packages()` marks active package; Wyrd selector displays `active in ReShade`.
+- `remove_reshade_preset_package()` refuses to remove a package while ReShade still points at it.
+- `qt-ui/reshade_workflow.py` adds `Apply to ReShade`; it checks package integrity/dependencies, warns if unresolved effects/resources are detected, asks the user to close Skyrim, applies the path configuration, and asks them to relaunch Skyrim.
+- Import success now auto-selects the package in Wyrd's selector and explains that import stores the package only; the user must click Apply to ReShade to make it active.
+- `qt-ui/ui_pages.py` adds the Apply to ReShade button beside Check Requirements and explains import-versus-apply in the Presets panel.
+
+### External source check
+- Nexus page for Reshade True Light II (Skyrim SE mod 181432) states its main file includes a preset and shader, installation extracts files under `reshade-shaders/Shaders`, and it requires ReShade with full add-on support. It also lists an optional Community Shaders preset. Source: https://www.nexusmods.com/skyrimspecialedition/mods/181432 and its Files tab.
+- ReShade stores the current preset in `[GENERAL] PresetPath`; `StartupPresetPath` is an optional startup override. Reference: ReShade forum documentation at https://reshade.me/forum/general-discussion/9075-documentation-of-reshade-ini-settings.
+- The new code uses Z: because Proton/Wine normally exposes the host filesystem root through the Z: drive. This depends on the user's Proton prefix retaining the standard Z: mapping. If ReShade still cannot read the managed file after relaunch, check that mapping / use the ReShade file picker as fallback.
+
+### User steps after pull
+1. Close Skyrim fully.
+2. Pull `v1-extension-reshade`.
+3. In Modding Tools → ReShade → Presets, select the already-imported package.
+4. Click **Apply to ReShade**. Wyrd writes the preset path and package shader/texture paths into `ReShade.ini`.
+5. Relaunch Skyrim. ReShade Home should display the selected preset name instead of the old `ReShadePreset` value.
+6. If Wyrd reports missing effects/resources, open Check Requirements. Import the full preset-and-shader ZIP rather than the `.ini` alone if the `.fx` package file is missing.
+
+No tests, CI, compilation or GUI validation were run; user has kept tests paused. Changes were source-only; no local Skyrim files, Steam state, AppID 489830 prefix, saves, MO2, runtime DLLs or ReShade.ini were changed by the source implementation commits. `ReShade.ini` will only be edited when the user explicitly clicks Apply to ReShade.
+
+Latest branch HEAD before this handover-note commit: 123701d982b0e87491dacd9090a03fbd7769e258.
