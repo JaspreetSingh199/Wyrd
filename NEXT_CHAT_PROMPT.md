@@ -1959,3 +1959,23 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
   - Trace the real import + export repair: `python3 qt-ui/diagnose_skyrim_registry.py --repair` and type `REPAIR` when prompted.
 - Default report location: `~/.local/share/wyrd/diagnostics/`. Script requires Skyrim to be closed; Steam and MO2 can remain open. Do not ask the user to run `--repair` unless the read-only trace does not provide sufficient evidence.
 - The diagnostic tests passed on CI. The script has not yet been run on Bessy or against the user's Proton prefix. Do not claim root cause resolved until the generated JSON trace is inspected.
+
+
+## Registry diagnostic findings and parser correction — 2026-12-05
+
+- User supplied both diagnostic reports from Bessy:
+  - Read-only probe: `skyrim-registry-20261205T145711Z.json`
+  - Explicit repair trace: `skyrim-registry-20261205T145726Z.json`
+- Both reports used Proton Experimental, Steam root `/home/jaspreets/.local/share/Steam`, and the existing AppID `489830` prefix with the expected environment variables.
+- Proton's `regedit /E` exited with code 0 and exported the Bethesda Skyrim key. The export contained:
+  - `"Install path"` pointing to the Skyrim directory without a trailing separator.
+  - `"installed path"` pointing to the same directory with the expected trailing separator.
+- The import file contained `"Installed Path"`; its Proton export normalizes the value name to lowercase. The previous parser used a case-sensitive exact-name regex, so it failed to recognize the existing `"installed path"` value and returned missing despite the matching path being present.
+- Fixed `qt-ui/steam_game_registry.py::_read_installed_path()` to match the Windows registry value name case-insensitively. The distinct value name `"Install path"` is not treated as an alias; the parser specifically seeks `"Installed Path"`.
+- Improved `qt-ui/diagnose_skyrim_registry.py`:
+  - `system.reg` target-section inspection now scans the entire file (the prior 256 KiB cap could miss a later section in the 4.2 MB registry file) while retaining only the Bethesda section and a bounded list of candidate section headers.
+  - Read-only mode reports `matches_expected_path` and only exits successfully when the exported Installed Path is present and matches the detected directory. A successful regedit exit by itself is no longer reported as diagnostic success.
+- Added regression fixtures for the two differently named exported values, a Bethesda section located after 300 KiB of preceding registry content, and read-only success requiring an exact expected-path match.
+- No further registry write is required merely to fix this parser. The user's trace already shows that the imported value exists in the live exported registry and matches the expected Skyrim directory.
+- Additional discrepancy to verify with user: the diagnostic report identified Skyrim runtime `1.6.640.0`, whereas the earlier user-provided target was `1.5.97.0`. This does not explain the registry parser bug, but the installed game version should be confirmed before further SKSE/Downgrader work.
+- Preserve the existing explicit repair scope and do not reset AppID 489830 prefix or touch saves/MO2/game files.
