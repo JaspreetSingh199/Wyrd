@@ -30,6 +30,7 @@ from content_catalog_recovery import deactivate_catalog, latest_recovery_transac
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
     find_verified_game_backup,
+    find_verified_game_backup_for_version,
     inspect_skyrim_content_catalog,
     preview_backup_directory,
     restore_game_backup,
@@ -1359,6 +1360,43 @@ class DepotDownloaderWorkflowMixin:
                         self, "Could not record existing backup",
                         "Wyrd found a matching verified backup but could not record it for this job. "
                         f"No manifest changes were made. Error: {error}",
+                    )
+                    return
+
+        if not backup_verified and stage_source_version:
+            try:
+                same_version_backup = find_verified_game_backup_for_version(
+                    Path(self.game_state["game_dir"]),
+                    expected_version=stage_source_version,
+                )
+            except (OSError, RuntimeError, ValueError):
+                same_version_backup = None
+            if same_version_backup is not None:
+                record["pre_apply_backup"] = {
+                    "directory": same_version_backup["backup_directory"],
+                    "version": same_version_backup["backup_version"],
+                    "file_count": same_version_backup["file_count"],
+                    "symlink_count": same_version_backup["symlink_count"],
+                    "size_bytes": same_version_backup["size_bytes"],
+                    "sha256": same_version_backup["sha256"],
+                    "creation_club_manifest_sha256": same_version_backup["creation_club_manifest_sha256"],
+                    "reused_existing": True,
+                    "matches_stage_snapshot": False,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                }
+                try:
+                    write_job_record(self._downgrade_job_directory, record)
+                    self._downgrade_job_record = record
+                    backup_verified = True
+                    self._downgrader_status_label.setText(
+                        f"Reusing verified Skyrim {same_version_backup['backup_version']} backup "
+                        "for manifest protection. Apply will still verify an exact stage-matching backup."
+                    )
+                except (OSError, RuntimeError, ValueError) as error:
+                    QMessageBox.warning(
+                        self, "Could not record existing backup",
+                        "Wyrd found an intact backup for the current Skyrim version but could not "
+                        f"record it for this job. No manifest changes were made. Error: {error}",
                     )
                     return
 
