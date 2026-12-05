@@ -1,10 +1,10 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-reshade`
+Branch: `v1-extension-skse`
 
-**Never work on `main`.** Current work is ReShade under Modding Tools.
-Preserve the existing MO2, SteamCompat launch and Skyrim Downgrader behavior.
+**Never work on `main`.** ReShade V1 is feature-frozen; current work is SKSE under Modding Tools.
+Preserve the existing MO2, SteamCompat launch, ReShade and Skyrim Downgrader behavior.
 Tests/CI are paused; do not run them unless the user explicitly re-enables them.
 
 ## Current ReShade direction and implementation state (2026-12-04)
@@ -1804,3 +1804,54 @@ User asked to put ReShade aside and test more later. Treat ReShade V1 as feature
 - No more ReShade feature work unless the user reports a concrete bug or explicitly asks to continue.
 
 Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f72fb6bed915dd4f99c`.
+
+
+---
+
+## SKSE V1 implementation checkpoint (2026-12-05)
+
+### Branch and roadmap
+- Active branch: `v1-extension-skse`.
+- Created from the merged `v1-extension` branch at `8dc8bb16bab06f682e97e39d7179480686ca038d`; never work on `main`.
+- Roadmap order supplied by the user: Downgrader → SKSE → ENB → Pandora → BodySlide → DynDOLOD 3.
+- ReShade remains a separate Modding Tools tab and is feature-frozen. vkBasalt remains deferred to V2.
+
+### Navigation and placement
+- The left navigation uses the approved Elder Futhark labels:
+  - `ᚱ Launch`
+  - `ᛃ Skyrim Downgrader`
+  - `ᛒ Modding Tools`
+  - `ᚾ Troubleshooting`
+  - `ᛚ Logs`
+- Modding Tools is now a top-level workspace with nested tabs:
+  1. `ᚨ SKSE`
+  2. `ᛊ ReShade`
+- SKSE is deliberately its own page, before ReShade. The outer sidebar navigation and page index remain unchanged.
+
+### SKSE scope implemented
+- `qt-ui/skse_catalog.py`: exact-runtime catalogue. The first pinned build is SKSE 2.2.6 for Skyrim runtime 1.6.1170.0, archive `skse64_2_02_06.7z`, from the official SKSE archive URL. Unknown runtimes are unsupported; do not guess a build.
+- `qt-ui/skse_manager.py`:
+  - Read-only Skyrim runtime detection using the existing `skyrim_version.py` parser.
+  - Downloads only from the exact official SKSE HTTPS host/path in the catalogue.
+  - Requires system `7zz`, `7z` or `7za`; runs 7-Zip archive integrity testing and inspects archive member paths before extraction.
+  - Validates the x64 PE signature/machine type for `skse64_loader.exe` and the runtime-specific DLL.
+  - Installs the loader and SKSE root DLLs beside `SkyrimSE.exe`; installs compiled `.pex` base scripts into `Data/Scripts`.
+  - Does not install or manage third-party SKSE plugins or Address Library; those stay in MO2.
+  - Records exact file hashes in a Wyrd ownership manifest. Existing unowned conflicts, symlinks and modified Wyrd-managed files are left untouched; no blind overwrite.
+  - Retains a snapshot of the previous Wyrd-managed version and offers rollback. For a first Wyrd install, rollback removes the unchanged Wyrd-installed files.
+  - Requires MO2 and Skyrim closed for install/rollback; Steam may remain open. Does not modify the AppID 489830 Proton prefix, Steam settings or saves.
+- Important integrity limitation: SKSE does not publish a cryptographic SHA-256 for this archived 7z package. Wyrd records the computed archive digest for traceability, but does not claim it matches a publisher-pinned hash. Checks are the fixed official HTTPS host, 7-Zip's archive CRC test, the x64 PE checks, exact runtime DLL name, and post-install file hashes.
+- Current catalogue support is deliberately limited to Skyrim 1.6.1170.0 / SKSE 2.2.6. Expand the catalogue only after verifying each exact mapping and official archive.
+- If an SKSE-like root file already exists without a Wyrd ownership manifest, the manager reports an unmanaged installation and refuses to overwrite it. No automatic adoption workflow is implemented.
+- After installing, the user should add `skse64_loader.exe` as an MO2 executable if it is not already registered. Wyrd's existing `mo2_targets.py` already recognizes configured `skse64_loader.exe` entries, and the normal launch flow uses the existing SteamCompat adapter. Do not create an alternate Proton launch path or bypass MO2.
+- UI workflow lives in `qt-ui/skse_workflow.py`; the SKSE page is built in `qt-ui/ui_pages.py`; `qt-ui/main.py` includes `SkseWorkflowMixin` and routes Modding Tools tab changes to the correct detector.
+
+### Docs
+- Root README and `qt-ui/README.md` now mention the SKSE scope and optional system 7-Zip requirement.
+- Wyrd never bundles the 7-Zip executable.
+
+### Verification status / next steps
+- No tests, compile, CI or GUI validation were run. The user's request to defer tests until the planned feature work is complete remains in force.
+- Source review only. Before runtime testing, install or verify a system 7-Zip command, then test against the user's Skyrim 1.6.1170.0 installation with MO2 and Skyrim closed.
+- Verify the official archive extracts to the expected `skse64_loader.exe`, `skse64_1_6_1170.dll` and `Data/Scripts/*.pex` payload. The archive is small (official listing: approximately 734 KiB); if its structure differs, stop rather than broaden extraction heuristics blindly.
+- Test install, file hash verification, MO2 executable registration/launch via the existing SteamCompat route, update and rollback. Then run the wider regression suite only when the user re-enables testing.
