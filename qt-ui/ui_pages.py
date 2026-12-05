@@ -752,8 +752,8 @@ class MainWindowPagesMixin:
         downloader_layout.addLayout(downgrade_row)
 
         catalog_help = QLabel(
-            "Downgraded Skyrim crashes before the main menu? A newer ContentCatalog.txt can be incompatible "
-            "with older runtimes. Try the reversible workaround below: Wyrd backs it up before disabling it. "
+            "Downgraded Skyrim crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
+            "with older 1.6.x runtimes. Try the reversible workaround below: Wyrd backs it up before disabling it. "
             "This is one possible cause, not a guaranteed fix."
         )
         catalog_help.setObjectName("muted")
@@ -780,7 +780,7 @@ class MainWindowPagesMixin:
         self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
         tools_row.addWidget(self._downgrader_restore_manifest_button)
 
-        self._downgrader_catalog_deactivate_button = QPushButton("Try Pre-Menu Crash Workaround")
+        self._downgrader_catalog_deactivate_button = QPushButton("Try Catalog Workaround")
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
         self._downgrader_catalog_deactivate_button.setToolTip(
             "Create a verified recovery copy, then reversibly deactivate ContentCatalog.txt in the AppID 489830 prefix. "
@@ -1021,7 +1021,8 @@ class MainWindowPagesMixin:
         reshade_preset_panel = panel(
             "PRESETS",
             "A preset (.ini) chooses which effects to use and how they look. Import an .ini or a ZIP containing "
-            "the preset plus its shader/texture files. After import, select the .ini in ReShade's Home tab."
+            "the preset plus its shader/texture files. Nothing changes visually until you select the .ini "
+            "in ReShade's Home tab."
         )
         preset_actions = QHBoxLayout()
         import_preset_button = QPushButton("Import Preset (.ini / .zip)")
