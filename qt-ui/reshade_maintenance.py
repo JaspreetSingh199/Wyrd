@@ -1,0 +1,415 @@
+"""User-guided ReShade maintenance dialog.
+
+All selected jobs run in a worker thread. The Microsoft compiler repair is
+intentionally shown as unavailable while Wyrd's Skyrim AppID 489830 Proton
+prefix remains protected; this dialog never writes to that prefix.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from threading import Event
+from typing import Callable
+
+from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+)
+
+from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
+from reshade_installer import inspect_reshade_installation
+from reshade_presets import inspect_preset_packages
+from reshade_shaders import add_default_uimask_texture, inspect_shader_pack
+
+
+class _MaintenanceWorker(QThread):
+    progress = Signal(int, str)
+    log_line = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(
+        self,
+        game_path: Path,
+        jobs: list[tuple[str, str, Callable[[], dict]]],
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.game_path = game_path
+        self.jobs = jobs
+        self._cancel_requested = Event()
+
+    def request_cancel(self) -> None:
+        self._cancel_requested.set()
+
+    def run(self) -> None:
+        results: dict[str, dict] = {}
+        total = max(1, len(self.jobs))
+        completed = 0
+        cancelled = False
+        for index, (key, label, operation) in enumerate(self.jobs):
+            if self._cancel_requested.is_set():
+                cancelled = True
+                self.log_line.emit("Cancellation requested. No further operations will start.")
+                break
+            self.progress.emit(int(index * 100 / total), label)
+            self.log_line.emit(f"Starting: {label}")
+            try:
+                result = operation()
+            except Exception as error:  # Keep one failed repair from hiding other results.
+                result = {"ok": False, "message": f"Unexpected maintenance error: {error}"}
+            results[key] = result
+            status = "Completed" if result.get("ok", False) else "Needs attention"
+            self.log_line.emit(f"{status}: {result.get('message', label)}")
+            completed += 1
+        percent = int(completed * 100 / total)
+        self.progress.emit(percent, "Cancelled" if cancelled else "Maintenance complete")
+        self.completed.emit({
+            "ok": all(item.get("ok", False) for item in results.values()),
+            "cancelled": cancelled,
+            "results": results,
+            "completed": completed,
+            "total": len(self.jobs),
+        })
+
+
+class ReShadeMaintenanceDialog(QDialog):
+    """Scan ReShade requirements and run selected non-prefix repairs."""
+
+    def __init__(self, game_path: Path, parent=None) -> None:
+        super().__init__(parent)
+        self.game_path = Path(game_path)
+        self.worker: _MaintenanceWorker | None = None
+        self._jobs: list[tuple[str, str, Callable[[], dict]]] = []
+        self._checkboxes: dict[str, QCheckBox] = {}
+        self._set_running(False)
+        self.setWindowTitle("ReShade Maintenance")
+        self.setMinimumSize(650, 590)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+
+        heading = QLabel("RESHADE MAINTENANCE")
+        heading.setObjectName("heading")
+        layout.addWidget(heading)
+
+        intro = QLabel(
+            "Scan the current Skyrim/ReShade setup, then choose which checks or repairs to run. "
+            "Wyrd processes selected items in order and records each result below."
+        )
+        intro.setObjectName("muted")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        self.status_label = QLabel("Scanning the current ReShade setup…")
+        self.status_label.setObjectName("section")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+
+        self.scan_summary = QLabel("")
+        self.scan_summary.setObjectName("muted")
+        self.scan_summary.setWordWrap(True)
+        layout.addWidget(self.scan_summary)
+
+        tasks_frame = QFrame()
+        tasks_frame.setObjectName("maintenanceTasks")
+        tasks_layout = QVBoxLayout(tasks_frame)
+        tasks_layout.setContentsMargins(12, 10, 12, 10)
+        tasks_layout.setSpacing(9)
+
+        tasks_title = QLabel("AVAILABLE CHECKS AND REPAIRS")
+        tasks_title.setObjectName("section")
+        tasks_layout.addWidget(tasks_title)
+
+        self._add_task(
+            tasks_layout,
+            "repair_paths",
+            "Repair ReShade search paths",
+            "Adds Wyrd's Shaders and Textures folders to ReShade.ini while preserving existing paths.",
+        )
+        self._add_task(
+            tasks_layout,
+            "add_blank_mask",
+            "Add missing blank UI mask",
+            "Adds a neutral UIMask.png only when the shader collection is intact and Wyrd-managed.",
+        )
+        self._add_task(
+            tasks_layout,
+            "check_presets",
+            "Check imported preset requirements",
+            "Checks active effects, techniques, shader includes and texture references. Read-only.",
+        )
+
+        compiler_box = QCheckBox(
+            "Install Microsoft D3DCompiler 47 into the Skyrim Proton prefix"
+        )
+        compiler_box.setEnabled(False)
+        compiler_box.setToolTip(
+            "This repair writes into AppID 489830's Proton prefix. Wyrd's current safety policy keeps that prefix untouched."
+        )
+        tasks_layout.addWidget(compiler_box)
+        compiler_note = QLabel(
+            "Unavailable while the Skyrim prefix is protected. ReShade 6.5+ on Proton may need Microsoft's native "
+            "compiler in prefix system32 for effects using attributes such as fastopt. Wyrd will not change this prefix "
+            "or run protontricks/winetricks from this dialog."
+        )
+        compiler_note.setObjectName("muted")
+        compiler_note.setWordWrap(True)
+        tasks_layout.addWidget(compiler_note)
+        layout.addWidget(tasks_frame)
+
+        progress_title = QLabel("INSTALLATION PROGRESS")
+        progress_title.setObjectName("section")
+        layout.addWidget(progress_title)
+
+        self.progress_label = QLabel("Waiting for selection")
+        self.progress_label.setObjectName("muted")
+        layout.addWidget(self.progress_label)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(True)
+        layout.addWidget(self.progress_bar)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setPlaceholderText("Maintenance activity will appear here.")
+        self.log.setMinimumHeight(125)
+        layout.addWidget(self.log, 1)
+
+        buttons = QDialogButtonBox()
+        self.run_button = QPushButton("Run Selected")
+        self.run_button.setObjectName("primaryAction")
+        self.run_button.clicked.connect(self._run_selected)
+        buttons.addButton(self.run_button, QDialogButtonBox.ButtonRole.AcceptRole)
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.clicked.connect(self._cancel_or_close)
+        buttons.addButton(self.cancel_button, QDialogButtonBox.ButtonRole.RejectRole)
+        layout.addWidget(buttons)
+
+        self._scan_setup()
+
+    def _add_task(self, layout: QVBoxLayout, key: str, title: str, description: str) -> None:
+        checkbox = QCheckBox(title)
+        checkbox.setEnabled(False)
+        self._checkboxes[key] = checkbox
+        layout.addWidget(checkbox)
+        detail = QLabel(description)
+        detail.setObjectName("muted")
+        detail.setWordWrap(True)
+        detail.setContentsMargins(22, 0, 0, 2)
+        layout.addWidget(detail)
+
+    def _scan_setup(self) -> None:
+        try:
+            runtime = inspect_reshade_installation(self.game_path)
+            shaders = inspect_shader_pack(self.game_path)
+            paths = inspect_reshade_search_paths(self.game_path)
+            presets = inspect_preset_packages(self.game_path)
+        except Exception as error:
+            self.status_label.setText("Maintenance scan failed")
+            self.scan_summary.setText(str(error))
+            self.log.appendPlainText(f"Scan failed: {error}")
+            self.run_button.setEnabled(False)
+            return
+
+        effects = int(shaders.get("effect_count", 0))
+        textures = int(shaders.get("texture_count", 0))
+        runtime_state = runtime.get("state", "unknown")
+        shader_state = shaders.get("state", "unknown")
+        path_state = paths.get("state", "unknown")
+        mask_state = (
+            "present (Wyrd-managed)" if shaders.get("uimask_managed")
+            else "present (unmanaged)" if shaders.get("uimask_present")
+            else "missing"
+        )
+        summary = (
+            f"Runtime: {runtime_state}. "
+            f"Shaders: {effects} effects and {textures} textures ({shader_state}). "
+            f"Search paths: {path_state}. UI mask: {mask_state}. "
+            f"Imported presets: {len(presets)}."
+        )
+        self.scan_summary.setText(summary)
+        self.status_label.setText("Scan complete — choose the repairs or checks you want to run.")
+        self.log.appendPlainText("Read-only scan finished.")
+        self.log.appendPlainText(summary)
+
+        repair_paths = (
+            effects > 0 and path_state == "needs_configuration"
+            and shader_state in {"installed", "existing"}
+        )
+        self._configure_task(
+            "repair_paths",
+            repair_paths,
+            "Search paths are already configured." if path_state == "configured"
+            else "No effect files are available or ReShade.ini cannot be edited safely."
+            if not repair_paths else "Search paths need repair.",
+            default=repair_paths,
+        )
+
+        add_mask = shader_state == "installed" and not shaders.get("uimask_present", False)
+        self._configure_task(
+            "add_blank_mask",
+            add_mask,
+            "UI mask already exists, or the shader collection is not verified as Wyrd-managed."
+            if not add_mask else "A blank UIMask.png can be added safely.",
+            default=False,
+        )
+
+        self._configure_task(
+            "check_presets",
+            bool(presets),
+            "No imported preset packages were found." if not presets
+            else f"Check dependencies for {len(presets)} imported preset package(s).",
+            default=bool(presets),
+        )
+
+        self._scan_state = {
+            "runtime": runtime,
+            "shaders": shaders,
+            "paths": paths,
+            "presets": presets,
+        }
+
+    def _configure_task(self, key: str, enabled: bool, description: str, default: bool) -> None:
+        checkbox = self._checkboxes[key]
+        checkbox.setEnabled(enabled)
+        checkbox.setChecked(default)
+        checkbox.setToolTip(description)
+
+    def _run_selected(self) -> None:
+        if self.worker and self.worker.isRunning():
+            return
+        state = getattr(self, "_scan_state", {})
+        game = self.game_path
+        jobs: list[tuple[str, str, Callable[[], dict]]] = []
+
+        if self._checkboxes["repair_paths"].isChecked():
+            jobs.append((
+                "repair_paths",
+                "Repairing ReShade search paths",
+                lambda: configure_reshade_search_paths(game),
+            ))
+        if self._checkboxes["add_blank_mask"].isChecked():
+            jobs.append((
+                "add_blank_mask",
+                "Adding the blank UI mask",
+                lambda: add_default_uimask_texture(game),
+            ))
+        if self._checkboxes["check_presets"].isChecked():
+            jobs.append((
+                "check_presets",
+                "Checking imported preset dependencies",
+                lambda: self._check_preset_dependencies(game),
+            ))
+
+        if not jobs:
+            QMessageBox.information(
+                self, "Nothing selected",
+                "Select at least one available repair or check. Disabled options are unavailable for this setup.",
+            )
+            return
+
+        self._jobs = jobs
+        self._set_running(True)
+        self.progress_bar.setValue(0)
+        self.log.appendPlainText("")
+        self.log.appendPlainText("Starting selected maintenance tasks…")
+        self.worker = _MaintenanceWorker(game, jobs, self)
+        self.worker.progress.connect(self._update_progress)
+        self.worker.log_line.connect(self.log.appendPlainText)
+        self.worker.completed.connect(self._maintenance_completed)
+        self.worker.start()
+
+    @staticmethod
+    def _check_preset_dependencies(game_path: Path) -> dict:
+        packages = inspect_preset_packages(game_path)
+        reports = []
+        for package in packages:
+            report = package.get("report", {})
+            unresolved = sum(
+                len(report.get(key, []))
+                for key in ("missing_effects", "missing_techniques", "missing_includes", "missing_textures")
+            )
+            reports.append({
+                "name": package.get("name", package.get("package_id", "Unknown preset")),
+                "verified": package.get("state") == "verified",
+                "unresolved": unresolved,
+                "details": report,
+            })
+        problem_count = sum(1 for item in reports if not item["verified"] or item["unresolved"])
+        return {
+            "ok": True,
+            "message": (
+                f"Checked {len(reports)} imported preset(s); "
+                f"{problem_count} package(s) have integrity or dependency warnings."
+            ),
+            "packages": reports,
+        }
+
+    def _update_progress(self, value: int, label: str) -> None:
+        self.progress_bar.setValue(max(0, min(100, value)))
+        self.progress_label.setText(label)
+
+    def _maintenance_completed(self, result: dict) -> None:
+        self.progress_bar.setValue(100 if not result.get("cancelled") else self.progress_bar.value())
+        if result.get("cancelled"):
+            self.status_label.setText("Maintenance stopped after the current operation.")
+        else:
+            self.status_label.setText("Maintenance finished.")
+        for key, item in result.get("results", {}).items():
+            if key == "check_presets":
+                packages = item.get("packages", [])
+                for package in packages:
+                    detail = package.get("details", {})
+                    issues = []
+                    for label, source_key in (
+                        ("effects", "missing_effects"),
+                        ("techniques", "missing_techniques"),
+                        ("includes", "missing_includes"),
+                        ("textures", "missing_textures"),
+                    ):
+                        values = detail.get(source_key, [])
+                        if values:
+                            issues.append(f"{label}: {', '.join(values)}")
+                    self.log.appendPlainText(
+                        f"  {package['name']}: "
+                        + ("; ".join(issues) if issues else "no missing shader/resource references")
+                    )
+        self._set_running(False)
+        self.run_button.setText("Run Again")
+        self._scan_setup()
+
+    def _set_running(self, running: bool) -> None:
+        self.run_button.setEnabled(not running)
+        self.cancel_button.setEnabled(True)
+        if running:
+            self.run_button.setText("Working…")
+            self.cancel_button.setText("Cancel After Current Step")
+        else:
+            self.cancel_button.setText("Close")
+
+    def _cancel_or_close(self) -> None:
+        if self.worker and self.worker.isRunning():
+            self.worker.request_cancel()
+            self.cancel_button.setEnabled(False)
+            self.progress_label.setText("Cancellation requested; finishing the current safe operation…")
+            return
+        self.accept()
+
+    def closeEvent(self, event) -> None:
+        if self.worker and self.worker.isRunning():
+            self.worker.request_cancel()
+            event.ignore()
+            return
+        super().closeEvent(event)
