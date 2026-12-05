@@ -979,8 +979,8 @@ class MainWindowPagesMixin:
 
         reshade_shader_panel = panel(
             "SHADER EFFECTS",
-            "This installs effect files (.fx) that ReShade can load. It is a starter effect collection, not a visual preset. "
-            "Wyrd checks the files and configures ReShade's search paths."
+            "Install the starter .fx effects here. The UI mask action adds a tiny blank UIMask.png so UIMask.fx can load; "
+            "it does not hide any UI until you provide a custom mask image. This is not a visual preset."
         )
         self.reshade_shader_status = QLabel("Shader collection not inspected")
         self.reshade_shader_status.setObjectName("muted")
@@ -1013,27 +1013,17 @@ class MainWindowPagesMixin:
         self.reshade_shader_config_button.setToolTip(
             "Adds Wyrd's Shaders and Textures folders to ReShade.ini without removing your existing paths."
         )
-        shader_actions.addWidget(self.reshade_shader_config_button)
-        shader_actions.addStretch(1)
-        reshade_shader_panel.layout().addLayout(shader_actions)
-
-        uimask_actions = QHBoxLayout()
-        uimask_help = QLabel(
-            "UIMask.fx needs UIMask.png. Wyrd can add a neutral blank mask so the effect loads."
-        )
-        uimask_help.setObjectName("muted")
-        uimask_help.setWordWrap(True)
-        uimask_actions.addWidget(uimask_help, 1)
         self.reshade_uimask_button = QPushButton("Add UI Mask Texture")
         self.reshade_uimask_button.setObjectName("secondaryAction")
         self.reshade_uimask_button.setToolTip(
-            "Adds a neutral black UIMask.png only to Wyrd's verified shader collection. "
-            "It makes UIMask load, but you need a custom mask image to hide parts of the UI."
+            "Adds a neutral 1×1 black UIMask.png to Wyrd's verified shader collection so UIMask.fx can load. "
+            "It is a blank placeholder: it does not hide UI until you provide a custom mask image."
         )
         self.reshade_uimask_button.clicked.connect(self.add_reshade_uimask_texture)
         self.reshade_uimask_button.setEnabled(False)
-        uimask_actions.addWidget(self.reshade_uimask_button)
-        reshade_shader_panel.layout().addLayout(uimask_actions)
+        shader_actions.addWidget(self.reshade_uimask_button)
+        shader_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(shader_actions)
         reshade_layout.addWidget(reshade_shader_panel)
 
         reshade_preset_panel = panel(
