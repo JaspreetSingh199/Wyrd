@@ -183,7 +183,8 @@ def inspect_skse_installation(game_path: Path) -> dict:
             snapshot = rollback.get("snapshot", "") if isinstance(rollback, dict) else ""
             backup_root = _state_root(game) / "backups"
             rollback_available = bool(
-                snapshot and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot)
+                not backup_root.is_symlink()
+                and snapshot and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot)
                 and (backup_root / snapshot / "previous.json").is_file()
                 and not (backup_root / snapshot).is_symlink()
             )
@@ -242,7 +243,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
             "rollback_available": False,
             "message": f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available.",
         }
-    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+    except Exception as error:
         return {
             "ok": False, "state": "error", "runtime": None,
             "rollback_available": False, "message": f"Could not inspect SKSE safely: {error}",
@@ -462,12 +463,21 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[
 
 
 def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> None:
+    if snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
+        raise OSError("SKSE rollback snapshot directory is missing or unsafe.")
     previous_path = snapshot_dir / "previous.json"
     if previous_path.is_symlink() or not previous_path.is_file():
         raise OSError("SKSE rollback snapshot metadata is missing or unsafe.")
     previous_record = json.loads(previous_path.read_text(encoding="utf-8"))
     previous_manifest = previous_record.get("previous_manifest")
+    if previous_manifest is not None:
+        if not isinstance(previous_manifest, dict) or previous_manifest.get("managed_by") != "Wyrd-SKSE":
+            raise ValueError("Previous SKSE manifest in the rollback snapshot is invalid.")
+        if Path(str(previous_manifest.get("game_path", ""))).resolve() != game.resolve():
+            raise ValueError("Rollback snapshot belongs to a different Skyrim folder.")
     previous_files = previous_manifest.get("files", {}) if isinstance(previous_manifest, dict) else {}
+    if not isinstance(previous_files, dict):
+        raise ValueError("Previous SKSE file inventory in the rollback snapshot is invalid.")
     # Validate the entire current Wyrd install before touching any destination.
     for relative, info in current_files.items():
         target = _target_path(game, relative)
@@ -679,7 +689,10 @@ def rollback_skse(game_path: Path) -> dict:
         snapshot_name = rollback.get("snapshot", "") if isinstance(rollback, dict) else ""
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot_name):
             return {"ok": False, "message": "No valid SKSE rollback snapshot is available."}
-        snapshot_dir = _state_root(game) / "backups" / snapshot_name
+        backup_root = _state_root(game) / "backups"
+        if backup_root.is_symlink():
+            return {"ok": False, "message": "SKSE backup directory is a symlink; rollback refused."}
+        snapshot_dir = backup_root / snapshot_name
         if snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
             return {"ok": False, "message": "SKSE rollback snapshot is missing or unsafe."}
         _restore_snapshot(game, current_files, snapshot_dir)
@@ -690,5 +703,5 @@ def rollback_skse(game_path: Path) -> dict:
                 "The previous Wyrd-managed files were restored, or the newly installed files were removed."
             ),
         }
-    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+    except Exception as error:
         return {"ok": False, "message": f"SKSE rollback stopped safely: {error}"}
