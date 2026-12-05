@@ -49,6 +49,7 @@ class SkseWorkflowMixin:
         self.skse_install_button.setEnabled(
             state in {"not_installed", "installed", "runtime_mismatch"}
             and bool(version != "No compatible build")
+            and bool(result.get("installable", True))
         )
         if state == "installed":
             self.skse_install_button.setText("Install / Update SKSE")
