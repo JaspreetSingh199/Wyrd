@@ -1898,3 +1898,7 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Added `restore_removed_skse(game_path, snapshot_name)` as a shared recovery hook for a future Downgrader/backup-restore transaction. It refuses to overwrite any file that appeared after removal.
 - UI confirmation explains scope and close-app requirement. Existing Restore Previous Version remains a separate rollback action.
 - Source changes are on `v1-extension-skse-multistore`; no tests, compile, CI or GUI validation run, consistent with the deferred regression plan.
+
+- Follow-up transition integration: `qt-ui/depotdownloader_workflow.py` now checks SKSE ownership before Apply Downgrade and Restore Skyrim Backup. A verified Wyrd-managed SKSE install is removed before the game-folder transition; modified/uncertain Wyrd-managed files block the transition rather than being deleted. Unmanaged SKSE is not touched.
+- If Apply or Restore fails, Wyrd calls `restore_removed_skse()` with the retained snapshot to put the previous managed SKSE files and manifest back. On success, the current SKSE is left removed and the recovery snapshot remains available on disk.
+- This transition cleanup applies to the active game folder only. The selected Skyrim backup is preserved intact; any SKSE files already contained in that backup remain part of that backup's contents.
