@@ -195,9 +195,10 @@ class SkseWorkflowMixin:
             QMessageBox.information(self, "SKSE", result.get("message", "SKSE installation completed."))
         else:
             QMessageBox.warning(self, "SKSE installation blocked", result.get("message", "SKSE was not installed."))
-        # Refresh the environment inventory as well as the SKSE card. MO2's
-        # customExecutables list is read-only, but Wyrd must immediately re-read
-        # it so any existing SKSE loader entry appears in the Launch target list.
+        self._refresh_skse_environment()
+
+    def _refresh_skse_environment(self) -> None:
+        """Refresh live Skyrim, MO2 launch targets and the SKSE status card."""
         try:
             self.refresh_all()
         except Exception as refresh_error:
@@ -205,7 +206,7 @@ class SkseWorkflowMixin:
         self.refresh_skse_detection()
 
     def verify_skse_from_page(self) -> None:
-        self.refresh_skse_detection()
+        self._refresh_skse_environment()
         QMessageBox.information(
             self, "SKSE verification",
             self.skse_status_label.text() + "\n\n" + self.skse_details_label.text(),
