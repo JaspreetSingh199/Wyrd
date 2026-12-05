@@ -316,6 +316,62 @@ def find_verified_game_backup(
     return None
 
 
+def find_verified_game_backup_for_version(
+    game_directory: Path,
+    *,
+    expected_version: str,
+) -> dict | None:
+    """Find an intact Wyrd backup of the requested runtime version.
+
+    This is sufficient as a rollback prerequisite for Steam manifest protection.
+    Apply remains stricter and separately requires a backup matching the exact
+    staged source tree and Creation Club inventory.
+    """
+    game = _safe_directory(Path(game_directory), "installed Skyrim")
+    if not expected_version:
+        return None
+
+    prefixes = (
+        f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd backup ",
+        f"{game.name} (Wyrd before-restore-",
+    )
+    candidates = sorted(
+        (item for item in game.parent.iterdir() if item.name.startswith(prefixes)),
+        key=lambda item: item.name.casefold(),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            version = read_skyrim_runtime_version(candidate)
+            if version != expected_version:
+                continue
+            digest, _, _, _ = _game_tree_digest(candidate)
+            cc_inventory = _creation_club_inventory(candidate)
+            verified = verify_game_backup_snapshot(
+                candidate,
+                digest,
+                expected_version=expected_version,
+                expected_creation_club_manifest_sha256=cc_inventory["sha256"],
+            )
+        except (OSError, RuntimeError, ValueError):
+            continue
+        return {
+            "backup_directory": str(candidate.resolve(strict=True)),
+            "backup_version": verified["version"],
+            "file_count": verified["file_count"],
+            "symlink_count": verified["symlink_count"],
+            "size_bytes": verified["size_bytes"],
+            "sha256": verified["sha256"],
+            "creation_club_manifest_sha256": verified["creation_club_manifest_sha256"],
+            "reused_existing": True,
+            "matches_stage_snapshot": False,
+        }
+    return None
+
+
 def _raise_game_walk_error(error: OSError) -> None:
     raise error
 
