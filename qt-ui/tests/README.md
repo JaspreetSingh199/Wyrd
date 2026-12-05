@@ -40,7 +40,7 @@ A regression test should:
 Examples of protected Wyrd invariants include:
 
 - Bethesda Installed Path must be read back from Proton's live registry export; registry value-name matching is case-insensitive. Do not replace this with an immediate system.reg filesystem check.
-- Downgrader Apply must reject a backup whose exact staged source game-tree hash or Creation Club inventory hash does not match. A same-runtime backup may satisfy the Manifest Protection prerequisite, but it must not weaken Apply's exact-snapshot requirement.
+- Protect Manifest does not require a separate full Skyrim game-folder backup. The manifest patcher creates and verifies its own original `appmanifest_489830.acf` backup for exact restore. Downgrader Apply remains separate: it must reject a backup whose exact staged source game-tree hash or Creation Club inventory hash does not match.
 - Skyrim AppID 489830 prefix and saves must not be reset, migrated, copied, or symlinked by unrelated workflows.
 - MO2 external instances/profiles and third-party mods must remain untouched by Wyrd maintenance operations.
 - Existing SteamCompat launch context must be preserved; never silently bypass qt-ui/steamcompat.py with a generic Proton launch.
