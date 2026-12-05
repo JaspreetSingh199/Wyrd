@@ -27,8 +27,11 @@ class SkseWorkflowMixin:
         state = result.get("state", "error")
         self.skse_status_label.setText(result.get("message", "SKSE status unavailable."))
         runtime = result.get("runtime") or "Unknown"
-        version = result.get("skse_version") or "No compatible build"
+        version = result.get("available_skse_version") or result.get("skse_version") or "No compatible build"
         details = [f"Skyrim runtime: {runtime}", f"Matching SKSE build: {version}"]
+        installed_version = result.get("skse_version")
+        if installed_version:
+            details.append(f"Installed SKSE version: {installed_version}")
         if result.get("installed_runtime") and result.get("installed_runtime") != runtime:
             details.append(f"Installed for runtime: {result['installed_runtime']}")
         if result.get("file_count"):
