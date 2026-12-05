@@ -15,6 +15,54 @@ from skse_manager import (
 )
 
 
+def _skse_user_guidance(result: dict) -> tuple[str, str]:
+    """Translate SKSE inspection states into a plain-language status and next step."""
+    state = result.get("state", "error")
+    guidance = {
+        "installed": (
+            "SKSE is installed for this Skyrim version.",
+            "You can use SKSE-dependent mods. If MO2 does not list the SKSE loader yet, add skse64_loader.exe as an MO2 executable.",
+        ),
+        "not_installed": (
+            "SKSE is not installed. This is optional.",
+            "Install it only if you use mods that require the Skyrim Script Extender. Ordinary mods do not necessarily need it.",
+        ),
+        "runtime_mismatch": (
+            "The installed SKSE version does not match this Skyrim version.",
+            "Do not launch through this SKSE installation until it is updated or restored to a matching version.",
+        ),
+        "distribution_mismatch": (
+            "The installed SKSE package is for a different store edition of Skyrim.",
+            "Wyrd will not replace it automatically. Check the Steam/GOG edition before choosing a package.",
+        ),
+        "unsupported_distribution": (
+            "Wyrd could not identify which store edition this Skyrim installation uses.",
+            "No package was selected. Check that Wyrd detected the correct Skyrim installation.",
+        ),
+        "unsupported_runtime": (
+            "There is no supported SKSE package for this Skyrim version yet.",
+            "Nothing was installed or changed. You can still use Skyrim and mods that do not require SKSE.",
+        ),
+        "runtime_unknown": (
+            "Wyrd could not read Skyrim's version.",
+            "Check that SkyrimSE.exe exists and is accessible, then refresh the environment.",
+        ),
+        "unmanaged": (
+            "SKSE files already exist, but Wyrd does not manage them.",
+            "Wyrd has left those files untouched. Do not use Install / Update until you have checked who installed them.",
+        ),
+        "modified": (
+            "Some Wyrd-managed SKSE files have changed unexpectedly.",
+            "Wyrd will not overwrite or remove them automatically. Review the details and recovery options first.",
+        ),
+        "error": (
+            "Wyrd could not safely inspect SKSE.",
+            "No installation change was made. Review the technical detail below and try refreshing the environment.",
+        ),
+    }
+    return guidance.get(state, guidance["error"])
+
+
 class SkseWorkflowMixin:
     def refresh_skse_detection(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -30,15 +78,21 @@ class SkseWorkflowMixin:
 
         result = inspect_skse_installation(Path(game_path))
         state = result.get("state", "error")
-        self.skse_status_label.setText(result.get("message", "SKSE status unavailable."))
+        headline, next_step = _skse_user_guidance(result)
+        self.skse_status_label.setText(headline)
         runtime = result.get("runtime") or "Unknown"
         version = result.get("available_skse_version") or result.get("skse_version") or "No compatible build"
         distribution = result.get("distribution") or "Unidentified store"
         details = [
+            next_step,
+            "",
             f"Store: {distribution.upper() if distribution != 'Unidentified store' else distribution}",
             f"Skyrim runtime: {runtime}",
             f"Matching SKSE build: {version}",
         ]
+        technical_message = result.get("message")
+        if technical_message and technical_message != headline:
+            details.extend(["", "Technical detail: " + technical_message])
         installed_version = result.get("skse_version")
         if installed_version:
             details.append(f"Installed SKSE version: {installed_version}")
@@ -110,10 +164,11 @@ class SkseWorkflowMixin:
             return
         confirmed = QMessageBox.question(
             self, "Install SKSE",
-            "Wyrd will install the matching official SKSE loader/DLL files beside SkyrimSE.exe "
-            "and its compiled base scripts into Data/Scripts. Existing unowned files are never "
-            "overwritten. A verified backup is retained for rollback.\n\n"
-            "Close MO2 and Skyrim before continuing. The Steam Proton prefix and saves are not modified.",
+            "SKSE (Skyrim Script Extender) is needed only by mods that depend on it; many mods work without it.\n\n"
+            "Wyrd will install the build matching your Skyrim version: the loader and runtime DLL beside "
+            "SkyrimSE.exe, plus the base scripts in Data/Scripts. Existing files Wyrd does not own are "
+            "never overwritten, and a verified backup is kept for rollback.\n\n"
+            "Close MO2 and Skyrim before continuing. Your Steam compatibility prefix and saves will not be changed.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
