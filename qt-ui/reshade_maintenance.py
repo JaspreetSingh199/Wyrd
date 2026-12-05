@@ -395,7 +395,7 @@ class ReShadeMaintenancePanel(QWidget):
                 "d3dcompiler_47.dll. Any existing file or symlink is backed up before replacement. "
                 "The download is SHA-256 pinned and checked as a 64-bit PE DLL.\n\n"
                 "Close Skyrim and Steam completely before continuing. This does not reset or "
-                "recreate the prefix. You can restore the previous compiler from this same dialog. Continue?",
+                "recreate the prefix. You can restore the previous compiler from this panel. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -489,7 +489,6 @@ class ReShadeMaintenancePanel(QWidget):
                         + ("; ".join(issues) if issues else "no missing shader/resource references")
                     )
         self._set_running(False)
-        self.run_button.setText("Run Again")
         self._scan_setup()
 
     def _set_running(self, running: bool) -> None:
