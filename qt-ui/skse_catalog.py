@@ -1,6 +1,6 @@
 """Pinned SKSE64 builds keyed by distribution and exact Skyrim runtime.
 
-Only exact builds listed by the official SKSE release page are supported.
+Only exact builds listed by the official SKSE release and archived-build pages are supported.
 Steam and GOG packages are intentionally separate even where runtimes look
 similar. Unknown stores/runtimes are rejected rather than guessed.
 """
