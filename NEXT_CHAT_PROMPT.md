@@ -2007,3 +2007,9 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Added transaction tests for reuse of an exact matching backup and rejection of a same-version backup with changed game files.
 - No Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or existing backup folders are changed by the lookup/reuse path; it only hashes and reads candidates.
 - Validate CI and inspect the diff before asking the user to pull. Test the Protect Manifest flow with (a) a verified matching existing backup and (b) no matching backup. Apply must still reject a backup that does not match the staged source snapshot.
+
+
+### Backup reuse implementation follow-up — 2026-12-05
+- The reuse lookup also considers Wyrd `before-restore` retained snapshots, in addition to `pre-Apply backup` and `backup` siblings. Every candidate is re-hashed and checked; filename/version alone is never trusted.
+- The currently recorded job backup is also revalidated against the staged source tree, expected runtime version, and Creation Club inventory metadata before the manifest-protection action accepts it.
+- Latest source commits: `038b118` add exact-snapshot backup discovery; `74d1433` reuse a matching backup in Protect Manifest and persist it in the job record; `d17955c` tests matching reuse and changed-file rejection; `f913583` includes retained pre-restore snapshots; `35d7f13` checks stored Creation Club metadata.
