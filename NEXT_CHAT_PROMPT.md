@@ -1681,3 +1681,18 @@ User asked to remove the **Open ReShade Maintenance** button and embed the maint
 No tests, compile, CI or GUI validation run; the user continues to prefer testing paused. Source-reference review confirms the old QDialog class, fixed minimum size, Open button and modal workflow entrypoint are absent; the inline widget and navigation refresh references are present.
 
 Latest branch HEAD: `eb02d30d029b89467f1626813a161dfb01641aac`.
+## ReShade Maintenance applied-state indicators (2026-12-05)
+
+User asked to make it obvious which maintenance actions are already applied.
+- `qt-ui/reshade_maintenance.py`: each maintenance task row now has a right-aligned status chip using existing Wyrd status styles.
+- Repair search paths shows **✓ APPLIED** and its checkbox is disabled when `ReShade.ini` has both required paths; shows **NEEDS REPAIR** when effect files are available but paths are not configured; otherwise **NOT AVAILABLE**.
+- Blank UI mask shows **✓ APPLIED** only when `UIMask.png` is present and verified as Wyrd-managed. An existing unmanaged file shows **PRESENT** (not falsely marked managed/applied); missing but addable shows **AVAILABLE**.
+- Preset requirement check is a read-only action, not a persistent repair: shows count **n TO CHECK** or **NO PRESETS** and remains selectable when packages exist.
+- Microsoft compiler install shows **✓ APPLIED** for Wyrd-managed verified install, **ALREADY PRESENT** for an independently present matching compiler, **NEEDS INSTALL** when absent, **CHANGED — REVIEW** when its installed file differs from the Wyrd record, or **UNAVAILABLE** otherwise.
+- Restore action shows **ROLLBACK READY** only when a Wyrd-managed compiler installation and rollback are available; otherwise **NO BACKUP**.
+- Added one-line legend explaining the status labels. Green uses existing `launchReady` QSS; amber uses `launchBlocked`; neutral uses `instanceTarget`.
+- Completed actions are not left checked as pending jobs; the green status badge communicates completion while keeping the selected-action checkboxes semantically separate.
+
+Source reference review verified state mappings and references. No tests, compilation, CI, or GUI validation run.
+
+Latest branch HEAD before this handover-note commit: `f2dbbfbc46fb9e37e317424819075581bee5328f`.
