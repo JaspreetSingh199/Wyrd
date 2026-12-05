@@ -376,7 +376,11 @@ class ReShadeWorkflowMixin:
         elif state == "missing":
             details = [
                 "Wyrd's previous shader folder is missing, but its ownership record is intact. "
-                "Install Default Shaders is enabled to restore the pack safely."
+                + (
+                    "Install Default Shaders is enabled to restore the pack safely."
+                    if runtime_installed else
+                    "Install the ReShade runtime first; shader restoration will become available afterward."
+                )
             ]
         elif state in {"installed", "existing", "modified"}:
             details = ["Shader folder found, but no .fx effects are inside it. Existing or modified files are left untouched."]
