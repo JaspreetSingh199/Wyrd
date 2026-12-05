@@ -205,9 +205,9 @@ class ReShadeWorkflowMixin:
         except Exception as refresh_error:
             self._log(f"ReShade operation finished, but status refresh failed: {refresh_error}")
 
-        if result.get("ok") and callable(getattr(self, "_reshade_operation_on_success", None)):
-            callback = self._reshade_operation_on_success
-            self._reshade_operation_on_success = None
+        callback = getattr(self, "_reshade_operation_on_success", None)
+        self._reshade_operation_on_success = None
+        if result.get("ok") and callable(callback):
             callback(result)
         elif result.get("ok"):
             QMessageBox.information(
