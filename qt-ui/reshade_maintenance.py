@@ -90,7 +90,6 @@ class ReShadeMaintenanceDialog(QDialog):
         self.worker: _MaintenanceWorker | None = None
         self._jobs: list[tuple[str, str, Callable[[], dict]]] = []
         self._checkboxes: dict[str, QCheckBox] = {}
-        self._set_running(False)
         self.setWindowTitle("ReShade Maintenance")
         self.setMinimumSize(650, 590)
 
