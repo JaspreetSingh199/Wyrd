@@ -49,7 +49,7 @@ def _skse_user_guidance(result: dict) -> tuple[str, str]:
         ),
         "unmanaged": (
             "SKSE files already exist, but Wyrd does not manage them.",
-            "Wyrd has left those files untouched. Do not use Install / Update until you have checked who installed them.",
+            "Wyrd has left those files untouched. Do not use Install && Update until you have checked who installed them.",
         ),
         "modified": (
             "Some Wyrd-managed SKSE files have changed unexpectedly.",
@@ -111,11 +111,11 @@ class SkseWorkflowMixin:
             and bool(result.get("installable", True))
         )
         if state == "installed":
-            self.skse_install_button.setText("Install / Update SKSE")
+            self.skse_install_button.setText("Install && Update SKSE")
         elif state == "not_installed":
             self.skse_install_button.setText("Install SKSE")
         else:
-            self.skse_install_button.setText("Repair / Update SKSE")
+            self.skse_install_button.setText("Repair && Update SKSE")
         download_url = result.get("download_url")
         self.skse_download_button.setEnabled(bool(download_url))
         if download_url:
