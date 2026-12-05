@@ -794,7 +794,8 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
                     export_path.write_text(
                         "Windows Registry Editor Version 5.00\n\n"
                         "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
-                        f'"Installed Path"="{expected.replace(chr(92), chr(92) * 2)}"\n',
+                        f'"Install path"="{expected.rstrip(chr(92)).replace(chr(92), chr(92) * 2)}"\n'
+                        f'"installed path"="{expected.replace(chr(92), chr(92) * 2)}"\n',
                         encoding="utf-8",
                     )
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -812,6 +813,22 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertIn("/E", run.call_args.args[0])
             self.assertEqual(result["windows_path"], expected)
+
+    def test_registry_export_parser_matches_lowercase_value_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "export.reg"
+            registry.write_text(
+                "Windows Registry Editor Version 5.00\\n\\n"
+                "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
+                '"Install path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition"\\n'
+                '"installed path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\\\\\"\\n',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                steam_game_registry._read_installed_path(registry),
+                "S:\\steamapps\\common\\Skyrim Special Edition\\",
+            )
 
     def test_registry_export_parser_accepts_utf16_bom(self):
         with tempfile.TemporaryDirectory() as tmp:
