@@ -862,6 +862,16 @@ def apply_staged_downgrade(
             f"The installed Skyrim version changed after staging: expected source {expected_source_version}, "
             f"found {prior_version}. Re-stage against the current installation."
         )
+    # Check the separately recorded Creation Club inventory before the full
+    # game-tree digest so a CC/Skyrim.ccc-only change gets a precise blocker.
+    # Both checks remain mandatory; this only improves failure diagnosis.
+    if expected_creation_club_manifest_sha256:
+        current_content = _creation_club_inventory(game)
+        if current_content["sha256"] != expected_creation_club_manifest_sha256:
+            raise RuntimeError(
+                "The installed Creation Club files or Skyrim.ccc changed after staging. "
+                "Apply was blocked; stage and back up the current installation again."
+            )
     if expected_source_game_sha256:
         current_digest, _files, _links, _bytes = _game_tree_digest(game)
         if current_digest != expected_source_game_sha256:
@@ -869,13 +879,6 @@ def apply_staged_downgrade(
                 "The installed Skyrim files changed after staging/backup (for example, Steam may have "
                 "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
                 "and create a new verified backup."
-            )
-    if expected_creation_club_manifest_sha256:
-        current_content = _creation_club_inventory(game)
-        if current_content["sha256"] != expected_creation_club_manifest_sha256:
-            raise RuntimeError(
-                "The installed Creation Club files or Skyrim.ccc changed after staging. "
-                "Apply was blocked; stage and back up the current installation again."
             )
     if creation_club_conflicts is not None:
         if not isinstance(creation_club_conflicts, list) or any(
