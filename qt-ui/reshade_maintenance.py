@@ -1,8 +1,8 @@
 """User-guided ReShade maintenance dialog.
 
-All selected jobs run in a worker thread. The Microsoft compiler repair is
-intentionally shown as unavailable while Wyrd's Skyrim AppID 489830 Proton
-prefix remains protected; this dialog never writes to that prefix.
+Selected checks and repairs run in a worker thread. The native compiler
+installation is an explicit, separately confirmed change to one DLL in the
+existing Skyrim AppID 489830 prefix, with a verified backup and rollback.
 """
 from __future__ import annotations
 
