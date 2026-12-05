@@ -1761,7 +1761,7 @@ class DepotDownloaderWorkflowMixin:
         target = str(record.get("target_executable_version", "unknown"))
         answer = QMessageBox.warning(
             self,
-            "Apply Skyrim downgrade",
+            "Switch Skyrim version",
             f"Replace the installed Skyrim game with verified version {target}?\n\n"
             f"The complete current game folder will be moved to an immediate rollback folder:\n{backup}\n\n"
             f"A separate verified pre-Apply copy already exists at:\n{pre_backup_path}\n\n"
