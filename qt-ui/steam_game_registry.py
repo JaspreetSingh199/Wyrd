@@ -18,7 +18,7 @@ _REGISTRY_SECTION = (
 
 
 def _read_installed_path(system_registry: Path) -> str | None:
-    """Read Skyrim's Installed Path directly from Wine's system.reg.
+    """Read Skyrim's Installed Path directly from Wine's system.reg or regedit export.
 
     This is deliberately filesystem-only. Refresh must never start Wine,
     Proton, regedit, or wineserver as a side effect.
@@ -55,7 +55,8 @@ def _read_installed_path(system_registry: Path) -> str | None:
         # Registry value names are case-insensitive. Proton currently exports
         # the imported value as "installed path" (lowercase), even though the
         # .reg import uses "Installed Path". Do not treat that as missing.
-        match = re.match(r'^"Installed Path"="(.*)"        if match:
+        match = re.match(r'^"Installed Path"="(.*)"$', stripped, flags=re.IGNORECASE)
+        if match:
             return match.group(1).replace("\\\\", "\\")
     return None
 
