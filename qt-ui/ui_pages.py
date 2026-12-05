@@ -337,6 +337,33 @@ class MainWindowPagesMixin:
         maintenance_layout.setContentsMargins(18, 20, 18, 18)
         maintenance_layout.setSpacing(18)
         maintenance_layout.addWidget(self.precheck_panel)
+
+        reshade_support_panel = panel(
+            "RESHADE TROUBLESHOOTING",
+            "Diagnose ReShade setup problems and apply targeted repairs. Check the Microsoft shader compiler, "
+            "repair effect and texture paths, add a missing UI mask, and inspect imported preset requirements."
+        )
+        reshade_support_row = QHBoxLayout()
+        reshade_support_row.setContentsMargins(0, 2, 0, 0)
+        reshade_support_row.setSpacing(12)
+        reshade_support_summary = QLabel(
+            "Includes a guided scan, selectable repairs, installation progress and an activity log. "
+            "Compiler changes are optional and can be rolled back."
+        )
+        reshade_support_summary.setObjectName("muted")
+        reshade_support_summary.setWordWrap(True)
+        reshade_support_row.addWidget(reshade_support_summary, 1)
+        self.reshade_maintenance_page_button = QPushButton("Open ReShade Maintenance")
+        self.reshade_maintenance_page_button.setObjectName("primaryAction")
+        self.reshade_maintenance_page_button.setMinimumHeight(40)
+        self.reshade_maintenance_page_button.setToolTip(
+            "Scan ReShade and run selected repairs in a guided progress window."
+        )
+        self.reshade_maintenance_page_button.clicked.connect(self.open_reshade_maintenance)
+        self.reshade_maintenance_page_button.setEnabled(False)
+        reshade_support_row.addWidget(self.reshade_maintenance_page_button)
+        reshade_support_panel.layout().addLayout(reshade_support_row)
+        maintenance_layout.addWidget(reshade_support_panel)
         mo2_tools_panel = panel(
             "MO2 INSTALLATION TOOLS",
             "Inspect the current MO2 installation or open its verified program folder. "
@@ -457,7 +484,7 @@ class MainWindowPagesMixin:
         maintenance_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         maintenance_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         maintenance_scroll.setWidget(maintenance_page)
-        self.tabs.addTab(maintenance_scroll, "MAINTENANCE")
+        self.tabs.addTab(maintenance_scroll, "TROUBLESHOOTING")
 
         logs_page = QWidget()
         logs_layout = QVBoxLayout(logs_page)
@@ -969,14 +996,6 @@ class MainWindowPagesMixin:
         self.reshade_addon_button.clicked.connect(self.install_reshade_addon_support)
         self.reshade_addon_button.setEnabled(False)
         reshade_actions.addWidget(self.reshade_addon_button)
-        self.reshade_maintenance_button = QPushButton("Maintenance…")
-        self.reshade_maintenance_button.setObjectName("secondaryAction")
-        self.reshade_maintenance_button.setToolTip(
-            "Scan ReShade requirements and run selected safe repairs with a progress log."
-        )
-        self.reshade_maintenance_button.clicked.connect(self.open_reshade_maintenance)
-        self.reshade_maintenance_button.setEnabled(False)
-        reshade_actions.addWidget(self.reshade_maintenance_button)
         self.reshade_inspect_button = QPushButton("Refresh Status")
         self.reshade_inspect_button.setObjectName("secondaryAction")
         self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
