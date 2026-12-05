@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -376,6 +377,180 @@ def analyze_preset_package(game_path: Path, package_id: str) -> dict:
         }
     except (OSError, ValueError) as error:
         return {"ok": False, "message": f"Preset dependency inspection failed safely: {error}"}
+
+
+def _reshade_z_path(path: Path, recursive: bool = False) -> str:
+    """Convert a host path to Proton's standard Z: drive path for ReShade."""
+    resolved = path.resolve(strict=True)
+    value = "Z:" + str(resolved).replace("/", "\\")
+    if recursive:
+        value = value.rstrip("\\") + r"\**"
+    return value
+
+
+def _general_section(lines: list[str]) -> tuple[int, int]:
+    section = ""
+    start = None
+    end = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if section == "general" and end is None:
+                end = index
+            section = stripped[1:-1].strip().casefold()
+            if section == "general" and start is None:
+                start = index
+    if start is not None and end is None:
+        end = len(lines)
+    return start, end
+
+
+def _set_general_value(lines: list[str], key: str, value: str, append_paths: bool = False) -> bool:
+    start, end = _general_section(lines)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend(["[GENERAL]", f"{key}={value}"])
+        return True
+    matches = [
+        index for index in range(start + 1, end)
+        if "=" in lines[index]
+        and lines[index].split("=", 1)[0].strip().casefold() == key.casefold()
+    ]
+    output_value = value
+    if append_paths and matches:
+        existing = []
+        for index in matches:
+            existing.extend(
+                item.strip().strip('"')
+                for item in lines[index].split("=", 1)[1].split(",")
+                if item.strip()
+            )
+        normalize = lambda item: item.strip().strip('"').replace("/", "\\").rstrip("\\").casefold()
+        if not any(normalize(item) == normalize(value) for item in existing):
+            existing.append(value)
+        output_value = ",".join(existing)
+    changed = False
+    if not matches:
+        lines.insert(end, f"{key}={output_value}")
+        return True
+    for index in matches:
+        original = lines[index]
+        new_line = f"{original.split('=', 1)[0]}={output_value}"
+        if new_line != original:
+            lines[index] = new_line
+            changed = True
+    return changed
+
+
+def activate_preset_package(game_path: Path, package_id: str) -> dict:
+    """Point ReShade at a verified managed preset and its bundled effects/resources."""
+    try:
+        game = _game_root(game_path)
+        packages = _packages_root()
+        package = packages / package_id
+        if package.parent.resolve() != packages.resolve() or package.is_symlink() or not package.is_dir():
+            raise ValueError("Selected preset package path is unsafe.")
+        manifest = _manifest(package)
+        if not manifest:
+            raise ValueError("No valid Wyrd ownership manifest was found for this preset.")
+        verified, verification = _verify(package, manifest)
+        if not verified:
+            raise ValueError(verification + " The preset was not activated.")
+        preset = _tracked(package, str(manifest.get("preset_file", "")))
+        if not preset.is_file() or preset.suffix.casefold() != ".ini":
+            raise ValueError("The managed package does not contain a valid preset .ini file.")
+
+        config = game / "ReShade.ini"
+        if config.is_symlink() or (config.exists() and not config.is_file()):
+            raise ValueError("ReShade.ini is not a regular file; Wyrd will not edit it.")
+        original = config.read_bytes() if config.is_file() else b""
+        original_hash = hashlib.sha256(original).hexdigest()
+        had_bom = original.startswith(b"\xef\xbb\xbf")
+        source_text = original.decode("utf-8-sig", errors="replace")
+        newline = "\r\n" if "\r\n" in source_text else "\n"
+        lines = source_text.splitlines()
+
+        preset_windows_path = _reshade_z_path(preset)
+        changes = _set_general_value(lines, "PresetPath", preset_windows_path)
+
+        effect_dirs = sorted({
+            path for path in package.rglob("Shaders")
+            if path.is_dir() and not path.is_symlink()
+        })
+        if not effect_dirs:
+            effect_dirs = sorted({
+                path.parent for path in package.rglob("*.fx")
+                if path.is_file() and not path.is_symlink()
+            })
+        texture_dirs = sorted({
+            path for path in package.rglob("Textures")
+            if path.is_dir() and not path.is_symlink()
+        })
+        if not texture_dirs:
+            texture_files = [
+                path for path in package.rglob("*")
+                if path.is_file() and not path.is_symlink()
+                and path.suffix.casefold() in {
+                    ".png", ".jpg", ".jpeg", ".bmp", ".dds", ".tga", ".tif", ".tiff", ".hdr"
+                }
+            ]
+            texture_dirs = sorted({path.parent for path in texture_files})
+
+        effect_paths = [_reshade_z_path(path, recursive=True) for path in effect_dirs]
+        texture_paths = [_reshade_z_path(path, recursive=True) for path in texture_dirs]
+        for effect_path in effect_paths:
+            changes = _set_general_value(lines, "EffectSearchPaths", effect_path, append_paths=True) or changes
+        for texture_path in texture_paths:
+            changes = _set_general_value(lines, "TextureSearchPaths", texture_path, append_paths=True) or changes
+
+        if not changes:
+            return {
+                "ok": True, "already_active": True,
+                "message": f"{manifest.get('name', package_id)} is already selected in ReShade.",
+                "preset_path": str(preset),
+                "reshade_preset_path": preset_windows_path,
+                "effect_search_paths": effect_paths,
+                "texture_search_paths": texture_paths,
+                "config_path": str(config),
+            }
+
+        output = newline.join(lines).rstrip("\r\n") + newline
+        payload = (("\ufeff" if had_bom else "") + output).encode("utf-8")
+        fd, temporary_name = tempfile.mkstemp(prefix=".reshade-preset-", dir=str(game))
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if config.exists():
+                current = config.read_bytes()
+                if hashlib.sha256(current).hexdigest() != original_hash:
+                    raise ValueError("ReShade.ini changed while Wyrd was preparing the update; no changes were applied.")
+                os.chmod(temporary, stat.S_IMODE(config.stat().st_mode))
+                os.replace(temporary, config)
+            else:
+                os.link(temporary, config, follow_symlinks=False)
+                temporary.unlink()
+        finally:
+            temporary.unlink(missing_ok=True)
+
+        return {
+            "ok": True,
+            "already_active": False,
+            "message": (
+                f"Selected {manifest.get('name', package_id)} in ReShade. "
+                "Close and relaunch Skyrim so ReShade loads the new preset, or select it from ReShade's preset browser."
+            ),
+            "preset_path": str(preset),
+            "reshade_preset_path": preset_windows_path,
+            "effect_search_paths": effect_paths,
+            "texture_search_paths": texture_paths,
+            "config_path": str(config),
+        }
+    except (OSError, ValueError) as error:
+        return {"ok": False, "message": f"Could not activate the preset safely: {error}"}
 
 
 def inspect_preset_packages(game_path: Path) -> list[dict]:
