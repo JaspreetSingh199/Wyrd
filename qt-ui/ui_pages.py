@@ -946,7 +946,8 @@ class MainWindowPagesMixin:
         skse_layout.addWidget(skse_heading)
         skse_intro = QLabel(
             "Install the SKSE build that matches the detected Skyrim executable. "
-            "Wyrd verifies the archive and runtime-specific files, then keeps a reversible installation record."
+            "Wyrd verifies the archive and runtime-specific files, then keeps a reversible installation record. "
+            "After installation, register skse64_loader.exe as an MO2 executable if it is not already listed; Wyrd can then select it through the existing MO2 launch flow."
         )
         skse_intro.setObjectName("muted")
         skse_intro.setWordWrap(True)
