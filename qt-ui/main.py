@@ -57,6 +57,8 @@ class MainWindow(
         self.resize(1440, 900)
         self.setMinimumSize(980, 680)
         self.worker: QThread | None = None
+        self._skse_install_worker: QThread | None = None
+        self._skse_install_progress_dialog = None
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
@@ -407,7 +409,7 @@ class MainWindow(
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
                 self, "Reset Wyrd Settings",
-                "Wait for the current Skyrim downgrader operation to finish before resetting preferences.",
+                "Wait for the current background operation to finish before resetting preferences.",
             )
             return
         answer = QMessageBox.question(
@@ -473,6 +475,7 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
+            getattr(self, "_skse_install_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
