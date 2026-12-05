@@ -175,10 +175,17 @@ def inspect_shader_pack(game_path: Path) -> dict:
                         valid = False
                         break
                 if valid:
+                    mask_key = "Textures/UIMask.png"
+                    mask_managed = mask_key in files and inventory["uimask_present"]
                     return {
                         "state": "installed",
                         "message": f"Official shader collection is installed ({len(files)} tracked files).",
                         "file_count": len(files),
+                        "uimask_managed": mask_managed,
+                        "uimask_kind": (
+                            manifest.get("uimask_kind", "managed")
+                            if mask_managed else ("unmanaged" if inventory["uimask_present"] else "missing")
+                        ),
                         **inventory,
                     }
                 return {
@@ -311,6 +318,7 @@ def install_default_shader_pack(game_path: Path) -> dict:
             "repository": SHADER_REPOSITORY,
             "branch": SHADER_BRANCH,
             "files": files,
+            "uimask_kind": "placeholder",
         }
         try:
             _write_manifest(manifest_path, manifest)
@@ -395,6 +403,7 @@ def add_default_uimask_texture(game_path: Path) -> dict:
             updated_files = dict(files)
             updated_files["Textures/UIMask.png"] = digest
             updated["files"] = updated_files
+            updated["uimask_kind"] = "placeholder"
             try:
                 _write_manifest(_state_paths(game)[1], updated)
             except BaseException:
@@ -420,6 +429,255 @@ def add_default_uimask_texture(game_path: Path) -> dict:
             except OSError:
                 pass
         return {"ok": False, "message": f"Could not add the default UI mask safely: {error}"}
+
+
+
+
+def _validate_uimask_png(path: Path) -> tuple[int, int]:
+    """Validate PNG structure, CRCs and practical texture bounds."""
+    max_bytes = 32 * 1024 * 1024
+    max_dimension = 8192
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Selected UI mask is missing or is a symlink.")
+    if path.stat().st_size < 45 or path.stat().st_size > max_bytes:
+        raise ValueError("UI mask PNG must be between 45 bytes and 32 MB.")
+
+    signature = b"\x89PNG\r\n\x1a\n"
+    with path.open("rb") as stream:
+        if stream.read(8) != signature:
+            raise ValueError("Selected file is not a valid PNG image.")
+        width = height = None
+        saw_idat = False
+        saw_iend = False
+        first_chunk = True
+        while True:
+            header = stream.read(8)
+            if len(header) != 8:
+                raise ValueError("PNG is truncated before its end marker.")
+            length = struct.unpack(">I", header[:4])[0]
+            kind = header[4:]
+            if length > max_bytes:
+                raise ValueError("PNG contains an oversized chunk.")
+            payload = stream.read(length)
+            crc_raw = stream.read(4)
+            if len(payload) != length or len(crc_raw) != 4:
+                raise ValueError("PNG contains a truncated chunk.")
+            expected_crc = struct.unpack(">I", crc_raw)[0]
+            if (zlib.crc32(kind + payload) & 0xFFFFFFFF) != expected_crc:
+                raise ValueError("PNG checksum validation failed.")
+            if first_chunk:
+                if kind != b"IHDR" or length != 13:
+                    raise ValueError("PNG does not begin with a valid IHDR chunk.")
+                width, height, depth, color, compression, filtering, interlace = struct.unpack(
+                    ">IIBBBBB", payload
+                )
+                legal_depths = {
+                    0: {1, 2, 4, 8, 16},
+                    2: {8, 16},
+                    3: {1, 2, 4, 8},
+                    4: {8, 16},
+                    6: {8, 16},
+                }
+                if color not in legal_depths or depth not in legal_depths[color]:
+                    raise ValueError("PNG uses an unsupported color format.")
+                if not (1 <= width <= max_dimension and 1 <= height <= max_dimension):
+                    raise ValueError("UI mask dimensions must be between 1 and 8192 pixels.")
+                if width * height > 64 * 1024 * 1024:
+                    raise ValueError("UI mask pixel count exceeds the 64-megapixel limit.")
+                if compression != 0 or filtering != 0 or interlace not in {0, 1}:
+                    raise ValueError("PNG uses unsupported compression or filtering settings.")
+                first_chunk = False
+            elif kind == b"IHDR":
+                raise ValueError("PNG contains multiple IHDR chunks.")
+            if kind == b"IDAT":
+                saw_idat = True
+            if kind == b"IEND":
+                if length != 0 or not saw_idat:
+                    raise ValueError("PNG is missing image data or has an invalid IEND chunk.")
+                saw_iend = True
+                break
+        if not saw_iend or stream.read(1):
+            raise ValueError("PNG has trailing data or is missing its end marker.")
+    return int(width), int(height)
+
+
+def _verified_shader_manifest(game: Path, destination: Path) -> tuple[dict, dict]:
+    manifest = _load_manifest(game)
+    if not manifest or manifest.get("repository") != SHADER_REPOSITORY:
+        raise ValueError("The shader folder is not verified as Wyrd-managed.")
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ValueError("Wyrd shader ownership manifest is empty or invalid.")
+    for relative, expected in files.items():
+        target = _tracked_file(destination, relative)
+        if not target.is_file() or _sha256(target) != expected:
+            raise ValueError(
+                f"A Wyrd-managed shader file changed or is missing: {relative}. Nothing was changed."
+            )
+    return manifest, files
+
+
+def upload_custom_uimask_texture(game_path: Path, source_path: Path) -> dict:
+    """Install a user-supplied PNG as UIMask.png, replacing only Wyrd-owned masks."""
+    staged: Path | None = None
+    backup: Path | None = None
+    installed_hash: str | None = None
+    mask: Path | None = None
+    try:
+        game = _game_root(game_path)
+        destination = game / SHADER_DIRECTORY
+        manifest, files = _verified_shader_manifest(game, destination)
+        textures_dir = destination / "Textures"
+        if textures_dir.is_symlink():
+            raise ValueError("The shader Textures folder is a symlink.")
+        textures_dir.mkdir(exist_ok=True)
+        mask = textures_dir / "UIMask.png"
+        if mask.is_symlink():
+            raise ValueError("UIMask.png is a symlink; it was left untouched.")
+
+        source = Path(source_path).expanduser()
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("Selected UI mask PNG is missing or is a symlink.")
+        if source.suffix.casefold() != ".png":
+            raise ValueError("Choose a PNG image file.")
+        if source.resolve(strict=True) == mask.resolve(strict=False):
+            return {"ok": True, "already_present": True,
+                    "message": "That PNG is already installed as UIMask.png."}
+        width, height = _validate_uimask_png(source)
+
+        mask_key = "Textures/UIMask.png"
+        tracked_hash = files.get(mask_key)
+        if mask.exists():
+            if not mask.is_file():
+                raise ValueError("UIMask.png is not a regular file.")
+            if not tracked_hash or _sha256(mask) != tracked_hash:
+                raise ValueError(
+                    "An untracked or user-managed UIMask.png already exists. Wyrd will not overwrite it."
+                )
+        elif tracked_hash:
+            raise ValueError(
+                "Wyrd's manifest still records UIMask.png, but the file is missing. "
+                "Repair the shader pack before uploading another mask."
+            )
+
+        fd, staged_name = tempfile.mkstemp(prefix=".uimask-upload-", dir=str(textures_dir))
+        staged = Path(staged_name)
+        try:
+            copied = 0
+            with os.fdopen(fd, "wb") as output, source.open("rb") as input_stream:
+                while True:
+                    chunk = input_stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    copied += len(chunk)
+                    if copied > 32 * 1024 * 1024:
+                        raise ValueError("UI mask PNG exceeds the 32 MB limit.")
+                    output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            staged_width, staged_height = _validate_uimask_png(staged)
+            if (staged_width, staged_height) != (width, height):
+                raise ValueError("The selected UI mask changed while Wyrd was copying it.")
+            os.chmod(staged, 0o644)
+            installed_hash = _sha256(staged)
+
+            if mask.exists():
+                fd, backup_name = tempfile.mkstemp(prefix=".uimask-previous-", dir=str(textures_dir))
+                os.close(fd)
+                backup = Path(backup_name)
+                backup.unlink()
+                mask.rename(backup)
+            os.replace(staged, mask)
+            staged = None
+
+            updated = dict(manifest)
+            updated_files = dict(files)
+            updated_files[mask_key] = installed_hash
+            updated["files"] = updated_files
+            updated["uimask_kind"] = "custom"
+            try:
+                _write_manifest(_state_paths(game)[1], updated)
+            except BaseException:
+                if mask.is_file() and not mask.is_symlink() and _sha256(mask) == installed_hash:
+                    mask.unlink()
+                if backup is not None and backup.exists() and not mask.exists():
+                    backup.rename(mask)
+                    backup = None
+                raise
+
+            if backup is not None:
+                backup.unlink(missing_ok=True)
+                backup = None
+            return {
+                "ok": True,
+                "message": (
+                    f"Installed your {width}×{height} UI mask as UIMask.png. "
+                    "In ReShade, click Reload. White mask areas protect the UI from effects; black areas leave effects enabled."
+                ),
+            }
+        finally:
+            if staged is not None:
+                staged.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        if backup is not None and backup.exists() and mask is not None and not mask.exists():
+            try:
+                backup.rename(mask)
+                backup = None
+            except OSError:
+                pass
+        if backup is not None:
+            backup.unlink(missing_ok=True)
+        return {"ok": False, "message": f"Could not upload the UI mask safely: {error}"}
+
+
+def remove_uimask_texture(game_path: Path) -> dict:
+    """Remove only a UIMask.png owned by Wyrd and still matching its recorded hash."""
+    backup: Path | None = None
+    mask: Path | None = None
+    try:
+        game = _game_root(game_path)
+        destination = game / SHADER_DIRECTORY
+        manifest, files = _verified_shader_manifest(game, destination)
+        mask_key = "Textures/UIMask.png"
+        expected = files.get(mask_key)
+        if not expected:
+            raise ValueError("UIMask.png is not recorded as Wyrd-managed; it was left untouched.")
+        mask = _tracked_file(destination, mask_key)
+        if not mask.is_file() or _sha256(mask) != expected:
+            raise ValueError("UIMask.png changed since Wyrd recorded it; it was left untouched.")
+
+        fd, backup_name = tempfile.mkstemp(prefix=".uimask-remove-", dir=str(mask.parent))
+        os.close(fd)
+        backup = Path(backup_name)
+        backup.unlink()
+        mask.rename(backup)
+
+        updated = dict(manifest)
+        updated_files = dict(files)
+        updated_files.pop(mask_key, None)
+        updated["files"] = updated_files
+        updated.pop("uimask_kind", None)
+        try:
+            _write_manifest(_state_paths(game)[1], updated)
+        except BaseException:
+            if backup.exists() and not mask.exists():
+                backup.rename(mask)
+                backup = None
+            raise
+
+        backup.unlink(missing_ok=True)
+        backup = None
+        return {"ok": True, "message": "Wyrd-managed UIMask.png removed. Shader effects and presets were left untouched."}
+    except (OSError, ValueError) as error:
+        if backup is not None and backup.exists() and mask is not None and not mask.exists():
+            try:
+                backup.rename(mask)
+                backup = None
+            except OSError:
+                pass
+        if backup is not None:
+            backup.unlink(missing_ok=True)
+        return {"ok": False, "message": f"Could not remove the UI mask safely: {error}"}
 
 
 def remove_default_shader_pack(game_path: Path) -> dict:
