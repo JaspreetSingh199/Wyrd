@@ -422,6 +422,12 @@ def main() -> int:
                 "Selected Proton runtime failed its local validation."
             )
             exit_code = 2
+        elif not report["process_quiescence"].get("ok"):
+            report["operation"] = "stopped_before_proton"
+            report["stop_reason"] = report["process_quiescence"].get(
+                "message", "Close Skyrim before running Proton diagnostics."
+            )
+            exit_code = 2
         elif args.repair:
             _run_repair(context, report)
             if not report["repair"].get("result", {}).get("ok", False):
