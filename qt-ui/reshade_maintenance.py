@@ -114,7 +114,7 @@ class ReShadeMaintenancePanel(QWidget):
         layout.addWidget(self.scan_summary)
 
         status_legend = QLabel(
-            "Status labels show what is already applied, what needs repair, and which checks are available."
+            "Applied items are disabled. Hover over a task for details."
         )
         status_legend.setObjectName("muted")
         status_legend.setWordWrap(True)
@@ -124,7 +124,7 @@ class ReShadeMaintenancePanel(QWidget):
         tasks_frame.setObjectName("maintenanceTasks")
         tasks_layout = QVBoxLayout(tasks_frame)
         tasks_layout.setContentsMargins(12, 10, 12, 10)
-        tasks_layout.setSpacing(9)
+        tasks_layout.setSpacing(5)
 
         tasks_title = QLabel("AVAILABLE CHECKS AND REPAIRS")
         tasks_title.setObjectName("section")
@@ -139,8 +139,8 @@ class ReShadeMaintenancePanel(QWidget):
         self._add_task(
             tasks_layout,
             "add_blank_mask",
-            "Add missing blank UI mask",
-            "Adds a neutral UIMask.png only when the shader collection is intact and Wyrd-managed.",
+            "Add blank UI mask",
+            "Adds a neutral UIMask.png only when the shader collection is intact and Wyrd-managed. This stops the missing-file error; it does not mask UI.",
         )
         self._add_task(
             tasks_layout,
@@ -152,32 +152,26 @@ class ReShadeMaintenancePanel(QWidget):
         self._add_task(
             tasks_layout,
             "install_compiler",
-            "Install Microsoft D3DCompiler 47 (fix fastopt shader errors)",
-            "Downloads the x64 compiler from Mozilla's fxc2 mirror with a pinned SHA-256, verifies its PE architecture, "
-            "backs up the current system32 entry, then installs it into Skyrim's existing AppID 489830 Proton prefix.",
+            "Install Microsoft D3DCompiler 47",
+            "Fixes unsupported fastopt shader compilation on Proton. Downloads a pinned x64 DLL, verifies its hash and architecture, backs up the existing system32 entry, and installs it into Skyrim's existing AppID 489830 prefix. Close Skyrim and Steam first.",
         )
         self._add_task(
             tasks_layout,
             "restore_compiler",
             "Restore previous D3DCompiler",
-            "Rolls back only Wyrd's verified compiler installation and restores the exact previous file or symlink.",
+            "Rolls back only Wyrd's verified compiler installation and restores the exact previous file or symlink. Enabled only when a verified Wyrd backup is available.",
         )
-        compiler_note = QLabel(
-            "This repair changes only pfx/drive_c/windows/system32/d3dcompiler_47.dll. It does not reset or recreate "
-            "the prefix. Close Skyrim and Steam before installing or restoring. Wyrd records a backup and offers rollback."
-        )
-        compiler_note.setObjectName("muted")
-        compiler_note.setWordWrap(True)
-        tasks_layout.addWidget(compiler_note)
         layout.addWidget(tasks_frame)
 
+        progress_header = QHBoxLayout()
         progress_title = QLabel("TASK PROGRESS")
         progress_title.setObjectName("section")
-        layout.addWidget(progress_title)
-
+        progress_header.addWidget(progress_title)
         self.progress_label = QLabel("Waiting for selection")
         self.progress_label.setObjectName("muted")
-        layout.addWidget(self.progress_label)
+        self.progress_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        progress_header.addWidget(self.progress_label, 1)
+        layout.addLayout(progress_header)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
@@ -188,8 +182,8 @@ class ReShadeMaintenancePanel(QWidget):
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setPlaceholderText("Maintenance activity will appear here.")
-        self.log.setMinimumHeight(120)
-        self.log.setMaximumHeight(220)
+        self.log.setMinimumHeight(88)
+        self.log.setMaximumHeight(150)
         layout.addWidget(self.log)
 
         actions = QHBoxLayout()
@@ -219,21 +213,18 @@ class ReShadeMaintenancePanel(QWidget):
         row.setSpacing(10)
         checkbox = QCheckBox(title)
         checkbox.setEnabled(False)
+        checkbox.setToolTip(description)
         self._checkboxes[key] = checkbox
         row.addWidget(checkbox, 1)
+
         status = QLabel("SCANNING")
         status.setObjectName("instanceTarget")
         status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        status.setMinimumWidth(112)
+        status.setMinimumWidth(116)
+        status.setToolTip(description)
         self._task_statuses[key] = status
         row.addWidget(status)
         layout.addLayout(row)
-
-        detail = QLabel(description)
-        detail.setObjectName("muted")
-        detail.setWordWrap(True)
-        detail.setContentsMargins(22, 0, 0, 2)
-        layout.addWidget(detail)
 
     def _set_task_status(self, key: str, label: str, state: str = "muted") -> None:
         status = self._task_statuses.get(key)
@@ -313,14 +304,12 @@ class ReShadeMaintenancePanel(QWidget):
             else "missing"
         )
         summary = (
-            f"Runtime: {runtime_state}. "
-            f"Shaders: {effects} effects and {textures} textures ({shader_state}). "
-            f"Search paths: {path_state}. UI mask: {mask_state}. "
-            f"Imported presets: {len(presets)}. "
-            f"Microsoft compiler: {compiler_state}."
+            f"{effects} effects · {textures} textures · "
+            f"paths {path_state.replace('_', ' ')} · mask {mask_state} · "
+            f"{len(presets)} preset(s) · compiler {compiler_state.replace('_', ' ')}"
         )
         self.scan_summary.setText(summary)
-        self.status_label.setText("Scan complete — choose the repairs or checks you want to run.")
+        self.status_label.setText("Scan complete · select any repair or check below.")
         self.log.appendPlainText("Read-only scan finished.")
         self.log.appendPlainText(summary)
 
