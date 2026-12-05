@@ -2022,3 +2022,6 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Same-version lookup hashes the candidate game tree, checks the executable runtime, and inventories Creation Club files. It scans Wyrd `pre-Apply backup`, `backup`, and `before-restore` sibling folders; rejects symlinked/non-directory candidates and ignores other runtime versions.
 - Added tests for same-version acceptance for manifest protection and rejection of a different runtime version.
 - Commits: `1948ab3` same-version backup discovery; `6b72985` allow same-version backup for manifest protection; `e133210` tests same-version reuse. Exact-stage reuse remains in place.
+
+- Follow-up: same-version-only backup reuse is explicitly marked as not matching the stage snapshot. Downgrader readiness now tells the user to create a fresh exact-match backup before Apply; the Apply handler's original hash/Creation Club checks remain intact. This prevents a same-version backup from looking fully Apply-ready when its file snapshot differs.
+- Follow-up commits: `d1c990c` avoid duplicate tree hashing during the same-version lookup; `ede304b` run the downgrade transaction regression tests in the early focused CI step; `e4d84db` keep the Apply readiness label strict for same-version-only reused backups.
