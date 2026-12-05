@@ -754,6 +754,8 @@ class ReShadeWorkflowMixin:
             parts.append(
                 "Wyrd package integrity is not verified; Apply is disabled. "
                 + str(report.get("verification_message") or "One or more package files changed or are missing.")
+                + " Re-import the original .ini or .zip with Import Preset to repair this package; "
+                  "Wyrd will retain the damaged copy for recovery."
             )
         if report.get("ambiguous_techniques"):
             parts.append(
