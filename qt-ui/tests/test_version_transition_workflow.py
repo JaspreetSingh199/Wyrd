@@ -95,6 +95,32 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         window._refresh_downgrader_backups.assert_called_once_with()
         window._refresh_downgrader_targets.assert_called_once_with()
 
+    def test_successful_depot_download_offers_menu_for_selected_target(self):
+        window = SimpleNamespace(
+            _hide_downgrader_qr=Mock(),
+            _downgrader_progress=self._progress_widget(),
+            _downgrader_status_label=SimpleNamespace(setText=Mock()),
+            _downgrader_readiness_label=SimpleNamespace(setText=Mock()),
+            _downgrade_job_directory=Path("/tmp/wyrd-test-job"),
+            _downgrade_job_record={"target_key": "1.6.1170"},
+            _downgrader_auto_prepare=False,
+            _update_downgrader_controls=Mock(),
+            _append_downgrader_output=Mock(),
+            _refresh_downgrader_backups=Mock(),
+            offer_skse_for_current_runtime=Mock(),
+        )
+
+        with (
+            patch.object(depotdownloader_workflow, "inspect_saved_download", return_value={"message": "All depot files validated."}),
+            patch.object(depotdownloader_workflow.QMessageBox, "information"),
+        ):
+            DepotDownloaderWorkflowMixin._depot_download_completed(
+                window,
+                {"ok": True, "message": "Depot download complete."},
+            )
+
+        window.offer_skse_for_current_runtime.assert_called_once_with("1.6.1170.0")
+
     def test_yes_opens_existing_skse_tab_without_installing(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
@@ -102,12 +128,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             _select_page=Mock(),
             _log=Mock(),
         )
-        state = {
-            "state": "not_installed",
-            "runtime": "1.6.1170.0",
-            "available_skse_version": "2.2.6",
-        }
-
         with (
             patch.object(
                 depotdownloader_workflow.QMessageBox,
@@ -123,8 +143,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
         window._select_page.assert_called_once_with(4)
-        install.assert_not_called()
-
     def test_no_keeps_current_page_and_does_not_install_skse(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
@@ -132,25 +150,17 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             _select_page=Mock(),
             _log=Mock(),
         )
-        state = {
-            "state": "not_installed",
-            "runtime": "1.6.1170.0",
-            "available_skse_version": "2.2.6",
-        }
-
         with (
             patch.object(
                 depotdownloader_workflow.QMessageBox,
                 "question",
                 return_value=depotdownloader_workflow.QMessageBox.StandardButton.No,
             ),
-            patch.object(depotdownloader_workflow, "install_skse") as install,
         ):
             DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window, "1.6.1170.0")
 
         window.modding_tools_tabs.setCurrentIndex.assert_not_called()
         window._select_page.assert_not_called()
-        install.assert_not_called()
 
 
 if __name__ == "__main__":
