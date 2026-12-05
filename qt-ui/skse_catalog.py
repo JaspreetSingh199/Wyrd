@@ -26,6 +26,7 @@ SKSE_BUILDS = {
         "runtime_dll": "skse64_1_7_104.dll",
         "source": "Official SKSE Steam build hosted on Nexus",
         "download_provider": "nexus",
+        "download_url": "https://www.nexusmods.com/skyrimspecialedition/mods/30379?tab=files",
         "installable": False,
         "tested": False,
     },
