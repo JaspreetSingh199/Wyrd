@@ -69,7 +69,7 @@ class SkyrimRegistryAliasRegressionTests(unittest.TestCase):
     def test_existing_s_drive_registry_path_is_valid_when_new_mapping_is_z(self):
         with tempfile.TemporaryDirectory() as tmp:
             steam, game, prefix, proton, _system_reg = self._fixture(Path(tmp))
-            existing = r"S:\steamapps\common\Skyrim Special Edition\"
+            existing = r"S:\steamapps\common\Skyrim Special Edition" + "\\"
             generated = r"Z:\home\user\Steam\steamapps\common\Skyrim Special Edition"
             with (
                 patch.object(steam_game_registry, "_resolve_windows_path", return_value=game) as resolve,
