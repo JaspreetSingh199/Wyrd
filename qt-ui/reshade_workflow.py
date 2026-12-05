@@ -520,28 +520,37 @@ class ReShadeWorkflowMixin:
             self, "Install ReShade shaders",
             "Download the upstream crosire/reshade-shaders collection (slim branch) "
             "and install it into Skyrim's reshade-shaders folder?\n\n"
-            "An existing folder is never overwritten. Wyrd tracks installed file hashes "
-            "and removes only unchanged files it installed.",
+            "An existing folder is never overwritten. A missing folder can be restored when its "
+            "previous Wyrd ownership record is intact. Wyrd tracks installed file hashes and removes only unchanged files it installed.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.reshade_shader_status.setText("Downloading and installing shader collection…")
-        self.reshade_shader_install_button.setEnabled(False)
-        QApplication.processEvents()
-        result = install_default_shader_pack(Path(game_path))
-        self._log(result.get("message", "ReShade shader installation finished."))
-        if result.get("ok"):
-            path_result = configure_reshade_search_paths(Path(game_path))
-            if path_result.get("ok"):
-                result["message"] += "\n\n" + path_result.get("message", "")
-            else:
-                result["message"] += "\n\nShaders were installed, but search-path setup needs attention: " + path_result.get("message", "")
-            QMessageBox.information(self, "ReShade shaders", result["message"])
-        else:
-            QMessageBox.warning(self, "ReShade shader installation", result.get("message", "Installation failed safely."))
-        self.refresh_reshade_shader_state()
+
+        def operation(progress):
+            result = install_default_shader_pack(
+                Path(game_path), progress_callback=progress,
+            )
+            if result.get("ok"):
+                progress("Configuring ReShade effect and texture search paths…")
+                path_result = configure_reshade_search_paths(Path(game_path))
+                if path_result.get("ok"):
+                    result["message"] += "\n\n" + path_result.get("message", "")
+                else:
+                    result["message"] += (
+                        "\n\nShaders were installed, but search-path setup needs attention: "
+                        + path_result.get("message", "")
+                    )
+            return result
+
+        self._start_reshade_background_operation(
+            "Installing default ReShade shaders",
+            "Connecting to the official shader repository…",
+            "ReShade shaders",
+            operation,
+            status_target="shaders",
+        )
 
     def remove_reshade_shaders(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
