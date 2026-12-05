@@ -922,10 +922,15 @@ def apply_staged_downgrade(
     if live_game_hash:
         current_digest, _files, _links, _bytes = _game_tree_digest(game)
         if current_digest != live_game_hash:
-            raise RuntimeError(
+            message = (
                 "The installed Skyrim files changed after the final pre-Apply verification. "
                 "Apply was blocked; re-stage and back up the current installation."
+                if expected_live_game_sha256 else
+                "The installed Skyrim files changed after staging/backup (for example, Steam may have "
+                "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
+                "and create a new verified backup."
             )
+            raise RuntimeError(message)
     if creation_club_conflicts is not None:
         if not isinstance(creation_club_conflicts, list) or any(
             not isinstance(item, str) or not item or "\x00" in item
