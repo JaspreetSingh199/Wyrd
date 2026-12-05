@@ -559,7 +559,7 @@ class MainWindowPagesMixin:
         downgrader_layout.setContentsMargins(16, 16, 16, 16)
         downgrader_layout.setSpacing(14)
 
-        downgrader_heading = QLabel("SKYRIM VERSION DOWNLOADER")
+        downgrader_heading = QLabel("SKYRIM VERSION MANAGER")
         downgrader_heading.setObjectName("heading")
         downgrader_layout.addWidget(downgrader_heading)
         downgrader_intro = QLabel(
@@ -716,7 +716,7 @@ class MainWindowPagesMixin:
         self._downgrader_status_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_status_label)
 
-        # Keep downgrade operations separate from recovery and protection tools.
+        # Keep version-switch operations separate from recovery and protection tools.
         downgrade_row = QHBoxLayout()
         downgrade_row.setSpacing(8)
 
@@ -753,7 +753,7 @@ class MainWindowPagesMixin:
         self._downgrader_backup_button.clicked.connect(self._start_pre_apply_backup)
         downgrade_row.addWidget(self._downgrader_backup_button)
 
-        self._downgrader_apply_button = QPushButton("Apply downgrade")
+        self._downgrader_apply_button = QPushButton("Switch version")
         self._downgrader_apply_button.setObjectName("primaryAction")
         self._downgrader_apply_button.setEnabled(False)
         self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
@@ -762,7 +762,7 @@ class MainWindowPagesMixin:
         downloader_layout.addLayout(downgrade_row)
 
         catalog_help = QLabel(
-            "Downgraded Skyrim crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
+            "After switching Skyrim versions, crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
             "with older 1.6.x runtimes. Try the reversible workaround below: Wyrd backs it up before disabling it. "
             "This is one possible cause, not a guaranteed fix."
         )
@@ -794,7 +794,7 @@ class MainWindowPagesMixin:
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
         self._downgrader_catalog_deactivate_button.setToolTip(
             "Create a verified recovery copy, then reversibly deactivate ContentCatalog.txt in the AppID 489830 prefix. "
-            "Use this only as a troubleshooting step for a downgraded game that crashes before the main menu. "
+            "Use this only as a troubleshooting step when a version-switched game crashes before the main menu. "
             "Steam, MO2 and Skyrim must be closed."
         )
         self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
@@ -845,7 +845,7 @@ class MainWindowPagesMixin:
         self._downgrader_jobs_combo.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
-        self._downgrader_jobs_combo.setPlaceholderText("No saved downgrade jobs")
+        self._downgrader_jobs_combo.setPlaceholderText("No saved version jobs")
         style_combo_popup(self._downgrader_jobs_combo)
         jobs_layout.addWidget(self._downgrader_jobs_combo)
         self._downgrader_jobs_summary = QLabel("Checking saved jobs…")
@@ -881,7 +881,7 @@ class MainWindowPagesMixin:
         secondary_panels.addWidget(jobs_panel, 0, 0)
         restore_panel = panel(
             "RECOVERY & RESTORE",
-            "Restore a previous Skyrim installation or undo downgrade-related protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
+            "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         self._downgrader_backup_combo = QComboBox()
         self._downgrader_backup_combo.setSizePolicy(
@@ -921,7 +921,7 @@ class MainWindowPagesMixin:
         downgrader_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         downgrader_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         downgrader_scroll.setWidget(downgrader_page)
-        self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
+        self.tabs.addTab(downgrader_scroll, "VERSION MANAGER")
 
 
 
