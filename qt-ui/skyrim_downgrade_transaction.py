@@ -224,6 +224,51 @@ def inspect_skyrim_content_catalog(game_directory: Path) -> dict:
     }
 
 
+def game_tree_sha256(game_directory: Path) -> str:
+    """Return a read-only digest of the current Skyrim game tree."""
+    game = _safe_directory(Path(game_directory), "Skyrim game")
+    return _game_tree_digest(game)[0]
+
+
+def verify_game_source_snapshot(
+    game_directory: Path,
+    expected_sha256: str,
+    *,
+    expected_version: str,
+    expected_creation_club_manifest_sha256: str,
+) -> dict:
+    """Verify the live source game against the exact stage/backup snapshot."""
+    game = _safe_directory(Path(game_directory), "Skyrim game")
+    version = read_skyrim_runtime_version(game)
+    if not version or version != expected_version:
+        raise RuntimeError(
+            f"The installed Skyrim version changed after staging: expected source {expected_version}, "
+            f"found {version or 'unknown'}. Re-stage against the current installation."
+        )
+    content = _creation_club_inventory(game)
+    if content["sha256"] != expected_creation_club_manifest_sha256:
+        raise RuntimeError(
+            "The installed Creation Club files or Skyrim.ccc changed after staging. "
+            "Apply was blocked; stage and back up the current installation again."
+        )
+    digest, file_count, symlink_count, size_bytes = _game_tree_digest(game)
+    if digest != expected_sha256:
+        raise RuntimeError(
+            "The installed Skyrim files changed after staging/backup (for example, Steam may have "
+            "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
+            "and create a new verified backup."
+        )
+    return {
+        "ok": True,
+        "version": version,
+        "sha256": digest,
+        "file_count": file_count,
+        "symlink_count": symlink_count,
+        "size_bytes": size_bytes,
+        "creation_club_manifest_sha256": content["sha256"],
+    }
+
+
 def verify_game_backup_snapshot(
     backup_directory: Path,
     expected_sha256: str,
@@ -819,6 +864,7 @@ def apply_staged_downgrade(
     expected_source_game_sha256: str | None = None,
     expected_creation_club_manifest_sha256: str | None = None,
     expected_source_version: str | None = None,
+    expected_live_game_sha256: str | None = None,
     allow_new_content_catalog: bool = False,
     creation_club_conflicts: list[str] | None = None,
     allow_creation_club_conflicts: bool = False,
@@ -872,13 +918,13 @@ def apply_staged_downgrade(
                 "The installed Creation Club files or Skyrim.ccc changed after staging. "
                 "Apply was blocked; stage and back up the current installation again."
             )
-    if expected_source_game_sha256:
+    live_game_hash = expected_live_game_sha256 or expected_source_game_sha256
+    if live_game_hash:
         current_digest, _files, _links, _bytes = _game_tree_digest(game)
-        if current_digest != expected_source_game_sha256:
+        if current_digest != live_game_hash:
             raise RuntimeError(
-                "The installed Skyrim files changed after staging/backup (for example, Steam may have "
-                "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
-                "and create a new verified backup."
+                "The installed Skyrim files changed after the final pre-Apply verification. "
+                "Apply was blocked; re-stage and back up the current installation."
             )
     if creation_club_conflicts is not None:
         if not isinstance(creation_club_conflicts, list) or any(
