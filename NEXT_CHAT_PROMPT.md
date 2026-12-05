@@ -1526,3 +1526,10 @@ User supplied two screenshots:
 No tests, CI, compilation or GUI validation were run; they remain paused. No live game files, ReShade.ini, Steam state, AppID 489830 prefix, MO2, saves or runtime DLLs were touched by the implementation commits.
 
 Latest branch HEAD before this handover-note commit: db692ee7a7910f710b23b7b7b909232955a789a0.
+### ReShade UI mask action layout polish (2026-12-05)
+- User pointed out the Add UI Mask Texture action was visually detached from the other Shader Effects actions and its purpose was unclear.
+- Moved the button into the main shader actions row, alongside Install Default Shaders, Remove Default Shaders and Configure Search Paths.
+- Removed the separate bottom row. Updated the Shader Effects panel description to explain that the action adds a tiny blank/neutral UIMask.png so UIMask.fx loads; it does not hide UI until a custom mask image is supplied. Expanded button tooltip with the same explanation.
+- No workflow, texture-generation, ownership, or file-operation behavior changed. UI-only adjustment.
+- No GUI validation or tests run.
+- Commit: `50f17eb86659619b1bf26c45cf86f8c94e8b3cdd`.
