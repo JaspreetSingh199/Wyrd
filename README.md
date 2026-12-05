@@ -77,7 +77,7 @@ The standalone bundle includes Python, PySide6, and the Qt application runtime. 
 - Destructive MO2 removal is restricted to a verified Wyrd-managed MO2 program directory; MO2 instances and user data are preserved.
 - Wyrd settings reset does not uninstall MO2 or touch Skyrim/Steam data.
 - The SKSE manager writes only its catalogued loader/DLL files and compiled base scripts to Skyrim’s game folder. It refuses unmanaged conflicts, records file hashes, and supports rollback. It does not modify the Proton prefix, Steam settings or saves; third-party SKSE plugins remain in MO2.
-- The downgrader stores downloads in Wyrd-owned job folders. It does not write to Steam's depot cache or the installed Skyrim folder while downloading.
+- The Version Manager stores downloads in Wyrd-owned job folders. It does not write to Steam's depot cache or the installed Skyrim folder while downloading. After a successful depot download, Wyrd can offer to open the SKSE page for that target; installation remains a separate user action.
 - The optional remember-login checkbox requests DepotDownloader's persistent Steam auth session. The upstream tool may write refresh-token/Guard data to its own .NET Isolated Storage after any successful QR login; Wyrd never accesses or manages that store.
 - Game Apply/Restore are separate, explicit actions. They retain full game-folder backups and do not reset the AppID 489830 Proton prefix or touch saves.
 
