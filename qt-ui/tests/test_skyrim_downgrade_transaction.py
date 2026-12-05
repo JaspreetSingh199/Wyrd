@@ -11,6 +11,7 @@ from pe_test_support import make_versioned_pe
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
     create_verified_game_backup,
+    find_verified_game_backup,
     inspect_skyrim_content_catalog,
     prepare_staging_directory,
     restore_game_backup,
@@ -79,6 +80,36 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertTrue((backup / "SkyrimSE.exe").is_file())
         self.assertTrue((self.game / "Data.wyrd-broken-link").is_symlink())
         self.assertFalse(missing_target.exists())
+
+    def test_existing_backup_is_reused_only_for_exact_version_and_snapshot(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup(
+            self.game,
+            expected_sha256=created["sha256"],
+            expected_version=created["backup_version"],
+            expected_creation_club_manifest_sha256=created["creation_club_manifest_sha256"],
+        )
+
+        self.assertIsNotNone(found)
+        self.assertTrue(found["reused_existing"])
+        self.assertEqual(found["backup_directory"], created["backup_directory"])
+        self.assertEqual(found["sha256"], created["sha256"])
+
+    def test_existing_backup_with_same_exe_version_but_different_files_is_not_reused(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+        (self.game / "manual_root_plugin.dll").write_text("changed after backup")
+
+        found = find_verified_game_backup(
+            self.game,
+            expected_sha256="0" * 64,
+            expected_version=created["backup_version"],
+            expected_creation_club_manifest_sha256=created["creation_club_manifest_sha256"],
+        )
+
+        self.assertIsNone(found)
 
     def test_stage_merges_complete_depots_and_allows_identical_overlaps(self):
         result = self._prepare()
