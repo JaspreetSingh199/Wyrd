@@ -945,9 +945,9 @@ class MainWindowPagesMixin:
         skse_heading.setObjectName("heading")
         skse_layout.addWidget(skse_heading)
         skse_intro = QLabel(
-            "Install the SKSE build that matches the detected Skyrim executable. "
-            "Wyrd verifies the archive and runtime-specific files, then keeps a reversible installation record. "
-            "After installation, register skse64_loader.exe as an MO2 executable if it is not already listed; Wyrd can then select it through the existing MO2 launch flow."
+            "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
+            "If a mod requires SKSE, Wyrd can install the build matching your exact Skyrim version and keep a reversible record. "
+            "After installation, add skse64_loader.exe to MO2's executable list if it is not already there."
         )
         skse_intro.setObjectName("muted")
         skse_intro.setWordWrap(True)
