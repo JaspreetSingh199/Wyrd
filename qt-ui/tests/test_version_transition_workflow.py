@@ -109,15 +109,17 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         }
 
         with (
-            patch.object(depotdownloader_workflow, "inspect_skse_installation", return_value=state),
             patch.object(
                 depotdownloader_workflow.QMessageBox,
                 "question",
                 return_value=depotdownloader_workflow.QMessageBox.StandardButton.Yes,
-            ),
+            ) as question,
             patch.object(depotdownloader_workflow, "install_skse") as install,
         ):
-            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
+            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window, "1.6.1170.0")
+
+        self.assertIn("1.6.1170.0", question.call_args.args[2])
+        self.assertIn("2.2.6", question.call_args.args[2])
 
         window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
         window._select_page.assert_called_once_with(4)
@@ -137,7 +139,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         }
 
         with (
-            patch.object(depotdownloader_workflow, "inspect_skse_installation", return_value=state),
             patch.object(
                 depotdownloader_workflow.QMessageBox,
                 "question",
@@ -145,7 +146,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             ),
             patch.object(depotdownloader_workflow, "install_skse") as install,
         ):
-            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
+            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window, "1.6.1170.0")
 
         window.modding_tools_tabs.setCurrentIndex.assert_not_called()
         window._select_page.assert_not_called()
