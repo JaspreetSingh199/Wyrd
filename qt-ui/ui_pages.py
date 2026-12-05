@@ -990,10 +990,11 @@ class MainWindowPagesMixin:
         self.skse_download_button.setEnabled(False)
         skse_actions.addWidget(self.skse_download_button)
 
-        self.skse_verify_button = QPushButton("Verify Installation")
+        self.skse_verify_button = QPushButton("Refresh & Verify")
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
-            "Read-only check of the Skyrim runtime, Wyrd ownership record and installed SKSE file hashes."
+            "Refresh Skyrim detection and MO2 launch targets, then recheck the SKSE runtime, "
+            "Wyrd ownership record and installed SKSE file hashes. MO2 executable entries remain user-managed."
         )
         self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
         self.skse_verify_button.setEnabled(False)
