@@ -361,7 +361,7 @@ class ReShadeMaintenanceDialog(QDialog):
                 self,
                 "Modify Skyrim's Proton prefix",
                 "Wyrd will modify only AppID 489830's existing pfx/drive_c/windows/system32/"
-                "d3dcompiler_47.dll. The current file or symlink is backed up before replacement. "
+                "d3dcompiler_47.dll. Any existing file or symlink is backed up before replacement. "
                 "The download is SHA-256 pinned and checked as a 64-bit PE DLL.\n\n"
                 "Close Skyrim and Steam completely before continuing. This does not reset or "
                 "recreate the prefix. You can restore the previous compiler from this same dialog. Continue?",
