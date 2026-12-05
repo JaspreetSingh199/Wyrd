@@ -309,6 +309,13 @@ class DepotDownloaderWorkflowMixin:
             and pre_backup.get("sha256")
             and (pre_backup_path / "SkyrimSE.exe").is_file()
         )
+        backup_matches_stage = bool(
+            backup_ready
+            and pre_backup.get("version") == record.get("stage_source_game_version")
+            and pre_backup.get("sha256") == record.get("stage_source_game_sha256")
+            and pre_backup.get("creation_club_manifest_sha256")
+            == record.get("stage_creation_club_manifest_sha256")
+        )
         manifest_protection = record.get("steam_manifest_protection") if isinstance(record.get("steam_manifest_protection"), dict) else {}
         manifest_backup = Path(str(manifest_protection.get("backup_directory", ""))) if manifest_protection.get("backup_directory") else None
         manifest_backup_file = (
@@ -372,7 +379,7 @@ class DepotDownloaderWorkflowMixin:
         # precisely which prerequisite is missing (stage, backup, game detection,
         # or an already-active protection cycle).
         self._downgrader_manifest_button.setEnabled(not running)
-        apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
+        apply_ready = staged and backup_matches_stage and manifest_ready and not applied and game_available
         # Keep Apply clickable whenever no operation is running. Clicking it
         # performs a fresh preflight and explains every blocker in a dialog.
         self._downgrader_apply_button.setEnabled(not running)
@@ -384,6 +391,8 @@ class DepotDownloaderWorkflowMixin:
             apply_reason = "Prepare the install folder to continue."
         elif not backup_ready:
             apply_reason = "Create and verify a Skyrim backup to continue."
+        elif not backup_matches_stage:
+            apply_reason = "The existing backup is the same runtime version but not the exact staged snapshot. Create a fresh matching backup before Apply."
         elif not manifest_ready:
             apply_reason = "Protect Steam updates to continue."
         else:
