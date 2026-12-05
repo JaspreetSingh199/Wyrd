@@ -1763,3 +1763,8 @@ User asked to remove the displayed active `.fx` file count because it is unneces
 - No tests or GUI validation run; full regression remains deferred.
 
 Latest branch HEAD before this handover-note commit: `ba6b4521bb7efcd15f423107aac97fda0053bf60`.
+## Preset action row layout polish (2026-12-05)
+- Moved **Open Preset Folder** from the secondary package-actions row into the managed preset row, immediately beside **Apply to ReShade**.
+- The lower row now contains only **Remove Imported Preset**. Button signal, enabled-state logic and behavior are unchanged.
+- File: `qt-ui/ui_pages.py`; commit: `af6b3c820a5e411e7a045e1fcbf7533dad70fbee`.
+- No tests or GUI validation run; full regression remains deferred.
