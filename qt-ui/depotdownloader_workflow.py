@@ -1348,6 +1348,25 @@ class DepotDownloaderWorkflowMixin:
             try:
                 verified = verify_skyrim_manifest_protection(game, previous_protection)
             except (OSError, RuntimeError, ValueError) as verification_error:
+                verification_text = str(verification_error).casefold()
+                pending_update_markers = (
+                    "existing update/download workspace",
+                    "incomplete download",
+                    "incomplete staging",
+                    "stagingsize=",
+                    "scheduledautoupdate=",
+                    "differs from installed build",
+                    "invalid bytes",
+                )
+                if any(marker in verification_text for marker in pending_update_markers):
+                    QMessageBox.warning(
+                        self, "Steam update work needs attention",
+                        "Wyrd could not verify manifest protection because Steam reports pending or "
+                        "incomplete update work. It has left the live manifest and its original backup "
+                        "untouched. Resolve the Steam update state, close Steam, then verify protection again.\n\n"
+                        f"Verification detail: {verification_error}",
+                    )
+                    return
                 backup_value = previous_protection.get("backup_directory")
                 if not backup_value:
                     QMessageBox.warning(
