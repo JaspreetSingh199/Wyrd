@@ -668,7 +668,15 @@ class WyrdV1ContractTests(unittest.TestCase):
                 self.assertTrue(result["ok"], result)
                 self.assertFalse(paths["settings"].exists())
                 self.assertTrue(registry.is_file())
-                self.assertEqual(read_settings(home), {})
+                self.assertEqual(
+                    read_settings(home),
+                    {
+                        "xaudio2_compat": False,
+                        "first_run_completed": False,
+                        "depotdownloader_remember_login": False,
+                        "depotdownloader_remembered_session_ready": False,
+                    },
+                )
 
     def test_reset_wyrd_settings_refuses_symlinked_preferences(self):
         with tempfile.TemporaryDirectory() as tmp:
