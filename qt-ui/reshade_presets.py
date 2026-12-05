@@ -211,7 +211,12 @@ def import_preset_package(
                     "It was left untouched; choose a different preset name or inspect the package manually."
                 )
             existing_verified, _existing_message = _verify(destination, existing_manifest)
-            if existing_verified:
+            package_contents_match = (
+                existing_manifest.get("preset_file") == preset_relative
+                and existing_manifest.get("files") == files
+                and all(existing_manifest.get(key) == value for key, value in details.items())
+            )
+            if existing_verified and package_contents_match:
                 shutil.rmtree(staging)
                 staging = None
                 return {
@@ -231,7 +236,6 @@ def import_preset_package(
         with (staging / MANIFEST).open("x", encoding="utf-8") as stream:
             json.dump(manifest, stream, indent=2, sort_keys=True)
             stream.write("\n")
-            stream.flush()
             stream.flush()
             os.fsync(stream.fileno())
 
