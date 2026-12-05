@@ -53,3 +53,5 @@ When adding a feature or fixing a regression, update the relevant test files and
 
 - SKSE restore handoff regressions in `test_version_transition_workflow.py`: a successful restore must offer the SKSE page even when runtime/store inspection finds no catalogue match or temporarily cannot detect the game; Yes must navigate and refresh the SKSE page, while No must not navigate.
 - SKSE file-presence regressions in `test_skse_manager_detection.py`: root loader/runtime DLL files must be reported as unmanaged SKSE even when the store or exact runtime is not catalogued. Detection remains read-only and never adopts or modifies unowned files.
+
+- SKSE install refresh regression in `test_skse_workflow_refresh.py`: after a Wyrd SKSE install attempt, refresh both the full environment/MO2 launch inventory and the SKSE status card. The refresh reads MO2 `customExecutables`; it does not create or modify those entries.
