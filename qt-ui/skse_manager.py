@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
+from urllib.parse import urlparse
 
 from proton_runtime import managed_paths
 from downgrade_preflight import inspect_downgrade_quiescence
@@ -85,7 +86,9 @@ def _manifest_path(game: Path) -> Path:
 
 def _load_manifest(game: Path) -> dict | None:
     path = _manifest_path(game)
-    if path.is_symlink() or not path.exists():
+    if path.is_symlink():
+        raise OSError("Wyrd's SKSE manifest is a symlink.")
+    if not path.exists():
         return None
     if not path.is_file():
         raise OSError("Wyrd's SKSE manifest is not a regular file.")
@@ -107,6 +110,18 @@ def _safe_relative(raw: str) -> Path:
         raise ValueError(f"Unsafe SKSE relative path: {raw!r}")
     if re.match(r"^[A-Za-z]:", normalized):
         raise ValueError(f"Drive-qualified SKSE path is not allowed: {raw!r}")
+    parts = tuple(part.casefold() for part in posix.parts)
+    is_loader = parts == ("skse64_loader.exe",)
+    is_root_dll = (
+        len(parts) == 1 and parts[0].startswith("skse64_")
+        and parts[0].endswith(".dll")
+    )
+    is_script = (
+        len(parts) >= 3 and parts[0] == "data" and parts[1] == "scripts"
+        and parts[-1].endswith(".pex")
+    )
+    if not (is_loader or is_root_dll or is_script):
+        raise ValueError(f"Path is outside Wyrd's SKSE payload allowlist: {raw!r}")
     return Path(*posix.parts)
 
 
@@ -246,7 +261,8 @@ def _seven_zip() -> str:
 
 
 def _download_archive(url: str, destination: Path, maximum: int) -> str:
-    if not url.startswith("https://skse.silverlock.org/"):
+    parsed_url = urlparse(url)
+    if parsed_url.scheme != "https" or parsed_url.netloc != "skse.silverlock.org":
         raise ValueError("SKSE archive URL is not an approved official HTTPS source.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
@@ -254,8 +270,8 @@ def _download_archive(url: str, destination: Path, maximum: int) -> str:
     try:
         request = Request(url, headers={"User-Agent": "Wyrd-SKSE-Manager/1.0"})
         with urlopen(request, timeout=30) as response, temporary.open("xb") as output:
-            final_url = response.geturl()
-            if not final_url.startswith("https://skse.silverlock.org/"):
+            final_url = urlparse(response.geturl())
+            if final_url.scheme != "https" or final_url.netloc != "skse.silverlock.org":
                 raise ValueError("SKSE download redirected away from the official HTTPS host.")
             while True:
                 chunk = response.read(128 * 1024)
@@ -299,6 +315,8 @@ def _archive_member_paths(listing: str) -> list[str]:
             raise ValueError(f"Archive contains an unsafe path: {current_path}")
         if "Symbolic Link" in current_fields or "Hard Link" in current_fields:
             raise ValueError(f"Archive contains a link entry that Wyrd will not extract: {current_path}")
+        if normalized in paths:
+            raise ValueError(f"Archive contains duplicate entries for: {current_path}")
         paths.append(normalized)
 
     for line in listing.splitlines():
@@ -371,7 +389,6 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[
     if total_size > 32 * 1024 * 1024 or len(files) > 5000:
         raise ValueError("Extracted SKSE package exceeded its safety limits.")
 
-    runtime_dll_name = build["runtime_dll"].casefold()
     loader_candidates = [
         item for item in files if item.name.casefold() == "skse64_loader.exe"
     ]
@@ -455,8 +472,14 @@ def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> No
     for relative, info in previous_files.items():
         rel = _safe_relative(relative).as_posix()
         backup = snapshot_dir / "files" / _safe_relative(relative)
-        if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
-            raise OSError(f"Rollback backup is missing or does not match: {rel}")
+        if backup.is_symlink() or not backup.is_file():
+            raise OSError(f"Rollback backup is missing or unsafe: {rel}")
+        try:
+            backup.resolve(strict=True).relative_to((snapshot_dir / "files").resolve(strict=True))
+        except (OSError, ValueError, RuntimeError):
+            raise OSError(f"Rollback backup escapes its snapshot: {rel}")
+        if _sha256(backup) != info["sha256"]:
+            raise OSError(f"Rollback backup does not match: {rel}")
         backup_files[rel] = backup
     for relative in current_files:
         _target_path(game, relative).unlink()
