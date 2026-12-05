@@ -1,4 +1,4 @@
-"""User-guided ReShade maintenance dialog.
+"""Inline ReShade maintenance panel.
 
 Selected checks and repairs run in a worker thread. The native compiler
 installation is an explicit, separately confirmed change to one DLL in the
@@ -10,11 +10,10 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDialog,
-    QDialogButtonBox,
+    QWidget,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -89,33 +88,19 @@ class _MaintenanceWorker(QThread):
         })
 
 
-class ReShadeMaintenanceDialog(QDialog):
-    """Scan ReShade requirements and run selected non-prefix repairs."""
+class ReShadeMaintenancePanel(QWidget):
+    """Embedded ReShade checks and repairs for the Troubleshooting page."""
 
-    def __init__(self, game_path: Path, parent=None) -> None:
+    def __init__(self, game_path: Path | None = None, parent=None) -> None:
         super().__init__(parent)
-        self.game_path = Path(game_path)
+        self.game_path = Path(game_path) if game_path else None
         self.worker: _MaintenanceWorker | None = None
         self._jobs: list[tuple[str, str, Callable[[Callable[[int, str], None]], dict]]] = []
         self._checkboxes: dict[str, QCheckBox] = {}
-        self.setWindowTitle("ReShade Maintenance")
-        self.setMinimumSize(650, 590)
-
+        self.setObjectName("reshadeMaintenancePanel")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
-
-        heading = QLabel("RESHADE MAINTENANCE")
-        heading.setObjectName("heading")
-        layout.addWidget(heading)
-
-        intro = QLabel(
-            "Scan the current Skyrim/ReShade setup, then choose which checks or repairs to run. "
-            "Wyrd processes selected items in order and records each result below."
-        )
-        intro.setObjectName("muted")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
 
         self.status_label = QLabel("Scanning the current ReShade setup…")
         self.status_label.setObjectName("section")
@@ -198,15 +183,24 @@ class ReShadeMaintenanceDialog(QDialog):
         self.log.setMinimumHeight(125)
         layout.addWidget(self.log, 1)
 
-        buttons = QDialogButtonBox()
+        actions = QHBoxLayout()
+        self.refresh_button = QPushButton("Refresh Scan")
+        self.refresh_button.setObjectName("secondaryAction")
+        self.refresh_button.clicked.connect(self._scan_setup)
+        actions.addWidget(self.refresh_button)
+
+        actions.addStretch(1)
+        self.cancel_button = QPushButton("Cancel After Current Step")
+        self.cancel_button.setObjectName("secondaryAction")
+        self.cancel_button.clicked.connect(self._cancel_after_current_step)
+        self.cancel_button.hide()
+        actions.addWidget(self.cancel_button)
+
         self.run_button = QPushButton("Run Selected")
         self.run_button.setObjectName("primaryAction")
         self.run_button.clicked.connect(self._run_selected)
-        buttons.addButton(self.run_button, QDialogButtonBox.ButtonRole.AcceptRole)
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.clicked.connect(self._cancel_or_close)
-        buttons.addButton(self.cancel_button, QDialogButtonBox.ButtonRole.RejectRole)
-        layout.addWidget(buttons)
+        actions.addWidget(self.run_button)
+        layout.addLayout(actions)
 
         self._set_running(False)
         self._scan_setup()
@@ -222,7 +216,38 @@ class ReShadeMaintenanceDialog(QDialog):
         detail.setContentsMargins(22, 0, 0, 2)
         layout.addWidget(detail)
 
+    def set_game_path(self, game_path: Path | None) -> None:
+        """Update the selected Skyrim path and refresh the inline maintenance state."""
+        if self.worker and self.worker.isRunning():
+            return
+        resolved = Path(game_path) if game_path else None
+        if resolved == self.game_path:
+            return
+        self.game_path = resolved
+        self._scan_setup()
+
     def _scan_setup(self) -> None:
+        if self.worker and self.worker.isRunning():
+            return
+        if self.game_path is None:
+            self.status_label.setText("Waiting for Skyrim detection")
+            self.scan_summary.setText(
+                "Open Launch and refresh the environment scan. Maintenance checks become available "
+                "when Wyrd detects the Skyrim installation."
+            )
+            self.log.appendPlainText("Scan skipped: Skyrim has not been detected.")
+            for checkbox in self._checkboxes.values():
+                checkbox.setEnabled(False)
+                checkbox.setChecked(False)
+            self.run_button.setEnabled(False)
+            self.refresh_button.setEnabled(True)
+            return
+        self.status_label.setText("Scanning the current ReShade setup…")
+        self.scan_summary.setText("")
+        self.run_button.setEnabled(False)
+        for checkbox in self._checkboxes.values():
+            checkbox.setEnabled(False)
+            checkbox.setChecked(False)
         try:
             runtime = inspect_reshade_installation(self.game_path)
             shaders = inspect_shader_pack(self.game_path)
@@ -234,6 +259,7 @@ class ReShadeMaintenanceDialog(QDialog):
             self.scan_summary.setText(str(error))
             self.log.appendPlainText(f"Scan failed: {error}")
             self.run_button.setEnabled(False)
+            self.refresh_button.setEnabled(True)
             return
 
         effects = int(shaders.get("effect_count", 0))
@@ -315,6 +341,10 @@ class ReShadeMaintenanceDialog(QDialog):
             "presets": presets,
             "compiler": compiler,
         }
+        self.run_button.setEnabled(any(
+            checkbox.isEnabled() for checkbox in self._checkboxes.values()
+        ))
+        self.refresh_button.setEnabled(True)
 
     def _configure_task(self, key: str, enabled: bool, description: str, default: bool) -> None:
         checkbox = self._checkboxes[key]
@@ -463,24 +493,19 @@ class ReShadeMaintenanceDialog(QDialog):
 
     def _set_running(self, running: bool) -> None:
         self.run_button.setEnabled(not running)
-        self.cancel_button.setEnabled(True)
+        self.refresh_button.setEnabled(not running)
+        self.cancel_button.setVisible(running)
+        self.cancel_button.setEnabled(running)
         if running:
             self.run_button.setText("Working…")
             self.cancel_button.setText("Cancel After Current Step")
         else:
-            self.cancel_button.setText("Close")
+            self.run_button.setText("Run Selected")
 
-    def _cancel_or_close(self) -> None:
+    def _cancel_after_current_step(self) -> None:
         if self.worker and self.worker.isRunning():
             self.worker.request_cancel()
             self.cancel_button.setEnabled(False)
-            self.progress_label.setText("Cancellation requested; finishing the current safe operation…")
-            return
-        self.accept()
-
-    def closeEvent(self, event) -> None:
-        if self.worker and self.worker.isRunning():
-            self.worker.request_cancel()
-            event.ignore()
-            return
-        super().closeEvent(event)
+            self.progress_label.setText(
+                "Cancellation requested; finishing the current safe operation…"
+            )
