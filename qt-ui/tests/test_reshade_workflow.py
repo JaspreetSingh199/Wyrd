@@ -230,6 +230,35 @@ class ReShadeShaderWorkflowTests(unittest.TestCase):
         self.assertIn("shader installation is disabled", window.reshade_shader_status.setText.call_args.args[0])
         self.assertFalse(window.reshade_shader_config_button.enabled)
 
+    def test_missing_shader_recovery_waits_for_reshade_runtime(self):
+        window = self._window()
+        missing = {
+            "state": "missing",
+            "recoverable": True,
+            "effect_count": 0,
+            "texture_count": 0,
+            "uimask_present": False,
+            "message": "The previous Wyrd shader folder is missing.",
+        }
+
+        with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "not_installed"},
+            ),
+            patch.object(reshade_workflow, "inspect_shader_pack", return_value=missing),
+            patch.object(
+                reshade_workflow, "inspect_reshade_search_paths",
+                return_value={"state": "needs_configuration"},
+            ),
+        ):
+            ReShadeWorkflowMixin.refresh_reshade_shader_state(window)
+
+        self.assertFalse(window.reshade_shader_install_button.enabled)
+        status = window.reshade_shader_status.setText.call_args.args[0]
+        self.assertIn("Install the ReShade runtime first", status)
+        self.assertNotIn("is enabled", status)
+
     def test_install_action_refuses_when_runtime_was_removed_after_refresh(self):
         window = self._window()
         with (
