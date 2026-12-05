@@ -1092,6 +1092,15 @@ class MainWindowPagesMixin:
         self.reshade_preset_check_button.clicked.connect(self.check_reshade_preset_dependencies)
         self.reshade_preset_check_button.setEnabled(False)
         managed_preset_row.addWidget(self.reshade_preset_check_button)
+        self.reshade_preset_apply_button = QPushButton("Apply to ReShade")
+        self.reshade_preset_apply_button.setObjectName("primaryAction")
+        self.reshade_preset_apply_button.setToolTip(
+            "Set this imported preset as ReShade's active preset and add its bundled shader/texture folders to ReShade.ini. "
+            "Restart Skyrim to load it."
+        )
+        self.reshade_preset_apply_button.clicked.connect(self.apply_reshade_preset_package)
+        self.reshade_preset_apply_button.setEnabled(False)
+        managed_preset_row.addWidget(self.reshade_preset_apply_button)
         preset_package_actions = QHBoxLayout()
         self.reshade_preset_open_button = QPushButton("Open Preset Folder")
         self.reshade_preset_open_button.setObjectName("secondaryAction")
