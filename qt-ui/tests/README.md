@@ -72,3 +72,5 @@ When adding a feature or fixing a regression, update the relevant test files and
 - `test_reshade_workers.py` covers progress forwarding and safe worker error reporting.
 - `test_reshade_presets_workflow.py` covers ambiguous technique warnings without a NameError and makes unverified package integrity explicit while keeping Apply disabled.
 - ReShade standard/add-on runtime downloads, default shader install/removal, and preset ZIP imports use `ReShadeOperationWorker`; ReShade maintenance already had its own worker. Preset dependency scans, preset activation, custom mask upload/removal, and small ReShade.ini edits remain synchronous and should be moved only if user-visible delays justify it.
+
+- ReShade runtime dependency regressions in `test_reshade_workflow.py`: **Install Default Shaders** and search-path configuration are disabled unless the official ReShade runtime is currently installed; the install action rechecks runtime state to handle a stale UI after runtime removal. A recoverable missing shader folder remains recoverable but waits until the runtime is installed.
