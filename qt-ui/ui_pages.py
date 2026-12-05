@@ -1008,7 +1008,7 @@ class MainWindowPagesMixin:
             "MO2 and Skyrim must be closed. The AppID 489830 Proton prefix, Steam settings and saves are not modified. "
             "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish a SHA-256 for this archive; Wyrd checks "
             "the official HTTPS host, 7-Zip CRC integrity, x64 PE files and the exact runtime DLL name. "
-            "This catalogue currently supports Skyrim 1.6.1170.0."
+            "This catalogue currently supports Skyrim 1.5.97.0 (SKSE 2.0.20)."
         )
         skse_layout.addWidget(skse_safety_panel)
         skse_layout.addStretch(1)
