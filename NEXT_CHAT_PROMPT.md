@@ -2110,3 +2110,13 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Tests and CI were **not run**; the standing policy says they remain paused until the user explicitly re-enables them. Do not claim green. The GitHub push may have triggered Actions automatically; check the latest run before asking the user to pull.
 - Recent port commits on this branch include: `df0d2a0`, `b4da54f`, `11399d1`, `ed8014f`, `0fc8e67`, `aafcc59`, `f81a7d6`, `76b80b9`, `c551b1a`, `59e52c5`, and `e0f08a7`.
 - The test suite has not been executed. Inspect source and Actions status before final handoff; never ask the user to pull while a relevant check is failing or queued/in progress.
+
+
+### Branch migration and CI follow-up (2026-12-05)
+
+- The user asked to use `v1-extension-skse` instead of `v1-extension-skse-multistore`. The requested Version Manager, SKSE-after-depot prompt, menu-only navigation, post-Apply/Restore runtime refresh, regression coverage and documentation are now ported to `v1-extension-skse`.
+- The multistore branch was compared against this branch: it is divergent (17 commits ahead / 118 behind). Its remaining branch-specific tree delta is confined to the handover/docs, the older SKSE catalogue (it lacks the Steam 1.6.640 entry present on this branch), older workflow/UI differences, and its separately named version-switch test. Do not merge it wholesale. The requested functionality is represented on `v1-extension-skse`; the test is represented as `test_version_transition_workflow.py`.
+- GitHub Actions ran automatically after pushes, despite the standing instruction not to manually run the suite. Intermediate run `47543093139` failed on the initial test fixture (two stale `install_skse` mocks and one restore call-count assertion). Those test issues were corrected.
+- Subsequent run `47543259438` passed both jobs. Latest full run covering the production and regression changes: `47543276000`, commit `e0f08a723324d7b2cf0069f560ecac762884d05f`; both `tests` and `release-bundle` passed. The tests job completed Python compile, Qt smoke, and full V1 discovery (**125 tests, all passed**).
+- The final handover-only commit after that CI run is `43c1d2eadd60c032a8a1d85fc6b14911f5f17c07`; no production or test source changed after the passing run.
+- User can delete `v1-extension-skse-multistore` if it was only the temporary work branch for this task. Continue only on `v1-extension-skse`; do not merge the divergent branch.
