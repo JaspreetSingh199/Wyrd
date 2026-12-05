@@ -234,6 +234,17 @@ def inspect_native_compiler(game_path: Path) -> dict:
         return {"state": "unavailable", "message": f"Compiler inspection unavailable: {error}"}
 
 
+def native_compiler_verified(game_path: Path) -> bool:
+    """Return True only when the exact pinned native compiler is present in system32."""
+    try:
+        _prefix, target = _compiler_paths(game_path)
+        if target.is_symlink() or not target.is_file():
+            return False
+        return _sha256(target) == COMPILER_SHA256
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def _snapshot_target(target: Path) -> dict:
     if target.is_symlink():
         return {"kind": "symlink", "target": os.readlink(target)}
@@ -288,6 +299,8 @@ def install_native_compiler(game_path: Path, progress=None) -> dict:
     """Install pinned Microsoft x64 D3DCompiler into this game's existing Proton prefix."""
     temporary: Path | None = None
     rollback_path: Path | None = None
+    backup_path: Path | None = None
+    committed = False
     try:
         prefix, target = _compiler_paths(game_path)
         manifest = _load_manifest()
@@ -372,6 +385,7 @@ def install_native_compiler(game_path: Path, progress=None) -> dict:
                 _restore_snapshot(target, original, backup_path)
                 raise
 
+            committed = True
             if rollback_path is not None:
                 rollback_path.unlink(missing_ok=True)
                 rollback_path = None
@@ -404,6 +418,11 @@ def install_native_compiler(game_path: Path, progress=None) -> dict:
                 os.replace(rollback_path, target)
             except OSError:
                 pass
+        if not committed and backup_path is not None:
+            try:
+                backup_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         return {"ok": False, "message": f"Could not install Microsoft D3DCompiler safely: {error}"}
 
 
@@ -426,7 +445,7 @@ def restore_previous_compiler(game_path: Path) -> dict:
         backup = Path(backup_text) if backup_text else None
         if backup:
             root = _state_root().resolve()
-            if backup.is_symlink() or not backup.is_file():
+            if backup.parent.is_symlink() or backup.is_symlink() or not backup.is_file():
                 raise ValueError("Original compiler backup is missing or unsafe.")
             if backup.parent.resolve() != (root / "backups").resolve():
                 raise ValueError("Original compiler backup path is outside Wyrd's backup folder.")
