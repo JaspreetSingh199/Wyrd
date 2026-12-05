@@ -497,6 +497,7 @@ class ReShadeWorkflowMixin:
             self.reshade_preset_combo.addItem("No Skyrim detected", "")
             self.reshade_preset_combo.setEnabled(False)
             self.reshade_preset_check_button.setEnabled(False)
+            self.reshade_preset_apply_button.setEnabled(False)
             self.reshade_preset_open_button.setEnabled(False)
             self.reshade_preset_remove_button.setEnabled(False)
             return
@@ -504,6 +505,10 @@ class ReShadeWorkflowMixin:
             packages = inspect_preset_packages(Path(game_path))
         except Exception as error:
             self.reshade_preset_status.setText(f"Preset inspection failed safely: {error}")
+            self.reshade_preset_check_button.setEnabled(False)
+            self.reshade_preset_apply_button.setEnabled(False)
+            self.reshade_preset_open_button.setEnabled(False)
+            self.reshade_preset_remove_button.setEnabled(False)
             return
         selected = self.reshade_preset_combo.currentData()
         self.reshade_preset_combo.blockSignals(True)
@@ -520,6 +525,7 @@ class ReShadeWorkflowMixin:
         self.reshade_preset_combo.setEnabled(bool(packages))
         self.reshade_preset_combo.blockSignals(False)
         self.reshade_preset_check_button.setEnabled(bool(packages))
+        self.reshade_preset_apply_button.setEnabled(False)
         self.reshade_preset_open_button.setEnabled(bool(packages))
         current = next((item for item in packages if item["package_id"] == self.reshade_preset_combo.currentData()), None)
         self.reshade_preset_remove_button.setEnabled(bool(current and current["state"] == "verified"))
@@ -527,6 +533,7 @@ class ReShadeWorkflowMixin:
             self.reshade_preset_status.setText(
                 "No managed preset packages yet. Import an .ini or a ZIP containing one .ini and its shader assets."
             )
+            self.reshade_preset_apply_button.setEnabled(False)
             return
         self._update_reshade_preset_summary()
 
@@ -541,8 +548,10 @@ class ReShadeWorkflowMixin:
         if not report.get("ok"):
             self.reshade_preset_status.setText(report.get("message", "Preset report unavailable."))
             self.reshade_preset_remove_button.setEnabled(False)
+            self.reshade_preset_apply_button.setEnabled(False)
             return
         self.reshade_preset_remove_button.setEnabled(bool(report.get("manifest_verified")))
+        self.reshade_preset_apply_button.setEnabled(bool(report.get("manifest_verified")))
         self.reshade_preset_open_button.setEnabled(True)
         self.reshade_preset_check_button.setEnabled(True)
         missing = sum(len(report.get(key, [])) for key in (
