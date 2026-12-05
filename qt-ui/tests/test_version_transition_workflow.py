@@ -66,6 +66,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             DepotDownloaderWorkflowMixin._apply_skyrim_downgrade_completed(window, result)
 
         self.assertEqual(events, ["refresh", "skse-offer"])
+        window.refresh_all.assert_called_once_with()
         window._refresh_downgrader_targets.assert_called_once_with()
         window._refresh_downgrader_backups.assert_called_once_with()
         self.assertIsNone(window._pending_skse_removal_snapshot)
@@ -89,6 +90,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             DepotDownloaderWorkflowMixin._restore_skyrim_backup_completed(window, result)
 
         self.assertEqual(events, ["refresh", "skse-offer"])
+        window.refresh_all.assert_called_once_with()
         self.assertIsNone(window._pending_skse_removal_snapshot)
         window._refresh_downgrader_backups.assert_called_once_with()
         window._refresh_downgrader_targets.assert_called_once_with()
