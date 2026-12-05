@@ -1767,38 +1767,59 @@ class DepotDownloaderWorkflowMixin:
         self._update_downgrader_controls()
 
     def offer_skse_for_current_runtime(self, runtime_override: str | None = None) -> None:
-        """Ask whether to open the existing SKSE page for the selected or installed runtime.
+        """Always offer the existing SKSE page after a successful version transition.
 
-        This is navigation only. Depot downloads never install SKSE into the active
-        game, and the user chooses installation from the dedicated SKSE page later.
+        The prompt is navigation only. It must still be shown when the runtime or
+        store cannot be identified so the SKSE page can expose the diagnostic
+        instead of silently skipping the handoff.
         """
-        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
-        if not game_value:
-            return
-
         if runtime_override:
             runtime = str(runtime_override)
             build_record = SKSE_BUILDS.get(("steam", runtime))
-            if build_record is None:
-                self._log(f"No catalogued Steam SKSE build for target Skyrim {runtime}; no SKSE prompt shown.")
-                return
-            build = build_record.get("skse_version")
+            build = build_record.get("skse_version") if build_record else None
+            inspection_message = (
+                f"Selected Steam target has a catalogued SKSE {build} build."
+                if build else
+                "No matching Steam SKSE build is currently catalogued for this target."
+            )
         else:
-            state = inspect_skse_installation(Path(game_value))
-            if state.get("state") == "installed":
-                return
+            game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+            if game_value:
+                state = inspect_skse_installation(Path(game_value))
+            else:
+                state = {
+                    "state": "error",
+                    "runtime": None,
+                    "message": (
+                        "Wyrd could not inspect Skyrim because the environment scan "
+                        "did not detect an installation."
+                    ),
+                }
             runtime = state.get("runtime") or "unknown"
-            build = state.get("available_skse_version")
-            if not build:
-                return
+            build = (
+                state.get("available_skse_version")
+                or state.get("skse_version")
+            )
+            inspection_message = state.get("message") or state.get("state", "SKSE status unknown")
+            if state.get("state") == "installed":
+                inspection_message = (
+                    f"SKSE {state.get('skse_version', build or 'unknown')} is already installed "
+                    "and Wyrd-managed. Open the SKSE page to verify its files."
+                )
+            elif not build:
+                inspection_message = (
+                    inspection_message
+                    + " Wyrd will still open the SKSE page so this status can be reviewed."
+                )
 
+        build_label = f"SKSE {build}" if build else "No matching catalogue build detected"
         answer = QMessageBox.question(
             self,
             "Open SKSE menu?",
-            f"Skyrim {runtime} has a matching SKSE build ({build}).\n\n"
-            "Would you like to open Modding Tools → SKSE to review it? "
-            "The SKSE page reflects the currently installed runtime until this target is applied. "
-            "Wyrd will not install or change any SKSE files from this prompt.",
+            f"Skyrim runtime: {runtime}\nMatching build: {build_label}\n\n"
+            f"{inspection_message}\n\n"
+            "Would you like to open Modding Tools → SKSE? "
+            "This only opens the existing page; it does not install or change SKSE files.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1807,6 +1828,9 @@ class DepotDownloaderWorkflowMixin:
             return
         self.modding_tools_tabs.setCurrentIndex(0)
         self._select_page(4)
+        # Refresh explicitly after navigation so the page cannot retain the
+        # previous runtime's cached labels when opened from the restore dialog.
+        self.refresh_skse_detection()
 
     def _refresh_downgrader_backups(self) -> None:
         combo = self._downgrader_backup_combo
