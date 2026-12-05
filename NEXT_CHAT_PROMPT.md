@@ -1,11 +1,10 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-skse`
+Branch: `v1-extension-enb`
 
-**Never work on `main`.** ReShade V1 is feature-frozen; current work is SKSE under Modding Tools.
-Preserve the existing MO2, SteamCompat launch, ReShade and Skyrim Downgrader behavior.
-Tests/CI are paused; do not run them unless the user explicitly re-enables them.
+**Never work on `main`.** The user merged `v1-extension-skse` into `v1-extension`; `v1-extension-enb` was fast-forwarded to that merged head before ENB work began. Current task: repair ReShade before starting ENB.
+Preserve the existing MO2, SteamCompat launch, ReShade and Skyrim Version Manager behavior.
 
 ## Current ReShade direction and implementation state (2026-12-04)
 
@@ -2196,3 +2195,29 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Added `qt-ui/tests/test_skse_workers.py` for progress forwarding and safe error result emission; rewrote `qt-ui/tests/test_skse_workflow_refresh.py` to assert the Install action starts the background worker, shows/updates/closes the progress dialog, refreshes after completion, and handles failures.
 - Exact technical file name `skse64_loader.exe` remains unchanged; the progress indicator is now a distinct concept from the SKSE executable loader.
 - No tests have yet been confirmed for this change. Check latest GitHub Actions on `v1-extension-skse` before giving the pull command.
+
+
+## ReShade recovery and responsiveness checkpoint (2026-12-05)
+
+- Active branch: `v1-extension-enb`. It was safely fast-forwarded from `v1-extension` at merge commit `a7381eed1ecc91e739aa259866641d9b75dc71cf`. There were no ENB-only commits on the prior ENB branch; do not merge unrelated old history.
+- The user explicitly reopened ReShade before beginning ENB. Fix the current ReShade issues first; after user verifies, resume ENB R&D on this branch.
+- Reported UI: **Install Default Shaders** was disabled while the ReShade shader collection was not installed. UI text said the shader root was missing/unsafe. In-game ReShade overlay reported no `.fx` effects in its configured search path.
+- Root cause: Wyrd retained a valid shader ownership manifest, but the actual `reshade-shaders` directory was missing. `inspect_shader_pack()` tried to hash manifest files through `_tracked_file()`, which raised when the root directory was absent; the inspection returned an error. The UI only enabled Install for `not_installed`, and the installer refused to proceed if any shader manifest already existed.
+- Fix in `qt-ui/reshade_shaders.py`: validates the old ownership manifest's schema, game path, repository, branch, relative file paths, and SHA-256 formatting. A valid Wyrd manifest + absent shader directory is now reported as state `missing` / recoverable. Corrupt/foreign manifests, symlinks, existing unmanaged folders and modified existing Wyrd-managed files remain blocked.
+- Installer recovery: allows reinstallation only for that exact recoverable missing-folder state. It rechecks the old manifest hash and destination absence after downloading/extracting; atomically replaces the old ownership record only after the new shader tree is staged and moved into place. On a manifest-write failure it removes only the just-created shader tree if every new file still matches the new hashes. Network failure leaves the old manifest intact and does not create a shader folder.
+- UI: **Install Default Shaders** is enabled for `not_installed` and the narrowly recoverable `missing` state. It stays disabled for unmanaged/modified/unsafe states. The status explains when the missing Wyrd-managed pack can be restored.
+- New regressions in `qt-ui/tests/test_reshade_shaders.py`:
+  - `test_missing_folder_with_valid_wyrd_manifest_is_recoverable`
+  - `test_missing_folder_can_be_reinstalled_and_stale_manifest_is_replaced`
+  - `test_failed_reinstall_keeps_stale_manifest_and_does_not_create_shader_folder`
+  - `test_invalid_stale_manifest_is_blocked_not_replaced`
+  - `test_existing_unmanaged_shader_folder_is_never_reinstalled_over`
+  - `test_shader_root_symlink_is_blocked`
+- Responsive ReShade work: the previous long shader download/extraction ran on the GUI thread. Added `qt-ui/reshade_workers.py` and shared `ReShadeOperationWorker` with progress/completed signals. Runtime standard/add-on downloads, default shader install/removal and preset ZIP imports now use a non-cancellable window-modal progress dialog and worker thread; progress stage messages include download percentage where response length is available, archive inspection, extraction, validation, installation and state save. Reset and close guards include the ReShade worker.
+- Existing Troubleshooting ReShade maintenance tasks already used a QThread; retained that implementation. Preset dependency scanning, preset activation, custom UI-mask upload/removal, and small ReShade.ini edits remain synchronous; revisit only if user reports UI stalls there.
+- ReShade preset audit found a latent `NameError`: `apply_reshade_preset_package()` appended ambiguous-technique details to an undefined `lines` variable. Fixed it to append to the `unresolved` list so the user gets the warning/continue prompt.
+- ReShade preset summary previously showed only “Effect files and assets resolved” even if `manifest_verified` was false, while disabling Apply. The status now separately states that Wyrd package integrity is not verified and shows its reason; Apply remains disabled for unverified package files.
+- Added `qt-ui/tests/test_reshade_workflow.py`, `qt-ui/tests/test_reshade_workers.py`, and `qt-ui/tests/test_reshade_presets_workflow.py` to cover the missing folder UI, unmanaged-folder safety, worker progress/completion, ambiguous technique warning and unverified preset messaging.
+- Latest verified full Actions run before documentation-only handover updates: `47552387691`, commit `01fca1c774e96f5149c3e18b9842ebd6450ffbe4`. Tests job **154 tests passed**, including Qt main-window smoke and compile checks; release-bundle passed. An intermediate run failed because one progress callback was accidentally placed in the read-only inspector; that was moved into the installer and the subsequent full run passed.
+- Docs update: `qt-ui/tests/README.md` now lists the new ReShade regression files and exact coverage. Check current branch head and Actions after this handover commit before asking the user to pull.
+- When shader restoration completes, Wyrd also configures `EffectSearchPaths` and `TextureSearchPaths` in ReShade.ini while preserving existing entries. Ask the user to open ReShade → Home and press **Reload** to load the new `.fx` collection. Do not modify their actual Skyrim install during this code work; the next test happens on their machine.
