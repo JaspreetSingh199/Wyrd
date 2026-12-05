@@ -21,8 +21,8 @@ from reshade_shaders import (
     upload_custom_uimask_texture,
 )
 from reshade_presets import (
-    analyze_preset_package, import_preset_package, inspect_preset_packages,
-    remove_preset_package,
+    activate_preset_package, analyze_preset_package, import_preset_package,
+    inspect_preset_packages, remove_preset_package,
 )
 from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
 
@@ -477,11 +477,14 @@ class ReShadeWorkflowMixin:
         self._log(result.get("message", "Preset package import finished."))
         if result.get("ok"):
             self.refresh_reshade_preset_state()
+            index = self.reshade_preset_combo.findData(result.get("package_id", ""))
+            if index >= 0:
+                self.reshade_preset_combo.setCurrentIndex(index)
             QMessageBox.information(
                 self, "Preset package imported",
-                result["message"] + "\n\nOpen the package folder to see its .ini and bundled "
-                "assets. In ReShade, select the preset .ini from the Home tab and add any "
-                "package Shaders/ or Textures/ folders to the corresponding search paths.",
+                result["message"] + "\n\nThe preset is now in Wyrd's managed library, but it is not active yet. "
+                "Select it and click Apply to ReShade. Wyrd will set ReShade's PresetPath and add the bundled "
+                "shader/texture search folders. Restart Skyrim to load the selected preset.",
             )
         else:
             QMessageBox.warning(self, "Preset package import failed", result.get("message", "Import failed safely."))
@@ -552,6 +555,62 @@ class ReShadeWorkflowMixin:
         if report.get("weather_mods"):
             parts.append("Weather: " + ", ".join(report["weather_mods"]))
         self.reshade_preset_status.setText(" · ".join(parts))
+
+    def apply_reshade_preset_package(self) -> None:
+        package_id = self.reshade_preset_combo.currentData()
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not package_id or not game_path:
+            return
+        report = analyze_preset_package(Path(game_path), package_id)
+        if not report.get("ok"):
+            QMessageBox.warning(
+                self, "Preset cannot be applied",
+                report.get("message", "Wyrd could not inspect this preset package."),
+            )
+            return
+        if not report.get("manifest_verified"):
+            QMessageBox.warning(
+                self, "Preset package changed",
+                "One or more files in this package changed after import. Wyrd will not activate an unverified package.",
+            )
+            return
+
+        unresolved = []
+        for title, key in (
+            ("Missing effect files", "missing_effects"),
+            ("Missing techniques", "missing_techniques"),
+            ("Missing shader includes", "missing_includes"),
+            ("Missing textures", "missing_textures"),
+        ):
+            values = report.get(key, [])
+            if values:
+                unresolved.append(title + ": " + ", ".join(values))
+        if unresolved:
+            answer = QMessageBox.warning(
+                self, "Preset has unresolved dependencies",
+                "Wyrd found some dependencies that it could not resolve:\n\n"
+                + "\n".join(unresolved)
+                + "\n\nYou can still set the preset as ReShade's active preset, but some effects may not load. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        result = activate_preset_package(Path(game_path), package_id)
+        self._log(result.get("message", "ReShade preset activation finished."))
+        if result.get("ok"):
+            QMessageBox.information(
+                self, "Preset selected in ReShade",
+                result.get("message", "Preset selected.")
+                + "\n\nClose and relaunch Skyrim. ReShade reads PresetPath during initialization.",
+            )
+        else:
+            QMessageBox.warning(
+                self, "Preset not activated",
+                result.get("message", "Wyrd could not select this preset."),
+            )
+        self.refresh_reshade_preset_state()
 
     def check_reshade_preset_dependencies(self) -> None:
         package_id = self.reshade_preset_combo.currentData()
