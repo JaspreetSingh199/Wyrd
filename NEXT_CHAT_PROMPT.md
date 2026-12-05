@@ -1948,3 +1948,14 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - The read-only mode launches Proton's `regedit /E` to inspect the live registry, but does not import or write any registry data. The repair mode changes only the same Bethesda Installed Path value; no prefix reset, save, MO2, or game-file changes.
 - Added tests for target-section-only capture and import/export subprocess evidence capture.
 - Latest script/test/documentation commits: `f67113c52b18cf6e4359a94f3b45f44eae12fb00` (script), `1dc5a1161224f6c54f404830796961a8a4e6005f` (quiescence gate), plus the diagnostic test commit. Check branch HEAD and CI before asking the user to pull.
+
+
+### Diagnostic script verification and current CI — 2026-12-05
+- Latest branch HEAD before this handoff note: `9babbeb2a50115be6010d4394071ee127b1d469c` on `v1-extension-skse`.
+- `qt-ui/diagnose_skyrim_registry.py` and `qt-ui/tests/test_registry_diagnostic_script.py` are in the branch. `qt-ui/README.md` documents both modes.
+- GitHub Actions run `47533264071`: focused diagnostic compile + tests step **passed**; release bundle **passed**. Full tests job still fails at the existing Qt main-window smoke test because it imports missing `steam_client_downloader` (`ModuleNotFoundError`). Remaining compile/full unit-test/shell steps are skipped after that failure. The failure is separate from the diagnostic script.
+- Diagnostic usage from repo root:
+  - Read-only live export: `python3 qt-ui/diagnose_skyrim_registry.py`
+  - Trace the real import + export repair: `python3 qt-ui/diagnose_skyrim_registry.py --repair` and type `REPAIR` when prompted.
+- Default report location: `~/.local/share/wyrd/diagnostics/`. Script requires Skyrim to be closed; Steam and MO2 can remain open. Do not ask the user to run `--repair` unless the read-only trace does not provide sufficient evidence.
+- The diagnostic tests passed on CI. The script has not yet been run on Bessy or against the user's Proton prefix. Do not claim root cause resolved until the generated JSON trace is inspected.
