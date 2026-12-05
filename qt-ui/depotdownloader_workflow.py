@@ -42,6 +42,40 @@ from steam_manifest_patcher import (
 from wyrd_settings import update_settings_fields
 
 
+
+def _manifest_protection_record_issue(protection: dict) -> str | None:
+    """Return the first structural problem in a saved manifest-protection record."""
+    if not isinstance(protection, dict) or not protection.get("active"):
+        return "No active Steam manifest-protection record is attached to this download job."
+    backup_value = protection.get("backup_directory")
+    if not backup_value:
+        return "The original appmanifest backup directory is not recorded in this job."
+    backup = Path(str(backup_value)).expanduser()
+    if backup.is_symlink() or not backup.is_dir():
+        return f"The original appmanifest backup directory is missing or unsafe: {backup}"
+    backup_file = backup / "appmanifest_489830.acf"
+    metadata_file = backup / "backup.json"
+    if backup_file.is_symlink() or not backup_file.is_file():
+        return f"The original appmanifest backup file is missing or unsafe: {backup_file}"
+    if metadata_file.is_symlink() or not metadata_file.is_file():
+        return f"The original appmanifest backup metadata is missing or unsafe: {metadata_file}"
+    manifest_value = protection.get("manifest_path")
+    if not manifest_value:
+        return "The protected Steam appmanifest path is not recorded."
+    manifest = Path(str(manifest_value)).expanduser()
+    if manifest.is_symlink() or not manifest.is_file():
+        return f"The live Steam appmanifest is missing or unsafe: {manifest}"
+    try:
+        mode = manifest.stat(follow_symlinks=False).st_mode
+    except OSError as error:
+        return f"Wyrd could not inspect the live Steam appmanifest permissions: {error}"
+    if mode & 0o222:
+        return "Steam's appmanifest is writable again; the read-only protection is no longer active."
+    if not str(protection.get("protected_sha256", "")).strip():
+        return "The protection record is missing its live appmanifest SHA-256 fingerprint."
+    return None
+
+
 class DepotDownloaderWorkflowMixin:
     def _refresh_downgrader_targets(self) -> None:
         combo = getattr(self, "_downgrader_target_combo", None)
@@ -316,50 +350,18 @@ class DepotDownloaderWorkflowMixin:
             == record.get("stage_creation_club_manifest_sha256")
         )
         manifest_protection = record.get("steam_manifest_protection") if isinstance(record.get("steam_manifest_protection"), dict) else {}
-        manifest_backup = Path(str(manifest_protection.get("backup_directory", ""))) if manifest_protection.get("backup_directory") else None
-        manifest_backup_file = (
-            manifest_backup / "appmanifest_489830.acf"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_metadata = (
-            manifest_backup / "backup.json"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_exists = bool(
-            manifest_backup is not None
-            and not manifest_backup.is_symlink()
-            and manifest_backup.is_dir()
-            and manifest_backup_file is not None
-            and not manifest_backup_file.is_symlink()
-            and manifest_backup_file.is_file()
-            and manifest_backup_metadata is not None
-            and not manifest_backup_metadata.is_symlink()
-            and manifest_backup_metadata.is_file()
-        )
-        manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
-        manifest_path_value = manifest_protection.get("manifest_path")
-        manifest_path = Path(str(manifest_path_value)) if manifest_path_value else None
-        manifest_file_read_only = bool(
-            manifest_path is not None
-            and not manifest_path.is_symlink()
-            and manifest_path.is_file()
-            and not (manifest_path.stat().st_mode & 0o222)
-        )
-        if (
-            manifest_protection.get("active")
-            and manifest_ready
-            and manifest_file_read_only
-            and manifest_protection.get("protected_sha256")
-        ):
+        manifest_issue = _manifest_protection_record_issue(manifest_protection)
+        manifest_ready = manifest_issue is None
+        if manifest_ready:
             manifest_status = (
                 "Steam update protection: Verified. Original manifest backup is retained; "
                 "Wyrd will recheck the live manifest before applying."
             )
         elif manifest_protection.get("active"):
             manifest_status = (
-                "Steam update protection: Needs attention. Wyrd could not verify the manifest backup "
-                "or read-only state, so automatic updates may still occur. Reapply protection "
-                "or restore the original manifest before continuing."
+                "Steam update protection: Needs attention. "
+                + str(manifest_issue or "The saved protection record is incomplete.")
+                + " Select Protect Manifest to repair it from the retained original backup."
             )
         elif manifest_protection.get("restored_at"):
             manifest_status = "Steam update protection: Off. The original Steam manifest has been restored."
@@ -1310,11 +1312,74 @@ class DepotDownloaderWorkflowMixin:
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
         )
         if previous_protection.get("active"):
-            QMessageBox.information(
-                self, "Manifest already protected",
-                "Steam's manifest is already protected for this job. Restore the original manifest before starting another protection cycle.",
-            )
-            return
+            if not self.game_state.get("found"):
+                QMessageBox.warning(
+                    self, "Skyrim unavailable",
+                    "Refresh Wyrd and detect Skyrim before verifying its active manifest protection.",
+                )
+                return
+            quiescence = inspect_downgrade_quiescence()
+            if not quiescence.get("ok"):
+                QMessageBox.warning(
+                    self, "Close Steam, MO2 and Skyrim",
+                    quiescence.get("message", "Close Steam, MO2 and Skyrim before verifying manifest protection."),
+                )
+                return
+            game = Path(self.game_state["game_dir"])
+            try:
+                verified = verify_skyrim_manifest_protection(game, previous_protection)
+            except (OSError, RuntimeError, ValueError) as verification_error:
+                backup_value = previous_protection.get("backup_directory")
+                if not backup_value:
+                    QMessageBox.warning(
+                        self, "Manifest protection cannot be repaired",
+                        "Wyrd's active record has no original manifest backup path. "
+                        "It will not overwrite the live manifest or create a replacement backup.\n\n"
+                        f"Verification detail: {verification_error}",
+                    )
+                    return
+                answer = QMessageBox.question(
+                    self,
+                    "Repair Steam manifest protection?",
+                    "Wyrd's record says the manifest is protected, but a fresh verification failed:\n\n"
+                    f"{verification_error}\n\n"
+                    "Restore the original appmanifest from Wyrd's recorded backup, then create a fresh "
+                    "protection backup and fingerprint? The original backup will be retained. "
+                    "If that backup cannot be verified, Wyrd will stop without patching the manifest.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+                try:
+                    restored = restore_original_skyrim_manifest(
+                        game, Path(str(backup_value)).expanduser()
+                    )
+                    previous_protection["active"] = False
+                    previous_protection["restored_at"] = datetime.now(timezone.utc).isoformat()
+                    record["steam_manifest_protection"] = previous_protection
+                    write_job_record(self._downgrade_job_directory, record)
+                    self._downgrade_job_record = record
+                    self._log(
+                        "Restored the recorded original Steam manifest before repairing stale protection: "
+                        + restored.get("message", "Original manifest restored.")
+                    )
+                except (OSError, RuntimeError, ValueError) as repair_error:
+                    QMessageBox.warning(
+                        self, "Manifest protection repair stopped safely",
+                        "Wyrd could not verify and restore the recorded original manifest backup. "
+                        "The protection record was not replaced and no new manifest patch was written.\n\n"
+                        f"{repair_error}",
+                    )
+                    self._update_downgrader_controls()
+                    return
+            else:
+                QMessageBox.information(
+                    self, "Manifest already protected",
+                    verified.get("message", "Steam's manifest protection is intact for this job."),
+                )
+                self._update_downgrader_controls()
+                return
         if not self.game_state.get("found"):
             QMessageBox.warning(
                 self, "Skyrim unavailable",
@@ -1597,24 +1662,14 @@ class DepotDownloaderWorkflowMixin:
             and manifest_path.is_file()
             and not (manifest_path.stat().st_mode & 0o222)
         )
-        if (
-            not protection.get("active")
-            or manifest_backup is None
-            or manifest_backup.is_symlink()
-            or not manifest_backup.is_dir()
-            or manifest_backup_file is None
-            or manifest_backup_file.is_symlink()
-            or not manifest_backup_file.is_file()
-            or manifest_backup_metadata is None
-            or manifest_backup_metadata.is_symlink()
-            or not manifest_backup_metadata.is_file()
-            or not manifest_is_read_only
-        ):
+        manifest_issue = _manifest_protection_record_issue(protection)
+        if manifest_issue:
             QMessageBox.warning(
-                self, "Manifest protection required",
-                "Apply is blocked because Steam's appmanifest is not fully protected.\n\n"
-                "Next action: select Protect Steam Manifest after the verified game backup is complete. "
-                "Wyrd must retain the original manifest backup.",
+                self, "Manifest protection needs attention",
+                "Apply is blocked because Wyrd cannot verify this job's Steam manifest-protection record.\n\n"
+                f"Reason: {manifest_issue}\n\n"
+                "Next action: select Protect Manifest. Wyrd will verify the existing protection and, "
+                "when its original backup is valid, offer to restore it and create a fresh protection record.",
             )
             return
         quiescence = inspect_downgrade_quiescence()
