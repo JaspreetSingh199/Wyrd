@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qt 6 desktop application for Wyrd's Skyrim + Mod Organizer 2 workflow."""
+"""Qt 6 desktop application for Wyrd's Skyrim & Mod Organizer 2 workflow."""
 from __future__ import annotations
 
 import os
