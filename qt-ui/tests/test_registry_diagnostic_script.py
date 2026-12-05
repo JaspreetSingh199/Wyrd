@@ -17,12 +17,16 @@ class RegistryDiagnosticScriptTests(unittest.TestCase):
     def test_system_registry_capture_finds_late_bethesda_section_and_lowercase_value(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = Path(tmp) / "system.reg"
+            expected = r"Z:\home\user\Skyrim Special Edition" + "\\"
+            escaped = expected.replace("\\", "\\\\")
+            install_path = expected.rstrip("\\")
+            escaped_install_path = install_path.replace("\\", "\\\\")
             registry.write_text(
                 "[Software\\\\Unrelated\\\\LargeSection]\n"
                 '"Padding="' + ("x" * 300000) + '"\n'
                 "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\n"
-                '"Install path"="Z:\\\\home\\\\user\\\\Skyrim Special Edition"\n'
-                '"installed path"="Z:\\\\home\\\\user\\\\Skyrim Special Edition\\\\\\"\n'
+                f'"Install path"="{escaped_install_path}"\n'
+                f'"installed path"="{escaped}"\n'
                 "\n[Software\\\\OtherVendor\\\\OtherGame]\n"
                 '"Private Setting"="must not be captured"\n',
                 encoding="utf-8",
@@ -31,10 +35,7 @@ class RegistryDiagnosticScriptTests(unittest.TestCase):
             captured = diagnostic._target_registry_section(registry)
 
             self.assertTrue(captured["target_section_found"])
-            self.assertEqual(
-                captured["parsed_installed_path"],
-                "Z:\\home\\user\\Skyrim Special Edition\\",
-            )
+            self.assertEqual(captured["parsed_installed_path"], expected)
             self.assertIn("installed path", captured["target_section_excerpt"])
             self.assertNotIn("Private Setting", captured["target_section_excerpt"])
 
@@ -43,11 +44,14 @@ class RegistryDiagnosticScriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             expected = r"Z:\home\user\Skyrim Special Edition" + "\\"
+            escaped = expected.replace("\\", "\\\\")
+            install_path = expected.rstrip("\\")
+            escaped_install_path = install_path.replace("\\", "\\\\")
             exported_text = (
                 "Windows Registry Editor Version 5.00\n"
                 "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
-                '"Install path"="Z:\\\\home\\\\user\\\\Skyrim Special Edition"\n'
-                '"installed path"="Z:\\\\home\\\\user\\\\Skyrim Special Edition\\\\\\"\n'
+                f'"Install path"="{escaped_install_path}"\n'
+                f'"installed path"="{escaped}"\n'
             )
 
             def fake_run(command, **_kwargs):
