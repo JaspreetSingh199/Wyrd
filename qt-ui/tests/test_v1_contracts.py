@@ -764,6 +764,71 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
             self.assertTrue(result["ok"], result)
             self.assertTrue(result["already_configured"])
 
+    def test_repair_uses_live_proton_export_when_system_reg_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root = home / ".local/share/Steam"
+            game = steam_root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"fixture")
+            prefix = steam_game_registry.steam_compat_prefix(steam_root)
+            pfx = prefix / "pfx"
+            pfx.mkdir(parents=True)
+            # The backing file is deliberately stale. This must not override
+            # the live registry export after a successful Proton import.
+            (pfx / "system.reg").write_text(
+                '[Software\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n'
+                '"Installed Path"="C:\\\\old\\\\Skyrim Special Edition\\\\"\\n',
+                encoding="utf-8",
+            )
+            proton = home / "Proton"
+            proton.mkdir()
+            launcher = proton / "proton"
+            launcher.write_text("#!/bin/sh\\n", encoding="utf-8")
+            windows_path = r"S:\\steamapps\\common\\Skyrim Special Edition"
+            expected = windows_path + "\\"
+
+            def proton_call(command, **_kwargs):
+                if "/E" in command:
+                    export_path = Path(command[4])
+                    export_path.write_text(
+                        "Windows Registry Editor Version 5.00\\n\\n"
+                        "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
+                        f'"Installed Path"="{expected.replace(chr(92), chr(92) * 2)}"\\n',
+                        encoding="utf-8",
+                    )
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with (
+                patch.object(steam_game_registry, "_resolve_windows_path", return_value=game),
+                patch.object(steam_game_registry, "_runtime_environment", return_value={}),
+                patch.object(steam_game_registry.subprocess, "run", side_effect=proton_call) as run,
+            ):
+                result = steam_game_registry.repair_skyrim_se_registry(
+                    prefix, game, steam_root, proton, windows_path,
+                )
+
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("/E", run.call_args.args[0])
+            self.assertEqual(result["windows_path"], expected)
+
+    def test_registry_export_parser_accepts_utf16_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "export.reg"
+            registry.write_bytes(
+                (
+                    "Windows Registry Editor Version 5.00\\r\\n\\r\\n"
+                    "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\r\\n"
+                    '"Installed Path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\"\\r\\n'
+                ).encode("utf-16")
+            )
+
+            self.assertEqual(
+                steam_game_registry._read_installed_path(registry),
+                "S:\\steamapps\\common\\Skyrim Special Edition\\",
+            )
+
     def test_missing_registry_value_fails_read_only_without_proton_repair(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
