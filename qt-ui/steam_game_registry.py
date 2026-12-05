@@ -26,9 +26,14 @@ def _read_installed_path(system_registry: Path) -> str | None:
     if system_registry.is_symlink() or not system_registry.is_file():
         return None
     try:
-        lines = system_registry.read_text(
-            encoding="utf-8", errors="replace"
-        ).splitlines()
+        raw = system_registry.read_bytes()
+        # Wine exports may carry a UTF-16 BOM, while system.reg is normally
+        # UTF-8. Decode both formats so the live export is actually inspected.
+        if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+            decoded = raw.decode("utf-16", errors="replace")
+        else:
+            decoded = raw.decode("utf-8-sig", errors="replace")
+        lines = decoded.splitlines()
     except OSError:
         return None
 
