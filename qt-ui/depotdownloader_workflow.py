@@ -25,6 +25,7 @@ from depotdownloader_workers import (
     DowngradeStageWorker,
 )
 from downgrade_preflight import inspect_downgrade_quiescence
+from skse_manager import inspect_skse_installation, remove_skse, restore_removed_skse
 from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
@@ -46,6 +47,7 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
         self._downgrader_apply_worker: DowngradeApplyWorker | None = None
+        self._pending_skse_removal_snapshot: str | None = None
         self._downgrader_auto_prepare = False
         self._downgrade_job_directory: Path | None = None
         self._downgrade_job_record: dict | None = None
@@ -1347,6 +1349,46 @@ class DepotDownloaderWorkflowMixin:
             QMessageBox.critical(self, "Manifest restore failed", str(error))
         self._update_downgrader_controls()
 
+    def _remove_managed_skse_for_transition(self, game: Path) -> tuple[bool, str | None]:
+        """Remove a verified Wyrd SKSE install before replacing the game folder."""
+        state = inspect_skse_installation(game)
+        status = state.get("state")
+        if status in {"modified", "error"}:
+            QMessageBox.warning(
+                self, "SKSE needs attention",
+                "Wyrd cannot safely remove the current SKSE installation because its ownership "
+                "or file integrity check needs attention. No game transition was started.\n\n"
+                + state.get("message", "SKSE state is not safe to modify."),
+            )
+            return False, None
+        if not state.get("file_count"):
+            return True, None
+        result = remove_skse(game)
+        if not result.get("ok"):
+            QMessageBox.warning(
+                self, "Could not remove current SKSE",
+                "Wyrd stopped before changing the Skyrim installation.\n\n"
+                + result.get("message", "SKSE removal did not complete."),
+            )
+            return False, None
+        return True, result.get("snapshot")
+
+    def _restore_skse_after_failed_transition(self, game: Path) -> None:
+        snapshot = self._pending_skse_removal_snapshot
+        self._pending_skse_removal_snapshot = None
+        if not snapshot:
+            return
+        result = restore_removed_skse(game, snapshot)
+        if not result.get("ok"):
+            QMessageBox.critical(
+                self, "SKSE recovery needs attention",
+                "The Skyrim transition failed and Wyrd could not restore the SKSE installation automatically. "
+                "Keep the SKSE recovery snapshot and review the error below.\n\n"
+                + result.get("message", "SKSE recovery failed."),
+            )
+        else:
+            self._log("Restored the Wyrd-managed SKSE installation after the failed Skyrim transition.")
+
     def _apply_skyrim_downgrade(self) -> None:
         record = self._downgrade_job_record or {}
         if record.get("status") == "applied":
@@ -1551,6 +1593,10 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        skse_ok, skse_snapshot = self._remove_managed_skse_for_transition(game)
+        if not skse_ok:
+            return
+        self._pending_skse_removal_snapshot = skse_snapshot
         worker = DowngradeApplyWorker(
             self._downgrade_job_directory,
             game,
@@ -1595,7 +1641,10 @@ class DepotDownloaderWorkflowMixin:
             self._log("Skyrim downgrade applied and installed executable version verified.")
             QMessageBox.information(self, "Skyrim downgrade complete", result["message"])
         else:
+            self._restore_skse_after_failed_transition(Path(self.game_state.get("game_dir", "")))
             QMessageBox.critical(self, "Skyrim downgrade failed safely", result.get("message", "Apply failed."))
+        if result.get("ok"):
+            self._pending_skse_removal_snapshot = None
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
@@ -1697,16 +1746,23 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        game = Path(self.game_state["game_dir"])
+        skse_ok, skse_snapshot = self._remove_managed_skse_for_transition(game)
+        if not skse_ok:
+            return
+        self._pending_skse_removal_snapshot = skse_snapshot
         try:
             result = restore_game_backup(
-                Path(self.game_state["game_dir"]),
+                game,
                 backup,
                 confirmed=True,
             )
+            self._pending_skse_removal_snapshot = None
             self._downgrader_status_label.setText(result["message"])
             self._log("Skyrim backup restored; the previously installed game folder was retained.")
             QMessageBox.information(self, "Skyrim backup restored", result["message"])
         except (OSError, RuntimeError, ValueError) as error:
+            self._restore_skse_after_failed_transition(game)
             QMessageBox.critical(self, "Restore failed safely", str(error))
         self._refresh_downgrader_backups()
 
