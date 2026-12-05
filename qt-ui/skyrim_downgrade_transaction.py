@@ -877,6 +877,7 @@ def restore_game_backup(
     recognized_prefixes = (
         f"{game.name} (Wyrd backup ",
         f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd before-restore-",
     )
     if not backup.name.startswith(recognized_prefixes):
         raise RuntimeError("The selected directory is not a recognized Wyrd Skyrim backup.")
