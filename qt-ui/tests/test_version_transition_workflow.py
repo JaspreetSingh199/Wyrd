@@ -126,6 +126,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
             modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
             _select_page=Mock(),
+            refresh_skse_detection=Mock(),
             _log=Mock(),
         )
         with (
@@ -142,6 +143,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
         window._select_page.assert_called_once_with(4)
+        window.refresh_skse_detection.assert_called_once_with()
 
 
     def test_skse_offer_is_shown_even_when_restored_runtime_has_no_catalogue_match(self):
