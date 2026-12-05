@@ -476,7 +476,7 @@ class MainWindowPagesMixin:
         )
         application_header = QHBoxLayout()
         application_header.addStretch(1)
-        self.refresh_application_logs_button = QPushButton("Refresh Status")
+        self.refresh_application_logs_button = QPushButton("Refresh")
         self.refresh_application_logs_button.setObjectName("secondaryAction")
         self.refresh_application_logs_button.clicked.connect(self.refresh_application_log_view)
         application_header.addWidget(self.refresh_application_logs_button)
@@ -933,7 +933,7 @@ class MainWindowPagesMixin:
         reshade_layout.addWidget(reshade_intro)
 
         reshade_runtime_panel = panel(
-            "OFFICIAL RESHADE",
+            "RESHADE RUNTIME",
             "Installs the ReShade overlay inside Skyrim. Wyrd verifies the official download and will not replace an "
             "unmanaged dxgi.dll. The add-on build is only for integrations that explicitly need add-on support."
         )
@@ -957,6 +957,9 @@ class MainWindowPagesMixin:
         self.reshade_remove_button.setObjectName("dangerAction")
         self.reshade_remove_button.clicked.connect(self.uninstall_official_reshade)
         self.reshade_remove_button.setEnabled(False)
+        self.reshade_remove_button.setToolTip(
+            "Removes only Wyrd's verified ReShade runtime. Imported presets and shader effects are kept."
+        )
         reshade_actions.addWidget(self.reshade_remove_button)
         self.reshade_addon_button = QPushButton("Switch to Add-on Build")
         self.reshade_addon_button.setObjectName("secondaryAction")
@@ -966,7 +969,7 @@ class MainWindowPagesMixin:
         self.reshade_addon_button.clicked.connect(self.install_reshade_addon_support)
         self.reshade_addon_button.setEnabled(False)
         reshade_actions.addWidget(self.reshade_addon_button)
-        self.reshade_inspect_button = QPushButton("Refresh")
+        self.reshade_inspect_button = QPushButton("Refresh Status")
         self.reshade_inspect_button.setObjectName("secondaryAction")
         self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
         reshade_actions.addWidget(self.reshade_inspect_button)
@@ -988,11 +991,17 @@ class MainWindowPagesMixin:
         self.reshade_shader_install_button.setObjectName("primaryAction")
         self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)
         self.reshade_shader_install_button.setEnabled(False)
+        self.reshade_shader_install_button.setToolTip(
+            "Install Wyrd's small starter collection of ReShade .fx effects."
+        )
         shader_actions.addWidget(self.reshade_shader_install_button)
         self.reshade_shader_remove_button = QPushButton("Remove Default Shaders")
         self.reshade_shader_remove_button.setObjectName("dangerAction")
         self.reshade_shader_remove_button.clicked.connect(self.remove_reshade_shaders)
         self.reshade_shader_remove_button.setEnabled(False)
+        self.reshade_shader_remove_button.setToolTip(
+            "Remove only unchanged shader files installed by Wyrd. Other shader files and presets are retained."
+        )
         shader_actions.addWidget(self.reshade_shader_remove_button)
         self.reshade_shader_config_button = QPushButton("Configure Search Paths")
         self.reshade_shader_config_button.setObjectName("secondaryAction")
@@ -1001,6 +1010,9 @@ class MainWindowPagesMixin:
         )
         self.reshade_shader_config_button.clicked.connect(self.configure_reshade_shader_paths)
         self.reshade_shader_config_button.setEnabled(False)
+        self.reshade_shader_config_button.setToolTip(
+            "Adds Wyrd's Shaders and Textures folders to ReShade.ini without removing your existing paths."
+        )
         shader_actions.addWidget(self.reshade_shader_config_button)
         shader_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(shader_actions)
