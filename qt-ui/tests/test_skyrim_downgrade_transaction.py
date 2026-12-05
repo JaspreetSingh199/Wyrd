@@ -414,7 +414,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
     def test_prepare_requires_every_known_depot(self):
         incomplete = dict(self.depot_directories)
         incomplete.pop("489833")
-        with self.assertRaisesRegex(RuntimeError, "complete Skyrim downgrade"):
+        with self.assertRaisesRegex(RuntimeError, "complete Skyrim version switch"):
             prepare_staging_directory(self.game, incomplete, "1.6.1170")
         self.assertEqual(
             (self.game / "SkyrimSE.exe").read_bytes(),
