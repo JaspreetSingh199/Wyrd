@@ -1864,4 +1864,5 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - `qt-ui/skse_catalog.py` now uses runtime key `1.5.97.0`, SKSE `2.0.20`, archive `skse64_2_00_20.7z`, runtime DLL `skse64_1_5_97.dll`, and the official URL above.
 - `qt-ui/ui_pages.py`, root `README.md`, and `qt-ui/README.md` now describe the supported runtime/build as 1.5.97.0 / 2.0.20.
 - Do not revert to the earlier incorrect 1.6.1170.0 / 2.2.6 mapping.
+- Corrected catalogue commit: `cf859c501fe71ce67603e7266facbd14c50b9842`; latest branch HEAD before this handover-note update: `59ad20640ad59f25698869785e55accf6a15b5bd` (24 commits ahead of the `v1-extension` base, 0 behind).
 - The installer has not been run against the user's actual game folder. No tests, compile, CI or GUI validation were run; the deferred-testing policy remains in force.
