@@ -42,7 +42,38 @@ from wyrd_settings import update_settings_fields
 
 
 class DepotDownloaderWorkflowMixin:
+    def _refresh_downgrader_targets(self) -> None:
+        combo = getattr(self, "_downgrader_target_combo", None)
+        if combo is None:
+            return
+        from skyrim_version import read_skyrim_runtime_version
+        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        current_version = None
+        if game_value:
+            try:
+                current_version = read_skyrim_runtime_version(Path(game_value))
+            except (OSError, RuntimeError, ValueError):
+                current_version = None
+        previous = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        available = [
+            target for target in supported_downgrade_targets()
+            if target.executable_version != current_version
+        ]
+        for target in available:
+            combo.addItem(f"{target.key} · Skyrim SE", target.key)
+        if not available:
+            combo.addItem("No other supported runtime available", None)
+        preferred = previous if any(t.key == previous for t in available) else (
+            available[0].key if available else None
+        )
+        if preferred is not None:
+            combo.setCurrentIndex(combo.findData(preferred))
+        combo.blockSignals(False)
+
     def _load_downgrader_state(self) -> None:
+        self._refresh_downgrader_targets()
         self._downgrader_worker: DepotDownloadWorker | None = None
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
@@ -1695,6 +1726,7 @@ class DepotDownloaderWorkflowMixin:
         )
         self._downgrader_status_label.setText(result.get("message", "Apply finished."))
         if result.get("ok"):
+            self._refresh_downgrader_targets()
             if isinstance(result.get("job_record"), dict):
                 self._downgrade_job_record = result["job_record"]
             else:
