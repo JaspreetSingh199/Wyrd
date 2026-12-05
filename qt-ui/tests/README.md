@@ -59,3 +59,5 @@ When adding a feature or fixing a regression, update the relevant test files and
 - SKSE full-refresh regression in `test_skse_workflow_refresh.py`: the Wyrd install-completion and explicit Refresh & Verify paths refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
 
 - Manifest protection recovery regressions in `test_depotdownloader_manifest_workflow.py`: an active record must be fully reverified before “already protected” is reported; stale protection may only be repaired from a verified original backup; an invalid/missing backup or pending Steam update work must stop without writing a new manifest patch.
+
+- Bidirectional Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: Steam 1.5.97.0 → 1.6.1170.0 is supported, and Wyrd-managed SKSE cleanup is performed only after the original full-game/Creation Club stage snapshot passes. The transaction then verifies the post-cleanup game-tree digest immediately before the directory swap. Unexpected game changes before cleanup still block Apply.
