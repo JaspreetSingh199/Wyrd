@@ -2013,3 +2013,12 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - The reuse lookup also considers Wyrd `before-restore` retained snapshots, in addition to `pre-Apply backup` and `backup` siblings. Every candidate is re-hashed and checked; filename/version alone is never trusted.
 - The currently recorded job backup is also revalidated against the staged source tree, expected runtime version, and Creation Club inventory metadata before the manifest-protection action accepts it.
 - Latest source commits: `038b118` add exact-snapshot backup discovery; `74d1433` reuse a matching backup in Protect Manifest and persist it in the job record; `d17955c` tests matching reuse and changed-file rejection; `f913583` includes retained pre-restore snapshots; `35d7f13` checks stored Creation Club metadata.
+
+
+### Manifest protection backup rule clarification
+- User's requirement is that **Protect Manifest** must not demand a new duplicate backup when any intact Wyrd-managed backup for the currently installed/staged Skyrim runtime version already exists.
+- The implementation now has two levels: (1) prefer an existing backup matching the exact staged source tree + Creation Club inventory and attach it as the pre-Apply backup; (2) if no exact snapshot match exists, allow manifest protection to proceed using an intact Wyrd-managed backup whose executable runtime version matches the staged/current version. Record its actual hash and inventory in the job record.
+- Important: the second, same-version-only fallback is sufficient only for manifest-protection prerequisite. Apply remains blocked unless the recorded backup hash and Creation Club inventory exactly match the stage source snapshot. The existing Apply-time check is not weakened.
+- Same-version lookup hashes the candidate game tree, checks the executable runtime, and inventories Creation Club files. It scans Wyrd `pre-Apply backup`, `backup`, and `before-restore` sibling folders; rejects symlinked/non-directory candidates and ignores other runtime versions.
+- Added tests for same-version acceptance for manifest protection and rejection of a different runtime version.
+- Commits: `1948ab3` same-version backup discovery; `6b72985` allow same-version backup for manifest protection; `e133210` tests same-version reuse. Exact-stage reuse remains in place.
