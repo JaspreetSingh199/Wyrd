@@ -16,6 +16,7 @@ import urllib.request
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 from proton_runtime import managed_paths
 
@@ -28,6 +29,15 @@ SHADER_DIRECTORY = "reshade-shaders"
 MAX_ARCHIVE_BYTES = 80 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 512 * 1024 * 1024
 MAX_FILES = 12000
+
+
+def _notify_progress(callback: Callable[[str], None] | None, message: str) -> None:
+    if callback is None:
+        return
+    try:
+        callback(message)
+    except Exception:
+        pass
 
 
 def _sha256(path: Path) -> str:
@@ -187,6 +197,7 @@ def _valid_shader_manifest(game: Path, manifest: dict) -> bool:
 
 def inspect_shader_pack(game_path: Path) -> dict:
     try:
+        _notify_progress(progress_callback, "Checking the Skyrim shader folder and Wyrd ownership record…")
         game = _game_root(game_path)
         destination = game / SHADER_DIRECTORY
         state_dir, manifest_path = _state_paths(game)
@@ -286,14 +297,24 @@ def inspect_shader_pack(game_path: Path) -> dict:
         return {"state": "error", "message": str(error)}
 
 
-def _extract_shader_archive(archive: Path, staging: Path) -> dict[str, str]:
+def _extract_shader_archive(
+    archive: Path,
+    staging: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict[str, str]:
     tracked: dict[str, str] = {}
     total_size = 0
     with zipfile.ZipFile(archive) as bundle:
         entries = bundle.infolist()
         if len(entries) > MAX_FILES:
             raise ValueError("Shader archive contains too many entries.")
-        for entry in entries:
+        _notify_progress(progress_callback, f"Extracting ReShade shader files… 0 of {len(entries)} archive entries")
+        for index, entry in enumerate(entries, start=1):
+            if index == 1 or index % 200 == 0:
+                _notify_progress(
+                    progress_callback,
+                    f"Extracting ReShade shader files… {index} of {len(entries)} archive entries",
+                )
             raw = entry.filename.replace("\\", "/")
             parts = PurePosixPath(raw).parts
             if len(parts) < 3 or parts[1] not in {"Shaders", "Textures"}:
@@ -342,7 +363,10 @@ def _extract_shader_archive(archive: Path, staging: Path) -> dict[str, str]:
     return tracked
 
 
-def install_default_shader_pack(game_path: Path) -> dict:
+def install_default_shader_pack(
+    game_path: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
     """Download and install crosire's upstream slim shader collection."""
     archive_path: Path | None = None
     staging: Path | None = None
@@ -373,12 +397,18 @@ def install_default_shader_pack(game_path: Path) -> dict:
         fd, archive_name = tempfile.mkstemp(prefix="reshade-shaders-", suffix=".zip", dir=str(state_dir))
         os.close(fd)
         archive_path = Path(archive_name)
+        _notify_progress(progress_callback, "Connecting to the official ReShade shader repository…")
         request = urllib.request.Request(
             SHADER_ARCHIVE_URL,
             headers={"User-Agent": "Wyrd-ReShade-Manager/1.0"},
         )
         received = 0
         with urllib.request.urlopen(request, timeout=90) as response, archive_path.open("wb") as output:
+            try:
+                content_length = int(response.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                content_length = 0
+            last_percent = -1
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
@@ -387,11 +417,25 @@ def install_default_shader_pack(game_path: Path) -> dict:
                 if received > MAX_ARCHIVE_BYTES:
                     raise ValueError("Shader archive exceeds the download size limit.")
                 output.write(chunk)
+                if content_length > 0:
+                    percent = min(100, int(received * 100 / content_length))
+                    if percent != last_percent:
+                        _notify_progress(progress_callback, f"Downloading ReShade shaders… {percent}%")
+                        last_percent = percent
+                elif received == 1024 * 1024 or received % (10 * 1024 * 1024) < 1024 * 1024:
+                    _notify_progress(
+                        progress_callback,
+                        f"Downloading ReShade shaders… {received // (1024 * 1024)} MiB received",
+                    )
+        _notify_progress(progress_callback, "Download complete. Verifying the shader archive…")
         if not zipfile.is_zipfile(archive_path):
             raise ValueError("Upstream shader download was not a valid ZIP archive.")
 
         staging = Path(tempfile.mkdtemp(prefix=".reshade-shaders-stage-", dir=str(game)))
-        files = _extract_shader_archive(archive_path, staging)
+        _notify_progress(progress_callback, "Inspecting archive paths and extracting verified effects…")
+        files = _extract_shader_archive(
+            archive_path, staging, progress_callback=progress_callback,
+        )
         # Refuse any destination or ownership change while the download was in progress.
         if destination.exists() or destination.is_symlink():
             raise ValueError("reshade-shaders appeared during installation; nothing was overwritten.")
@@ -405,6 +449,7 @@ def install_default_shader_pack(game_path: Path) -> dict:
                 raise ValueError("The stale Wyrd shader ownership record changed during recovery; nothing was overwritten.")
         elif manifest_path.exists() or manifest_path.is_symlink():
             raise ValueError("A shader ownership record appeared during installation; nothing was overwritten.")
+        _notify_progress(progress_callback, "Installing the verified shader folder and saving its ownership record…")
         os.rename(staging, destination)
         staging = None
         manifest = {
@@ -429,6 +474,7 @@ def install_default_shader_pack(game_path: Path) -> dict:
             if safe:
                 shutil.rmtree(destination)
             raise
+        _notify_progress(progress_callback, "ReShade shaders installed. Search-path setup will run next…")
         return {
             "ok": True,
             "already_installed": False,
