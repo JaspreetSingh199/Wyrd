@@ -1,0 +1,117 @@
+"""UI workflow for the focused Wyrd SKSE installer and verifier."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtWidgets import QMessageBox
+
+from skse_manager import (
+    inspect_skse_installation,
+    install_skse,
+    rollback_skse,
+)
+
+
+class SkseWorkflowMixin:
+    def refresh_skse_detection(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            self.skse_status_label.setText("Skyrim installation not detected")
+            self.skse_details_label.setText("Refresh the Skyrim environment before checking SKSE.")
+            self.skse_install_button.setEnabled(False)
+            self.skse_verify_button.setEnabled(False)
+            self.skse_rollback_button.setEnabled(False)
+            return
+
+        result = inspect_skse_installation(Path(game_path))
+        state = result.get("state", "error")
+        self.skse_status_label.setText(result.get("message", "SKSE status unavailable."))
+        runtime = result.get("runtime") or "Unknown"
+        version = result.get("skse_version") or "No compatible build"
+        details = [f"Skyrim runtime: {runtime}", f"Matching SKSE build: {version}"]
+        if result.get("installed_runtime") and result.get("installed_runtime") != runtime:
+            details.append(f"Installed for runtime: {result['installed_runtime']}")
+        if result.get("file_count"):
+            details.append(f"Wyrd-managed files: {result['file_count']}")
+        if result.get("unmanaged_files"):
+            details.append("Unmanaged files: " + ", ".join(result["unmanaged_files"]))
+        details.append("Root loader and base scripts are installed together and rolled back as one set.")
+        self.skse_details_label.setText("\n".join(details))
+
+        self.skse_install_button.setEnabled(
+            state in {"not_installed", "installed", "runtime_mismatch"}
+            and bool(version != "No compatible build")
+        )
+        if state == "installed":
+            self.skse_install_button.setText("Install / Update SKSE")
+        elif state == "not_installed":
+            self.skse_install_button.setText("Install SKSE")
+        else:
+            self.skse_install_button.setText("Repair / Update SKSE")
+        self.skse_verify_button.setEnabled(True)
+        self.skse_rollback_button.setEnabled(bool(result.get("rollback_available")))
+
+    def _refresh_modding_tools_tab(self, _index: int | None = None) -> None:
+        if self.tabs.currentIndex() != 4:
+            return
+        if self.modding_tools_tabs.currentIndex() == 0:
+            self.refresh_skse_detection()
+        else:
+            self.refresh_reshade_detection()
+
+    def install_skse_from_page(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "SKSE", "Skyrim was not detected. Refresh the environment first.")
+            return
+        confirmed = QMessageBox.question(
+            self, "Install SKSE",
+            "Wyrd will install the matching official SKSE loader/DLL files beside SkyrimSE.exe "
+            "and its compiled base scripts into Data/Scripts. Existing unowned files are never "
+            "overwritten. A verified backup is retained for rollback.\n\n"
+            "Close MO2 and Skyrim before continuing. The Steam Proton prefix and saves are not modified.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if confirmed != QMessageBox.StandardButton.Yes:
+            return
+        self.skse_status_label.setText("Downloading and verifying the official SKSE archive…")
+        self.skse_details_label.setText("Checking archive integrity, runtime-specific DLLs and destination ownership.")
+        self.skse_install_button.setEnabled(False)
+        try:
+            result = install_skse(Path(game_path))
+        except Exception as error:
+            result = {"ok": False, "message": f"SKSE operation failed safely: {error}"}
+        if result.get("ok"):
+            QMessageBox.information(self, "SKSE", result.get("message", "SKSE installation completed."))
+        else:
+            QMessageBox.warning(self, "SKSE installation blocked", result.get("message", "SKSE was not installed."))
+        self.refresh_skse_detection()
+
+    def verify_skse_from_page(self) -> None:
+        self.refresh_skse_detection()
+        QMessageBox.information(
+            self, "SKSE verification",
+            self.skse_status_label.text() + "\n\n" + self.skse_details_label.text(),
+        )
+
+    def rollback_skse_from_page(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "SKSE rollback", "Skyrim was not detected.")
+            return
+        confirmed = QMessageBox.question(
+            self, "Restore previous SKSE files",
+            "Restore the previous Wyrd-managed SKSE files (or remove Wyrd's newly installed files "
+            "when there was no previous Wyrd-managed version)? Modified or unowned files will be left untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if confirmed != QMessageBox.StandardButton.Yes:
+            return
+        result = rollback_skse(Path(game_path))
+        if result.get("ok"):
+            QMessageBox.information(self, "SKSE rollback", result.get("message", "Rollback completed."))
+        else:
+            QMessageBox.warning(self, "SKSE rollback stopped", result.get("message", "Rollback was not completed."))
+        self.refresh_skse_detection()
