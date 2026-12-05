@@ -90,9 +90,9 @@ jobs:
           assert window.mo2_library_widget.instances is not None
 
           # Verify the current Version Manager actions. The standalone staging
-          # button is intentionally hidden; Download + Prepare owns that flow.
+          # button is intentionally hidden; Download & Prepare owns that flow.
           controls = {
-              "Download + Prepare": window._downgrader_download_button,
+              "Download && Prepare": window._downgrader_download_button,
               "Backup Skyrim": window._downgrader_backup_button,
               "Switch version": window._downgrader_apply_button,
               "Protect Manifest": window._downgrader_manifest_button,
@@ -103,10 +103,11 @@ jobs:
               "SKSE remove": window.skse_remove_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
-          assert controls["Download + Prepare"].text() == "Download + Prepare"
+          assert controls["Download && Prepare"].text() == "Download && Prepare"
           assert controls["Backup Skyrim"].text() == "Backup Skyrim"
           assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
+          assert controls["SKSE verify"].text() == "Refresh && Verify"
           assert window._downgrader_stage_button.isHidden()
 
           # Confirm the instance list remains backed by the current MO2 widget.
