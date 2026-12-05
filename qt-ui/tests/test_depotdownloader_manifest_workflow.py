@@ -281,5 +281,57 @@ class ProtectManifestBackupPrerequisiteTests(unittest.TestCase):
 
 
 
+    def test_pending_steam_update_state_does_not_trigger_manifest_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            job_directory = root / "job"
+            job_directory.mkdir()
+            game_directory = root / "steamapps" / "common" / "Skyrim Special Edition"
+            game_directory.mkdir(parents=True)
+            backup_directory = root / "manifest-backups" / "existing"
+            backup_directory.mkdir(parents=True)
+            record = {
+                "status": "staged",
+                "stage_directory": str(job_directory / "stage"),
+                "steam_manifest_protection": {
+                    "active": True,
+                    "backup_directory": str(backup_directory),
+                    "manifest_path": str(root / "steamapps" / "appmanifest_489830.acf"),
+                    "protected_sha256": "a" * 64,
+                },
+            }
+            window = SimpleNamespace(
+                _downgrade_job_record=record,
+                _downgrade_job_directory=job_directory,
+                game_state={"found": True, "game_dir": str(game_directory)},
+                _downgrader_progress=Mock(),
+                _downgrader_status_label=Mock(),
+                _update_downgrader_controls=Mock(),
+                _log=Mock(),
+            )
+
+            with (
+                patch.object(
+                    depotdownloader_workflow, "inspect_downgrade_quiescence",
+                    return_value={"ok": True},
+                ),
+                patch.object(
+                    depotdownloader_workflow, "verify_skyrim_manifest_protection",
+                    side_effect=RuntimeError("Steam has an existing update/download workspace."),
+                ),
+                patch.object(depotdownloader_workflow.QMessageBox, "question") as question,
+                patch.object(depotdownloader_workflow, "restore_original_skyrim_manifest") as restore,
+                patch.object(depotdownloader_workflow, "protect_skyrim_manifest") as protect,
+                patch.object(depotdownloader_workflow.QMessageBox, "warning") as warning,
+            ):
+                depotdownloader_workflow.DepotDownloaderWorkflowMixin._protect_skyrim_manifest(window)
+
+            warning.assert_called_once()
+            question.assert_not_called()
+            restore.assert_not_called()
+            protect.assert_not_called()
+
+
+
 if __name__ == "__main__":
     unittest.main()
