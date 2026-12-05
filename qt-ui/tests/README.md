@@ -48,3 +48,5 @@ Examples of protected Wyrd invariants include:
 ## Updating this policy
 
 When adding a feature or fixing a regression, update the relevant test files and this document if the test process, a protected invariant, or the required validation changes. Also update NEXT_CHAT_PROMPT.md with the new regression coverage, exact test names, CI run and commit. Keep the handoff concise and current.
+
+- Skyrim version transition / SKSE handoff: `test_version_transition_workflow.py` covers the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping, the optional SKSE-menu prompt after a successful depot download, menu-only Yes/No behavior (no installation from the prompt), and Launch environment refresh after Apply and Restore. The download prompt is target-aware; the SKSE page itself continues to inspect the currently installed runtime until the selected target is applied.
