@@ -23,6 +23,7 @@ from reshade_presets import (
     analyze_preset_package, import_preset_package, inspect_preset_packages,
     remove_preset_package,
 )
+from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
 
 
 class ReShadeWorkflowMixin:
@@ -205,14 +206,53 @@ class ReShadeWorkflowMixin:
             self.reshade_shader_status.setText("Waiting for Skyrim detection")
             self.reshade_shader_install_button.setEnabled(False)
             self.reshade_shader_remove_button.setEnabled(False)
+            self.reshade_shader_config_button.setEnabled(False)
             self.refresh_reshade_preset_state()
             return
-        result = inspect_shader_pack(Path(game_path))
-        state = result.get("state")
-        self.reshade_shader_status.setText(result.get("message", "Shader collection status unavailable."))
+        shader_result = inspect_shader_pack(Path(game_path))
+        config_result = inspect_reshade_search_paths(Path(game_path))
+        state = shader_result.get("state")
+        effect_count = shader_result.get("effect_count", 0)
+        texture_count = shader_result.get("texture_count", 0)
         self.reshade_shader_install_button.setEnabled(state == "not_installed")
         self.reshade_shader_remove_button.setEnabled(state == "installed")
+        self.reshade_shader_config_button.setEnabled(
+            effect_count > 0 and config_result.get("state") != "blocked"
+        )
+        details = [shader_result.get("message", "Shader collection status unavailable.")]
+        if effect_count:
+            details.append(f"Found {effect_count} .fx effect file(s) and {texture_count} texture file(s).")
+            if config_result.get("state") == "configured":
+                details.append("ReShade search paths are configured.")
+            else:
+                details.append("ReShade search paths need configuration; press Configure Search Paths, then Reload in ReShade.")
+        elif state in {"installed", "existing", "modified"}:
+            details.append("No .fx effects were found under reshade-shaders; the folder may be empty or incomplete.")
+        elif config_result.get("state") == "blocked":
+            details.append(config_result.get("message", "ReShade.ini cannot be edited safely."))
+        self.reshade_shader_status.setText(" ".join(details))
         self.refresh_reshade_preset_state()
+
+    def configure_reshade_shader_paths(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before configuring ReShade.")
+            return
+        result = configure_reshade_search_paths(Path(game_path))
+        if result.get("ok"):
+            QMessageBox.information(
+                self, "ReShade search paths",
+                result.get("message", "Search paths configured.") + "\n\n"
+                "Return to the ReShade overlay, open Home, and click Reload.",
+            )
+            self._log(result.get("message", "ReShade search paths configured."))
+        else:
+            QMessageBox.warning(
+                self, "ReShade search paths not changed",
+                result.get("message", "Wyrd could not configure ReShade search paths."),
+            )
+            self._log(result.get("message", "ReShade path configuration failed."))
+        self.refresh_reshade_shader_state()
 
     def install_reshade_shaders(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -236,6 +276,11 @@ class ReShadeWorkflowMixin:
         result = install_default_shader_pack(Path(game_path))
         self._log(result.get("message", "ReShade shader installation finished."))
         if result.get("ok"):
+            path_result = configure_reshade_search_paths(Path(game_path))
+            if path_result.get("ok"):
+                result["message"] += "\n\n" + path_result.get("message", "")
+            else:
+                result["message"] += "\n\nShaders were installed, but search-path setup needs attention: " + path_result.get("message", "")
             QMessageBox.information(self, "ReShade shaders", result["message"])
         else:
             QMessageBox.warning(self, "ReShade shader installation", result.get("message", "Installation failed safely."))
