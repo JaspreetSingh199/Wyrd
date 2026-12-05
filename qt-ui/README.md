@@ -12,6 +12,8 @@ Wyrd is a Qt 6 Linux desktop application for configuring the Skyrim Special Edit
 - Network access for first-run Python dependencies and the official MO2/SKSE downloads.
 - A system 7-Zip command (`7zz` or `7z`) to install SKSE from its official `.7z` archive.
 
+Wyrd currently supports the official SKSE 2.0.20 build for Skyrim runtime 1.5.97.0. Other runtimes are reported as unsupported until an exact official build is added to the catalogue.
+
 See [Dependencies](../docs/DEPENDENCIES.md) for Python and Linux system-library requirements.
 
 ## Run from source
