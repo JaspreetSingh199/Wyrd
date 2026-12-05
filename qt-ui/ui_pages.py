@@ -1006,6 +1006,15 @@ class MainWindowPagesMixin:
         self.skse_rollback_button.clicked.connect(self.rollback_skse_from_page)
         self.skse_rollback_button.setEnabled(False)
         skse_actions.addWidget(self.skse_rollback_button)
+
+        self.skse_remove_button = QPushButton("Remove SKSE")
+        self.skse_remove_button.setObjectName("dangerAction")
+        self.skse_remove_button.setToolTip(
+            "Remove only hash-verified Wyrd-managed SKSE files. Third-party plugins and MO2 mods are left untouched; a recovery snapshot is retained."
+        )
+        self.skse_remove_button.clicked.connect(self.remove_skse_from_page)
+        self.skse_remove_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_remove_button)
         skse_actions.addStretch(1)
         skse_runtime_panel.layout().addLayout(skse_actions)
         skse_layout.addWidget(skse_runtime_panel)

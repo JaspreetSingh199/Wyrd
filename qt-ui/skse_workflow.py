@@ -11,6 +11,7 @@ from skse_manager import (
     inspect_skse_installation,
     install_skse,
     rollback_skse,
+    remove_skse,
 )
 
 
@@ -24,6 +25,7 @@ class SkseWorkflowMixin:
             self.skse_download_button.setEnabled(False)
             self.skse_verify_button.setEnabled(False)
             self.skse_rollback_button.setEnabled(False)
+            self.skse_remove_button.setEnabled(False)
             return
 
         result = inspect_skse_installation(Path(game_path))
@@ -69,6 +71,9 @@ class SkseWorkflowMixin:
             )
         self.skse_verify_button.setEnabled(True)
         self.skse_rollback_button.setEnabled(bool(result.get("rollback_available")))
+        self.skse_remove_button.setEnabled(
+            bool(result.get("file_count")) and state not in {"modified", "error"}
+        )
 
     def open_skse_download_page(self) -> None:
         """Open the official download page for the detected SKSE build."""
@@ -133,6 +138,35 @@ class SkseWorkflowMixin:
             self, "SKSE verification",
             self.skse_status_label.text() + "\n\n" + self.skse_details_label.text(),
         )
+
+    def remove_skse_from_page(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Remove SKSE", "Skyrim was not detected. Refresh the environment first.")
+            return
+        confirmed = QMessageBox.question(
+            self, "Remove Wyrd-managed SKSE",
+            "Remove the current Wyrd-managed SKSE loader, runtime DLLs and base scripts? "
+            "A verified recovery snapshot will be retained. Third-party SKSE plugins and MO2 mods "
+            "will not be touched. Unmanaged or modified files will never be deleted.\n\n"
+            "Close MO2 and Skyrim before continuing. The Proton prefix and saves are not modified.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if confirmed != QMessageBox.StandardButton.Yes:
+            return
+        self.skse_status_label.setText("Removing verified Wyrd-managed SKSE files…")
+        self.skse_details_label.setText("Creating and verifying a recovery snapshot before removal.")
+        self.skse_remove_button.setEnabled(False)
+        try:
+            result = remove_skse(Path(game_path))
+        except Exception as error:
+            result = {"ok": False, "message": f"SKSE removal stopped safely: {error}"}
+        if result.get("ok"):
+            QMessageBox.information(self, "SKSE removed", result.get("message", "SKSE was removed."))
+        else:
+            QMessageBox.warning(self, "SKSE removal blocked", result.get("message", "SKSE was not removed."))
+        self.refresh_skse_detection()
 
     def rollback_skse_from_page(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None

@@ -778,6 +778,137 @@ def install_skse(game_path: Path) -> dict:
         return {"ok": False, "message": f"SKSE installation failed safely: {error}"}
 
 
+def remove_skse(game_path: Path) -> dict:
+    """Remove only verified Wyrd-managed SKSE files, retaining a recovery snapshot.
+
+    The returned snapshot identifier can be used by restore_removed_skse() if a
+    surrounding downgrade/restore transaction needs to put SKSE back.
+    """
+    snapshot_dir: Path | None = None
+    removed: list[str] = []
+    manifest: dict | None = None
+    game: Path | None = None
+    try:
+        game = _game_root(game_path)
+        quiescence = inspect_downgrade_quiescence(allow_steam=True)
+        if not quiescence.get("ok"):
+            return {"ok": False, "message": quiescence.get("message", "Close MO2 and Skyrim before removing SKSE.")}
+        manifest = _load_manifest(game)
+        if not manifest:
+            return {"ok": False, "message": "No Wyrd-managed SKSE installation was found. Unmanaged files were left untouched."}
+        current_files = _read_manifest_files(game, manifest)
+
+        state_root = _state_root(game, create=True)
+        backup_root = state_root / "backups"
+        if backup_root.is_symlink():
+            return {"ok": False, "message": "SKSE backup directory is a symlink; removal refused."}
+        backup_root.mkdir(parents=True, exist_ok=True)
+        snapshot_name = "removed-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
+        snapshot_dir = backup_root / snapshot_name
+        snapshot_dir.mkdir(parents=False, exist_ok=False)
+        (snapshot_dir / "files").mkdir()
+        _write_json_atomic(
+            snapshot_dir / "previous.json",
+            {"previous_manifest": manifest, "created_at": _utc_now(), "reason": "explicit_remove"},
+        )
+
+        # Stage and verify every managed file before deleting any live file.
+        for relative, info in current_files.items():
+            source = _target_path(game, relative)
+            backup = snapshot_dir / "files" / _safe_relative(relative)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, backup)
+            if _sha256(backup) != info["sha256"]:
+                raise OSError(f"Could not verify recovery copy for {relative}")
+
+        for relative, info in current_files.items():
+            target = _target_path(game, relative)
+            if target.is_symlink() or not target.is_file() or _sha256(target) != info["sha256"]:
+                raise OSError(f"SKSE file changed during removal; stopped before deleting it: {relative}")
+        for relative in current_files:
+            _target_path(game, relative).unlink()
+            removed.append(relative)
+
+        manifest_path = _manifest_path(game)
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise OSError("SKSE ownership manifest changed during removal.")
+        manifest_path.unlink()
+        return {
+            "ok": True,
+            "snapshot": snapshot_name,
+            "file_count": len(removed),
+            "message": (
+                f"Removed {len(removed)} Wyrd-managed SKSE files. Third-party plugins and MO2 mods were not touched. "
+                "A verified recovery snapshot was retained."
+            ),
+        }
+    except Exception as error:
+        recovery_error = None
+        if game is not None and manifest is not None and snapshot_dir is not None and removed:
+            try:
+                for relative in removed:
+                    target = _target_path(game, relative, create_parents=True)
+                    backup = snapshot_dir / "files" / _safe_relative(relative)
+                    if target.exists() or target.is_symlink():
+                        raise OSError(f"Cannot safely restore SKSE because a file appeared at {relative}.")
+                    if backup.is_symlink() or not backup.is_file():
+                        raise OSError(f"SKSE recovery copy is missing or unsafe: {relative}")
+                    shutil.copy2(backup, target)
+                    if _sha256(target) != _sha256(backup):
+                        raise OSError(f"Restored SKSE file failed verification: {relative}")
+                _write_json_atomic(_manifest_path(game), manifest)
+            except Exception as restore_error:
+                recovery_error = str(restore_error)
+        elif snapshot_dir is not None and not removed:
+            shutil.rmtree(snapshot_dir, ignore_errors=True)
+        if recovery_error:
+            return {
+                "ok": False,
+                "message": f"SKSE removal stopped: {error}. Automatic recovery needs attention: {recovery_error}. Keep snapshot: {snapshot_dir}",
+            }
+        return {"ok": False, "message": f"SKSE removal stopped safely: {error}"}
+
+
+def restore_removed_skse(game_path: Path, snapshot_name: str) -> dict:
+    """Restore an SKSE install previously removed by remove_skse()."""
+    try:
+        game = _game_root(game_path)
+        quiescence = inspect_downgrade_quiescence(allow_steam=True)
+        if not quiescence.get("ok"):
+            return {"ok": False, "message": quiescence.get("message", "Close MO2 and Skyrim before restoring SKSE.")}
+        if not isinstance(snapshot_name, str) or not re.fullmatch(r"removed-[A-Za-z0-9_-]{1,80}", snapshot_name):
+            return {"ok": False, "message": "Invalid SKSE removal snapshot identifier."}
+        if _load_manifest(game):
+            return {"ok": False, "message": "A Wyrd-managed SKSE installation already exists; restore was refused."}
+        backup_root = _state_root(game) / "backups"
+        snapshot_dir = backup_root / snapshot_name
+        if backup_root.is_symlink() or snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
+            return {"ok": False, "message": "SKSE removal snapshot is missing or unsafe."}
+        previous_path = snapshot_dir / "previous.json"
+        if previous_path.is_symlink() or not previous_path.is_file():
+            return {"ok": False, "message": "SKSE removal snapshot metadata is missing or unsafe."}
+        record = json.loads(previous_path.read_text(encoding="utf-8"))
+        previous_manifest = record.get("previous_manifest")
+        if not isinstance(previous_manifest, dict) or previous_manifest.get("managed_by") != "Wyrd-SKSE":
+            return {"ok": False, "message": "SKSE removal snapshot does not contain a valid Wyrd ownership manifest."}
+        if Path(str(previous_manifest.get("game_path", ""))).resolve() != game.resolve():
+            return {"ok": False, "message": "SKSE removal snapshot belongs to a different Skyrim folder."}
+        previous_files = previous_manifest.get("files", {})
+        if not isinstance(previous_files, dict) or not previous_files:
+            return {"ok": False, "message": "SKSE removal snapshot contains no managed file inventory."}
+        for relative in previous_files:
+            target = _target_path(game, relative)
+            if target.exists() or target.is_symlink():
+                return {"ok": False, "message": f"Cannot restore SKSE because a file now exists at {relative}."}
+        _restore_snapshot(game, {}, snapshot_dir)
+        return {
+            "ok": True,
+            "message": f"Restored the previous Wyrd-managed SKSE installation ({len(previous_files)} files).",
+        }
+    except Exception as error:
+        return {"ok": False, "message": f"SKSE restore stopped safely: {error}"}
+
+
 def rollback_skse(game_path: Path) -> dict:
     """Undo the last Wyrd SKSE install/update after re-verifying every file."""
     try:

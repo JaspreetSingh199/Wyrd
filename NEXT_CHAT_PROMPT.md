@@ -1889,3 +1889,12 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - This is a manual download handoff; Wyrd does not scrape Nexus, bypass login, or claim it can install the archive automatically.
 - The button is disabled for Steam 1.5.97.0 and GOG 1.6.1179.0, which use their official direct Silverlock archives.
 - No runtime test or GUI test has been run.
+
+
+## SKSE explicit removal action (2026-12-05)
+- Added a **Remove SKSE** action to the SKSE tab. It is enabled only when Wyrd has a manifest and all recorded files pass ownership/hash verification.
+- New `remove_skse(game_path)` operation checks MO2/Skyrim quiescence, stages and verifies a recovery snapshot, rechecks all managed file hashes, then removes only manifest-owned loader/DLL/base-script files and the Wyrd manifest.
+- Unmanaged files, modified Wyrd files, third-party SKSE plugins, MO2 mods, Proton prefix and saves are untouched. Recovery snapshot is retained.
+- Added `restore_removed_skse(game_path, snapshot_name)` as a shared recovery hook for a future Downgrader/backup-restore transaction. It refuses to overwrite any file that appeared after removal.
+- UI confirmation explains scope and close-app requirement. Existing Restore Previous Version remains a separate rollback action.
+- Source changes are on `v1-extension-skse-multistore`; no tests, compile, CI or GUI validation run, consistent with the deferred regression plan.
