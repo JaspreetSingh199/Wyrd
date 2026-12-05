@@ -1933,3 +1933,18 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Do not replace the live export check with a `system.reg` filesystem check. Preserve AppID 489830 prefix/saves and existing SteamCompat launch flow.
 - Commits: parser fix `f0586a423b97148a09e5447e1b7c1073b3fc1e5a`; tests `88e9885496d2c9445bb4b4fd47024a29617b2096`; test-fixture cleanup `9eafb1a2cf8d29dc16ff1ebd898fdbda76e94e93`.
 - Not yet tested locally against Proton or CI at the time of this note. Re-run CI and ask user to pull/test on Bessy only after the suite passes.
+
+
+## Skyrim registry diagnostic trace script — 2026-12-05
+
+- Added `qt-ui/diagnose_skyrim_registry.py` on `v1-extension-skse`.
+- Default invocation is a read-only diagnostic: it follows Wyrd's saved game/Proton selections, derives the owning Steam root and AppID 489830 prefix, checks the existing drive mapping and selected Proton build, records the Bethesda section from `system.reg`, and runs a live `regedit /E` export of only the Bethesda Skyrim key.
+- The script refuses to invoke Proton while Skyrim is detected running. Steam and MO2 may remain open, matching the GUI registry repair's quiescence rule.
+- `--repair` runs Wyrd's existing `repair_skyrim_se_registry()` implementation after the same checks and an interactive user typing `REPAIR`. The subprocess tracer records the exact import/export argv, working directory, selected safe environment variables (not the full environment), exit code, duration, stdout/stderr, import .reg text, export .reg text, and parsed Installed Path.
+- Trace JSON defaults to `~/.local/share/wyrd/diagnostics/` with mode 0600; `--output` can select another path. It captures only the Bethesda target section from `system.reg`, not the entire registry.
+- Usage on Bessy from the repository root:
+  - Read-only probe: `python3 qt-ui/diagnose_skyrim_registry.py`
+  - Full traced import + export: `python3 qt-ui/diagnose_skyrim_registry.py --repair` (Skyrim must be closed; Steam/MO2 may remain open; type `REPAIR` at the prompt).
+- The read-only mode launches Proton's `regedit /E` to inspect the live registry, but does not import or write any registry data. The repair mode changes only the same Bethesda Installed Path value; no prefix reset, save, MO2, or game-file changes.
+- Added tests for target-section-only capture and import/export subprocess evidence capture.
+- Latest script/test/documentation commits: `f67113c52b18cf6e4359a94f3b45f44eae12fb00` (script), `1dc5a1161224f6c54f404830796961a8a4e6005f` (quiescence gate), plus the diagnostic test commit. Check branch HEAD and CI before asking the user to pull.
