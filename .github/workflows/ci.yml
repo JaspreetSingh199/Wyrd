@@ -33,7 +33,7 @@ jobs:
       - name: Validate Skyrim registry diagnostic script
         working-directory: qt-ui
         run: |
-          python3 -m py_compile diagnose_skyrim_registry.py tests/test_registry_diagnostic_script.py
+          python3 -m py_compile steam_game_registry.py diagnose_skyrim_registry.py tests/test_registry_diagnostic_script.py
           python3 -m unittest discover -v -s tests -p 'test_registry_diagnostic_script.py'
       - name: Construct and paint the Qt main window
         working-directory: qt-ui
