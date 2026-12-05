@@ -1712,3 +1712,26 @@ Fix committed:
 No tests, compilation, CI or GUI validation run. This is a narrow source fix.
 
 Latest branch HEAD before this handover-note commit: `8e11f84df1c51154962fd1954e5123eba9d95572`.
+## ReShade V1 compact Troubleshooting maintenance layout + latest user verification (2026-12-05)
+
+User supplied a screenshot and confirmed: **native D3DCompiler repair with ReShade True Light II worked**. Update ReShade V1 status to verified/working for native compiler repair with True Light II. User explicitly wants full regression testing deferred until the end; do not run tests/CI/compile/GUI validation until requested.
+
+ReShade V1 status:
+- ReShade runtime/overlay: working.
+- True Light II: working after native D3DCompiler 47 repair.
+- Custom/UI mask integration: working.
+- Maintenance panel crash fix: fixed (user already confirmed fixed).
+- Native compiler repair with True Light II: confirmed working by user.
+- Full regression: intentionally deferred until end of planned work.
+
+Latest UX request: Troubleshooting/ReShade Maintenance panel looked too tall and overwhelming. On `qt-ui/reshade_maintenance.py`:
+- Changed each maintenance task from checkbox/status row + separate full-width description label into one compact row: checkbox/task name left, status chip right. Full detail is available as a tooltip on task and status.
+- Reduced task container spacing from 9 to 5 and trimmed redundant prose.
+- Removed separate compiler disclaimer block; placed essential specifics and close-Steam/Skyrim warning in the compiler install tooltip.
+- Shortened scan summary to a compact facts line: effects, textures, path state, mask state, preset count, compiler state.
+- Kept applied-state chips (`✓ APPLIED`, `ALREADY PRESENT`, `ROLLBACK READY`, `NEEDS REPAIR`, `NEEDS INSTALL`) and task enabling logic unchanged.
+- Progress title and current activity label now share one row; activity log reduced to 88–150 px so the embedded Troubleshooting page is more compact.
+- No repair behavior or worker-thread logic was intentionally changed.
+- Commit: `f269bbd647e1212fdd4e05959a50bf2a16aabd8c`.
+
+No tests, compile, CI or GUI validation run, per user's instruction to defer full regression until end.
