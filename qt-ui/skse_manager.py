@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
 from proton_runtime import managed_paths
+from downgrade_preflight import inspect_downgrade_quiescence
 from skse_catalog import SKSE_BUILDS
 from skyrim_version import read_skyrim_runtime_version
 
@@ -277,8 +278,16 @@ def _archive_member_paths(listing: str) -> list[str]:
     current_path: str | None = None
     current_fields: dict[str, str] = {}
 
+    seen_first_path = False
+
     def finish() -> None:
+        nonlocal seen_first_path
         if current_path is None:
+            return
+        # 7-Zip's -slt output starts with the archive's own absolute path.
+        # Skip that header entry; all following Path entries are members.
+        if not seen_first_path:
+            seen_first_path = True
             return
         normalized = current_path.replace("\\", "/")
         path = PurePosixPath(normalized)
@@ -464,6 +473,9 @@ def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> No
 def install_skse(game_path: Path) -> dict:
     """Download, validate, back up and install the catalogued SKSE build."""
     game = _game_root(game_path)
+    quiescence = inspect_downgrade_quiescence(allow_steam=True)
+    if not quiescence.get("ok"):
+        return {"ok": False, "message": quiescence.get("message", "Close MO2 and Skyrim before installing SKSE.")}
     runtime = read_skyrim_runtime_version(game)
     build = SKSE_BUILDS.get(runtime or "")
     if not build:
@@ -591,14 +603,16 @@ def install_skse(game_path: Path) -> dict:
         recovery_error = None
         if snapshot_created:
             try:
-                current_manifest = {
-                    "files": {
-                        relative: {"sha256": _sha256(_target_path(game, relative))}
-                        for relative in new_files
-                        if _target_path(game, relative).is_file()
-                    }
-                }
-                _restore_snapshot(game, current_manifest["files"], snapshot_dir)
+                # Include every newly copied payload file, even if an exception
+                # occurred before its ownership entry was appended to new_files.
+                recovery_files = {}
+                for relative, source in payload.items():
+                    target = _target_path(game, relative)
+                    if target.is_file() and not target.is_symlink():
+                        current_hash = _sha256(target)
+                        if current_hash == _sha256(source):
+                            recovery_files[relative] = {"sha256": current_hash}
+                _restore_snapshot(game, recovery_files, snapshot_dir)
             except Exception as rollback_error:
                 recovery_error = str(rollback_error)
         if extraction_root.exists():
@@ -618,6 +632,9 @@ def rollback_skse(game_path: Path) -> dict:
     """Undo the last Wyrd SKSE install/update after re-verifying every file."""
     try:
         game = _game_root(game_path)
+        quiescence = inspect_downgrade_quiescence(allow_steam=True)
+        if not quiescence.get("ok"):
+            return {"ok": False, "message": quiescence.get("message", "Close MO2 and Skyrim before rollback.")}
         manifest = _load_manifest(game)
         if not manifest:
             return {"ok": False, "message": "No Wyrd-managed SKSE installation was found."}
