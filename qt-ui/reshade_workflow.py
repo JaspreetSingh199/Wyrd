@@ -25,6 +25,7 @@ from reshade_presets import (
     inspect_preset_packages, is_preset_package_active, remove_preset_package,
 )
 from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
+from reshade_maintenance import ReShadeMaintenanceDialog
 
 
 class ReShadeWorkflowMixin:
@@ -185,6 +186,19 @@ class ReShadeWorkflowMixin:
             QMessageBox.warning(self, "ReShade removal blocked", result.get("message", "Removal failed safely."))
         self.refresh_reshade_detection()
 
+
+    def open_reshade_maintenance(self) -> None:
+        """Open the guided ReShade scan and repair dialog."""
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(
+                self, "Skyrim unavailable",
+                "Detect Skyrim before opening ReShade Maintenance.",
+            )
+            return
+        dialog = ReShadeMaintenanceDialog(Path(game_path), self)
+        dialog.exec()
+        self.refresh_reshade_detection()
 
     def refresh_reshade_shader_state(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
