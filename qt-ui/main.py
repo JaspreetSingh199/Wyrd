@@ -479,6 +479,7 @@ class MainWindow(
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
             getattr(self, "_skse_install_worker", None),
+            getattr(self, "_reshade_operation_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
