@@ -1866,3 +1866,17 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Do not revert to the earlier incorrect 1.6.1170.0 / 2.2.6 mapping.
 - Corrected catalogue commit: `cf859c501fe71ce67603e7266facbd14c50b9842`; latest branch HEAD before this handover-note update: `59ad20640ad59f25698869785e55accf6a15b5bd` (24 commits ahead of the `v1-extension` base, 0 behind).
 - The installer has not been run against the user's actual game folder. No tests, compile, CI or GUI validation were run; the deferred-testing policy remains in force.
+
+
+## SKSE multi-store catalog update (2026-12-05)
+
+- Work branch: `v1-extension-skse-multistore`, created from `v1-extension-skse`; never work on `main`.
+- SKSE catalog is now keyed by (distribution, exact four-part runtime), not runtime alone.
+- Added the official GOG Anniversary Edition mapping: runtime 1.6.1179.0 → SKSE 2.2.6, archive `skse64_2_02_06_gog.7z`, official URL `https://skse.silverlock.org/beta/skse64_2_02_06_gog.7z`, runtime DLL `skse64_1_6_1179.dll`.
+- Kept Steam 1.5.97.0 → SKSE 2.0.20. Steam/GOG packages are never interchangeable.
+- Store detection is read-only: Steam uses the Skyrim AppID 489830 appmanifest; GOG uses a `goggame-*.info` marker beside the game executable whose metadata identifies Skyrim. If neither can be proven, Wyrd refuses to select a package.
+- SKSE ownership manifests now record the distribution. Existing schema-1 manifests without this field are treated as Steam for backwards compatibility. An installed package from a different store is reported as a mismatch and cannot be overwritten by the installer.
+- UI reports the detected store and explicitly marks GOG as untested. GOG package cataloguing is implemented, but Wyrd's general game discovery, MO2/Proton setup and launch integration are still Steam-based; do not claim end-to-end GOG support.
+- Steam 1.7.104 → SKSE 2.3.1 is confirmed by the official SKSE site, but the official page directs this build to Nexus rather than a direct Silverlock 7z archive. The current installer only accepts direct official Silverlock archives, so 1.7.104 automatic installation is deliberately not enabled until a safe Nexus/manual archive acquisition flow is designed. Do not guess a download URL.
+- Source references: official SKSE release page lists Steam 1.7.104 / 2.3.1, GOG 1.6.1179 / 2.2.6, and Steam 1.5.97 / 2.0.20.
+- No tests, compile, CI or GOG runtime validation were run. Testing remains deferred as previously requested.
