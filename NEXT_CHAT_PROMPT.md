@@ -2152,3 +2152,22 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Latest fully green Actions run for the complete code/test changes: `47546152263`, commit `9be4492d6b5605658cb26a28cec558e6f558c467`. Both `tests` and `release-bundle` passed; full V1 suite: **136 tests, all passed**. Qt smoke, Python compile and shell checks passed.
 - Latest commit in this follow-up: `9be4492d6b5605658cb26a28cec558e6f558c467` (re-check branch HEAD and Actions before the next pull).
 - No live appmanifest, Steam game files, AppID 489830 prefix, saves, MO2 configuration or user backups were modified during this code work. The user must retest Protect Manifest / Apply and SKSE detection on the restored game.
+
+
+## Bidirectional version-switch / SKSE snapshot false-positive (2026-12-05)
+
+- User tried switching from Steam Skyrim 1.5.97.0 to 1.6.1170.0. Apply failed with: “The installed Skyrim files changed after staging/backup … Re-stage the current installation and create a new verified backup.” User suspected that upgrades might only work from the latest Skyrim runtime.
+- Confirmed the transaction itself has no newer/older direction restriction: `prepare_staging_directory` records the current source runtime, validates the staged executable against the selected target, and `apply_staged_downgrade` requires the installed source runtime to still equal the staged source runtime. Added a direct regression proving Steam 1.5.97.0 → 1.6.1170.0 is accepted.
+- Found an actual self-inflicted snapshot bug: `_apply_skyrim_downgrade` previously called `_remove_managed_skse_for_transition()` in the UI before starting `DowngradeApplyWorker`. The worker then compared the full live-game-tree SHA-256 to the original stage snapshot. If Wyrd-managed SKSE was installed, removing its loader, runtime DLL and scripts intentionally changed that full tree, so Wyrd rejected its own cleanup as external file drift.
+- Fix: move managed SKSE inspection/removal into `DowngradeApplyWorker`. The worker first validates the pre-Apply backup against the original stage hash and validates the complete live source game + Creation Club inventory against that same snapshot. It then verifies Steam manifest protection, removes only Wyrd-managed SKSE and records a recovery snapshot, calculates a post-cleanup live-game-tree hash, and passes that as `expected_live_game_sha256` into the transaction. The transaction rechecks that exact post-cleanup digest immediately before swapping directories.
+- On any apply-worker exception after SKSE removal, the worker attempts to restore the SKSE removal snapshot and includes recovery status in the failure message. On success, the old managed SKSE is not restored to the new runtime; the existing post-apply SKSE page prompt handles the target runtime.
+- Unmanaged SKSE files remain untouched. Unexpected game/Creation Club changes before the controlled SKSE cleanup still fail closed. The original full pre-Apply backup must still exactly match the stage snapshot.
+- Added regressions in `qt-ui/tests/test_skyrim_downgrade_transaction.py`:
+  - `test_upgrade_from_1597_to_161170_is_supported`
+  - `test_managed_skse_cleanup_is_allowed_only_after_original_source_snapshot_passes`
+  - `test_source_snapshot_verification_still_rejects_unexpected_changes`
+  - Existing external-change protection test continues to pass.
+- Updated the stage prerequisite wording and Apply confirmation title to neutral “version switch” terminology. Updated `qt-ui/tests/README.md`.
+- Latest green GitHub Actions run: `47547459703`, commit `b5466a28f05012ad0c334258aac3131efbd95768`. Tests job passed with **139 tests**, Qt smoke, Python compile and shell checks; release-bundle job passed.
+- User-facing pull command: `git pull --ff-only origin v1-extension-skse`.
+- No live game files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or user backups were accessed or modified during this code change.
