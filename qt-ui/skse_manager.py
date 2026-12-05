@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse
+from typing import Callable
 
 from proton_runtime import managed_paths
 from downgrade_preflight import inspect_downgrade_quiescence
@@ -341,7 +342,22 @@ def _seven_zip() -> str:
     )
 
 
-def _download_archive(url: str, destination: Path, maximum: int) -> str:
+def _notify_progress(callback: Callable[[str], None] | None, message: str) -> None:
+    """Send best-effort progress text without allowing UI observers to break installation."""
+    if callback is None:
+        return
+    try:
+        callback(message)
+    except Exception:
+        pass
+
+
+def _download_archive(
+    url: str,
+    destination: Path,
+    maximum: int,
+    progress_callback: Callable[[str], None] | None = None,
+) -> str:
     parsed_url = urlparse(url)
     if parsed_url.scheme != "https" or parsed_url.netloc != "skse.silverlock.org":
         raise ValueError("SKSE archive URL is not an approved official HTTPS source.")
@@ -351,8 +367,14 @@ def _download_archive(url: str, destination: Path, maximum: int) -> str:
     temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
     total = 0
     try:
+        _notify_progress(progress_callback, "Connecting to the official SKSE download…")
         request = Request(url, headers={"User-Agent": "Wyrd-SKSE-Manager/1.0"})
         with urlopen(request, timeout=30) as response, temporary.open("xb") as output:
+            try:
+                content_length = int(response.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                content_length = 0
+            last_percent = -1
             final_url = urlparse(response.geturl())
             if final_url.scheme != "https" or final_url.netloc != "skse.silverlock.org":
                 raise ValueError("SKSE download redirected away from the official HTTPS host.")
@@ -364,11 +386,17 @@ def _download_archive(url: str, destination: Path, maximum: int) -> str:
                 if total > maximum:
                     raise ValueError("Official SKSE archive exceeded the expected safety size limit.")
                 output.write(chunk)
+                if content_length > 0:
+                    percent = min(100, int(total * 100 / content_length))
+                    if percent != last_percent:
+                        _notify_progress(progress_callback, f"Downloading official SKSE archive… {percent}%")
+                        last_percent = percent
             output.flush()
             os.fsync(output.fileno())
         if total < 1024:
             raise ValueError("The downloaded SKSE archive is unexpectedly small.")
         os.replace(temporary, destination)
+        _notify_progress(progress_callback, "Download complete. Verifying the archive…")
         return _sha256(destination)
     finally:
         temporary.unlink(missing_ok=True)
@@ -434,14 +462,21 @@ def _is_pe64_x64(path: Path) -> bool:
         return False
 
 
-def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[str, Path], Path]:
+def _extract_payload(
+    archive: Path,
+    build: dict,
+    work_root: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> tuple[dict[str, Path], Path]:
     seven_zip = _seven_zip()
+    _notify_progress(progress_callback, "Checking archive integrity…")
     test = subprocess.run(
         [seven_zip, "t", str(archive)], capture_output=True, text=True,
         timeout=60, check=False,
     )
     if test.returncode != 0:
         raise ValueError("The SKSE archive failed 7-Zip's integrity test.")
+    _notify_progress(progress_callback, "Inspecting the archive contents…")
     listing = subprocess.run(
         [seven_zip, "l", "-slt", str(archive)], capture_output=True, text=True,
         timeout=30, check=False,
@@ -452,12 +487,14 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[
     extract_dir = work_root / f"extract-{uuid.uuid4().hex}"
     extract_dir.mkdir(parents=True, exist_ok=False)
     try:
+        _notify_progress(progress_callback, "Extracting SKSE files…")
         extracted = subprocess.run(
             [seven_zip, "x", "-y", f"-o{extract_dir}", str(archive)],
             capture_output=True, text=True, timeout=90, check=False,
         )
         if extracted.returncode != 0:
             raise ValueError("SKSE archive extraction failed.")
+        _notify_progress(progress_callback, "Validating the loader, runtime DLL and base scripts…")
         files = []
         total_size = 0
         for item in extract_dir.rglob("*"):
@@ -601,8 +638,13 @@ def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> No
         manifest_path.unlink(missing_ok=True)
 
 
-def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
+def install_skse(
+    game_path: Path,
+    archive_path: Path | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
     """Download, validate, back up and install the catalogued SKSE build."""
+    _notify_progress(progress_callback, "Checking Skyrim and the selected SKSE build…")
     game = _game_root(game_path)
     quiescence = inspect_downgrade_quiescence(allow_steam=True)
     if not quiescence.get("ok"):
@@ -674,11 +716,17 @@ def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
     snapshot_created = False
     new_files: dict[str, dict] = {}
     try:
-        archive_hash = (
-            _sha256(archive) if supplied_archive is not None
-            else _download_archive(build["archive_url"], archive, int(build["archive_max_bytes"]))
+        if supplied_archive is not None:
+            _notify_progress(progress_callback, "Verifying the selected SKSE archive…")
+            archive_hash = _sha256(archive)
+        else:
+            archive_hash = _download_archive(
+                build["archive_url"], archive, int(build["archive_max_bytes"]),
+                progress_callback=progress_callback,
+            )
+        payload, extraction_root = _extract_payload(
+            archive, build, work_root, progress_callback=progress_callback,
         )
-        payload, extraction_root = _extract_payload(archive, build, work_root)
         for relative, source in payload.items():
             target = _target_path(game, relative)
             if target.exists():
@@ -695,6 +743,7 @@ def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
         for relative in previous_files:
             _target_path(game, relative)
 
+        _notify_progress(progress_callback, "Creating a verified recovery copy of existing SKSE files…")
         snapshot_dir.mkdir(parents=True, exist_ok=False)
         (snapshot_dir / "files").mkdir()
         _write_json_atomic(
@@ -712,10 +761,17 @@ def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
 
         # Remove only verified Wyrd-owned previous files; all are recoverable
         # from the snapshot just created.
+        if previous_files:
+            _notify_progress(progress_callback, "Replacing the previous Wyrd-managed SKSE files…")
         for relative in previous_files:
             _target_path(game, relative).unlink()
 
-        for relative, source in payload.items():
+        total_payload_files = len(payload)
+        for index, (relative, source) in enumerate(payload.items(), start=1):
+            _notify_progress(
+                progress_callback,
+                f"Installing SKSE files… {index} of {total_payload_files}: {Path(relative).name}",
+            )
             target = _target_path(game, relative, create_parents=True)
             if target.exists():
                 raise OSError(f"Unexpected file appeared during installation: {relative}")
@@ -731,6 +787,7 @@ def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
                 "size": target.stat().st_size,
             }
 
+        _notify_progress(progress_callback, "Saving the SKSE installation record…")
         manifest = {
             "schema": 1,
             "managed_by": "Wyrd-SKSE",
@@ -748,6 +805,7 @@ def install_skse(game_path: Path, archive_path: Path | None = None) -> dict:
         _write_json_atomic(manifest_path, manifest)
         if extraction_root is not None:
             shutil.rmtree(extraction_root, ignore_errors=True)
+        _notify_progress(progress_callback, "SKSE installation complete. Refreshing Wyrd…")
         return {
             "ok": True, "already_installed": False,
             "skse_version": build["skse_version"], "runtime": runtime,
