@@ -1,0 +1,154 @@
+"""Regression coverage for Skyrim version transitions and the SKSE menu handoff."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import depotdownloader_workflow
+from depotdownloader_workflow import DepotDownloaderWorkflowMixin
+from skse_catalog import SKSE_BUILDS
+
+
+class SteamSkse1170CatalogTests(unittest.TestCase):
+    def test_steam_1170_uses_steam_226_archive_not_gog_package(self):
+        build = SKSE_BUILDS[("steam", "1.6.1170.0")]
+        gog_build = SKSE_BUILDS[("gog", "1.6.1179.0")]
+
+        self.assertEqual(build["skse_version"], "2.2.6")
+        self.assertEqual(build["archive_name"], "skse64_2_02_06.7z")
+        self.assertEqual(
+            build["archive_url"],
+            "https://skse.silverlock.org/download/archive/skse64_2_02_06.7z",
+        )
+        self.assertEqual(build["runtime_dll"], "skse64_1_6_1170.dll")
+        self.assertNotEqual(build["archive_name"], gog_build["archive_name"])
+        self.assertNotEqual(build["runtime_dll"], gog_build["runtime_dll"])
+
+
+class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
+    @staticmethod
+    def _progress_widget():
+        return SimpleNamespace(
+            setRange=Mock(),
+            setValue=Mock(),
+            setFormat=Mock(),
+        )
+
+    def test_successful_apply_refreshes_environment_before_skse_offer(self):
+        events = []
+        window = SimpleNamespace(
+            _downgrader_progress=self._progress_widget(),
+            _downgrader_status_label=SimpleNamespace(setText=Mock()),
+            _downgrader_readiness_label=SimpleNamespace(setText=Mock()),
+            _downgrade_job_directory=None,
+            _downgrade_job_record=None,
+            _pending_skse_removal_snapshot="removed-skse",
+            _refresh_downgrader_targets=Mock(),
+            _refresh_downgrader_backups=Mock(),
+            _update_downgrader_controls=Mock(),
+            _log=Mock(),
+            refresh_all=Mock(side_effect=lambda: events.append("refresh")),
+            offer_skse_for_current_runtime=Mock(side_effect=lambda: events.append("skse-offer")),
+        )
+        result = {
+            "ok": True,
+            "message": "Installed Skyrim 1.6.1170.0.",
+            "installed_version": "1.6.1170.0",
+            "job_record": {"status": "applied", "target_key": "1.6.1170"},
+        }
+
+        with patch.object(depotdownloader_workflow.QMessageBox, "information"):
+            DepotDownloaderWorkflowMixin._apply_skyrim_downgrade_completed(window, result)
+
+        self.assertEqual(events, ["refresh", "skse-offer"])
+        window._refresh_downgrader_targets.assert_called_once_with()
+        window._refresh_downgrader_backups.assert_called_once_with()
+        self.assertIsNone(window._pending_skse_removal_snapshot)
+
+    def test_successful_restore_refreshes_environment_before_skse_offer(self):
+        events = []
+        window = SimpleNamespace(
+            game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
+            _pending_skse_removal_snapshot="removed-skse",
+            _downgrader_status_label=SimpleNamespace(setText=Mock()),
+            _refresh_downgrader_backups=Mock(),
+            _refresh_downgrader_targets=Mock(),
+            _update_downgrader_controls=Mock(),
+            _log=Mock(),
+            refresh_all=Mock(side_effect=lambda: events.append("refresh")),
+            offer_skse_for_current_runtime=Mock(side_effect=lambda: events.append("skse-offer")),
+        )
+        result = {"ok": True, "message": "Restored Skyrim 1.6.1170.0."}
+
+        with patch.object(depotdownloader_workflow.QMessageBox, "information"):
+            DepotDownloaderWorkflowMixin._restore_skyrim_backup_completed(window, result)
+
+        self.assertEqual(events, ["refresh", "skse-offer"])
+        self.assertIsNone(window._pending_skse_removal_snapshot)
+        window._refresh_downgrader_backups.assert_called_once_with()
+        window._refresh_downgrader_targets.assert_called_once_with()
+
+    def test_yes_opens_existing_skse_tab_without_installing(self):
+        window = SimpleNamespace(
+            game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
+            modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
+            _select_page=Mock(),
+            _log=Mock(),
+        )
+        state = {
+            "state": "not_installed",
+            "runtime": "1.6.1170.0",
+            "available_skse_version": "2.2.6",
+        }
+
+        with (
+            patch.object(depotdownloader_workflow, "inspect_skse_installation", return_value=state),
+            patch.object(
+                depotdownloader_workflow.QMessageBox,
+                "question",
+                return_value=depotdownloader_workflow.QMessageBox.StandardButton.Yes,
+            ),
+            patch.object(depotdownloader_workflow, "install_skse") as install,
+        ):
+            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
+
+        window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
+        window._select_page.assert_called_once_with(4)
+        install.assert_not_called()
+
+    def test_no_keeps_current_page_and_does_not_install_skse(self):
+        window = SimpleNamespace(
+            game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
+            modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
+            _select_page=Mock(),
+            _log=Mock(),
+        )
+        state = {
+            "state": "not_installed",
+            "runtime": "1.6.1170.0",
+            "available_skse_version": "2.2.6",
+        }
+
+        with (
+            patch.object(depotdownloader_workflow, "inspect_skse_installation", return_value=state),
+            patch.object(
+                depotdownloader_workflow.QMessageBox,
+                "question",
+                return_value=depotdownloader_workflow.QMessageBox.StandardButton.No,
+            ),
+            patch.object(depotdownloader_workflow, "install_skse") as install,
+        ):
+            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
+
+        window.modding_tools_tabs.setCurrentIndex.assert_not_called()
+        window._select_page.assert_not_called()
+        install.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
