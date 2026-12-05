@@ -1,0 +1,641 @@
+"""Safe, runtime-aware SKSE64 installation for Skyrim Special Edition.
+
+Wyrd installs only the official SKSE loader/DLL files and compiled SKSE base
+scripts. It does not manage third-party SKSE plugins or touch the Proton prefix.
+The official SKSE archive has no publisher-provided SHA-256 digest, so the
+installer verifies the HTTPS source, 7z archive CRCs, x64 PE payloads, and the
+runtime-specific DLL filename before writing anything.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from urllib.request import Request, urlopen
+
+from proton_runtime import managed_paths
+from skse_catalog import SKSE_BUILDS
+from skyrim_version import read_skyrim_runtime_version
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    if path.is_symlink():
+        raise OSError(f"Refusing to write through a symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(temporary, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _game_root(game_path: Path) -> Path:
+    game = Path(game_path).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise ValueError("The detected Skyrim folder is missing or is a symlink.")
+    resolved = game.resolve(strict=True)
+    executable = resolved / "SkyrimSE.exe"
+    if executable.is_symlink() or not executable.is_file():
+        raise ValueError("SkyrimSE.exe is missing or unsafe.")
+    return resolved
+
+
+def _state_root(game: Path) -> Path:
+    key = hashlib.sha256(str(game.resolve()).encode("utf-8")).hexdigest()[:20]
+    root = managed_paths()["root"] / "skse" / key
+    if root.is_symlink():
+        raise OSError("Wyrd's SKSE state directory is a symlink.")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _manifest_path(game: Path) -> Path:
+    return _state_root(game) / "manifest.json"
+
+
+def _load_manifest(game: Path) -> dict | None:
+    path = _manifest_path(game)
+    if path.is_symlink() or not path.exists():
+        return None
+    if not path.is_file():
+        raise OSError("Wyrd's SKSE manifest is not a regular file.")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or payload.get("managed_by") != "Wyrd-SKSE":
+        raise ValueError("Wyrd's SKSE manifest is invalid; no files were changed.")
+    files = payload.get("files")
+    if not isinstance(files, dict):
+        raise ValueError("Wyrd's SKSE file record is invalid.")
+    return payload
+
+
+def _safe_relative(raw: str) -> Path:
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
+        raise ValueError("Invalid SKSE manifest path.")
+    normalized = raw.replace("\\", "/")
+    posix = PurePosixPath(normalized)
+    if posix.is_absolute() or any(part in {"", ".", ".."} for part in posix.parts):
+        raise ValueError(f"Unsafe SKSE relative path: {raw!r}")
+    if re.match(r"^[A-Za-z]:", normalized):
+        raise ValueError(f"Drive-qualified SKSE path is not allowed: {raw!r}")
+    return Path(*posix.parts)
+
+
+def _target_path(game: Path, relative: str, create_parents: bool = False) -> Path:
+    rel = _safe_relative(relative)
+    current = game
+    for index, part in enumerate(rel.parts):
+        current = current / part
+        final = index == len(rel.parts) - 1
+        if current.is_symlink():
+            raise OSError(f"SKSE target contains a symlink; refusing: {current}")
+        if current.exists() and not final and not current.is_dir():
+            raise OSError(f"SKSE target parent is not a directory: {current}")
+        if create_parents and not final and not current.exists():
+            current.mkdir()
+    try:
+        current.resolve(strict=False).relative_to(game.resolve(strict=True))
+    except (OSError, ValueError, RuntimeError):
+        raise OSError(f"SKSE target escapes the Skyrim folder: {relative}")
+    return current
+
+
+def _read_manifest_files(game: Path, manifest: dict) -> dict[str, dict]:
+    files = manifest.get("files", {})
+    if not isinstance(files, dict) or not files:
+        raise ValueError("SKSE manifest contains no managed files.")
+    validated: dict[str, dict] = {}
+    for raw, info in files.items():
+        rel = _safe_relative(raw).as_posix()
+        if not isinstance(info, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", ""))):
+            raise ValueError(f"Invalid ownership record for {rel}.")
+        target = _target_path(game, rel)
+        if target.is_symlink() or not target.is_file():
+            raise OSError(f"Wyrd-managed SKSE file is missing or unsafe: {rel}")
+        if _sha256(target) != info["sha256"]:
+            raise OSError(f"Wyrd-managed SKSE file was changed outside Wyrd: {rel}")
+        validated[rel] = dict(info)
+    return validated
+
+
+def inspect_skse_installation(game_path: Path) -> dict:
+    """Read-only status scan. It never launches Proton or changes game files."""
+    try:
+        game = _game_root(game_path)
+        runtime = read_skyrim_runtime_version(game)
+        build = SKSE_BUILDS.get(runtime or "")
+        manifest = _load_manifest(game)
+        if manifest:
+            installed_runtime = str(manifest.get("game_runtime", ""))
+            try:
+                owned_files = _read_manifest_files(game, manifest)
+            except (OSError, ValueError) as error:
+                return {
+                    "ok": False, "state": "modified", "runtime": runtime,
+                    "message": f"SKSE ownership check needs attention: {error}",
+                    "rollback_available": False,
+                }
+            rollback = manifest.get("rollback", {})
+            snapshot = rollback.get("snapshot", "") if isinstance(rollback, dict) else ""
+            backup_root = _state_root(game) / "backups"
+            rollback_available = bool(
+                snapshot and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot)
+                and (backup_root / snapshot / "previous.json").is_file()
+                and not (backup_root / snapshot).is_symlink()
+            )
+            matches_runtime = bool(runtime and installed_runtime == runtime)
+            files_ok = bool(owned_files)
+            state = "installed" if matches_runtime and files_ok else "runtime_mismatch"
+            if not build:
+                state = "unsupported_runtime"
+            return {
+                "ok": state == "installed", "state": state,
+                "runtime": runtime, "skse_version": manifest.get("skse_version", "unknown"),
+                "installed_runtime": installed_runtime,
+                "file_count": len(owned_files), "rollback_available": rollback_available,
+                "message": (
+                    f"SKSE {manifest.get('skse_version', 'unknown')} is installed and all "
+                    f"{len(owned_files)} Wyrd-managed files match."
+                    if state == "installed" else
+                    f"Installed SKSE targets Skyrim {installed_runtime}; detected game runtime is "
+                    f"{runtime or 'unknown'}."
+                    if state == "runtime_mismatch" else
+                    f"SKSE files are recorded, but runtime {runtime or 'unknown'} has no supported build in Wyrd."
+                ),
+            }
+        if not runtime:
+            return {
+                "ok": False, "state": "runtime_unknown", "runtime": None,
+                "rollback_available": False,
+                "message": "Could not read SkyrimSE.exe's runtime version.",
+            }
+        if not build:
+            return {
+                "ok": False, "state": "unsupported_runtime", "runtime": runtime,
+                "rollback_available": False,
+                "message": f"No verified SKSE build is catalogued for Skyrim {runtime}.",
+            }
+        loader = game / "skse64_loader.exe"
+        runtime_dll = game / build["runtime_dll"]
+        other_loaders = sorted(
+            item.name for item in game.iterdir()
+            if item.is_file() and not item.is_symlink()
+            and item.name.casefold().startswith("skse64_")
+            and item.suffix.casefold() == ".dll"
+        )
+        if loader.exists() or runtime_dll.exists() or other_loaders:
+            return {
+                "ok": False, "state": "unmanaged", "runtime": runtime,
+                "skse_version": build["skse_version"], "file_count": 0,
+                "rollback_available": False,
+                "message": "SKSE-like root files already exist but are not owned by Wyrd. They are left untouched.",
+                "unmanaged_files": [name for name in ["skse64_loader.exe", *other_loaders] if (game / name).exists()],
+            }
+        return {
+            "ok": False, "state": "not_installed", "runtime": runtime,
+            "skse_version": build["skse_version"], "file_count": 0,
+            "rollback_available": False,
+            "message": f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available.",
+        }
+    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+        return {
+            "ok": False, "state": "error", "runtime": None,
+            "rollback_available": False, "message": f"Could not inspect SKSE safely: {error}",
+        }
+
+
+def _seven_zip() -> str:
+    for name in ("7zz", "7z", "7za"):
+        candidate = shutil.which(name)
+        if candidate:
+            return candidate
+    raise RuntimeError(
+        "A 7-Zip command is required to unpack the official SKSE archive. "
+        "Install 7-Zip (7zz/7z) on Linux, then refresh this page."
+    )
+
+
+def _download_archive(url: str, destination: Path, maximum: int) -> str:
+    if not url.startswith("https://skse.silverlock.org/"):
+        raise ValueError("SKSE archive URL is not an approved official HTTPS source.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
+    total = 0
+    try:
+        request = Request(url, headers={"User-Agent": "Wyrd-SKSE-Manager/1.0"})
+        with urlopen(request, timeout=30) as response, temporary.open("xb") as output:
+            final_url = response.geturl()
+            if not final_url.startswith("https://skse.silverlock.org/"):
+                raise ValueError("SKSE download redirected away from the official HTTPS host.")
+            while True:
+                chunk = response.read(128 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > maximum:
+                    raise ValueError("Official SKSE archive exceeded the expected safety size limit.")
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if total < 1024:
+            raise ValueError("The downloaded SKSE archive is unexpectedly small.")
+        os.replace(temporary, destination)
+        return _sha256(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _archive_member_paths(listing: str) -> list[str]:
+    paths: list[str] = []
+    current_path: str | None = None
+    current_fields: dict[str, str] = {}
+
+    def finish() -> None:
+        if current_path is None:
+            return
+        normalized = current_path.replace("\\", "/")
+        path = PurePosixPath(normalized)
+        if path.is_absolute() or re.match(r"^[A-Za-z]:", normalized):
+            raise ValueError(f"Archive contains an absolute path: {current_path}")
+        if any(part in {"", ".", ".."} for part in path.parts):
+            raise ValueError(f"Archive contains an unsafe path: {current_path}")
+        if "Symbolic Link" in current_fields or "Hard Link" in current_fields:
+            raise ValueError(f"Archive contains a link entry that Wyrd will not extract: {current_path}")
+        paths.append(normalized)
+
+    for line in listing.splitlines():
+        if line.startswith("Path = "):
+            finish()
+            current_path = line[7:].strip()
+            current_fields = {}
+        elif " = " in line and current_path is not None:
+            key, value = line.split(" = ", 1)
+            current_fields[key] = value
+    finish()
+    if not paths:
+        raise ValueError("Could not read the SKSE archive's member list.")
+    if len(paths) > 5000:
+        raise ValueError("SKSE archive has an unexpected number of entries.")
+    return paths
+
+
+def _is_pe64_x64(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(4096)
+        if len(header) < 0x40 or header[:2] != b"MZ":
+            return False
+        pe_offset = int.from_bytes(header[0x3C:0x40], "little")
+        if pe_offset + 26 > len(header) or header[pe_offset:pe_offset + 4] != b"PE\0\0":
+            return False
+        machine = int.from_bytes(header[pe_offset + 4:pe_offset + 6], "little")
+        optional_magic = int.from_bytes(header[pe_offset + 24:pe_offset + 26], "little")
+        return machine == 0x8664 and optional_magic == 0x20B
+    except OSError:
+        return False
+
+
+def _extract_payload(archive: Path, build: dict, work_root: Path) -> dict[str, Path]:
+    seven_zip = _seven_zip()
+    test = subprocess.run(
+        [seven_zip, "t", str(archive)], capture_output=True, text=True,
+        timeout=60, check=False,
+    )
+    if test.returncode != 0:
+        raise ValueError("The SKSE archive failed 7-Zip's integrity test.")
+    listing = subprocess.run(
+        [seven_zip, "l", "-slt", str(archive)], capture_output=True, text=True,
+        timeout=30, check=False,
+    )
+    if listing.returncode != 0:
+        raise ValueError("Could not inspect the SKSE archive before extraction.")
+    _archive_member_paths(listing.stdout)
+    extract_dir = work_root / f"extract-{uuid.uuid4().hex}"
+    extract_dir.mkdir(parents=True, exist_ok=False)
+    extracted = subprocess.run(
+        [seven_zip, "x", "-y", f"-o{extract_dir}", str(archive)],
+        capture_output=True, text=True, timeout=90, check=False,
+    )
+    if extracted.returncode != 0:
+        raise ValueError("SKSE archive extraction failed.")
+    files = []
+    total_size = 0
+    for item in extract_dir.rglob("*"):
+        if item.is_symlink():
+            raise ValueError("Extracted SKSE archive contains a symlink; installation refused.")
+        try:
+            item.resolve(strict=True).relative_to(extract_dir.resolve(strict=True))
+        except (OSError, ValueError, RuntimeError):
+            raise ValueError("Extracted SKSE path escaped the temporary directory.")
+        if item.is_file():
+            total_size += item.stat().st_size
+            files.append(item)
+    if total_size > 32 * 1024 * 1024 or len(files) > 5000:
+        raise ValueError("Extracted SKSE package exceeded its safety limits.")
+
+    runtime_dll_name = build["runtime_dll"].casefold()
+    loader_candidates = [
+        item for item in files if item.name.casefold() == "skse64_loader.exe"
+    ]
+    package_root = None
+    for loader in loader_candidates:
+        if (loader.parent / build["runtime_dll"]).is_file():
+            package_root = loader.parent
+            break
+    if package_root is None:
+        raise ValueError(
+            f"Official archive does not contain skse64_loader.exe and {build['runtime_dll']} together."
+        )
+    loader = package_root / "skse64_loader.exe"
+    runtime_dll = package_root / build["runtime_dll"]
+    if not _is_pe64_x64(loader) or not _is_pe64_x64(runtime_dll):
+        raise ValueError("SKSE loader/runtime DLL are not valid 64-bit Windows PE files.")
+
+    payload: dict[str, Path] = {
+        "skse64_loader.exe": loader,
+        build["runtime_dll"]: runtime_dll,
+    }
+    for item in package_root.iterdir():
+        if (item.is_file() and not item.is_symlink()
+                and item.name.casefold().startswith("skse64_")
+                and item.suffix.casefold() == ".dll"):
+            if not _is_pe64_x64(item):
+                raise ValueError(f"SKSE DLL is not a valid x64 PE file: {item.name}")
+            payload[item.name] = item
+
+    script_roots = [
+        item for item in files
+        if item.is_file() and item.suffix.casefold() == ".pex"
+        and [part.casefold() for part in item.relative_to(extract_dir).parts][-2:-1] == ["scripts"]
+    ]
+    if not script_roots:
+        # Some archive versions may wrap the standard Data/Scripts directory in
+        # one extra top-level folder. Accept only a Scripts parent directory.
+        script_roots = [
+            item for item in files
+            if item.is_file() and item.suffix.casefold() == ".pex"
+            and any(part.casefold() == "scripts" for part in item.relative_to(extract_dir).parts[:-1])
+        ]
+    for item in script_roots:
+        relative = item.relative_to(extract_dir)
+        parts = list(relative.parts)
+        script_index = next(
+            index for index, part in enumerate(parts[:-1])
+            if part.casefold() == "scripts"
+        )
+        if script_index < 1 or parts[script_index - 1].casefold() != "data":
+            raise ValueError(f"Unexpected SKSE script path: {relative}")
+        script_relative = Path("Data") / "Scripts" / Path(*parts[script_index + 1:])
+        if script_relative.suffix.casefold() != ".pex":
+            continue
+        key = script_relative.as_posix()
+        if key in payload:
+            raise ValueError(f"Duplicate SKSE payload path: {key}")
+        payload[key] = item
+
+    if not any(key.startswith("Data/Scripts/") for key in payload):
+        raise ValueError("Official archive contains no compiled SKSE Data/Scripts files.")
+    if not payload:
+        raise ValueError("Official SKSE archive produced no installable files.")
+    return payload
+
+
+def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> None:
+    previous_path = snapshot_dir / "previous.json"
+    if previous_path.is_symlink() or not previous_path.is_file():
+        raise OSError("SKSE rollback snapshot metadata is missing or unsafe.")
+    previous_record = json.loads(previous_path.read_text(encoding="utf-8"))
+    previous_manifest = previous_record.get("previous_manifest")
+    previous_files = previous_manifest.get("files", {}) if isinstance(previous_manifest, dict) else {}
+    # Validate the entire current Wyrd install before touching any destination.
+    for relative, info in current_files.items():
+        target = _target_path(game, relative)
+        if target.is_symlink() or not target.is_file() or _sha256(target) != info["sha256"]:
+            raise OSError(f"Current SKSE file changed; rollback stopped without modifying it: {relative}")
+    # Validate every backup before starting the restoration.
+    backup_files: dict[str, Path] = {}
+    for relative, info in previous_files.items():
+        rel = _safe_relative(relative).as_posix()
+        backup = snapshot_dir / "files" / _safe_relative(relative)
+        if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
+            raise OSError(f"Rollback backup is missing or does not match: {rel}")
+        backup_files[rel] = backup
+    for relative in current_files:
+        _target_path(game, relative).unlink()
+    for relative, backup in backup_files.items():
+        target = _target_path(game, relative, create_parents=True)
+        temp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.rollback")
+        shutil.copy2(backup, temp)
+        os.replace(temp, target)
+    manifest_path = _manifest_path(game)
+    if isinstance(previous_manifest, dict):
+        _write_json_atomic(manifest_path, previous_manifest)
+    else:
+        manifest_path.unlink(missing_ok=True)
+
+
+def install_skse(game_path: Path) -> dict:
+    """Download, validate, back up and install the catalogued SKSE build."""
+    game = _game_root(game_path)
+    runtime = read_skyrim_runtime_version(game)
+    build = SKSE_BUILDS.get(runtime or "")
+    if not build:
+        return {
+            "ok": False,
+            "message": f"No verified SKSE package is catalogued for Skyrim {runtime or 'unknown'}. Nothing was changed.",
+        }
+    state = inspect_skse_installation(game)
+    if state.get("state") == "installed" and state.get("skse_version") == build["skse_version"]:
+        return {"ok": True, "already_installed": True, "message": state["message"]}
+    if state.get("state") in {"modified", "unmanaged", "error"}:
+        return {
+            "ok": False,
+            "message": state.get("message", "Existing SKSE files are not safely manageable; nothing was changed."),
+        }
+
+    manifest_path = _manifest_path(game)
+    previous_manifest = _load_manifest(game)
+    previous_files: dict[str, dict] = {}
+    if previous_manifest:
+        try:
+            previous_files = _read_manifest_files(game, previous_manifest)
+        except (OSError, ValueError) as error:
+            return {"ok": False, "message": f"Existing SKSE files failed ownership verification: {error}"}
+
+    state_root = _state_root(game)
+    download_root = state_root / "downloads"
+    if download_root.is_symlink():
+        return {"ok": False, "message": "SKSE download cache is a symlink; installation refused."}
+    download_root.mkdir(parents=True, exist_ok=True)
+    archive = download_root / build["archive_name"]
+    work_root = state_root / "work"
+    if work_root.is_symlink():
+        return {"ok": False, "message": "SKSE temporary directory is a symlink; installation refused."}
+    work_root.mkdir(parents=True, exist_ok=True)
+    snapshot_name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
+    snapshot_dir = state_root / "backups" / snapshot_name
+    extraction_root = work_root / f"install-{uuid.uuid4().hex}"
+    snapshot_created = False
+    new_files: dict[str, dict] = {}
+    changed_paths: list[str] = []
+    try:
+        archive_hash = _download_archive(
+            build["archive_url"], archive, int(build["archive_max_bytes"])
+        )
+        payload = _extract_payload(archive, build, work_root)
+        for relative, source in payload.items():
+            target = _target_path(game, relative)
+            if target.exists():
+                if relative not in previous_files:
+                    raise OSError(
+                        f"Unmanaged file already exists at {relative}; Wyrd will not overwrite it."
+                    )
+                if target.is_symlink() or not target.is_file():
+                    raise OSError(f"Existing SKSE target is unsafe: {relative}")
+                if _sha256(target) != previous_files[relative]["sha256"]:
+                    raise OSError(f"Existing Wyrd-managed file changed: {relative}")
+        # Previous-version files that are no longer in the new payload are
+        # removed only after their exact current hashes have been verified.
+        for relative in previous_files:
+            _target_path(game, relative)
+
+        snapshot_dir.mkdir(parents=True, exist_ok=False)
+        (snapshot_dir / "files").mkdir()
+        _write_json_atomic(
+            snapshot_dir / "previous.json",
+            {"previous_manifest": previous_manifest, "created_at": _utc_now()},
+        )
+        for relative, info in previous_files.items():
+            source = _target_path(game, relative)
+            backup = snapshot_dir / "files" / _safe_relative(relative)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, backup)
+            if _sha256(backup) != info["sha256"]:
+                raise OSError(f"Could not verify pre-install backup for {relative}")
+        snapshot_created = True
+
+        # Remove only verified Wyrd-owned previous files; all are recoverable
+        # from the snapshot just created.
+        for relative in previous_files:
+            _target_path(game, relative).unlink()
+            changed_paths.append(relative)
+
+        for relative, source in payload.items():
+            target = _target_path(game, relative, create_parents=True)
+            if target.exists():
+                raise OSError(f"Unexpected file appeared during installation: {relative}")
+            temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.skse")
+            shutil.copyfile(source, temporary)
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, target)
+            changed_paths.append(relative)
+            new_files[relative] = {
+                "sha256": _sha256(target),
+                "size": target.stat().st_size,
+            }
+
+        manifest = {
+            "schema": 1,
+            "managed_by": "Wyrd-SKSE",
+            "game_path": str(game),
+            "game_runtime": runtime,
+            "skse_version": build["skse_version"],
+            "archive_name": build["archive_name"],
+            "archive_url": build["archive_url"],
+            "archive_sha256": archive_hash,
+            "installed_at": _utc_now(),
+            "files": new_files,
+            "rollback": {"snapshot": snapshot_name},
+        }
+        _write_json_atomic(manifest_path, manifest)
+        shutil.rmtree(extraction_root, ignore_errors=True)
+        return {
+            "ok": True, "already_installed": False,
+            "skse_version": build["skse_version"], "runtime": runtime,
+            "file_count": len(new_files), "rollback_available": True,
+            "message": (
+                f"SKSE {build['skse_version']} installed for Skyrim {runtime}. "
+                f"{len(new_files)} files were installed and a verified rollback snapshot was saved."
+            ),
+        }
+    except Exception as error:
+        # Best-effort atomic recovery. If recovery cannot be proven, preserve
+        # the snapshot and report its path rather than deleting recovery data.
+        recovery_error = None
+        if snapshot_created:
+            try:
+                current_manifest = {
+                    "files": {
+                        relative: {"sha256": _sha256(_target_path(game, relative))}
+                        for relative in new_files
+                        if _target_path(game, relative).is_file()
+                    }
+                }
+                _restore_snapshot(game, current_manifest["files"], snapshot_dir)
+            except Exception as rollback_error:
+                recovery_error = str(rollback_error)
+        if extraction_root.exists():
+            shutil.rmtree(extraction_root, ignore_errors=True)
+        if recovery_error:
+            return {
+                "ok": False,
+                "message": (
+                    f"SKSE installation failed: {error}. Automatic recovery needs attention: "
+                    f"{recovery_error}. Keep this recovery snapshot: {snapshot_dir}"
+                ),
+            }
+        return {"ok": False, "message": f"SKSE installation failed safely: {error}"}
+
+
+def rollback_skse(game_path: Path) -> dict:
+    """Undo the last Wyrd SKSE install/update after re-verifying every file."""
+    try:
+        game = _game_root(game_path)
+        manifest = _load_manifest(game)
+        if not manifest:
+            return {"ok": False, "message": "No Wyrd-managed SKSE installation was found."}
+        current_files = _read_manifest_files(game, manifest)
+        rollback = manifest.get("rollback", {})
+        snapshot_name = rollback.get("snapshot", "") if isinstance(rollback, dict) else ""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot_name):
+            return {"ok": False, "message": "No valid SKSE rollback snapshot is available."}
+        snapshot_dir = _state_root(game) / "backups" / snapshot_name
+        if snapshot_dir.is_symlink() or not snapshot_dir.is_dir():
+            return {"ok": False, "message": "SKSE rollback snapshot is missing or unsafe."}
+        _restore_snapshot(game, current_files, snapshot_dir)
+        return {
+            "ok": True,
+            "message": (
+                f"Rolled back SKSE {manifest.get('skse_version', 'unknown')}. "
+                "The previous Wyrd-managed files were restored, or the newly installed files were removed."
+            ),
+        }
+    except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
+        return {"ok": False, "message": f"SKSE rollback stopped safely: {error}"}
