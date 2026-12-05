@@ -27,7 +27,7 @@ class SteamDriveMappingRegressionTests(unittest.TestCase):
             dosdevices.mkdir(parents=True)
             (game / "SkyrimSE.exe").write_bytes(b"fixture")
             steamapps = library / "steamapps"
-            steamapps.mkdir(parents=True)
+            steamapps.mkdir(parents=True, exist_ok=True)
             manifest = steamapps / "appmanifest_489830.acf"
             manifest.write_text(
                 '"AppState" { "appid" "489830" "installdir" "Skyrim Special Edition" }',
