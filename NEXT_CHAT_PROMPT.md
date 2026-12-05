@@ -2048,3 +2048,11 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 
 - The next full suite run (`47536964496`) passed all earlier steps and ran 117 tests, leaving one stale assertion: `test_reset_wyrd_settings_preserves_mo2_registry` expected `read_settings()` to return `{}` after reset. The actual contract intentionally returns default false values for XAudio2/first-run/remembered-login flags once persisted settings are cleared. Updated the test to assert that default map while continuing to assert the settings file is removed and the MO2 registry is preserved.
 - Fix commit: `2f01e82f4a032019fb0b962f41c8f0873f3ff712`. Wait for the next CI run to verify all tests; don't claim CI green before success.
+
+### CI fully green after backup reuse + CI cleanup — 2026-12-05
+- Latest verified successful Actions run: `47537071289`, HEAD `00a6716ced599b415197c67edd62d48cf729bf9e`.
+- `release-bundle`: passed.
+- `tests`: passed every step: Qt dependencies, WebSocket dependency, Qt application imports, registry diagnostic + complete 22-test Skyrim downgrade transaction suite, current Qt main-window smoke test, Python compile-all, full V1 test discovery (117 tests, all passed), shell syntax checks.
+- No live Wyrd app, Steam install, Skyrim game files, AppID 489830 prefix, saves, MO2 data, manifests or existing backup folders were changed during CI.
+- Backup feature behavior: Protect Manifest can reuse an intact Wyrd-managed backup from the same runtime version, even if its full file snapshot differs from the newly staged source. Apply continues to require the exact staged source SHA-256 and Creation Club inventory SHA-256. The strict Apply preflight was not relaxed.
+- User may now pull `v1-extension-skse` and test Protect Manifest with an existing same-version backup. Check the status message: it should identify a reused verified backup, without making another game-folder copy. Apply must remain blocked until an exact stage-matching backup is recorded.
