@@ -553,6 +553,36 @@ def activate_preset_package(game_path: Path, package_id: str) -> dict:
         return {"ok": False, "message": f"Could not activate the preset safely: {error}"}
 
 
+def is_preset_package_active(game_path: Path, package_id: str) -> bool:
+    """Check whether ReShade.ini currently points at this managed preset."""
+    game = _game_root(game_path)
+    packages = _packages_root()
+    package = packages / package_id
+    if package.parent.resolve() != packages.resolve() or package.is_symlink() or not package.is_dir():
+        return False
+    manifest = _manifest(package)
+    if not manifest:
+        return False
+    preset = _tracked(package, str(manifest.get("preset_file", "")))
+    config = game / "ReShade.ini"
+    if config.is_symlink() or not config.is_file():
+        return False
+    section = ""
+    current = ""
+    for line in config.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip().casefold()
+        elif section == "general" and "=" in stripped and not stripped.startswith((";", "#")):
+            key, value = stripped.split("=", 1)
+            if key.strip().casefold() == "presetpath":
+                current = value.strip().strip('"')
+    if not current:
+        return False
+    normalize = lambda value: value.replace("/", "\\").rstrip("\\").casefold()
+    return normalize(current) == normalize(_reshade_z_path(preset))
+
+
 def inspect_preset_packages(game_path: Path) -> list[dict]:
     _game_root(game_path)
     root = _packages_root()
@@ -564,8 +594,12 @@ def inspect_preset_packages(game_path: Path) -> list[dict]:
         if not manifest:
             continue
         report = analyze_preset_package(game_path, package.name)
+        try:
+            active = is_preset_package_active(game_path, package.name)
+        except (OSError, ValueError):
+            active = False
         results.append({"package_id": package.name, "name": manifest.get("name", package.name),
-                        "package_path": str(package), "report": report,
+                        "package_path": str(package), "report": report, "active": active,
                         "state": "verified" if report.get("manifest_verified") else "modified"})
     return results
 
