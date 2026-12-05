@@ -2251,3 +2251,12 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - After the replacement package verifies, select it and click **Apply to ReShade**. Wyrd writes the package path into Skyrim's `ReShade.ini` and appends its shader/texture directories to ReShade search paths. Close Skyrim before applying and relaunch it; the ReShade overlay should then load that preset from its PresetPath.
 - New tests: `qt-ui/tests/test_reshade_preset_import_repair.py` covers missing INI, modified INI, changed ZIP assets with same INI, verified duplicate package and invalid ownership manifest.
 - No package data from the user's machine was inspected or changed. The user must select the original source again to repair their local Wyrd preset library.
+
+
+### Follow-up: robust preset repair matching and verification (2026-12-05)
+
+- Re-import now also handles the import dialog's filename-derived name differing from the original friendly display name. If the new source uniquely matches one damaged package by recorded preset INI SHA-256, preset filename, and complete asset basename set, Wyrd repairs that existing package ID and preserves its original display name. Multiple matches are not guessed.
+- If a same-ID package is hash-verified but the imported ZIP contains different FX/texture asset hashes (with unchanged INI), Wyrd now refreshes the package rather than incorrectly returning already imported. The complete manifest file map and metadata must match to be treated as an unchanged duplicate.
+- The user's current visible package symptom remains local-only. Wyrd cannot recover a missing source INI or bundle without the user selecting the original downloaded .ini or .zip again. For a ZIP-origin package, the exact original ZIP should be selected to restore bundled effects/textures; reimporting only the INI would not restore those assets.
+- Latest branch-head verification: v1-extension-enb commit d9629c329ada34f1986ee8a3b48c38aa4ad689a0; Actions run 47554568621 passed both tests and release-bundle. Full V1 suite: 163 tests passed; Qt import/window checks passed in the tests job.
+- Recovery instructions for user: pull v1-extension-enb; open ReShade → Presets → Import Preset; select the exact original .ini or ZIP; Wyrd retains the damaged package in a hidden recovery sibling; once the package integrity status becomes verified, close Skyrim, select it and click Apply to ReShade, then relaunch Skyrim for ReShade to load the new PresetPath.
