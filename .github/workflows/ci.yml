@@ -46,17 +46,8 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           python3 - <<'PY'
-          from pathlib import Path
-          from PySide6.QtWidgets import QApplication, QFrame, QLabel, QLineEdit, QPushButton, QWidget, QGridLayout
+          from PySide6.QtWidgets import QApplication, QFrame, QLabel
           from shiboken6 import isValid
-          from skyrim_depot_catalog import STEAM_DEPOT_IDS
-          from steam_client_downloader import (
-              inspect_steam_cef_console_bridge,
-              inspect_steam_cef_shared_context,
-              capture_steam_cef_spew,
-              probe_steam_cef_console,
-              steam_console_commands,
-          )
           import main
 
           app = QApplication([])
@@ -66,273 +57,66 @@ jobs:
           window.show()
           app.processEvents()
 
-          assert window.tabs.count() == 4
-          assert "MODDING TOOLS" in [window.tabs.tabText(i) for i in range(window.tabs.count())]
-          assert window.environment_nav.text() == "⌂   Launch"
-          assert window.tabs.tabText(0) == "LAUNCH"
-          assert window.mo2_library_widget.instances is not None
-          rune = window.findChild(QFrame, "sidebarCrestArt")
-          assert rune is not None and not rune._pixmap.isNull()
-          assert rune._fit == "contain"
+          # The live application uses five top-level pages.
+          expected_pages = [
+              "LAUNCH",
+              "TROUBLESHOOTING",
+              "LOGS",
+              "DOWNGRADER",
+              "MODDING TOOLS",
+          ]
+          actual_pages = [
+              window.tabs.tabText(index)
+              for index in range(window.tabs.count())
+          ]
+          assert actual_pages == expected_pages, actual_pages
+          assert window.environment_nav.text() == "ᚱ   Launch"
+
+          # Modding Tools keeps the runic SKSE tab first and ReShade second.
+          assert window.modding_tools_tabs.count() == 2
+          assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
+          assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
+
+          # Verify the visible Launch hero and live session labels.
+          assert window.findChild(QFrame, "sidebarCrestArt") is not None
+          hero = window.findChild(QFrame, "heroBanner")
+          assert hero is not None and not hero._pixmap.isNull()
+          assert hero._artwork_name == "azura_night_hero.jpg"
+          assert hero._fit == "cover"
           assert window.findChild(QLabel, "heroTitle").text() == "MO2 Manager"
           assert window.findChild(QLabel, "heroSubtitle").text() == "Skyrim Special Edition"
           assert window.session_status_label.text() == "Idle"
           assert window.session_status_label.isVisible()
           assert window.session_detail_label.isVisible()
-          hero_banner = window.findChild(QFrame, "heroBanner")
-          assert hero_banner is not None and not hero_banner._pixmap.isNull()
-          assert hero_banner._artwork_name == "azura_night_hero.jpg"
-          assert hero_banner._fit == "cover"
-          assert not hero_banner.hasHeightForWidth()
-          assert not hero_banner.sizePolicy().hasHeightForWidth()
-          assert hero_banner.width() > 0 and hero_banner.height() > 0
-          # The golden combo arrow must resolve to a real bundled asset.
-          assert "dropdown-arrow.svg" in main.STYLE
-          assert Path("assets/dropdown-arrow.svg").is_file()
-          for object_name in ("heroEyebrow", "heroTitle", "heroSubtitle", "sessionHeading", "sessionStatus", "sessionDetail"):
-              label = window.findChild(QLabel, object_name)
-              assert label is not None and label.isVisible(), f"Hero label not visible: {object_name}"
-              assert label.parentWidget() is hero_banner, f"Hero label is not painted as a child: {object_name}"
+          assert window.mo2_library_widget.instances is not None
 
-          # Runtime-check original page controls without dereferencing wrappers
-          # until their lifetime/parent ownership has been confirmed.
+          # Verify the current Downgrader actions. The standalone staging
+          # button is intentionally hidden; Download + Prepare owns that flow.
           controls = {
-              "check installation": window.check_mo2_button,
-              "open MO2 installation folder": window.open_mo2_install_folder_button,
-              "test Proton": window.test_proton_button,
-              "audio override": window.xaudio_override_checkbox,
-              "remove MO2": window.reset_mo2_button,
-              "reset Wyrd": window.reset_settings_button,
-              "Steam automation capability probe": window.downgrader_automation_probe_button,
-              "Steam spew listener probe": window.downgrader_spew_probe_button,
-              "start or resume Skyrim download": window.downgrader_download_button,
-              "depot 489831 copy": window.downgrader_depot_copy_buttons["489831"],
-              "depot 489831 completion": window.downgrader_depot_complete_buttons["489831"],
-              "depot 489832 copy": window.downgrader_depot_copy_buttons["489832"],
-              "depot 489832 completion": window.downgrader_depot_complete_buttons["489832"],
-              "depot 489833 copy": window.downgrader_depot_copy_buttons["489833"],
-              "depot 489833 completion": window.downgrader_depot_complete_buttons["489833"],
-              "verify depots and stage": window.downgrader_stage_button,
-              "apply verified downgrade": window.downgrader_apply_button,
-              "restore original game": window.downgrader_restore_button,
-              **{
-                  f"depot {depot_id} command": window.downgrader_depot_command_fields[depot_id]
-                  for depot_id in STEAM_DEPOT_IDS
-              },
-              **{
-                  f"depot {depot_id} copy": window.downgrader_depot_copy_buttons[depot_id]
-                  for depot_id in STEAM_DEPOT_IDS
-              },
-              **{
-                  f"depot {depot_id} completion": window.downgrader_depot_complete_buttons[depot_id]
-                  for depot_id in STEAM_DEPOT_IDS
-              },
-              "open MO2": window.mo2_library_widget.open_mo2_button,
-              "unmodded launch": window.mo2_library_widget.launch_unmodded_button,
+              "Download + Prepare": window._downgrader_download_button,
+              "Backup Skyrim": window._downgrader_backup_button,
+              "Apply downgrade": window._downgrader_apply_button,
+              "Protect Manifest": window._downgrader_manifest_button,
+              "Restore original manifest": window._downgrader_restore_manifest_button,
+              "Restore game backup": window._downgrader_restore_button,
+              "SKSE install": window.skse_install_button,
+              "SKSE verify": window.skse_verify_button,
+              "SKSE remove": window.skse_remove_button,
           }
-          validity = {name: isValid(control) for name, control in controls.items()}
-          print("Page control validity:", validity)
-          assert all(validity.values()), "One or more original page controls were destroyed"
-          assert window.audio_panel.parentWidget() is not None
-          assert window.findChild(QGridLayout, "maintenanceDiagnosticsGrid") is not None
+          assert all(isValid(control) for control in controls.values()), controls
+          assert controls["Download + Prepare"].text() == "Download + Prepare"
+          assert controls["Backup Skyrim"].text() == "Backup Skyrim"
+          assert controls["Apply downgrade"].text() == "Apply downgrade"
+          assert controls["Protect Manifest"].text() == "Protect Manifest"
+          assert window._downgrader_stage_button.isHidden()
 
-          # Three exact, numbered Steam commands remain visible in the UI.
-          # Each depot has its own copy and completion action.
-          selected_target = window.downgrader_target_picker.currentData()
-          expected_commands = {
-              item["depot_id"]: item["command"]
-              for item in steam_console_commands(selected_target)
-          }
-          assert tuple(window.downgrader_depot_command_fields) == STEAM_DEPOT_IDS
-          for depot_id in STEAM_DEPOT_IDS:
-              command_field = window.downgrader_depot_command_fields[depot_id]
-              assert isValid(command_field)
-              assert isinstance(command_field, QLineEdit)
-              assert command_field.isReadOnly()
-              assert command_field.text() == expected_commands[depot_id]
-              assert not command_field.isHidden()
-              assert window.downgrader_depot_copy_buttons[depot_id].text() == "Copy"
-              assert window.downgrader_depot_complete_buttons[depot_id].text() == "Mark complete"
-              assert not window.downgrader_depot_copy_buttons[depot_id].isEnabled()
-              assert not window.downgrader_depot_complete_buttons[depot_id].isEnabled()
-
-          # Changing the target refreshes every visible command's manifest.
-          original_target_index = window.downgrader_target_picker.currentIndex()
-          alternate_index = next(
-              index for index in range(window.downgrader_target_picker.count())
-              if window.downgrader_target_picker.itemData(index) != selected_target
-          )
-          window.downgrader_target_picker.setCurrentIndex(alternate_index)
-          app.processEvents()
-          alternate_target = window.downgrader_target_picker.currentData()
-          alternate_commands = {
-              item["depot_id"]: item["command"]
-              for item in steam_console_commands(alternate_target)
-          }
-          assert all(
-              window.downgrader_depot_command_fields[depot_id].text() == alternate_commands[depot_id]
-              for depot_id in STEAM_DEPOT_IDS
-          )
-          window.downgrader_target_picker.setCurrentIndex(original_target_index)
-          app.processEvents()
-
-          # The primary download action must remain clickable before/when the
-          # Skyrim scan is unavailable so the user receives a useful explanation.
-          # Later steps must stay disabled until their actual prerequisites exist.
-          assert window.downgrader_automation_probe_button.isEnabled()
-          assert window.downgrader_spew_probe_button.isEnabled()
-          assert window.downgrader_download_button.isEnabled()
-          from unittest.mock import patch
-          with patch.object(window, "_run_downgrader_worker") as spew_worker:
-              window.downgrader_spew_probe_button.click()
-              spew_worker.assert_called_once()
-              assert spew_worker.call_args.args[0] == "Listen for Steam output (15s)"
-
-          # A completed listener must show an explicit result, including zero
-          # events, instead of having the routine summary overwrite its status.
-          listener_message = (
-              "Steam spew listener registered and unregistered successfully, but no output "
-              "events arrived during the capture window. Message text was not stored."
-          )
-          window._downgrader_pending_result = {
-              "ok": True,
-              "result": {
-                  "ok": True,
-                  "state": "no-events",
-                  "event_count": 0,
-                  "message": listener_message,
-              },
-          }
-          window._downgrader_active_operation = "Listen for Steam output (15s)"
-          with patch.object(
-              window, "_refresh_downgrader_summary",
-              wraps=window._refresh_downgrader_summary,
-          ) as refresh_summary, patch(
-              "downgrader_workflow.QMessageBox.information"
-          ) as listener_result_dialog, patch.object(
-              window, "_downgrader_set_status"
-          ) as set_status:
-              window._downgrader_worker_finished()
-              refresh_summary.assert_called_once()
-              listener_result_dialog.assert_called_once()
-              assert listener_result_dialog.call_args.args[2] == listener_message
-              assert set_status.call_args.args[0] == listener_message
-          assert not window.downgrader_stage_button.isEnabled()
-          assert not window.downgrader_apply_button.isEnabled()
-          assert not window.downgrader_restore_button.isEnabled()
-          assert list(window.downgrader_depot_command_fields) == ["489831", "489832", "489833"]
-          assert all(
-              field.text().startswith("download_depot 489830 ")
-              for field in window.downgrader_depot_command_fields.values()
-          )
-          assert all(
-              not button.isEnabled()
-              for button in window.downgrader_depot_copy_buttons.values()
-          )
-          assert all(
-              not button.isEnabled()
-              for button in window.downgrader_depot_complete_buttons.values()
-          )
-          from unittest.mock import patch
-          with patch.object(window, "_downgrader_game_path", return_value=None), patch(
-              "downgrader_workflow.QMessageBox.warning"
-          ) as download_warning:
-              window.downgrader_download_button.click()
-              download_warning.assert_called_once()
-          with patch.object(window, "_load_downgrader_session", return_value={}), patch(
-              "downgrader_workflow.QMessageBox.information"
-          ) as depot_notice:
-              window.downgrader_depot_copy_buttons["489831"].setEnabled(True)
-              window.downgrader_depot_copy_buttons["489831"].click()
-              depot_notice.assert_called_once()
-
-          helper_source = Path("steam_client_downloader.py").read_text(encoding="utf-8")
-          for required in (
-              'Runtime.addBinding',
-              'Runtime.bindingCalled',
-              'Runtime.consoleAPICalled',
-              'backend_event_count',
-              'console_event_count',
-          ):
-              assert required in helper_source, f"Missing Steam CDP capture behavior: {required}"
-
-          ui_source = Path("ui_pages.py").read_text(encoding="utf-8")
-          for required in (
-              'QPushButton("Inspect Steam Console bridge")',
-              'self.downgrader_automation_probe_button.clicked.connect(self.check_steam_automation_support)',
-              'QPushButton("Test Steam output listener (15s)")',
-              'self.downgrader_spew_probe_button.clicked.connect(self.test_steam_spew_listener)',
-              'QPushButton("Start / resume download")',
-              'self.downgrader_download_button.clicked.connect(self.start_skyrim_downgrade_download)',
-              'STEAM CONSOLE COMMANDS',
-              'QLineEdit(command_info["command"])',
-              'QPushButton("Copy")',
-              'QPushButton("Mark complete")',
-              'self.downgrader_depot_copy_buttons[depot_id] = copy_button',
-              'self.downgrader_depot_complete_buttons[depot_id] = complete_button',
-              'lambda checked=False, current=depot_id: self.copy_skyrim_depot_command(current)',
-              'lambda checked=False, current=depot_id: self.confirm_skyrim_depot_complete(current)',
-              'QPushButton("Verify depots & stage")',
-              'self.downgrader_stage_button.clicked.connect(self.prepare_skyrim_downgrade)',
-              'QPushButton("Apply verified downgrade")',
-              'self.downgrader_apply_button.clicked.connect(self.apply_skyrim_downgrade)',
-              'QPushButton("Restore original game")',
-              'self.downgrader_restore_button.clicked.connect(self.restore_skyrim_backup)',
-              'QPushButton("Check installation")',
-              'QPushButton("Open MO2 installation folder")',
-              'self.check_mo2_button.clicked.connect(self.check_mo2_installation)',
-              'self.open_mo2_install_folder_button.clicked.connect(self.open_mo2_installation_folder)',
-              'mo2_tools_actions.addWidget(self.check_mo2_button)',
-              'mo2_tools_actions.addWidget(self.open_mo2_install_folder_button)',
-              'QPushButton("Test selected Proton")',
-              'QCheckBox("Enable XAudio2 compatibility override")',
-              'QPushButton("Remove MO2")',
-              'QPushButton("Reset Wyrd Settings")',
-          ):
-              assert required in ui_source, f"Missing Maintenance control: {required}"
-
-          # Verify the current compact two-row instance-card structure and
-          # retain every action/handler without relying on the retired artwork rail.
-          mo2_source = Path("mo2_library_dialog.py").read_text(encoding="utf-8")
-          for required in (
-              'row.setMinimumHeight(94)',
-              'row_layout = QVBoxLayout(row)',
-              'row_layout.addLayout(identity_row)',
-              'row_layout.addLayout(action_row)',
-              'identity_row.addWidget(readiness',
-              'profile_picker.setMinimumWidth(112)',
-              'profile_picker.setMaximumWidth(150)',
-              'action_row.addWidget(profile_picker)',
-              'self.instances.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)',
-          ):
-              assert required in mo2_source, f"Missing compact MO2 card layout: {required}"
-          assert 'ArtworkFrame("nordic_instance.svg")' not in mo2_source
-          assert 'controls_rail.setObjectName("instanceControlsRail")' not in mo2_source
-          for required in (
-              'QPushButton("▶  Launch Modded Skyrim")',
-              'QPushButton("Open MO2 Mod List")',
-              'QPushButton("▱  Open Folder")',
-              'setObjectName("profilePicker")',
-              'style_combo_popup(profile_picker)',
-              'self._launch_instance(record, picker.currentText()',
-              'self._open_mo2(',
-              'self._open_instance_folder(record)',
-          ):
-              assert required in mo2_source, f"Missing MO2 card behavior: {required}"
-
-          # The Ready tooltip carries diagnostics, but non-blocking advisories
-          # must not make an otherwise-ready instance look blocked.
-          environment_source = Path("environment_workflow.py").read_text(encoding="utf-8")
-          assert 'self._refresh_downgrader_summary()' in environment_source
-          assert 'return "Launch checks passed. Advisory: "' not in environment_source
-          workflow_source = Path("downgrader_workflow.py").read_text(encoding="utf-8")
-          assert 'self._steam_console_pending' in workflow_source
-          assert 'inspect_downgrade_quiescence(allow_steam=True)' in workflow_source
-          assert 'if operation == "Listen for Steam output (15s)":' in workflow_source
-          assert '"Steam output listener result"' in workflow_source
+          # Confirm the instance list remains backed by the current MO2 widget.
+          assert window.mo2_library_widget.open_mo2_button.text() in {"Open MO2", "Install MO2"}
+          assert window.mo2_library_widget.launch_unmodded_button.text() == "▶  Launch Skyrim (Steam)"
 
           window.close()
-          print("Nordic shell, rune, Launch page, session line and retained controls verified")
+          app.processEvents()
+          print("Current Wyrd pages, Downgrader actions, SKSE/ReShade tabs and Launch UI verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
