@@ -457,6 +457,7 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
         for pattern in (
             f"{game.name} (Wyrd backup *",
             f"{game.name} (Wyrd pre-Apply backup *",
+            f"{game.name} (Wyrd before-restore-*",
         )
         for item in game.parent.glob(pattern)
     }
@@ -471,6 +472,8 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
             kind = (
                 "Pre-Apply snapshot"
                 if candidate.name.startswith(f"{game.name} (Wyrd pre-Apply backup ")
+                else "Pre-restore retained installation"
+                if candidate.name.startswith(f"{game.name} (Wyrd before-restore-")
                 else "Apply rollback backup"
             )
             results.append({
@@ -478,7 +481,11 @@ def discover_game_backups(game_directory: Path) -> list[dict]:
                 "version": version,
                 "kind": kind,
             })
-    return sorted(results, key=lambda item: item["path"], reverse=True)
+    return sorted(
+        results,
+        key=lambda item: (Path(item["path"]).stat().st_mtime_ns, item["path"]),
+        reverse=True,
+    )
 
 
 def _tree_size_bytes(root: Path) -> int:
