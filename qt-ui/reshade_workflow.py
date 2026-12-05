@@ -116,6 +116,7 @@ class ReShadeWorkflowMixin:
         operation,
         *,
         status_target: str = "runtime",
+        on_success=None,
     ) -> None:
         """Run network/archive work off the GUI thread with a visible loader."""
         active = getattr(self, "_reshade_operation_worker", None)
@@ -130,6 +131,7 @@ class ReShadeWorkflowMixin:
         self._reshade_operation_title = title
         self._reshade_operation_success_title = success_title
         self._reshade_operation_status_target = status_target
+        self._reshade_operation_on_success = on_success
 
         buttons = (
             "reshade_install_button",
@@ -203,7 +205,11 @@ class ReShadeWorkflowMixin:
         except Exception as refresh_error:
             self._log(f"ReShade operation finished, but status refresh failed: {refresh_error}")
 
-        if result.get("ok"):
+        if result.get("ok") and callable(getattr(self, "_reshade_operation_on_success", None)):
+            callback = self._reshade_operation_on_success
+            self._reshade_operation_on_success = None
+            callback(result)
+        elif result.get("ok"):
             QMessageBox.information(
                 self,
                 getattr(self, "_reshade_operation_success_title", "ReShade"),
