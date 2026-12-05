@@ -69,12 +69,15 @@ def _game_root(game_path: Path) -> Path:
     return resolved
 
 
-def _state_root(game: Path) -> Path:
+def _state_root(game: Path, *, create: bool = False) -> Path:
     key = hashlib.sha256(str(game.resolve()).encode("utf-8")).hexdigest()[:20]
-    root = managed_paths()["root"] / "skse" / key
-    if root.is_symlink():
-        raise OSError("Wyrd's SKSE state directory is a symlink.")
-    root.mkdir(parents=True, exist_ok=True)
+    data_root = managed_paths()["root"]
+    skse_root = data_root / "skse"
+    root = skse_root / key
+    if data_root.is_symlink() or skse_root.is_symlink() or root.is_symlink():
+        raise OSError("Wyrd's SKSE state directory contains a symlink.")
+    if create:
+        root.mkdir(parents=True, exist_ok=True)
     return root
 
 
@@ -179,6 +182,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
             return {
                 "ok": state == "installed", "state": state,
                 "runtime": runtime, "skse_version": manifest.get("skse_version", "unknown"),
+                "available_skse_version": build["skse_version"] if build else None,
                 "installed_runtime": installed_runtime,
                 "file_count": len(owned_files), "rollback_available": rollback_available,
                 "message": (
@@ -501,7 +505,7 @@ def install_skse(game_path: Path) -> dict:
         except (OSError, ValueError) as error:
             return {"ok": False, "message": f"Existing SKSE files failed ownership verification: {error}"}
 
-    state_root = _state_root(game)
+    state_root = _state_root(game, create=True)
     download_root = state_root / "downloads"
     if download_root.is_symlink():
         return {"ok": False, "message": "SKSE download cache is a symlink; installation refused."}
