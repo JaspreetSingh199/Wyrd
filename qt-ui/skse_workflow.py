@@ -260,6 +260,13 @@ class SkseWorkflowMixin:
                 result.get("message", "SKSE was not installed."),
             )
 
+    def _skse_install_worker_finished(self) -> None:
+        """Release the completed QThread only after Qt reports that it has stopped."""
+        worker = getattr(self, "_skse_install_worker", None)
+        self._skse_install_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
     def _refresh_skse_environment(self) -> None:
         """Refresh live Skyrim, MO2 launch targets and the SKSE status card."""
         try:
