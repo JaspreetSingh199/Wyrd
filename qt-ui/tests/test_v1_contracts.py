@@ -818,10 +818,10 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             registry = Path(tmp) / "export.reg"
             registry.write_text(
-                "Windows Registry Editor Version 5.00\\n\\n"
-                "[HKEY_LOCAL_MACHINE\\\\SOFTWARE\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\\n"
-                '"Install path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition"\\n'
-                '"installed path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\\\\\"\\n',
+                "Windows Registry Editor Version 5.00\n\n"
+                "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
+                '"Install path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition"\n'
+                '"installed path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\\\"\n',
                 encoding="utf-8",
             )
 
