@@ -265,6 +265,8 @@ def _download_archive(url: str, destination: Path, maximum: int) -> str:
     if parsed_url.scheme != "https" or parsed_url.netloc != "skse.silverlock.org":
         raise ValueError("SKSE archive URL is not an approved official HTTPS source.")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        raise OSError("Cached SKSE archive path is a symlink; refusing to replace it.")
     temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
     total = 0
     try:
@@ -368,91 +370,95 @@ def _extract_payload(archive: Path, build: dict, work_root: Path) -> tuple[dict[
     _archive_member_paths(listing.stdout)
     extract_dir = work_root / f"extract-{uuid.uuid4().hex}"
     extract_dir.mkdir(parents=True, exist_ok=False)
-    extracted = subprocess.run(
-        [seven_zip, "x", "-y", f"-o{extract_dir}", str(archive)],
-        capture_output=True, text=True, timeout=90, check=False,
-    )
-    if extracted.returncode != 0:
-        raise ValueError("SKSE archive extraction failed.")
-    files = []
-    total_size = 0
-    for item in extract_dir.rglob("*"):
-        if item.is_symlink():
-            raise ValueError("Extracted SKSE archive contains a symlink; installation refused.")
-        try:
-            item.resolve(strict=True).relative_to(extract_dir.resolve(strict=True))
-        except (OSError, ValueError, RuntimeError):
-            raise ValueError("Extracted SKSE path escaped the temporary directory.")
-        if item.is_file():
-            total_size += item.stat().st_size
-            files.append(item)
-    if total_size > 32 * 1024 * 1024 or len(files) > 5000:
-        raise ValueError("Extracted SKSE package exceeded its safety limits.")
-
-    loader_candidates = [
-        item for item in files if item.name.casefold() == "skse64_loader.exe"
-    ]
-    package_root = None
-    for loader in loader_candidates:
-        if (loader.parent / build["runtime_dll"]).is_file():
-            package_root = loader.parent
-            break
-    if package_root is None:
-        raise ValueError(
-            f"Official archive does not contain skse64_loader.exe and {build['runtime_dll']} together."
+    try:
+        extracted = subprocess.run(
+            [seven_zip, "x", "-y", f"-o{extract_dir}", str(archive)],
+            capture_output=True, text=True, timeout=90, check=False,
         )
-    loader = package_root / "skse64_loader.exe"
-    runtime_dll = package_root / build["runtime_dll"]
-    if not _is_pe64_x64(loader) or not _is_pe64_x64(runtime_dll):
-        raise ValueError("SKSE loader/runtime DLL are not valid 64-bit Windows PE files.")
-
-    payload: dict[str, Path] = {
-        "skse64_loader.exe": loader,
-        build["runtime_dll"]: runtime_dll,
-    }
-    for item in package_root.iterdir():
-        if (item.is_file() and not item.is_symlink()
-                and item.name.casefold().startswith("skse64_")
-                and item.suffix.casefold() == ".dll"):
-            if not _is_pe64_x64(item):
-                raise ValueError(f"SKSE DLL is not a valid x64 PE file: {item.name}")
-            payload[item.name] = item
-
-    script_roots = [
-        item for item in files
-        if item.is_file() and item.suffix.casefold() == ".pex"
-        and [part.casefold() for part in item.relative_to(extract_dir).parts][-2:-1] == ["scripts"]
-    ]
-    if not script_roots:
-        # Some archive versions may wrap the standard Data/Scripts directory in
-        # one extra top-level folder. Accept only a Scripts parent directory.
+        if extracted.returncode != 0:
+            raise ValueError("SKSE archive extraction failed.")
+        files = []
+        total_size = 0
+        for item in extract_dir.rglob("*"):
+            if item.is_symlink():
+                raise ValueError("Extracted SKSE archive contains a symlink; installation refused.")
+            try:
+                item.resolve(strict=True).relative_to(extract_dir.resolve(strict=True))
+            except (OSError, ValueError, RuntimeError):
+                raise ValueError("Extracted SKSE path escaped the temporary directory.")
+            if item.is_file():
+                total_size += item.stat().st_size
+                files.append(item)
+        if total_size > 32 * 1024 * 1024 or len(files) > 5000:
+            raise ValueError("Extracted SKSE package exceeded its safety limits.")
+    
+        loader_candidates = [
+            item for item in files if item.name.casefold() == "skse64_loader.exe"
+        ]
+        package_root = None
+        for loader in loader_candidates:
+            if (loader.parent / build["runtime_dll"]).is_file():
+                package_root = loader.parent
+                break
+        if package_root is None:
+            raise ValueError(
+                f"Official archive does not contain skse64_loader.exe and {build['runtime_dll']} together."
+            )
+        loader = package_root / "skse64_loader.exe"
+        runtime_dll = package_root / build["runtime_dll"]
+        if not _is_pe64_x64(loader) or not _is_pe64_x64(runtime_dll):
+            raise ValueError("SKSE loader/runtime DLL are not valid 64-bit Windows PE files.")
+    
+        payload: dict[str, Path] = {
+            "skse64_loader.exe": loader,
+            build["runtime_dll"]: runtime_dll,
+        }
+        for item in package_root.iterdir():
+            if (item.is_file() and not item.is_symlink()
+                    and item.name.casefold().startswith("skse64_")
+                    and item.suffix.casefold() == ".dll"):
+                if not _is_pe64_x64(item):
+                    raise ValueError(f"SKSE DLL is not a valid x64 PE file: {item.name}")
+                payload[item.name] = item
+    
         script_roots = [
             item for item in files
             if item.is_file() and item.suffix.casefold() == ".pex"
-            and any(part.casefold() == "scripts" for part in item.relative_to(extract_dir).parts[:-1])
+            and [part.casefold() for part in item.relative_to(extract_dir).parts][-2:-1] == ["scripts"]
         ]
-    for item in script_roots:
-        relative = item.relative_to(extract_dir)
-        parts = list(relative.parts)
-        script_index = next(
-            index for index, part in enumerate(parts[:-1])
-            if part.casefold() == "scripts"
-        )
-        if script_index < 1 or parts[script_index - 1].casefold() != "data":
-            raise ValueError(f"Unexpected SKSE script path: {relative}")
-        script_relative = Path("Data") / "Scripts" / Path(*parts[script_index + 1:])
-        if script_relative.suffix.casefold() != ".pex":
-            continue
-        key = script_relative.as_posix()
-        if key in payload:
-            raise ValueError(f"Duplicate SKSE payload path: {key}")
-        payload[key] = item
-
-    if not any(key.startswith("Data/Scripts/") for key in payload):
-        raise ValueError("Official archive contains no compiled SKSE Data/Scripts files.")
-    if not payload:
-        raise ValueError("Official SKSE archive produced no installable files.")
-    return payload, extract_dir
+        if not script_roots:
+            # Some archive versions may wrap the standard Data/Scripts directory in
+            # one extra top-level folder. Accept only a Scripts parent directory.
+            script_roots = [
+                item for item in files
+                if item.is_file() and item.suffix.casefold() == ".pex"
+                and any(part.casefold() == "scripts" for part in item.relative_to(extract_dir).parts[:-1])
+            ]
+        for item in script_roots:
+            relative = item.relative_to(extract_dir)
+            parts = list(relative.parts)
+            script_index = next(
+                index for index, part in enumerate(parts[:-1])
+                if part.casefold() == "scripts"
+            )
+            if script_index < 1 or parts[script_index - 1].casefold() != "data":
+                raise ValueError(f"Unexpected SKSE script path: {relative}")
+            script_relative = Path("Data") / "Scripts" / Path(*parts[script_index + 1:])
+            if script_relative.suffix.casefold() != ".pex":
+                continue
+            key = script_relative.as_posix()
+            if key in payload:
+                raise ValueError(f"Duplicate SKSE payload path: {key}")
+            payload[key] = item
+    
+        if not any(key.startswith("Data/Scripts/") for key in payload):
+            raise ValueError("Official archive contains no compiled SKSE Data/Scripts files.")
+        if not payload:
+            raise ValueError("Official SKSE archive produced no installable files.")
+        return payload, extract_dir
+    except BaseException:
+        shutil.rmtree(extract_dir, ignore_errors=True)
+        raise
 
 
 def _restore_snapshot(game: Path, current_files: dict, snapshot_dir: Path) -> None:
