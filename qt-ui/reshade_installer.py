@@ -14,6 +14,7 @@ import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 from proton_runtime import managed_paths
 
@@ -146,9 +147,23 @@ def inspect_reshade_installation(game_path: Path) -> dict:
         return {"state": "error", "message": str(error)}
 
 
-def _extract_payload(installer: Path, destination: Path) -> None:
+def _notify_progress(callback: Callable[[str], None] | None, message: str) -> None:
+    if callback is None:
+        return
+    try:
+        callback(message)
+    except Exception:
+        pass
+
+
+def _extract_payload(
+    installer: Path,
+    destination: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> None:
     if not zipfile.is_zipfile(installer):
         raise ValueError("The downloaded official setup file is not a ZIP-based ReShade package.")
+    _notify_progress(progress_callback, "Inspecting the official ReShade installer payload…")
     with zipfile.ZipFile(installer) as archive:
         matches = [
             item for item in archive.infolist()
@@ -157,6 +172,7 @@ def _extract_payload(installer: Path, destination: Path) -> None:
         if not matches:
             raise ValueError("Official setup package did not contain ReShade64.dll.")
         item = min(matches, key=lambda entry: len(Path(entry.filename).parts))
+        _notify_progress(progress_callback, "Extracting the verified ReShade runtime DLL…")
         with archive.open(item) as source, destination.open("xb") as target:
             while True:
                 chunk = source.read(1024 * 1024)
@@ -167,7 +183,11 @@ def _extract_payload(installer: Path, destination: Path) -> None:
             os.fsync(target.fileno())
 
 
-def install_official_reshade(game_path: Path, variant: str = "standard") -> dict:
+def install_official_reshade(
+    game_path: Path,
+    variant: str = "standard",
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
     """Install or safely switch the official standard or full add-on-support build."""
     packages = {
         "standard": (RESHADE_SETUP_URL, RESHADE_SETUP_SHA256,
@@ -178,6 +198,7 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
     if variant not in packages:
         return {"ok": False, "message": "Unknown ReShade runtime variant."}
     setup_url, setup_hash, installer_name = packages[variant]
+    _notify_progress(progress_callback, "Checking Skyrim and the existing ReShade ownership record…")
     game = _game_root(game_path)
     state = inspect_reshade_installation(game)
     if state["state"] == "installed" and state.get("variant") == variant:
@@ -202,6 +223,7 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
         if installer.is_file() and _sha256_file(installer) != setup_hash:
             installer.unlink()
         if not installer.is_file():
+            _notify_progress(progress_callback, "Connecting to the official ReShade download…")
             request = urllib.request.Request(
                 setup_url, headers={"User-Agent": "Wyrd-ReShade/1.0"}
             )
@@ -210,6 +232,11 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
             try:
                 with urllib.request.urlopen(request, timeout=90) as response, open(temp_name, "wb") as target:
                     received = 0
+                    try:
+                        content_length = int(response.headers.get("Content-Length", "0"))
+                    except (TypeError, ValueError):
+                        content_length = 0
+                    last_percent = -1
                     while True:
                         chunk = response.read(1024 * 1024)
                         if not chunk:
@@ -218,8 +245,16 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
                         if received > 16 * 1024 * 1024:
                             raise ValueError("Official ReShade installer exceeds the 16 MB limit.")
                         target.write(chunk)
+                        if content_length > 0:
+                            percent = min(100, int(received * 100 / content_length))
+                            if percent != last_percent:
+                                _notify_progress(progress_callback, f"Downloading ReShade installer… {percent}%")
+                                last_percent = percent
+                        elif received % (1024 * 1024) < 1024 * 1024:
+                            _notify_progress(progress_callback, f"Downloading ReShade installer… {received // (1024 * 1024)} MiB")
                     target.flush()
                     os.fsync(target.fileno())
+                _notify_progress(progress_callback, "Verifying the official ReShade installer SHA-256…")
                 if _sha256_file(Path(temp_name)) != setup_hash:
                     raise ValueError("Official ReShade installer SHA-256 verification failed.")
                 os.replace(temp_name, installer)
@@ -232,11 +267,12 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
         if _sha256_file(installer) != setup_hash:
             raise ValueError("Cached ReShade installer failed SHA-256 verification.")
 
+        _notify_progress(progress_callback, "Preparing the ReShade runtime payload…")
         fd, payload_name = tempfile.mkstemp(prefix=".reshade-payload-", dir=str(game))
         os.close(fd)
         payload_temp = Path(payload_name)
         payload_temp.unlink()
-        _extract_payload(installer, payload_temp)
+        _extract_payload(installer, payload_temp, progress_callback=progress_callback)
         with payload_temp.open("rb") as stream:
             dos = stream.read(64)
             if len(dos) < 64 or dos[:2] != b"MZ":
@@ -254,6 +290,7 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
         # A variant switch is allowed only for a DLL whose current hash is
         # verified against Wyrd's own manifest. Preserve a rollback hard link
         # until the replacement manifest has been committed.
+        _notify_progress(progress_callback, "Validating ReShade architecture and preparing a reversible install…")
         if replacing_owned:
             previous_manifest = _load_manifest(game) or {}
             fd, backup_name = tempfile.mkstemp(prefix=".reshade-backup-", dir=str(game))
@@ -292,6 +329,7 @@ def install_official_reshade(game_path: Path, variant: str = "standard") -> dict
             backup_path.unlink(missing_ok=True)
             backup_path = None
 
+        _notify_progress(progress_callback, "Saving the ReShade runtime ownership record…")
         description = "full add-on support" if variant == "addon" else "standard"
         return {
             "ok": True, "already_installed": False,
