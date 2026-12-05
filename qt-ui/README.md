@@ -9,7 +9,10 @@ Wyrd is a Qt 6 Linux desktop application for configuring the Skyrim Special Edit
 - Skyrim Special Edition installed through Steam.
 - Launch Skyrim once through Steam and allow Proton's first-run setup to finish. This creates/initializes the existing Steam AppID `489830` compatibility prefix required by Wyrd.
 - A compatible Proton runtime installed through Steam.
-- Network access for first-run Python dependencies and the official MO2 installer download.
+- Network access for first-run Python dependencies and the official MO2/SKSE downloads.
+- A system 7-Zip command (`7zz` or `7z`) to install SKSE from its official `.7z` archive.
+
+Wyrd's SKSE catalogue currently supports Steam Skyrim 1.5.97.0 / SKSE 2.0.20, Steam Skyrim 1.6.640.0 / SKSE 2.2.3, Steam Skyrim 1.6.1170.0 / SKSE 2.2.6, and GOG Skyrim 1.6.1179.0 / SKSE 2.2.6. GOG package selection is implemented but untested; Wyrd's broader discovery and launch workflow remains Steam-based. Steam 1.7.104 / SKSE 2.3.1 is officially published through Nexus rather than the direct 7z endpoint currently supported by the installer, so automatic installation for that build is not enabled.
 
 See [Dependencies](../docs/DEPENDENCIES.md) for Python and Linux system-library requirements.
 
@@ -49,13 +52,13 @@ MO2 remains the owner of profiles, mods, downloads, load order, and virtual file
 ## Normal operation
 
 - **Environment:** inspect Skyrim, Proton, MO2 instance/profile and launch readiness; open MO2 folders/Mod List; launch modded Skyrim or an unmodded direct Steam session.
-- **Skyrim Downgrader:** download one of the pinned full-depot Skyrim versions through the verified SteamRE DepotDownloader, approve Steam sign-in using the in-page QR image overlay, view per-depot download progress, verify and prepare an install-ready stage, create a separate verified backup of the current game, protect the Steam appmanifest on a best-effort basis, explicitly Apply, and separately restore the game or original manifest.
+- **Skyrim Version Manager:** download one of the pinned full-depot Skyrim versions through the verified SteamRE DepotDownloader, approve Steam sign-in using the in-page QR image overlay, view per-depot download progress, verify and prepare an install-ready stage, create a separate verified backup of the current game, protect the Steam appmanifest on a best-effort basis, explicitly switch versions, and separately restore the game or original manifest. After a successful depot download, Wyrd can open the SKSE page for the selected target; it does not install SKSE from the download prompt.
 - **Maintenance:** run environment checks, inspect MO2 installation, manage the Wyrd-managed MO2 program installation, reset Wyrd preferences, and inspect audio compatibility options.
 - **Logs:** inspect application and launch diagnostics.
 
 The Steam QR renderer targets the pinned DepotDownloader 3.4.0 / QRCoder 1.6.0 output, but successful QR display and scanning still require runtime confirmation on the target machine. The raw Unicode QR matrix is filtered out of the text console. During transfer, the progress bar shows the active depot's completed-payload percentage; it is per depot, not a weighted overall job percentage, and can pause while a large file is downloading. DepotDownloader 3.4.0 pins QRCoder 1.6.0, whose default QR output uses two characters for both dark (`██`) and light (`  `) modules. Wyrd preserves those spaces, expects one printed line per module row, and reconstructs the square matrix before rendering. The overlay × and **Cancel download** both use the same confirmation and stop only DepotDownloader; it is not a separate popup.
 
-The Downgrader offers an unchecked-by-default **Remember Steam login (-remember-password)** checkbox. The first remembered login is approved with QR; later runs use `-username jasper180001 -remember-password`. Unchecking the box makes Wyrd use QR again and clears only Wyrd's session-reuse marker. DepotDownloader's own .NET Isolated Storage may still receive refresh-token/Guard data after QR authentication even when the box is unchecked. Wyrd never reads, copies, backs up or deletes that upstream store.
+The Version Manager offers an unchecked-by-default **Remember Steam login (-remember-password)** checkbox. The first remembered login is approved with QR; later runs use `-username jasper180001 -remember-password`. Unchecking the box makes Wyrd use QR again and clears only Wyrd's session-reuse marker. DepotDownloader's own .NET Isolated Storage may still receive refresh-token/Guard data after QR authentication even when the box is unchecked. Wyrd never reads, copies, backs up or deletes that upstream store.
 
 When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim's AppID `489830` manifest and existing prefix, rechecks MO2 instance/profile/target paths, and launches through the established SteamCompat path. If Steam is already ready and minimized, Wyrd avoids invoking Steam again so its window state is preserved.
 
@@ -93,3 +96,24 @@ The standalone bundle includes Python, PySide6, and Qt application runtime. Stea
 - [Known limitations and troubleshooting](../docs/TROUBLESHOOTING.md)
 - [V1 scope](../docs/WYRD-V1-SCOPE.md)
 - [V1 completion checklist](../docs/WYRD-V1-COMPLETION-CHECKLIST.md)
+
+
+## Skyrim registry diagnostics
+
+When Bethesda's **Installed Path** repair fails, run the read-only diagnostic from the repository root:
+
+```bash
+python3 qt-ui/diagnose_skyrim_registry.py
+```
+
+It follows Wyrd's saved Skyrim and Proton selections, verifies the owning Steam library and existing AppID `489830` prefix, records the current Bethesda registry section, and runs a live Proton `regedit /E` export of that one key. Skyrim must be closed; Steam and MO2 may remain open. The probe does not import or write registry values.
+
+To capture the complete import-and-export sequence while running the existing repair:
+
+```bash
+python3 qt-ui/diagnose_skyrim_registry.py --repair
+```
+
+The script requires you to type `REPAIR` before it proceeds. It records the import file, exact commands, selected compatibility environment variables, exit codes, timings, stdout/stderr, and exported registry file. It changes only the same Bethesda Installed Path value as Wyrd's GUI repair; it does not reset the prefix or touch saves, MO2 data, or Skyrim game files.
+
+The JSON trace is saved under `~/.local/share/wyrd/diagnostics/` by default. It contains local paths and the exported Bethesda key, so review it before sharing.

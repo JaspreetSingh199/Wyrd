@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qt 6 desktop application for Wyrd's Skyrim + Mod Organizer 2 workflow."""
+"""Qt 6 desktop application for Wyrd's Skyrim & Mod Organizer 2 workflow."""
 from __future__ import annotations
 
 import os
@@ -30,6 +30,7 @@ from mo2_management_workflow import Mo2ManagementWorkflowMixin
 from setup_workflow import SetupWorkflowMixin
 from depotdownloader_workflow import DepotDownloaderWorkflowMixin
 from reshade_workflow import ReShadeWorkflowMixin
+from skse_workflow import SkseWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -45,6 +46,7 @@ class MainWindow(
     Mo2ManagementWorkflowMixin,
     SetupWorkflowMixin,
     DepotDownloaderWorkflowMixin,
+    SkseWorkflowMixin,
     ReShadeWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
@@ -55,6 +57,8 @@ class MainWindow(
         self.resize(1440, 900)
         self.setMinimumSize(980, 680)
         self.worker: QThread | None = None
+        self._skse_install_worker: QThread | None = None
+        self._skse_install_progress_dialog = None
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
@@ -119,22 +123,22 @@ class MainWindow(
         sidebar_layout.addWidget(brand_subtitle)
         sidebar_layout.addSpacing(30)
 
-        self.environment_nav = QPushButton("⌂   Launch")
+        self.environment_nav = QPushButton("ᚱ   Launch")
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
-        self.maintenance_nav = QPushButton("⚒   Troubleshooting")
+        self.maintenance_nav = QPushButton("ᚾ   Troubleshooting")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
-        self.logs_nav = QPushButton("☷   Logs")
+        self.logs_nav = QPushButton("ᛚ   Logs")
         self.logs_nav.setObjectName("navButton")
         self.logs_nav.setCheckable(True)
         self.environment_nav.clicked.connect(lambda: self._select_page(0))
-        self.downgrader_nav = QPushButton("⇩   Skyrim Downgrader")
+        self.downgrader_nav = QPushButton("ᛃ   Version Manager")
         self.downgrader_nav.setObjectName("navButton")
         self.downgrader_nav.setCheckable(True)
         self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
-        self.modding_tools_nav = QPushButton("✧   Modding Tools")
+        self.modding_tools_nav = QPushButton("ᛒ   Modding Tools")
         self.modding_tools_nav.setObjectName("navButton")
         self.modding_tools_nav.setCheckable(True)
         self.modding_tools_nav.clicked.connect(lambda: self._select_page(4))
@@ -273,7 +277,7 @@ class MainWindow(
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
         if index == 4:
-            self.refresh_reshade_detection()
+            self._refresh_modding_tools_tab()
         if index == 2:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
@@ -400,11 +404,12 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
+            getattr(self, "_skse_install_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
                 self, "Reset Wyrd Settings",
-                "Wait for the current Skyrim downgrader operation to finish before resetting preferences.",
+                "Wait for the current background operation to finish before resetting preferences.",
             )
             return
         answer = QMessageBox.question(
@@ -470,11 +475,12 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
+            getattr(self, "_skse_install_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
-                self, "Downgrader operation is running",
-                "Cancel the DepotDownloader transfer or wait for staging, backup creation or Apply to finish before closing Wyrd. "
+                self, "Background operation is running",
+                "Wait for the current download, staging, backup, version switch or SKSE installation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()

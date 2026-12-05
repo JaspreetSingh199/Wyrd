@@ -14,7 +14,7 @@ def discover_wine_game_path(prefix_root: Path, game_path: Path, steam_root: Path
     """Derive the Windows path from the detected Linux game and existing Wine drives.
 
     No drive letter is assumed and no dosdevices entry is created or changed.
-    A discovered filesystem-root mapping is preferred; otherwise the most specific mapping wins.
+    The most specific existing mapping wins so established library aliases remain stable.
     """
     try:
         prefix = _reject_symlinked_path_components(Path(prefix_root), "Steam compatdata prefix")
@@ -66,15 +66,12 @@ def discover_wine_game_path(prefix_root: Path, game_path: Path, steam_root: Path
                 continue
         if not candidates:
             raise RuntimeError("No existing Proton drive mapping can represent the detected Skyrim directory.")
-        # Prefer a discovered mapping to the filesystem root when present.
-        # Proton's root mapping can represent any detected Steam library and
-        # avoids depending on an old/custom S: library alias. The letter itself
-        # is still discovered from dosdevices, never assumed.
-        root_mappings = [item for item in candidates if item[3] == Path("/")]
-        _specificity, letter, windows_path, drive_root = (
-            sorted(root_mappings, key=lambda item: item[1])[0]
-            if root_mappings else
-            max(candidates, key=lambda item: (item[0], item[1]))
+        # Keep the most specific existing mapping. Broad mappings such as
+        # Z:\\ can represent every path, but choosing them over a dedicated
+        # Steam-library alias changes the registry path even though the game
+        # has not moved. Stable tie-breaking keeps discovery deterministic.
+        _specificity, letter, windows_path, drive_root = max(
+            candidates, key=lambda item: (item[0], item[1])
         )
         return {
             "ok": True, "drive": letter.upper() + ":",

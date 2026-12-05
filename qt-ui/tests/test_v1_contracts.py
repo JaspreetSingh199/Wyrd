@@ -27,7 +27,6 @@ from launch_models import LaunchSession
 from steam_prefix import steam_compat_prefix
 from wyrd_mo2 import managed_paths, read_settings, reset_wyrd_settings
 from environment_workflow import EnvironmentWorkflowMixin
-import downgrader_workflow
 
 
 class Mo2LaunchStatusTooltipTests(unittest.TestCase):
@@ -528,41 +527,6 @@ class LaunchLoaderWorkflowTests(unittest.TestCase):
 
 
 
-class SteamSpewEventReportTests(unittest.TestCase):
-    def test_report_shows_only_allowlisted_metadata_and_cleanup(self):
-        report = downgrader_workflow.format_steam_spew_event_report({
-            "event_samples": [
-                {"sequence": 1, "elapsed_ms": 12.5, "channel": "backend", "category": "info"},
-                {"sequence": 2, "elapsed_ms": 15, "channel": "backend", "category": "input",
-                 "raw_text": "must never appear"},
-                {"sequence": 3, "elapsed_ms": 18, "channel": "console", "category": "log",
-                 "payload": "private console text"},
-                {"sequence": 4, "elapsed_ms": 20, "channel": "backend", "category": "unexpected",
-                 "text": "unsafe category"},
-            ],
-            "event_samples_truncated": True,
-            "unregistered": True,
-        })
-        self.assertIn("12.500", report)
-        self.assertIn("backend", report)
-        self.assertIn("info", report)
-        self.assertIn("input", report)
-        self.assertIn("Samples truncated: yes", report)
-        self.assertIn("Listener cleanup: confirmed", report)
-        self.assertNotIn("must never appear", report)
-        self.assertNotIn("private console text", report)
-        self.assertNotIn("unsafe category", report)
-
-    def test_report_handles_missing_samples_and_unconfirmed_cleanup(self):
-        report = downgrader_workflow.format_steam_spew_event_report({
-            "event_samples": None,
-            "event_samples_truncated": False,
-            "unregistered": False,
-        })
-        self.assertIn("(No event samples.)", report)
-        self.assertIn("Listener cleanup: not confirmed", report)
-
-
 class WyrdV1ContractTests(unittest.TestCase):
     def _launch_fixture(self, home: Path):
         steam_root = home / ".local/share/Steam"
@@ -704,7 +668,15 @@ class WyrdV1ContractTests(unittest.TestCase):
                 self.assertTrue(result["ok"], result)
                 self.assertFalse(paths["settings"].exists())
                 self.assertTrue(registry.is_file())
-                self.assertEqual(read_settings(home), {})
+                self.assertEqual(
+                    read_settings(home),
+                    {
+                        "xaudio2_compat": False,
+                        "first_run_completed": False,
+                        "depotdownloader_remember_login": False,
+                        "depotdownloader_remembered_session_ready": False,
+                    },
+                )
 
     def test_reset_wyrd_settings_refuses_symlinked_preferences(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -763,6 +735,92 @@ class SteamGameRegistryRefreshTests(unittest.TestCase):
 
             self.assertTrue(result["ok"], result)
             self.assertTrue(result["already_configured"])
+
+    def test_repair_uses_live_proton_export_when_system_reg_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root = home / ".local/share/Steam"
+            game = steam_root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"fixture")
+            prefix = steam_game_registry.steam_compat_prefix(steam_root)
+            pfx = prefix / "pfx"
+            pfx.mkdir(parents=True)
+            # The backing file is deliberately stale. This must not override
+            # the live registry export after a successful Proton import.
+            (pfx / "system.reg").write_text(
+                '[Software\\\\WOW6432Node\\\\Bethesda Softworks\\\\Skyrim Special Edition]\n'
+                '"Installed Path"="C:\\\\old\\\\Skyrim Special Edition\\\\"\n',
+                encoding="utf-8",
+            )
+            proton = home / "Proton"
+            proton.mkdir()
+            launcher = proton / "proton"
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            windows_path = r"S:\steamapps\common\Skyrim Special Edition"
+            expected = windows_path + "\\"
+
+            def proton_call(command, **_kwargs):
+                if "/E" in command:
+                    export_path = Path(command[4])
+                    export_path.write_text(
+                        "Windows Registry Editor Version 5.00\n\n"
+                        "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
+                        f'"Install path"="{expected.rstrip(chr(92)).replace(chr(92), chr(92) * 2)}"\n'
+                        f'"installed path"="{expected.replace(chr(92), chr(92) * 2)}"\n',
+                        encoding="utf-8",
+                    )
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with (
+                patch.object(steam_game_registry, "_resolve_windows_path", return_value=game),
+                patch.object(steam_game_registry, "_runtime_environment", return_value={}),
+                patch.object(steam_game_registry.subprocess, "run", side_effect=proton_call) as run,
+            ):
+                result = steam_game_registry.repair_skyrim_se_registry(
+                    prefix, game, steam_root, proton, windows_path,
+                )
+
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(run.call_count, 2)
+            self.assertIn("/E", run.call_args.args[0])
+            self.assertEqual(result["windows_path"], expected)
+
+    def test_registry_export_parser_matches_lowercase_value_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "export.reg"
+            expected = r"S:\steamapps\common\Skyrim Special Edition" + "\\"
+            escaped = expected.replace("\\", "\\\\")
+            install_path = expected.rstrip("\\")
+            escaped_install_path = install_path.replace("\\", "\\\\")
+            registry.write_text(
+                "Windows Registry Editor Version 5.00\n\n"
+                "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\n"
+                f'"Install path"="{escaped_install_path}"\n'
+                f'"installed path"="{escaped}"\n',
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                steam_game_registry._read_installed_path(registry),
+                expected,
+            )
+
+    def test_registry_export_parser_accepts_utf16_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "export.reg"
+            registry.write_bytes(
+                (
+                    "Windows Registry Editor Version 5.00\r\n\r\n"
+                    "[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition]\r\n"
+                    '"Installed Path"="S:\\\\steamapps\\\\common\\\\Skyrim Special Edition\\\\"\r\n'
+                ).encode("utf-16")
+            )
+
+            self.assertEqual(
+                steam_game_registry._read_installed_path(registry),
+                "S:\\steamapps\\common\\Skyrim Special Edition\\",
+            )
 
     def test_missing_registry_value_fails_read_only_without_proton_repair(self):
         with tempfile.TemporaryDirectory() as tmp:

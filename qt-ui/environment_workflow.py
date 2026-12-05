@@ -409,40 +409,29 @@ class EnvironmentWorkflowMixin:
                 on_success()
             return True
 
-        # A missing or stale value is repaired only in Skyrim's existing
-        # AppID 489830 prefix. Steam and MO2 may remain open; Skyrim may not.
-        quiescence = inspect_downgrade_quiescence(allow_steam=True, allow_mo2=True)
-        if not quiescence.get("ok"):
-            QMessageBox.warning(
-                self, "Skyrim Registry Path",
-                quiescence.get(
-                    "message",
-                    "Close Skyrim before setting the Bethesda Installed Path. Steam and MO2 may remain open.",
-                ),
-            )
+        # Keep the check read-only until the user explicitly approves repair.
+        reason = already.get(
+            "message",
+            "The existing Bethesda Installed Path does not resolve to the detected game.",
+        )
+        answer = QMessageBox.question(
+            self, "Fix Skyrim's game location?",
+            "Wyrd found that Skyrim's saved game location is missing or does not match the detected installation. "
+            "Some Skyrim tools may not be able to find the game correctly.\n\n"
+            "Would you like Wyrd to fix this now?\n\n"
+            "Wyrd will update only Skyrim's game-location entry in its existing Steam compatibility data. "
+            "It will not reset the compatibility prefix or touch your saves, MO2 instances, profiles, or mods.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self._log("Bethesda registry repair declined; no changes were made.")
             return False
+        self._log("User approved Bethesda registry repair from the environment check.")
+        self.repair_skyrim_registry(on_success, confirmed=True)
+        return False
 
-        self._registry_repair_silent = True
-        self._registry_repair_on_success = on_success
-        self._registry_repair_button_owner = False
-        self._set_interaction_locked(True, "Checking Skyrim's Bethesda registry path.")
-        self._show_launch_loader(
-            "Checking Skyrim Registry…",
-            "The Installed Path is missing or incorrect. Wyrd is updating that one value in Skyrim's existing AppID 489830 prefix.",
-        )
-        self._log(
-            "Bethesda Installed Path is missing or incorrect; repairing "
-            + windows_game_path + " in the existing AppID 489830 prefix."
-        )
-        worker = _SkyrimRegistryRepairWorker(
-            prefix_path, game_path, steam_root, Path(proton_value), windows_game_path,
-        )
-        self._registry_repair_worker = worker
-        worker.completed.connect(self._on_skyrim_registry_repair_completed)
-        worker.start()
-        return True
-
-    def repair_skyrim_registry(self, on_success=None) -> None:
+    def repair_skyrim_registry(self, on_success=None, *, confirmed: bool = False) -> None:
         """Explicitly repair Skyrim's Bethesda Installed Path in its existing prefix."""
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(
@@ -517,19 +506,22 @@ class EnvironmentWorkflowMixin:
             QMessageBox.information(self, "Registry Path Already Correct", message)
             return
 
-        answer = QMessageBox.question(
-            self, "Repair Skyrim Registry",
-            "Repair Skyrim's Bethesda Installed Path using the dynamically verified Proton drive mapping?\n\n"
-            "Wyrd will update only this one registry value inside the existing Skyrim AppID 489830 prefix, "
-            "then verify the persisted value directly in the existing system.reg.\n\n"
-            "Skyrim must be closed; Steam and MO2 may remain open. The prefix will not be reset. "
-            "Saves, MO2 instances, profiles, mods and game files will not be touched.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-
+        if not confirmed:
+            answer = QMessageBox.question(
+                self, "Fix Skyrim's game location?",
+                "Wyrd will update the saved game-location entry used by Skyrim's compatibility environment, "
+                "then verify that the new location was saved correctly.\n\n"
+                "Only this one entry will be changed in the existing Skyrim Steam compatibility data. "
+                "The compatibility prefix will not be reset, and saves, MO2 instances, profiles, mods, and game files "
+                "will not be touched.\n\n"
+                "Close Skyrim before continuing. Steam and MO2 may remain open.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+    
+    
         self.repair_skyrim_registry_button.setEnabled(False)
         self._set_interaction_locked(True, "Skyrim registry repair is running.")
         self._log(

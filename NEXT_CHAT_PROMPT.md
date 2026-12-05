@@ -1,10 +1,10 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-reshade`
+Branch: `v1-extension-skse`
 
-**Never work on `main`.** Current work is ReShade under Modding Tools.
-Preserve the existing MO2, SteamCompat launch and Skyrim Downgrader behavior.
+**Never work on `main`.** ReShade V1 is feature-frozen; current work is SKSE under Modding Tools.
+Preserve the existing MO2, SteamCompat launch, ReShade and Skyrim Downgrader behavior.
 Tests/CI are paused; do not run them unless the user explicitly re-enables them.
 
 ## Current ReShade direction and implementation state (2026-12-04)
@@ -1804,3 +1804,395 @@ User asked to put ReShade aside and test more later. Treat ReShade V1 as feature
 - No more ReShade feature work unless the user reports a concrete bug or explicitly asks to continue.
 
 Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f72fb6bed915dd4f99c`.
+
+
+---
+
+## SKSE V1 implementation checkpoint (2026-12-05)
+
+### Branch and roadmap
+- Active branch: `v1-extension-skse`.
+- Created from the merged `v1-extension` branch at `8dc8bb16bab06f682e97e39d7179480686ca038d`; never work on `main`.
+- Roadmap order supplied by the user: Downgrader → SKSE → ENB → Pandora → BodySlide → DynDOLOD 3.
+- ReShade remains a separate Modding Tools tab and is feature-frozen. vkBasalt remains deferred to V2.
+
+### Navigation and placement
+- The left navigation uses the approved Elder Futhark labels:
+  - `ᚱ Launch`
+  - `ᛃ Skyrim Downgrader`
+  - `ᛒ Modding Tools`
+  - `ᚾ Troubleshooting`
+  - `ᛚ Logs`
+- Modding Tools is now a top-level workspace with nested tabs:
+  1. `ᚨ SKSE`
+  2. `ᛊ ReShade`
+- SKSE is deliberately its own page, before ReShade. The outer sidebar navigation and page index remain unchanged.
+
+### SKSE scope implemented
+- `qt-ui/skse_catalog.py`: exact-runtime catalogue. The user confirmed their installed Skyrim runtime is 1.5.97.0. The pinned official match is SKSE 2.0.20, archive `skse64_2_00_20.7z`, URL `https://skse.silverlock.org/beta/skse64_2_00_20.7z`, runtime DLL `skse64_1_5_97.dll`. Unknown runtimes are unsupported; do not guess a build.
+- `qt-ui/skse_manager.py`:
+  - Read-only Skyrim runtime detection using the existing `skyrim_version.py` parser.
+  - Downloads only from the exact official SKSE HTTPS host/path in the catalogue.
+  - Requires system `7zz`, `7z` or `7za`; runs 7-Zip archive integrity testing and inspects archive member paths before extraction.
+  - Validates the x64 PE signature/machine type for `skse64_loader.exe` and the runtime-specific DLL.
+  - Installs the loader and SKSE root DLLs beside `SkyrimSE.exe`; installs compiled `.pex` base scripts into `Data/Scripts`.
+  - Does not install or manage third-party SKSE plugins or Address Library; those stay in MO2.
+  - Records exact file hashes in a Wyrd ownership manifest. Existing unowned conflicts, symlinks and modified Wyrd-managed files are left untouched; no blind overwrite.
+  - Retains a snapshot of the previous Wyrd-managed version and offers rollback. For a first Wyrd install, rollback removes the unchanged Wyrd-installed files.
+  - Requires MO2 and Skyrim closed for install/rollback; Steam may remain open. Does not modify the AppID 489830 Proton prefix, Steam settings or saves.
+- Important integrity limitation: SKSE does not publish a cryptographic SHA-256 for this archived 7z package. Wyrd records the computed archive digest for traceability, but does not claim it matches a publisher-pinned hash. Checks are the fixed official HTTPS host, 7-Zip's archive CRC test, the x64 PE checks, exact runtime DLL name, and post-install file hashes.
+- Current catalogue support is deliberately limited to Skyrim 1.5.97.0 / SKSE 2.0.20, matching the user's actual downgraded runtime. Expand the catalogue only after verifying each exact mapping and official archive.
+- If an SKSE-like root file already exists without a Wyrd ownership manifest, the manager reports an unmanaged installation and refuses to overwrite it. No automatic adoption workflow is implemented.
+- After installing, the user should add `skse64_loader.exe` as an MO2 executable if it is not already registered. Wyrd's existing `mo2_targets.py` already recognizes configured `skse64_loader.exe` entries, and the normal launch flow uses the existing SteamCompat adapter. Do not create an alternate Proton launch path or bypass MO2.
+- UI workflow lives in `qt-ui/skse_workflow.py`; the SKSE page is built in `qt-ui/ui_pages.py`; `qt-ui/main.py` includes `SkseWorkflowMixin` and routes Modding Tools tab changes to the correct detector.
+- Latest source implementation HEAD before this handover-note update: `f54c43a799f12b1a847d33edd2de3f28c509f244` (19 commits ahead of the `v1-extension` base, 0 behind).
+
+### Docs
+- Root README and `qt-ui/README.md` now mention the SKSE scope and optional system 7-Zip requirement.
+- Wyrd never bundles the 7-Zip executable.
+
+### Verification status / next steps
+- No tests, compile, CI or GUI validation were run. The user's request to defer tests until the planned feature work is complete remains in force.
+- Source review only. Before runtime testing, install or verify a system 7-Zip command, then test against the user's Skyrim 1.5.97.0 installation with MO2 and Skyrim closed.
+- Verify the official archive extracts to the expected `skse64_loader.exe`, `skse64_1_5_97.dll` and `Data/Scripts/*.pex` payload. The official SKSE page explicitly lists 2.0.20 for runtime 1.5.97.0 and links its 7z package from `/beta/`; if its structure differs, stop rather than broaden extraction heuristics blindly.
+- Test install, file hash verification, MO2 executable registration/launch via the existing SteamCompat route, update and rollback. Then run the wider regression suite only when the user re-enables testing.
+
+
+### Runtime correction from user (2026-12-05)
+- User clarified: the actual installed Skyrim runtime is **1.5.97.0**, not 1.6.1170.0.
+- Official SKSE website checked 2026-12-05 lists **Special Edition build 2.0.20 for game version 1.5.97**. The download link resolves to `https://skse.silverlock.org/beta/skse64_2_00_20.7z`.
+- `qt-ui/skse_catalog.py` now uses runtime key `1.5.97.0`, SKSE `2.0.20`, archive `skse64_2_00_20.7z`, runtime DLL `skse64_1_5_97.dll`, and the official URL above.
+- `qt-ui/ui_pages.py`, root `README.md`, and `qt-ui/README.md` now describe the supported runtime/build as 1.5.97.0 / 2.0.20.
+- Do not revert to the earlier incorrect 1.6.1170.0 / 2.2.6 mapping.
+- Corrected catalogue commit: `cf859c501fe71ce67603e7266facbd14c50b9842`; latest branch HEAD before this handover-note update: `59ad20640ad59f25698869785e55accf6a15b5bd` (24 commits ahead of the `v1-extension` base, 0 behind).
+- The installer has not been run against the user's actual game folder. No tests, compile, CI or GUI validation were run; the deferred-testing policy remains in force.
+
+
+## SKSE multi-store catalog update (2026-12-05)
+
+- Work branch: `v1-extension-skse`, created from `v1-extension-skse`; never work on `main`.
+- SKSE catalog is now keyed by (distribution, exact four-part runtime), not runtime alone.
+- Added the official GOG Anniversary Edition mapping: runtime 1.6.1179.0 → SKSE 2.2.6, archive `skse64_2_02_06_gog.7z`, official URL `https://skse.silverlock.org/beta/skse64_2_02_06_gog.7z`, runtime DLL `skse64_1_6_1179.dll`.
+- Kept Steam 1.5.97.0 → SKSE 2.0.20. Steam/GOG packages are never interchangeable.
+- Store detection is read-only: Steam uses the Skyrim AppID 489830 appmanifest; GOG uses a `goggame-*.info` marker beside the game executable whose metadata identifies Skyrim. If neither can be proven, Wyrd refuses to select a package.
+- SKSE ownership manifests now record the distribution. Existing schema-1 manifests without this field are treated as Steam for backwards compatibility. An installed package from a different store is reported as a mismatch and cannot be overwritten by the installer.
+- UI reports the detected store and explicitly marks GOG as untested. GOG package cataloguing is implemented, but Wyrd's general game discovery, MO2/Proton setup and launch integration are still Steam-based; do not claim end-to-end GOG support.
+- Steam 1.7.104.0 → SKSE 2.3.1 is now represented in the catalogue as an official but non-installable reference build. The official page directs this build to Nexus rather than a direct Silverlock 7z archive. The UI detects and reports the matching build but disables automatic installation until a safe Nexus/manual archive acquisition flow is designed. Do not guess a download URL.
+- Source references: official SKSE release page lists Steam 1.7.104 / 2.3.1, GOG 1.6.1179 / 2.2.6, and Steam 1.5.97 / 2.0.20.
+- No tests, compile, CI or GOG runtime validation were run. Testing remains deferred as previously requested.
+
+
+### SKSE Nexus download button (2026-12-05)
+- Added a contextual **Get SKSE from Nexus** button to the SKSE page.
+- It is enabled only when the detected store/runtime has a catalogued external download URL (currently Steam 1.7.104.0 / SKSE 2.3.1).
+- Opens the SKSE Team's official Nexus Mods files page: `https://www.nexusmods.com/skyrimspecialedition/mods/30379?tab=files`.
+- This is a manual download handoff; Wyrd does not scrape Nexus, bypass login, or claim it can install the archive automatically.
+- The button is disabled for Steam 1.5.97.0 and GOG 1.6.1179.0, which use their official direct Silverlock archives.
+- No runtime test or GUI test has been run.
+
+
+## SKSE explicit removal action (2026-12-05)
+- Added a **Remove SKSE** action to the SKSE tab. It is enabled only when Wyrd has a manifest and all recorded files pass ownership/hash verification.
+- New `remove_skse(game_path)` operation checks MO2/Skyrim quiescence, stages and verifies a recovery snapshot, rechecks all managed file hashes, then removes only manifest-owned loader/DLL/base-script files and the Wyrd manifest.
+- Unmanaged files, modified Wyrd files, third-party SKSE plugins, MO2 mods, Proton prefix and saves are untouched. Recovery snapshot is retained.
+- Added `restore_removed_skse(game_path, snapshot_name)` as a shared recovery hook for a future Downgrader/backup-restore transaction. It refuses to overwrite any file that appeared after removal.
+- UI confirmation explains scope and close-app requirement. Existing Restore Previous Version remains a separate rollback action.
+- Source changes are on `v1-extension-skse`; no tests, compile, CI or GUI validation run, consistent with the deferred regression plan.
+
+- Follow-up transition integration: `qt-ui/depotdownloader_workflow.py` now checks SKSE ownership before Apply Downgrade and Restore Skyrim Backup. A verified Wyrd-managed SKSE install is removed before the game-folder transition; modified/uncertain Wyrd-managed files block the transition rather than being deleted. Unmanaged SKSE is not touched.
+- If Apply or Restore fails, Wyrd calls `restore_removed_skse()` with the retained snapshot to put the previous managed SKSE files and manifest back. On success, the current SKSE is left removed and the recovery snapshot remains available on disk.
+- This transition cleanup applies to the active game folder only. The selected Skyrim backup is preserved intact; any SKSE files already contained in that backup remain part of that backup's contents.
+
+
+---
+
+## Skyrim Bethesda registry repair regression — 2026-12-05
+
+- Work branch: `v1-extension-skse`. Never work on `main`.
+- User reported that the Skyrim Bethesda registry repair had worked before the Downgrader work, but now reports that the registry import completed while verification claims the expected Installed Path is missing from `system.reg`.
+- Investigation compared the earlier `steamcompat.py` implementation and the later extracted registry module. The likely regression was the change to treat an immediate filesystem read of `pfx/system.reg` as the sole proof of registry repair success. Proton/Wine may not have flushed or normalized the backing file at that point.
+- Updated `qt-ui/steam_game_registry.py`: after the existing explicit registry import, Wyrd now uses Proton's live `regedit /E` export for the exact Bethesda Skyrim Special Edition key and validates the exported Installed Path. It no longer treats a stale `system.reg` read as proof that the live registry import failed.
+- The live export is written to a temporary file, checked for symlink/regular-file safety, parsed, and deleted in a `finally` block. Export parser supports UTF-8 and UTF-16 BOM files.
+- The existing read-only refresh check remains read-only. The repair remains explicit/confirmed, scoped to the Bethesda Installed Path value, and uses the existing Skyrim AppID 489830 compatdata prefix. No prefix reset, save changes, MO2 instance/profile changes, or game-file changes are introduced.
+- Added regression tests in `qt-ui/tests/test_v1_contracts.py`:
+  - A deliberately stale `system.reg` must not override a matching live Proton registry export after successful import.
+  - UTF-16 BOM registry exports are parsed correctly.
+  - Existing read-only refresh tests remain.
+- **DO NOT REMOVE OR REPLACE** the live `regedit /E` verification block in `repair_skyrim_se_registry()` with an immediate `system.reg` read. The code contains an explicit warning comment. This distinction is the point of the regression fix.
+- Latest source commit: `f353c3576444797df18e5e95124f07129c91d4c4` (verify branch HEAD before continuing).
+- Verification: code was reviewed through GitHub file reads, but no local execution against the user's Proton runtime has occurred. Do not claim this fixes the user's installation until the user tests the repair on Bessy.
+- CI previously failed on commit `035f8a87e64cab9803b5e8fc1f758ec945441e78` in the Qt main-window smoke step because it imports missing `steam_client_downloader`. This is a separate pre-existing CI blocker and must be investigated before declaring CI green. Do not paper over it by aliasing `steam_client.py`; they are different modules.
+- User requested a strong "do not touch" note. Preserve the existing MO2/SteamCompat launch path, AppID 489830 prefix, saves, and all Downgrader transaction safety boundaries.
+
+
+### Registry export hive-prefix parser correction — 2026-12-05
+- User tested the live-registry export repair on Bessy. The dialog reported: expected `Z:\\home\\jaspreets\\.local\\share\\Steam\\steamapps\\common\\Skyrim Special Edition\\`, exported `(missing)`.
+- Root cause found in `_read_installed_path()`: Wine's backing `system.reg` section names omit the hive prefix, but Windows Registry Editor exports use `[HKEY_LOCAL_MACHINE\\SOFTWARE\\...] `. The parser compared these formats literally and therefore failed to recognize a valid exported key.
+- Corrected the parser to strip a leading `HKEY_LOCAL_MACHINE\\` (case-insensitively) before matching the Bethesda key. This keeps the live `regedit /E` verification approach intact.
+- Existing regression coverage includes a successful live export fixture with the full `HKEY_LOCAL_MACHINE` prefix, plus UTF-16 BOM parsing. The live export test should now exercise the corrected normalization.
+- Do not replace the live export check with a `system.reg` filesystem check. Preserve AppID 489830 prefix/saves and existing SteamCompat launch flow.
+- Commits: parser fix `f0586a423b97148a09e5447e1b7c1073b3fc1e5a`; tests `88e9885496d2c9445bb4b4fd47024a29617b2096`; test-fixture cleanup `9eafb1a2cf8d29dc16ff1ebd898fdbda76e94e93`.
+- Not yet tested locally against Proton or CI at the time of this note. Re-run CI and ask user to pull/test on Bessy only after the suite passes.
+
+
+## Skyrim registry diagnostic trace script — 2026-12-05
+
+- Added `qt-ui/diagnose_skyrim_registry.py` on `v1-extension-skse`.
+- Default invocation is a read-only diagnostic: it follows Wyrd's saved game/Proton selections, derives the owning Steam root and AppID 489830 prefix, checks the existing drive mapping and selected Proton build, records the Bethesda section from `system.reg`, and runs a live `regedit /E` export of only the Bethesda Skyrim key.
+- The script refuses to invoke Proton while Skyrim is detected running. Steam and MO2 may remain open, matching the GUI registry repair's quiescence rule.
+- `--repair` runs Wyrd's existing `repair_skyrim_se_registry()` implementation after the same checks and an interactive user typing `REPAIR`. The subprocess tracer records the exact import/export argv, working directory, selected safe environment variables (not the full environment), exit code, duration, stdout/stderr, import .reg text, export .reg text, and parsed Installed Path.
+- Trace JSON defaults to `~/.local/share/wyrd/diagnostics/` with mode 0600; `--output` can select another path. It captures only the Bethesda target section from `system.reg`, not the entire registry.
+- Usage on Bessy from the repository root:
+  - Read-only probe: `python3 qt-ui/diagnose_skyrim_registry.py`
+  - Full traced import + export: `python3 qt-ui/diagnose_skyrim_registry.py --repair` (Skyrim must be closed; Steam/MO2 may remain open; type `REPAIR` at the prompt).
+- The read-only mode launches Proton's `regedit /E` to inspect the live registry, but does not import or write any registry data. The repair mode changes only the same Bethesda Installed Path value; no prefix reset, save, MO2, or game-file changes.
+- Added tests for target-section-only capture and import/export subprocess evidence capture.
+- Latest script/test/documentation commits: `f67113c52b18cf6e4359a94f3b45f44eae12fb00` (script), `1dc5a1161224f6c54f404830796961a8a4e6005f` (quiescence gate), plus the diagnostic test commit. Check branch HEAD and CI before asking the user to pull.
+
+
+### Diagnostic script verification and current CI — 2026-12-05
+- Latest branch HEAD before this handoff note: `9babbeb2a50115be6010d4394071ee127b1d469c` on `v1-extension-skse`.
+- `qt-ui/diagnose_skyrim_registry.py` and `qt-ui/tests/test_registry_diagnostic_script.py` are in the branch. `qt-ui/README.md` documents both modes.
+- GitHub Actions run `47533264071`: focused diagnostic compile + tests step **passed**; release bundle **passed**. Full tests job still fails at the existing Qt main-window smoke test because it imports missing `steam_client_downloader` (`ModuleNotFoundError`). Remaining compile/full unit-test/shell steps are skipped after that failure. The failure is separate from the diagnostic script.
+- Diagnostic usage from repo root:
+  - Read-only live export: `python3 qt-ui/diagnose_skyrim_registry.py`
+  - Trace the real import + export repair: `python3 qt-ui/diagnose_skyrim_registry.py --repair` and type `REPAIR` when prompted.
+- Default report location: `~/.local/share/wyrd/diagnostics/`. Script requires Skyrim to be closed; Steam and MO2 can remain open. Do not ask the user to run `--repair` unless the read-only trace does not provide sufficient evidence.
+- The diagnostic tests passed on CI. The script has not yet been run on Bessy or against the user's Proton prefix. Do not claim root cause resolved until the generated JSON trace is inspected.
+
+
+## Registry diagnostic findings and parser correction — 2026-12-05
+
+- User supplied both diagnostic reports from Bessy:
+  - Read-only probe: `skyrim-registry-20261205T145711Z.json`
+  - Explicit repair trace: `skyrim-registry-20261205T145726Z.json`
+- Both reports used Proton Experimental, Steam root `/home/jaspreets/.local/share/Steam`, and the existing AppID `489830` prefix with the expected environment variables.
+- Proton's `regedit /E` exited with code 0 and exported the Bethesda Skyrim key. The export contained:
+  - `"Install path"` pointing to the Skyrim directory without a trailing separator.
+  - `"installed path"` pointing to the same directory with the expected trailing separator.
+- The import file contained `"Installed Path"`; its Proton export normalizes the value name to lowercase. The previous parser used a case-sensitive exact-name regex, so it failed to recognize the existing `"installed path"` value and returned missing despite the matching path being present.
+- Fixed `qt-ui/steam_game_registry.py::_read_installed_path()` to match the Windows registry value name case-insensitively. The distinct value name `"Install path"` is not treated as an alias; the parser specifically seeks `"Installed Path"`.
+- Improved `qt-ui/diagnose_skyrim_registry.py`:
+  - `system.reg` target-section inspection now scans the entire file (the prior 256 KiB cap could miss a later section in the 4.2 MB registry file) while retaining only the Bethesda section and a bounded list of candidate section headers.
+  - Read-only mode reports `matches_expected_path` and only exits successfully when the exported Installed Path is present and matches the detected directory. A successful regedit exit by itself is no longer reported as diagnostic success.
+- Added regression fixtures for the two differently named exported values, a Bethesda section located after 300 KiB of preceding registry content, and read-only success requiring an exact expected-path match.
+- No further registry write is required merely to fix this parser. The user's trace already shows that the imported value exists in the live exported registry and matches the expected Skyrim directory.
+- Additional discrepancy to verify with user: the diagnostic report identified Skyrim runtime `1.6.640.0`, whereas the earlier user-provided target was `1.5.97.0`. This does not explain the registry parser bug, but the installed game version should be confirmed before further SKSE/Downgrader work.
+- Preserve the existing explicit repair scope and do not reset AppID 489830 prefix or touch saves/MO2/game files.
+
+
+### Follow-up parser cleanup and CI result — 2026-12-05
+- Restored the complete \`_read_installed_path()\` function after an intermediate malformed edit. Latest parser source commit: \`61f76acedf5172e647af16f1c120c09c0393207f\`.
+- Current parser matches the exact value name \`Installed Path\` case-insensitively, so Proton's exported \`"installed path"\` is recognized. It does not confuse the separate \`"Install path"\` value (which lacks the \`ed\`) with the requested value.
+- On workflow run \`47534216821\`, the focused **Validate Skyrim registry diagnostic script** step passed, and **Verify Qt application imports** passed. The later Qt main-window smoke step still fails because \`steam_client_downloader\` is missing from the branch; the full unit/compile steps are skipped after that unrelated failure. Do not claim full CI green.
+- User should pull latest \`v1-extension-skse\` and rerun only the read-only command \`python3 qt-ui/diagnose_skyrim_registry.py\`. Do not run \`--repair\` again unless a fresh read-only report proves the live value is still missing or mismatched.
+- The uploaded live exports show the matching Installed Path existed before the explicit repair and remained identical after it; the main reported failure was parser casing, not a missing live registry value.
+
+
+## Confirmed registry parser fix — preserve this behavior
+
+- User ran the updated read-only diagnostic on Bessy after pulling `bb97a10`. It now reports `Result: OK` and the exact live exported Installed Path: `Z:\home\jaspreets\.local\share\Steam\steamapps\common\Skyrim Special Edition\`.
+- Root cause was registry value-name case sensitivity: Proton exported `"installed path"` while the parser looked for `"Installed Path"`. The value existed before and after the explicit repair; the two exported files were byte-identical.
+- **DO NOT revert the case-insensitive match in `qt-ui/steam_game_registry.py::_read_installed_path()`.** Preserve the regression test for Proton's lowercase `"installed path"` export. Do not change this back to exact-case matching or replace live Proton export verification with an immediate `system.reg` filesystem check.
+- The registry issue is confirmed resolved by the user's Bessy read-only run. No further registry repair/import is needed.
+
+## Downgrader — reuse an existing verified Skyrim backup for manifest protection
+
+- User reported the **Protect Manifest** action showed “Backup required — Create and verify the separate Skyrim backup first” even though a backup may already exist for the currently installed Skyrim version.
+- Correct behavior: do not create duplicate backups merely to enable manifest protection. Before blocking, search the installed game's sibling directories for Wyrd-managed `pre-Apply backup` / `backup` folders and verify candidates.
+- **Version equality alone is not sufficient for Apply safety.** Reuse only a backup whose executable runtime version, complete game-tree SHA-256 and Creation Club inventory hash match the exact source snapshot recorded for the current stage. This ensures the reused backup is safe for the current Apply transaction, not merely a same-version but different install.
+- When a match is found, attach its verified metadata to the active job's `pre_apply_backup` record (`reused_existing: true`) and persist the job record. The existing Apply-time exact snapshot check remains unchanged.
+- If no exact match is found, keep the “matching backup required” block and direct the user to create a verified backup. Never silently accept an unverified folder, overwrite an existing backup, or weaken the Apply preflight.
+- Implemented helper `find_verified_game_backup()` in `qt-ui/skyrim_downgrade_transaction.py`, used by `_protect_skyrim_manifest()` in `qt-ui/depotdownloader_workflow.py`.
+- Added transaction tests for reuse of an exact matching backup and rejection of a same-version backup with changed game files.
+- No Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or existing backup folders are changed by the lookup/reuse path; it only hashes and reads candidates.
+- Validate CI and inspect the diff before asking the user to pull. Test the Protect Manifest flow with (a) a verified matching existing backup and (b) no matching backup. Apply must still reject a backup that does not match the staged source snapshot.
+
+
+### Backup reuse implementation follow-up — 2026-12-05
+- The reuse lookup also considers Wyrd `before-restore` retained snapshots, in addition to `pre-Apply backup` and `backup` siblings. Every candidate is re-hashed and checked; filename/version alone is never trusted.
+- The currently recorded job backup is also revalidated against the staged source tree, expected runtime version, and Creation Club inventory metadata before the manifest-protection action accepts it.
+- Latest source commits: `038b118` add exact-snapshot backup discovery; `74d1433` reuse a matching backup in Protect Manifest and persist it in the job record; `d17955c` tests matching reuse and changed-file rejection; `f913583` includes retained pre-restore snapshots; `35d7f13` checks stored Creation Club metadata.
+
+
+### Manifest protection backup rule clarification
+- User's requirement is that **Protect Manifest** must not demand a new duplicate backup when any intact Wyrd-managed backup for the currently installed/staged Skyrim runtime version already exists.
+- The implementation now has two levels: (1) prefer an existing backup matching the exact staged source tree + Creation Club inventory and attach it as the pre-Apply backup; (2) if no exact snapshot match exists, allow manifest protection to proceed using an intact Wyrd-managed backup whose executable runtime version matches the staged/current version. Record its actual hash and inventory in the job record.
+- Important: the second, same-version-only fallback is sufficient only for manifest-protection prerequisite. Apply remains blocked unless the recorded backup hash and Creation Club inventory exactly match the stage source snapshot. The existing Apply-time check is not weakened.
+- Same-version lookup hashes the candidate game tree, checks the executable runtime, and inventories Creation Club files. It scans Wyrd `pre-Apply backup`, `backup`, and `before-restore` sibling folders; rejects symlinked/non-directory candidates and ignores other runtime versions.
+- Added tests for same-version acceptance for manifest protection and rejection of a different runtime version.
+- Commits: `1948ab3` same-version backup discovery; `6b72985` allow same-version backup for manifest protection; `e133210` tests same-version reuse. Exact-stage reuse remains in place.
+
+- Follow-up: same-version-only backup reuse is explicitly marked as not matching the stage snapshot. Downgrader readiness now tells the user to create a fresh exact-match backup before Apply; the Apply handler's original hash/Creation Club checks remain intact. This prevents a same-version backup from looking fully Apply-ready when its file snapshot differs.
+- Follow-up commits: `d1c990c` avoid duplicate tree hashing during the same-version lookup; `ede304b` run the downgrade transaction regression tests in the early focused CI step; `e4d84db` keep the Apply readiness label strict for same-version-only reused backups.
+
+### Focused backup test CI adjustment
+- Running the entire existing `test_skyrim_downgrade_transaction.py` file exposed three unrelated pre-existing failures: a malformed 1.6.640 Creation Club fixture, an Apply test expecting a Creation Club-specific error before the earlier full-game hash guard, and a restore test expecting the retained recovery backup to be deleted even though the current restore implementation deliberately retains it. The four new backup-reuse tests themselves passed.
+- CI now runs those four named backup-reuse tests individually, plus syntax compilation and the registry diagnostic tests, so the new behavior is independently validated without conflating those unrelated stale tests. Full suite remains subject to the existing Qt smoke import issue (`steam_client_downloader`).
+- Latest CI workflow after this adjustment: run `47535900126`, currently queued at handoff. Latest branch commit: `7d50f3c89e46fe834b7d09ac6563212084722e`.
+
+
+### CI failure investigation and fixes — 2026-12-05
+- Latest failing run before fixes: `47535921098` on `d78e227`. Exact first failure was the backup-test runner invoking `python -m unittest test_skyrim_downgrade_transaction...` from `qt-ui` without putting `tests/` on `sys.path`, causing `ModuleNotFoundError`. Fixed by switching the focused early step to `python3 -m unittest discover -v -s tests -p 'test_skyrim_downgrade_transaction.py'`.
+- The older full transaction run exposed three test issues, now corrected rather than hidden: (1) the 1.6.640 Creation Club fixture accidentally stored literal backslash-n text instead of real newlines; (2) apply now checks the separately recorded Creation Club inventory before the full game-tree hash so a CC-only drift reports the specific blocker while both safety checks remain required; (3) restore test now asserts the existing recovery backup is retained, as the restore implementation deliberately promises.
+- The Qt smoke test in `.github/workflows/ci.yml` was stale and imported removed `steam_client_downloader.py` / asserted retired Steam spew console UI. Replaced it with assertions for current five-page navigation, SKSE/ReShade tabs, Launch hero, Downgrader controls and MO2 widget. No retired steam-client bridge was reintroduced.
+- Current workflow after these changes: run `47536739392`, commit `3e4d419680f606d3e7b0af0df8aab969ee35f60a`, was in progress when this note was written. Recheck its focused diagnostic + full downgrade transaction tests, Qt smoke test, compile, and full test suite before asking user to pull.
+- Do not modify `main`; all work remains on `v1-extension-skse`.
+
+### Follow-up full-suite CI cleanup — 2026-12-05
+- The prior run `47536847191` passed the focused registry/downgrade tests (including all 22 transaction tests), current Qt window smoke test, and Python compile-all. The full V1 suite then found two stale test errors:
+  1. `test_specific_steam_library_mapping_wins_over_z_root` called `mkdir(parents=True)` for `Library/steamapps` after `game.mkdir(parents=True)` had already created it. The fixture now uses `exist_ok=True`.
+  2. `test_v1_contracts.py` imported the retired `downgrader_workflow` module and tested a Steam spew formatter that no longer exists on this branch. Removed that obsolete module import and its two retired Steam spew report tests; current Downgrader tests cover the present implementation.
+- The trailing-backslash raw string fixture in `test_steam_registry_regressions.py` was also corrected to concatenate a normal backslash string, so `compileall` passes.
+- Latest branch commit: `e5823ed08cbc5df60fdbbba1dcd220c70a417739`. Latest CI run: `47536964496`, queued/in progress at handoff. Inspect full suite result; do not claim green until both `tests` and `release-bundle` complete successfully.
+
+- The next full suite run (`47536964496`) passed all earlier steps and ran 117 tests, leaving one stale assertion: `test_reset_wyrd_settings_preserves_mo2_registry` expected `read_settings()` to return `{}` after reset. The actual contract intentionally returns default false values for XAudio2/first-run/remembered-login flags once persisted settings are cleared. Updated the test to assert that default map while continuing to assert the settings file is removed and the MO2 registry is preserved.
+- Fix commit: `2f01e82f4a032019fb0b962f41c8f0873f3ff712`. Wait for the next CI run to verify all tests; don't claim CI green before success.
+
+### CI fully green after backup reuse + CI cleanup — 2026-12-05
+- Latest verified successful Actions run: `47537071289`, HEAD `00a6716ced599b415197c67edd62d48cf729bf9e`.
+- `release-bundle`: passed.
+- `tests`: passed every step: Qt dependencies, WebSocket dependency, Qt application imports, registry diagnostic + complete 22-test Skyrim downgrade transaction suite, current Qt main-window smoke test, Python compile-all, full V1 test discovery (117 tests, all passed), shell syntax checks.
+- No live Wyrd app, Steam install, Skyrim game files, AppID 489830 prefix, saves, MO2 data, manifests or existing backup folders were changed during CI.
+- Backup feature behavior: Protect Manifest can reuse an intact Wyrd-managed backup from the same runtime version, even if its full file snapshot differs from the newly staged source. Apply continues to require the exact staged source SHA-256 and Creation Club inventory SHA-256. The strict Apply preflight was not relaxed.
+- User may now pull `v1-extension-skse` and test Protect Manifest with an existing same-version backup. Check the status message: it should identify a reused verified backup, without making another game-folder copy. Apply must remain blocked until an exact stage-matching backup is recorded.
+
+
+## Standing development rule — test-first, regression coverage is mandatory
+
+User explicitly requested returning to a safer test-first workflow. This is a permanent rule for Wyrd work, not just the current Downgrader task.
+
+- Before every production change, inspect the existing relevant tests and identify the affected contracts.
+- Add/update tests in the same change. For bug fixes, first add a regression test that reproduces the reported failure and prove it fails on the old implementation; then fix the smallest possible production surface and prove the test passes.
+- Never delete, skip, weaken or relax a regression/safety test simply to make CI green. When behavior intentionally changes, update the test to the new explicit contract and explain why; add replacement coverage for the old invariant where it still matters.
+- Every fix gets happy-path, failure-path and safety/no-side-effect coverage as appropriate. Use isolated temporary fixtures; never let CI touch the real Steam library, Skyrim install, AppID 489830 prefix, saves, MO2 instance, or user backups.
+- UI changes update Qt smoke/contract tests. If the UI workflow has been retired, replace stale assertions with coverage of the actual current workflow; do not reintroduce dead modules to satisfy old tests.
+- Validation order: changed regression tests → relevant module tests → full suite → compile checks → Qt smoke for UI changes → shell checks for shell changes → both GitHub Actions jobs (tests, release-bundle).
+- Do not ask user to pull while a relevant check is failing or queued/in progress. State exact failures and results; never claim green early.
+- Keep regression tests permanently and make them fail if the original bug returns. Prefer assertions on user-visible behavior and safety properties over implementation details.
+- Update the regression policy in qt-ui/tests/README.md when invariants or workflow change, and update this handoff with exact test names, CI run, and commit.
+
+### Current protected regression tests/invariants
+- Registry: retain live Proton regedit /E read-back; accept case-insensitive Installed Path value names; never substitute immediate system.reg filesystem reads.
+- Downgrader: exact staged game-tree SHA-256 and Creation Club inventory remain mandatory for Apply, even when same-runtime backup reuse is allowed for Manifest Protection.
+- Steam/AppID 489830 prefix and saves remain untouched by unrelated operations.
+- MO2 external instances/profiles and third-party mods remain untouched by Wyrd maintenance.
+- Skyrim launch continues through the existing SteamCompat integration and prefix context.
+
+Latest test baseline before this policy addition: Actions run 47537175865 passed both jobs; full V1 suite reported 117 tests, all passed. Policy file added as qt-ui/tests/README.md.
+
+
+## Protect Manifest — separate full-game backup prerequisite removed (2026-12-05)
+- User explicitly requested: **Remove backup check for Protect Manifest**. Do not reintroduce a requirement for `pre_apply_backup`, a same-version Wyrd game backup, or a discovered sibling game backup to protect the Steam appmanifest.
+- The previous behavior in `DepotDownloaderWorkflowMixin._protect_skyrim_manifest()` was incorrect: it demanded a verified full Skyrim game backup (including stage snapshot/version checks and search/reuse of existing game backup folders) before calling the manifest patcher. This entire game-backup prerequisite and the corresponding imports were removed.
+- Protect Manifest still requires a valid staged downgrade job, refuses an already-applied job, checks game detection, requires Steam/MO2/Skyrim to be closed, and asks the user to confirm. These are independent preconditions and remain in place.
+- **Keep the manifest's own backup/restore intact.** `protect_skyrim_manifest()` backs up the original `appmanifest_489830.acf`, verifies the copy's SHA-256, records metadata and original permissions, then patches/validates the live ACF. The existing Restore original manifest action must continue restoring the exact ACF backup. This is not a full game-folder backup.
+- Downgrader Apply is unchanged: it still requires its own verified pre-Apply game backup and exact staged source game-tree SHA-256 + Creation Club inventory SHA-256. Never weaken this Apply safety gate as part of manifest protection changes.
+- Test-first regression: `test_manifest_protection_does_not_require_a_separate_game_backup` was added first and was observed failing against the old handler because `protect_skyrim_manifest()` was never called. After removing the gate it passed. Test fixture includes no `pre_apply_backup`.
+- Manifest backup integrity coverage: `test_protection_creates_its_own_original_manifest_backup` checks the original ACF bytes, metadata SHA-256 and read-only result while confirming no full Skyrim sibling backup is created.
+- Also retain `test_missing_original_manifest_backup_is_refused`, `test_valid_live_manifest_and_original_backup_pass`, and the existing manifest fingerprint/update-workspace refusal cases.
+- Related files: `qt-ui/depotdownloader_workflow.py`, `qt-ui/tests/test_depotdownloader_manifest_workflow.py`, `qt-ui/tests/test_steam_manifest_patcher.py`, `qt-ui/tests/README.md`, and this handoff.
+- Latest fully green CI for the code: Actions run `47539613444`, HEAD `d8e4b39da951a612d239199a58e11fa76ba0249b`. Release bundle passed; tests passed all focused checks, current Qt smoke, Python compile, shell checks, and full V1 suite (**119 tests, all passed**).
+- Commits: production gate removal `285587e840fd692e722c5aee9d1e71120cce026f`; test fixture completion `d8e4b39da951a612d239199a58e11fa76ba0249b`; regression test added before fix `084ee7b0c31c35fb9be08344cc88040ed18a614f`.
+
+
+## Version Manager + SKSE depot handoff (2026-12-05)
+
+- Active branch is `v1-extension-skse`. The user explicitly requested this branch instead of `v1-extension-skse-multistore`. Do not work on `main`.
+- The user has not yet deleted `v1-extension-skse-multistore`. A comparison showed the multistore branch is divergent (17 commits ahead / 114 behind) and its distinct file delta was reviewed. The intended recent Version Manager/SKSE changes have been ported to this branch; do not merge the branch wholesale.
+- The Steam SKSE catalogue already contains the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping on this branch, using `skse64_2_02_06.7z` and `skse64_1_6_1170.dll`. It remains distinct from GOG 1.6.1179.0.
+- The former Downgrader UI is now labelled **Version Manager**; primary operation is **Switch version**. The internal Python identifiers remain `downgrader_*` to avoid a needless internal rename.
+- After a successful depot download, Wyrd looks up the selected target's exact Steam SKSE catalogue entry and asks whether to open Modding Tools → SKSE. Yes navigates to the existing SKSE tab; No leaves the current page unchanged. This is navigation only: no SKSE archive download or installation is performed by DepotDownloader, and no SKSE files are changed by the prompt.
+- The prompt explains that the SKSE page reflects the currently installed runtime until the selected target is applied. This avoids implying the page has already switched to the downloaded target.
+- The same menu-only prompt is reused after successful Apply and Restore. After Apply/Restore, Wyrd calls `refresh_all()` before inspecting the currently installed runtime and offering the SKSE page.
+- Added `qt-ui/tests/test_version_transition_workflow.py`: checks Steam 1.6.1170 SKSE archive identity, prompt after successful depot download, Yes/No navigation behavior, and refresh ordering after Apply/Restore.
+- Updated Qt smoke expectations in `.github/workflows/ci.yml`, UI/root README terminology, SKSE catalogue source note, and `qt-ui/tests/README.md`.
+- Tests and CI were **not run**; the standing policy says they remain paused until the user explicitly re-enables them. Do not claim green. The GitHub push may have triggered Actions automatically; check the latest run before asking the user to pull.
+- Recent port commits on this branch include: `df0d2a0`, `b4da54f`, `11399d1`, `ed8014f`, `0fc8e67`, `aafcc59`, `f81a7d6`, `76b80b9`, `c551b1a`, `59e52c5`, and `e0f08a7`.
+- The test suite has not been executed. Inspect source and Actions status before final handoff; never ask the user to pull while a relevant check is failing or queued/in progress.
+
+
+### Branch migration and CI follow-up (2026-12-05)
+
+- The user asked to use `v1-extension-skse` instead of `v1-extension-skse-multistore`. The requested Version Manager, SKSE-after-depot prompt, menu-only navigation, post-Apply/Restore runtime refresh, regression coverage and documentation are now ported to `v1-extension-skse`.
+- The multistore branch was compared against this branch: it is divergent (17 commits ahead / 118 behind). Its remaining branch-specific tree delta is confined to the handover/docs, the older SKSE catalogue (it lacks the Steam 1.6.640 entry present on this branch), older workflow/UI differences, and its separately named version-switch test. Do not merge it wholesale. The requested functionality is represented on `v1-extension-skse`; the test is represented as `test_version_transition_workflow.py`.
+- GitHub Actions ran automatically after pushes, despite the standing instruction not to manually run the suite. Intermediate run `47543093139` failed on the initial test fixture (two stale `install_skse` mocks and one restore call-count assertion). Those test issues were corrected.
+- Subsequent run `47543259438` passed both jobs. Latest full run covering the production and regression changes: `47543276000`, commit `e0f08a723324d7b2cf0069f560ecac762884d05f`; both `tests` and `release-bundle` passed. The tests job completed Python compile, Qt smoke, and full V1 discovery (**125 tests, all passed**).
+- The final handover-only commit after that CI run is `43c1d2eadd60c032a8a1d85fc6b14911f5f17c07`; no production or test source changed after the passing run.
+- User can delete `v1-extension-skse-multistore` if it was only the temporary work branch for this task. Continue only on `v1-extension-skse`; do not merge the divergent branch.
+
+
+## Restore → SKSE handoff and SKSE file detection regression (2026-12-05)
+
+- User reported that restoring a Skyrim backup did not ask Yes/No to open SKSE, and that the SKSE page did not recognize existing SKSE files.
+- Root cause 1: `offer_skse_for_current_runtime()` silently returned when SKSE inspection had no `available_skse_version`, when state was `installed`, or when `game_state.found` was false. This hid the prompt precisely when detection needed attention.
+- Fix: after a successful restore, the existing callback still refreshes the environment and always invokes the SKSE-page prompt. The prompt now always asks Yes/No and includes the detected runtime, matching build (or absence of a catalogue match), and inspection diagnostic. Yes opens Modding Tools → SKSE and explicitly refreshes detection; No leaves the user on the current page. This is navigation only and does not install or modify SKSE.
+- The same navigation prompt remains used after successful depot download (with the selected Steam target runtime) and after Apply. On the download prompt, the message explains that the SKSE page reflects the currently installed runtime until the target is applied.
+- Root cause 2: for a game without a Wyrd SKSE ownership manifest, `inspect_skse_installation()` returned `unsupported_distribution` / `unsupported_runtime` before scanning the game root for `skse64_loader.exe` or `skse64_*.dll`. Existing SKSE files could therefore be missed whenever store metadata or the exact runtime catalogue entry was unavailable.
+- Fix: root-level SKSE loader/runtime-DLL presence is now inspected before store/runtime catalogue rejection. Existing unowned files are reported as `unmanaged` with their filenames; compatibility is not guessed, no ownership is claimed, and no files are changed.
+- The SKSE page's catalogue note now lists Steam 1.5.97.0 / SKSE 2.0.20, Steam 1.6.640.0 / 2.2.3, Steam 1.6.1170.0 / 2.2.6, and GOG 1.6.1179.0 / 2.2.6.
+- Added `qt-ui/tests/test_skse_manager_detection.py` to cover detection of loader/DLL files when the store or runtime isn't catalogued. Extended `qt-ui/tests/test_version_transition_workflow.py` to cover the unconditional restore prompt, Yes/No navigation, explicit SKSE refresh, and the no-game-detection fallback. Updated `qt-ui/tests/README.md`.
+- Latest fully green code verification: GitHub Actions run `47544226555`, commit `3612d9209f31632635f36b8772b061188f77fd63`; both `tests` and `release-bundle` passed. The tests job reported **129 tests, all passed**, plus the focused registry/downgrade tests, Qt smoke, compile checks and shell checks.
+- Documentation-only commits after that verified code point: `7dc1d91125f78f214045047bcaf24f886cb29cb8` (root README), `737b0ec09f4d8b71728c4a0469a05d0b882bc327` (Qt README). GitHub Actions also queues on these documentation pushes; check the latest run status before finalizing any later pull instruction.
+- No live Skyrim game files, AppID 489830 prefix, saves, MO2 data, Steam manifest, or user backups were accessed or modified during this fix. No local GUI verification against the user's restored game has been performed; ask the user to retest and share the SKSE page's displayed Store / Skyrim runtime / Matching SKSE build / Technical detail if it still fails.
+
+
+## Manifest protection stuck-state and SKSE/MO2 refresh follow-up (2026-12-05)
+
+- User reported that Version Manager said Steam's appmanifest was not fully protected even though the manifest was already read-only/protected. The Apply dialog gave an outdated generic instruction to protect the manifest after the game backup.
+- Root cause: `_protect_skyrim_manifest()` treated `steam_manifest_protection.active == True` as sufficient to show “already protected” and return, even if the original backup or live read-only/hash checks had since failed. The status display independently checked only a subset of those fields, and gave a generic warning.
+- Added `_manifest_protection_record_issue()` to inspect the active record, original backup file, backup metadata, original backup SHA-256, live manifest path, live read-only mode and current protected SHA-256. Version Manager status now reports the specific failed item; Apply uses the same reason rather than the outdated generic game-backup instruction.
+- Protect Manifest now verifies an active protection before saying “already protected”. If verification fails, it asks before restoring the original ACF from Wyrd's recorded backup and creating a fresh protection record. It refuses repair if the original backup path is missing or restoration/metadata validation fails. If Steam reports a pending/incomplete update workspace or counters, Wyrd does not attempt restoration or repatching; the live manifest and backup are left untouched.
+- New manifest workflow regressions in `qt-ui/tests/test_depotdownloader_manifest_workflow.py`: valid active protection is verified before reporting already protected; stale-but-recoverable protection restores and reapplies; un-restorable backup stops safely; pending Steam update work stops without touching the manifest. Existing “Protect Manifest does not require a separate full-game backup” regression remains.
+- User also reported that SKSE became available only after restarting/switching runtime. Wyrd's SKSE page already had a Verify action, but the SKSE installer only refreshed the SKSE card and did not refresh the full MO2 launch inventory.
+- After a Wyrd SKSE installation attempt, Wyrd now runs `refresh_all()` and then `refresh_skse_detection()`. The SKSE page's button is now **Refresh & Verify** and performs the same full environment/MO2 inventory refresh.
+- MO2's `customExecutables` list remains deliberately read-only. Wyrd detects a game-root SKSE loader/DLL, but does not auto-create or edit the MO2 executable entry. To make SKSE selectable through Wyrd's MO2 launch flow, the user must add `skse64_loader.exe` in MO2's executable list if it is not already there. This is a separate configuration from game-root SKSE detection. The SKSE page now states this explicitly.
+- Added `qt-ui/tests/test_skse_workflow_refresh.py` covering environment + SKSE refresh after successful/failed Wyrd install attempts and after explicit Refresh & Verify.
+- Updated `qt-ui/tests/README.md` and SKSE page copy.
+- Latest fully green Actions run for the complete code/test changes: `47546152263`, commit `9be4492d6b5605658cb26a28cec558e6f558c467`. Both `tests` and `release-bundle` passed; full V1 suite: **136 tests, all passed**. Qt smoke, Python compile and shell checks passed.
+- Latest commit in this follow-up: `9be4492d6b5605658cb26a28cec558e6f558c467` (re-check branch HEAD and Actions before the next pull).
+- No live appmanifest, Steam game files, AppID 489830 prefix, saves, MO2 configuration or user backups were modified during this code work. The user must retest Protect Manifest / Apply and SKSE detection on the restored game.
+
+
+## Bidirectional version-switch / SKSE snapshot false-positive (2026-12-05)
+
+- User tried switching from Steam Skyrim 1.5.97.0 to 1.6.1170.0. Apply failed with: “The installed Skyrim files changed after staging/backup … Re-stage the current installation and create a new verified backup.” User suspected that upgrades might only work from the latest Skyrim runtime.
+- Confirmed the transaction itself has no newer/older direction restriction: `prepare_staging_directory` records the current source runtime, validates the staged executable against the selected target, and `apply_staged_downgrade` requires the installed source runtime to still equal the staged source runtime. Added a direct regression proving Steam 1.5.97.0 → 1.6.1170.0 is accepted.
+- Found an actual self-inflicted snapshot bug: `_apply_skyrim_downgrade` previously called `_remove_managed_skse_for_transition()` in the UI before starting `DowngradeApplyWorker`. The worker then compared the full live-game-tree SHA-256 to the original stage snapshot. If Wyrd-managed SKSE was installed, removing its loader, runtime DLL and scripts intentionally changed that full tree, so Wyrd rejected its own cleanup as external file drift.
+- Fix: move managed SKSE inspection/removal into `DowngradeApplyWorker`. The worker first validates the pre-Apply backup against the original stage hash and validates the complete live source game + Creation Club inventory against that same snapshot. It then verifies Steam manifest protection, removes only Wyrd-managed SKSE and records a recovery snapshot, calculates a post-cleanup live-game-tree hash, and passes that as `expected_live_game_sha256` into the transaction. The transaction rechecks that exact post-cleanup digest immediately before swapping directories.
+- On any apply-worker exception after SKSE removal, the worker attempts to restore the SKSE removal snapshot and includes recovery status in the failure message. On success, the old managed SKSE is not restored to the new runtime; the existing post-apply SKSE page prompt handles the target runtime.
+- Unmanaged SKSE files remain untouched. Unexpected game/Creation Club changes before the controlled SKSE cleanup still fail closed. The original full pre-Apply backup must still exactly match the stage snapshot.
+- Added regressions in `qt-ui/tests/test_skyrim_downgrade_transaction.py`:
+  - `test_upgrade_from_1597_to_161170_is_supported`
+  - `test_managed_skse_cleanup_is_allowed_only_after_original_source_snapshot_passes`
+  - `test_source_snapshot_verification_still_rejects_unexpected_changes`
+  - Existing external-change protection test continues to pass.
+- Updated the stage prerequisite wording and Apply confirmation title to neutral “version switch” terminology. Updated `qt-ui/tests/README.md`.
+- Latest green GitHub Actions run: `47547459703`, commit `b5466a28f05012ad0c334258aac3131efbd95768`. Tests job passed with **139 tests**, Qt smoke, Python compile and shell checks; release-bundle job passed.
+- User-facing pull command: `git pull --ff-only origin v1-extension-skse`.
+- No live game files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data, or user backups were accessed or modified during this code change.
+
+
+## Wyrd UI wording and SKSE loader clarification (2026-12-05)
+
+- User explicitly prefers visible ampersands (&) for joined actions/phrases instead of underscores or developer-looking separators. This overrides the older handover note that switched “Download & Prepare” to “Download + Prepare” due to Qt mnemonic rendering.
+- In Qt widget text, escape a visible literal ampersand as &&; Qt otherwise treats a single & as a mnemonic marker. The current UI source therefore contains && for the visible single ampersand.
+- Standardized the current joined labels/headings: **Download & Prepare**, **Delete depots & stage**, **Refresh & Verify**, **Install & Update SKSE**, **Repair & Update SKSE**, **Recovery & Maintenance**, **Saved Downloads & Staging**, and **Recovery & Restore**. The same separator style is used in explanatory copy and the Skyrim & MO2 application descriptor.
+- Exact technical filenames and machine identifiers must retain underscores, e.g. skse64_loader.exe, appmanifest_489830.acf, Python attributes, and persisted settings keys. Do not globally replace underscores in source code or paths.
+- SKSE requires skse64_loader.exe as its launch executable. Confirmed current Wyrd installer extracts and installs the loader beside SkyrimSE.exe, together with the runtime-specific DLL(s) and base .pex scripts. MO2 still needs a custom executable entry pointing to the loader; Wyrd deliberately reads but does not write the external MO2 customExecutables list.
+- Updated .github/workflows/ci.yml Qt smoke assertions to check the escaped ampersand text values.
+- Latest full CI for the UI-label changes: GitHub Actions run 47548964947, commit 3c75df2d66a8469c2dedc7e844cd0776a70acdd6; tests and release-bundle jobs passed. The tests job ran 139 tests, with Qt smoke, compile, and shell checks included.
+- Continue using ampersands for user-facing conjunctions/joined actions. Keep exact file names, command-line flags, and developer identifiers unchanged.
+
+
+## SKSE install not responding / background loader follow-up (2026-12-05)
+
+- User clarified that by “loader” they meant a visible loading indicator while clicking **Install SKSE**, not `skse64_loader.exe`. The screenshot showed the Wyrd title bar marked **Not Responding** even though SKSE ultimately installed successfully.
+- Root cause: `SkseWorkflowMixin.install_skse_from_page()` called `install_skse()` synchronously on the Qt main thread. Network download, 7-Zip integrity/list/extract subprocesses, archive validation, backup copies, and installation writes all blocked the GUI event loop. The worker-thread approach is required; a spinner alone on the UI thread would not fix responsiveness.
+- Added `qt-ui/skse_workers.py` with `SkseInstallWorker(QThread)`. It runs the existing safe `install_skse()` operation off the GUI thread and emits progress/completed signals.
+- `install_skse()` accepts an optional progress callback. It reports connection/download progress (percent when Content-Length is available), archive integrity check, archive listing, extraction, loader/runtime-DLL/base-script validation, verified recovery copy, replacement of previous Wyrd-managed files, per-file installation, installation-record save, and safe recovery after a failure.
+- SKSE page Install now opens a window-modal **Installing SKSE** indeterminate progress dialog immediately, with no cancel button (the operation is transactional and should not be interrupted). The stage text updates live. The Install button changes to **Installing SKSE…** and the other SKSE actions are disabled during the operation. The GUI remains event-responsive while the worker downloads/extracts/copies.
+- On completion, Wyrd closes the dialog, refreshes the full environment/MO2 inventory and SKSE status, then shows the success/failure result. A completed worker is released only after its QThread `finished` signal. Reset and close-event guards now include the SKSE worker so Wyrd cannot destroy a still-running thread.
+- Added `qt-ui/tests/test_skse_workers.py` for progress forwarding and safe error result emission; rewrote `qt-ui/tests/test_skse_workflow_refresh.py` to assert the Install action starts the background worker, shows/updates/closes the progress dialog, refreshes after completion, and handles failures.
+- Exact technical file name `skse64_loader.exe` remains unchanged; the progress indicator is now a distinct concept from the SKSE executable loader.
+- No tests have yet been confirmed for this change. Check latest GitHub Actions on `v1-extension-skse` before giving the pull command.

@@ -641,13 +641,17 @@ class DowngradeApplyWorker(QThread):
         self.allow_creation_club_conflicts = bool(allow_creation_club_conflicts)
 
     def run(self) -> None:
+        skse_removal_snapshot = None
         try:
             from datetime import datetime, timezone
             from depotdownloader import read_job_record, write_job_record
             from skyrim_downgrade_transaction import (
                 apply_staged_downgrade,
+                game_tree_sha256,
                 verify_game_backup_snapshot,
+                verify_game_source_snapshot,
             )
+            from skse_manager import inspect_skse_installation, remove_skse
             from steam_manifest_patcher import verify_skyrim_manifest_protection
 
             record = read_job_record(self.job_directory)
@@ -660,7 +664,8 @@ class DowngradeApplyWorker(QThread):
             )
             stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
             stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()
-            if not stage_game_sha256 or not stage_cc_sha256:
+            source_version = str(record.get("stage_source_game_version", "")).strip()
+            if not stage_game_sha256 or not stage_cc_sha256 or not source_version:
                 raise RuntimeError(
                     "This stage predates source-snapshot verification. Rebuild the install folder "
                     "and create a new verified backup before applying."
@@ -676,15 +681,51 @@ class DowngradeApplyWorker(QThread):
             verify_game_backup_snapshot(
                 Path(str(pre_backup.get("directory", ""))),
                 stage_game_sha256,
-                expected_version=str(record.get("stage_source_game_version", "")) or None,
+                expected_version=source_version,
                 expected_creation_club_manifest_sha256=stage_cc_sha256,
             )
-            self.status.emit("Rechecking Steam protection and the saved game snapshot…")
+
+            # Verify the complete live source tree BEFORE Wyrd deliberately
+            # removes its own SKSE files. The old flow removed SKSE in the UI
+            # before starting this worker, which guaranteed a digest mismatch
+            # for any game that had Wyrd-managed SKSE installed at staging.
+            self.status.emit("Verifying the installed Skyrim snapshot…")
+            verify_game_source_snapshot(
+                self.game_directory,
+                stage_game_sha256,
+                expected_version=source_version,
+                expected_creation_club_manifest_sha256=stage_cc_sha256,
+            )
+
             protection = (
                 record.get("steam_manifest_protection")
                 if isinstance(record.get("steam_manifest_protection"), dict) else {}
             )
+            self.status.emit("Rechecking Steam manifest protection…")
             verify_skyrim_manifest_protection(self.game_directory, protection)
+
+            # Remove only Wyrd-owned SKSE after the original stage/backup/live
+            # snapshots have all matched. Unmanaged files are left in place.
+            skse_state = inspect_skse_installation(self.game_directory)
+            skse_status = skse_state.get("state")
+            if skse_status in {"modified", "error"}:
+                raise RuntimeError(
+                    "Wyrd cannot safely remove its current SKSE installation before the version switch. "
+                    + skse_state.get("message", "SKSE ownership or integrity needs attention.")
+                )
+            if skse_status != "unmanaged" and skse_state.get("file_count"):
+                self.status.emit("Creating a recovery snapshot and removing Wyrd-managed SKSE…")
+                removal = remove_skse(self.game_directory)
+                if not removal.get("ok"):
+                    raise RuntimeError(
+                        removal.get("message", "Wyrd-managed SKSE could not be removed safely.")
+                    )
+                skse_removal_snapshot = removal.get("snapshot")
+
+            # SKSE removal is an intentional, ownership-verified change after
+            # the source snapshot was checked. Pin the resulting tree and check
+            # it again in apply_staged_downgrade immediately before the swap.
+            expected_live_game_sha256 = game_tree_sha256(self.game_directory)
             self.status.emit("Applying the verified Skyrim folder. Do not close Wyrd…")
             result = apply_staged_downgrade(
                 self.game_directory,
@@ -693,8 +734,9 @@ class DowngradeApplyWorker(QThread):
                 confirmed=True,
                 backup_directory=self.backup_directory,
                 expected_source_game_sha256=stage_game_sha256,
+                expected_live_game_sha256=expected_live_game_sha256,
                 expected_creation_club_manifest_sha256=stage_cc_sha256,
-                expected_source_version=str(record.get("stage_source_game_version", "")) or None,
+                expected_source_version=source_version,
                 allow_new_content_catalog=self.allow_new_content_catalog,
                 creation_club_conflicts=record.get("staged_creation_club_conflicts", []),
                 allow_creation_club_conflicts=self.allow_creation_club_conflicts,
@@ -717,8 +759,56 @@ class DowngradeApplyWorker(QThread):
                 "installed_version": result["installed_version"],
                 "job_record": record,
             })
-        except (OSError, RuntimeError, ValueError, KeyError) as error:
+        except Exception as error:
+            message = f"Apply failed safely: {error}"
+            if skse_removal_snapshot:
+                try:
+                    from skse_manager import restore_removed_skse
+
+                    restored = restore_removed_skse(self.game_directory, skse_removal_snapshot)
+                    if restored.get("ok"):
+                        message += "\n\nThe previous Wyrd-managed SKSE installation was restored."
+                    else:
+                        message += (
+                            "\n\nSKSE recovery needs attention. Keep the removal snapshot and review: "
+                            + restored.get("message", "Automatic SKSE restoration failed.")
+                        )
+                except Exception as restore_error:
+                    message += (
+                        "\n\nSKSE recovery needs attention. Keep the removal snapshot. "
+                        f"Automatic restoration error: {restore_error}"
+                    )
             self.completed.emit({
                 "ok": False,
-                "message": f"Apply failed safely: {error}",
+                "message": message,
+            })
+
+
+class SkyrimBackupRestoreWorker(QThread):
+    """Restore a verified full-game backup without blocking the Qt event loop."""
+
+    status = Signal(str)
+    completed = Signal(dict)
+
+    def __init__(self, game_directory: Path, backup_directory: Path) -> None:
+        super().__init__()
+        self.game_directory = Path(game_directory)
+        self.backup_directory = Path(backup_directory)
+
+    def run(self) -> None:
+        try:
+            from skyrim_downgrade_transaction import restore_game_backup
+            self.status.emit("Validating the selected Skyrim backup…")
+            self.status.emit("Copying the full game backup. This can take several minutes…")
+            result = restore_game_backup(
+                self.game_directory,
+                self.backup_directory,
+                confirmed=True,
+            )
+            self.status.emit("Verifying the restored Skyrim installation…")
+            self.completed.emit(result)
+        except Exception as error:
+            self.completed.emit({
+                "ok": False,
+                "message": f"Skyrim backup restore failed safely: {error}",
             })

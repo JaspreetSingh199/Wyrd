@@ -1,6 +1,8 @@
 """DepotDownloader-backed Skyrim downgrader UI workflow."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 from datetime import datetime, timezone
@@ -8,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 from depotdownloader import (
     discover_game_backups,
@@ -22,9 +24,11 @@ from depotdownloader import (
 )
 from depotdownloader_workers import (
     DepotDownloadWorker, DowngradeApplyWorker, DowngradeBackupWorker,
-    DowngradeStageWorker,
+    DowngradeStageWorker, SkyrimBackupRestoreWorker,
 )
 from downgrade_preflight import inspect_downgrade_quiescence
+from skse_manager import inspect_skse_installation, remove_skse, restore_removed_skse
+from skse_catalog import SKSE_BUILDS
 from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
@@ -40,12 +44,97 @@ from steam_manifest_patcher import (
 from wyrd_settings import update_settings_fields
 
 
+
+def _manifest_protection_record_issue(protection: dict) -> str | None:
+    """Return the first structural problem in a saved manifest-protection record."""
+    if not isinstance(protection, dict) or not protection.get("active"):
+        return "No active Steam manifest-protection record is attached to this download job."
+    backup_value = protection.get("backup_directory")
+    if not backup_value:
+        return "The original appmanifest backup directory is not recorded in this job."
+    backup = Path(str(backup_value)).expanduser()
+    if backup.is_symlink() or not backup.is_dir():
+        return f"The original appmanifest backup directory is missing or unsafe: {backup}"
+    backup_file = backup / "appmanifest_489830.acf"
+    metadata_file = backup / "backup.json"
+    if backup_file.is_symlink() or not backup_file.is_file():
+        return f"The original appmanifest backup file is missing or unsafe: {backup_file}"
+    if metadata_file.is_symlink() or not metadata_file.is_file():
+        return f"The original appmanifest backup metadata is missing or unsafe: {metadata_file}"
+    manifest_value = protection.get("manifest_path")
+    if not manifest_value:
+        return "The protected Steam appmanifest path is not recorded."
+    manifest = Path(str(manifest_value)).expanduser()
+    if manifest.is_symlink() or not manifest.is_file():
+        return f"The live Steam appmanifest is missing or unsafe: {manifest}"
+    try:
+        mode = manifest.stat(follow_symlinks=False).st_mode
+    except OSError as error:
+        return f"Wyrd could not inspect the live Steam appmanifest permissions: {error}"
+    if mode & 0o222:
+        return "Steam's appmanifest is writable again; the read-only protection is no longer active."
+    try:
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        original_bytes = backup_file.read_bytes()
+        live_bytes = manifest.read_bytes()
+    except (OSError, ValueError) as error:
+        return f"Wyrd could not read the manifest backup or live appmanifest: {error}"
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("schema_version") != 1
+        or metadata.get("app_id") != "489830"
+        or Path(str(metadata.get("manifest_path", ""))).resolve() != manifest.resolve()
+        or hashlib.sha256(original_bytes).hexdigest() != metadata.get("original_sha256")
+    ):
+        return "The original appmanifest backup failed its metadata or SHA-256 check."
+    protected_hash = str(protection.get("protected_sha256", "")).strip()
+    if not protected_hash:
+        return "The protection record is missing its live appmanifest SHA-256 fingerprint."
+    if hashlib.sha256(live_bytes).hexdigest() != protected_hash:
+        return "The live appmanifest no longer matches Wyrd's saved protection fingerprint."
+    return None
+
+
 class DepotDownloaderWorkflowMixin:
+    def _refresh_downgrader_targets(self) -> None:
+        combo = getattr(self, "_downgrader_target_combo", None)
+        if combo is None:
+            return
+        from skyrim_version import read_skyrim_runtime_version
+        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        current_version = None
+        if game_value:
+            try:
+                current_version = read_skyrim_runtime_version(Path(game_value))
+            except (OSError, RuntimeError, ValueError):
+                current_version = None
+        previous = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        available = [
+            target for target in supported_downgrade_targets()
+            if target.executable_version != current_version
+        ]
+        for target in available:
+            combo.addItem(f"{target.key} · Skyrim SE", target.key)
+        if not available:
+            combo.addItem("No other supported runtime available", None)
+        preferred = previous if any(t.key == previous for t in available) else (
+            available[0].key if available else None
+        )
+        if preferred is not None:
+            combo.setCurrentIndex(combo.findData(preferred))
+        combo.blockSignals(False)
+
     def _load_downgrader_state(self) -> None:
+        self._refresh_downgrader_targets()
         self._downgrader_worker: DepotDownloadWorker | None = None
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
         self._downgrader_apply_worker: DowngradeApplyWorker | None = None
+        self._downgrader_restore_worker: SkyrimBackupRestoreWorker | None = None
+        self._downgrader_restore_loader: QProgressDialog | None = None
+        self._pending_skse_removal_snapshot: str | None = None
         self._downgrader_auto_prepare = False
         self._downgrade_job_directory: Path | None = None
         self._downgrade_job_record: dict | None = None
@@ -222,6 +311,7 @@ class DepotDownloaderWorkflowMixin:
             or (stage_worker is not None and stage_worker.isRunning())
             or (backup_worker is not None and backup_worker.isRunning())
             or (apply_worker is not None and apply_worker.isRunning())
+            or (self._downgrader_restore_worker is not None and self._downgrader_restore_worker.isRunning())
         )
         record = self._downgrade_job_record or {}
         stage_value = record.get("stage_directory")
@@ -271,51 +361,26 @@ class DepotDownloaderWorkflowMixin:
             and pre_backup.get("sha256")
             and (pre_backup_path / "SkyrimSE.exe").is_file()
         )
+        backup_matches_stage = bool(
+            backup_ready
+            and pre_backup.get("version") == record.get("stage_source_game_version")
+            and pre_backup.get("sha256") == record.get("stage_source_game_sha256")
+            and pre_backup.get("creation_club_manifest_sha256")
+            == record.get("stage_creation_club_manifest_sha256")
+        )
         manifest_protection = record.get("steam_manifest_protection") if isinstance(record.get("steam_manifest_protection"), dict) else {}
-        manifest_backup = Path(str(manifest_protection.get("backup_directory", ""))) if manifest_protection.get("backup_directory") else None
-        manifest_backup_file = (
-            manifest_backup / "appmanifest_489830.acf"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_metadata = (
-            manifest_backup / "backup.json"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_exists = bool(
-            manifest_backup is not None
-            and not manifest_backup.is_symlink()
-            and manifest_backup.is_dir()
-            and manifest_backup_file is not None
-            and not manifest_backup_file.is_symlink()
-            and manifest_backup_file.is_file()
-            and manifest_backup_metadata is not None
-            and not manifest_backup_metadata.is_symlink()
-            and manifest_backup_metadata.is_file()
-        )
-        manifest_ready = bool(manifest_protection.get("active") and manifest_backup_exists)
-        manifest_path_value = manifest_protection.get("manifest_path")
-        manifest_path = Path(str(manifest_path_value)) if manifest_path_value else None
-        manifest_file_read_only = bool(
-            manifest_path is not None
-            and not manifest_path.is_symlink()
-            and manifest_path.is_file()
-            and not (manifest_path.stat().st_mode & 0o222)
-        )
-        if (
-            manifest_protection.get("active")
-            and manifest_ready
-            and manifest_file_read_only
-            and manifest_protection.get("protected_sha256")
-        ):
+        manifest_issue = _manifest_protection_record_issue(manifest_protection)
+        manifest_ready = manifest_issue is None
+        if manifest_ready:
             manifest_status = (
                 "Steam update protection: Verified. Original manifest backup is retained; "
                 "Wyrd will recheck the live manifest before applying."
             )
         elif manifest_protection.get("active"):
             manifest_status = (
-                "Steam update protection: Needs attention. Wyrd could not verify the manifest backup "
-                "or read-only state, so automatic updates may still occur. Reapply protection "
-                "or restore the original manifest before continuing."
+                "Steam update protection: Needs attention. "
+                + str(manifest_issue or "The saved protection record is incomplete.")
+                + " Select Protect Manifest to repair it from the retained original backup."
             )
         elif manifest_protection.get("restored_at"):
             manifest_status = "Steam update protection: Off. The original Steam manifest has been restored."
@@ -334,7 +399,7 @@ class DepotDownloaderWorkflowMixin:
         # precisely which prerequisite is missing (stage, backup, game detection,
         # or an already-active protection cycle).
         self._downgrader_manifest_button.setEnabled(not running)
-        apply_ready = staged and backup_ready and manifest_ready and not applied and game_available
+        apply_ready = staged and backup_matches_stage and manifest_ready and not applied and game_available
         # Keep Apply clickable whenever no operation is running. Clicking it
         # performs a fresh preflight and explains every blocker in a dialog.
         self._downgrader_apply_button.setEnabled(not running)
@@ -346,6 +411,8 @@ class DepotDownloaderWorkflowMixin:
             apply_reason = "Prepare the install folder to continue."
         elif not backup_ready:
             apply_reason = "Create and verify a Skyrim backup to continue."
+        elif not backup_matches_stage:
+            apply_reason = "The existing backup is the same runtime version but not the exact staged snapshot. Create a fresh matching backup before Apply."
         elif not manifest_ready:
             apply_reason = "Protect Steam updates to continue."
         else:
@@ -392,11 +459,82 @@ class DepotDownloaderWorkflowMixin:
 
     def _start_download_and_prepare(self) -> None:
         """Reuse an exact, validated depot cache or download, then prepare."""
-        target_key = str(self._downgrader_target_combo.currentData())
+        target_value = self._downgrader_target_combo.currentData()
+        if not target_value:
+            QMessageBox.information(
+                self, "No downgrade target",
+                "The installed Skyrim runtime is already the only supported target available.",
+            )
+            return
+        target_key = str(target_value)
         if self._downgrader_worker and self._downgrader_worker.isRunning():
             return
         if self._downgrader_stage_worker and self._downgrader_stage_worker.isRunning():
             return
+
+        # A verified full-game backup for this exact runtime is a faster
+        # recovery path than downloading and staging all three depots again.
+        # Offer it first; declining keeps the existing depot workflow intact.
+        game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if game_value:
+            try:
+                game = Path(game_value).expanduser()
+                from skyrim_version import read_skyrim_runtime_version
+                current_version = (
+                    read_skyrim_runtime_version(game)
+                    if game.is_dir() and not game.is_symlink() else None
+                )
+                target_version = next(
+                    (item.executable_version for item in supported_downgrade_targets()
+                     if item.key == target_key),
+                    None,
+                )
+                matching_backups = [
+                    item for item in discover_game_backups(game)
+                    if target_version and item.get("version") == target_version
+                    and item.get("version") != current_version
+                ]
+            except (OSError, RuntimeError, ValueError):
+                matching_backups = []
+
+            if matching_backups:
+                # Backup discovery is newest-first. Use the newest exact-runtime
+                # snapshot, while keeping the user's existing Download path available.
+                backup = Path(matching_backups[0]["path"])
+                prompt = QMessageBox(self)
+                prompt.setWindowTitle("Matching Skyrim backup found")
+                prompt.setIcon(QMessageBox.Icon.Information)
+                prompt.setText(
+                    f"A complete Skyrim {matching_backups[0]['version']} backup is already available."
+                )
+                prompt.setInformativeText(
+                    f"{backup}\n\n"
+                    "Restore this backup directly instead of downloading and staging the same runtime? "
+                    "The currently installed game will be retained as another backup. "
+                    "Steam, the AppID 489830 Proton prefix, saves and MO2 data will not be touched."
+                )
+                use_backup = prompt.addButton("Use Backup", QMessageBox.ButtonRole.AcceptRole)
+                download_instead = prompt.addButton("Download Instead", QMessageBox.ButtonRole.DestructiveRole)
+                prompt.addButton(QMessageBox.StandardButton.Cancel)
+                prompt.setDefaultButton(download_instead)
+                prompt.exec()
+                clicked = prompt.clickedButton()
+                if clicked is use_backup:
+                    self._refresh_downgrader_backups()
+                    index = self._downgrader_backup_combo.findData(str(backup))
+                    if index < 0:
+                        QMessageBox.warning(
+                            self, "Backup unavailable",
+                            "The matching backup is no longer in Wyrd's verified backup inventory. "
+                            "No files were changed.",
+                        )
+                        return
+                    self._downgrader_backup_combo.setCurrentIndex(index)
+                    self._restore_skyrim_backup()
+                    return
+                if clicked is not download_instead:
+                    return
+                # Download Instead falls through to the exact-manifest cache check.
 
         try:
             reusable = discover_reusable_download(target_key)
@@ -655,6 +793,17 @@ class DepotDownloaderWorkflowMixin:
                 "\n\nWyrd validation passed. The installed Skyrim game has not been changed.\n"
             )
             self._refresh_downgrader_backups()
+            # DepotDownloader only changes the Wyrd-owned download cache. Offer
+            # the matching SKSE page for the selected target, but do not install
+            # SKSE until the user has applied that Skyrim runtime.
+            record = self._downgrade_job_record or {}
+            target_key = record.get("target_key")
+            target = next(
+                (item for item in supported_downgrade_targets() if item.key == target_key),
+                None,
+            )
+            if target is not None:
+                self.offer_skse_for_current_runtime(target.executable_version)
             if self._downgrader_auto_prepare:
                 self._downgrader_status_label.setText(
                     "Depot download validated. Preparing the install folder…"
@@ -1162,14 +1311,9 @@ class DepotDownloaderWorkflowMixin:
 
     def _protect_skyrim_manifest(self) -> None:
         record = self._downgrade_job_record or {}
-        pre_backup = (
-            record.get("pre_apply_backup")
-            if isinstance(record.get("pre_apply_backup"), dict) else {}
-        )
-        backup_path = (
-            Path(str(pre_backup.get("directory", "")))
-            if pre_backup.get("directory") else None
-        )
+        # Protect Manifest has its own verified appmanifest backup/restore
+        # cycle in steam_manifest_patcher. It must not depend on a separate
+        # full Skyrim game backup; that prerequisite belongs to Apply only.
         if not self._downgrade_job_directory or not record.get("stage_directory"):
             QMessageBox.warning(
                 self, "No verified stage",
@@ -1182,28 +1326,98 @@ class DepotDownloaderWorkflowMixin:
                 "This job has already been applied. Use the existing manifest restore action or create a new downgrade job.",
             )
             return
-        if (
-            backup_path is None
-            or backup_path.is_symlink()
-            or not backup_path.is_dir()
-            or not (backup_path / "SkyrimSE.exe").is_file()
-            or not pre_backup.get("sha256")
-        ):
-            QMessageBox.warning(
-                self, "Backup required",
-                "Create and verify the separate Skyrim backup first.",
-            )
-            return
         previous_protection = (
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
         )
         if previous_protection.get("active"):
-            QMessageBox.information(
-                self, "Manifest already protected",
-                "Steam's manifest is already protected for this job. Restore the original manifest before starting another protection cycle.",
-            )
-            return
+            if not self.game_state.get("found"):
+                QMessageBox.warning(
+                    self, "Skyrim unavailable",
+                    "Refresh Wyrd and detect Skyrim before verifying its active manifest protection.",
+                )
+                return
+            quiescence = inspect_downgrade_quiescence()
+            if not quiescence.get("ok"):
+                QMessageBox.warning(
+                    self, "Close Steam, MO2 and Skyrim",
+                    quiescence.get("message", "Close Steam, MO2 and Skyrim before verifying manifest protection."),
+                )
+                return
+            game = Path(self.game_state["game_dir"])
+            try:
+                verified = verify_skyrim_manifest_protection(game, previous_protection)
+            except (OSError, RuntimeError, ValueError) as verification_error:
+                verification_text = str(verification_error).casefold()
+                pending_update_markers = (
+                    "existing update/download workspace",
+                    "incomplete download",
+                    "incomplete staging",
+                    "stagingsize=",
+                    "scheduledautoupdate=",
+                    "differs from installed build",
+                    "invalid bytes",
+                )
+                if any(marker in verification_text for marker in pending_update_markers):
+                    QMessageBox.warning(
+                        self, "Steam update work needs attention",
+                        "Wyrd could not verify manifest protection because Steam reports pending or "
+                        "incomplete update work. It has left the live manifest and its original backup "
+                        "untouched. Resolve the Steam update state, close Steam, then verify protection again.\n\n"
+                        f"Verification detail: {verification_error}",
+                    )
+                    return
+                backup_value = previous_protection.get("backup_directory")
+                if not backup_value:
+                    QMessageBox.warning(
+                        self, "Manifest protection cannot be repaired",
+                        "Wyrd's active record has no original manifest backup path. "
+                        "It will not overwrite the live manifest or create a replacement backup.\n\n"
+                        f"Verification detail: {verification_error}",
+                    )
+                    return
+                answer = QMessageBox.question(
+                    self,
+                    "Repair Steam manifest protection?",
+                    "Wyrd's record says the manifest is protected, but a fresh verification failed:\n\n"
+                    f"{verification_error}\n\n"
+                    "Restore the original appmanifest from Wyrd's recorded backup, then create a fresh "
+                    "protection backup and fingerprint? The original backup will be retained. "
+                    "If that backup cannot be verified, Wyrd will stop without patching the manifest.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+                try:
+                    restored = restore_original_skyrim_manifest(
+                        game, Path(str(backup_value)).expanduser()
+                    )
+                    previous_protection["active"] = False
+                    previous_protection["restored_at"] = datetime.now(timezone.utc).isoformat()
+                    record["steam_manifest_protection"] = previous_protection
+                    write_job_record(self._downgrade_job_directory, record)
+                    self._downgrade_job_record = record
+                    self._log(
+                        "Restored the recorded original Steam manifest before repairing stale protection: "
+                        + restored.get("message", "Original manifest restored.")
+                    )
+                except (OSError, RuntimeError, ValueError) as repair_error:
+                    QMessageBox.warning(
+                        self, "Manifest protection repair stopped safely",
+                        "Wyrd could not verify and restore the recorded original manifest backup. "
+                        "The protection record was not replaced and no new manifest patch was written.\n\n"
+                        f"{repair_error}",
+                    )
+                    self._update_downgrader_controls()
+                    return
+            else:
+                QMessageBox.information(
+                    self, "Manifest already protected",
+                    verified.get("message", "Steam's manifest protection is intact for this job."),
+                )
+                self._update_downgrader_controls()
+                return
         if not self.game_state.get("found"):
             QMessageBox.warning(
                 self, "Skyrim unavailable",
@@ -1347,6 +1561,49 @@ class DepotDownloaderWorkflowMixin:
             QMessageBox.critical(self, "Manifest restore failed", str(error))
         self._update_downgrader_controls()
 
+    def _remove_managed_skse_for_transition(self, game: Path) -> tuple[bool, str | None]:
+        """Remove a verified Wyrd SKSE install before replacing the game folder."""
+        state = inspect_skse_installation(game)
+        status = state.get("state")
+        if status in {"modified", "error"}:
+            QMessageBox.warning(
+                self, "SKSE needs attention",
+                "Wyrd cannot safely remove the current SKSE installation because its ownership "
+                "or file integrity check needs attention. No game transition was started.\n\n"
+                + state.get("message", "SKSE state is not safe to modify."),
+            )
+            return False, None
+        if status == "unmanaged":
+            # User-owned files travel with the outgoing game folder; never remove them.
+            return True, None
+        if not state.get("file_count"):
+            return True, None
+        result = remove_skse(game)
+        if not result.get("ok"):
+            QMessageBox.warning(
+                self, "Could not remove current SKSE",
+                "Wyrd stopped before changing the Skyrim installation.\n\n"
+                + result.get("message", "SKSE removal did not complete."),
+            )
+            return False, None
+        return True, result.get("snapshot")
+
+    def _restore_skse_after_failed_transition(self, game: Path) -> None:
+        snapshot = self._pending_skse_removal_snapshot
+        self._pending_skse_removal_snapshot = None
+        if not snapshot:
+            return
+        result = restore_removed_skse(game, snapshot)
+        if not result.get("ok"):
+            QMessageBox.critical(
+                self, "SKSE recovery needs attention",
+                "The Skyrim transition failed and Wyrd could not restore the SKSE installation automatically. "
+                "Keep the SKSE recovery snapshot and review the error below.\n\n"
+                + result.get("message", "SKSE recovery failed."),
+            )
+        else:
+            self._log("Restored the Wyrd-managed SKSE installation after the failed Skyrim transition.")
+
     def _apply_skyrim_downgrade(self) -> None:
         record = self._downgrade_job_record or {}
         if record.get("status") == "applied":
@@ -1421,46 +1678,14 @@ class DepotDownloaderWorkflowMixin:
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
         )
-        manifest_backup = (
-            Path(str(protection.get("backup_directory", "")))
-            if protection.get("backup_directory") else None
-        )
-        manifest_path = (
-            Path(str(protection.get("manifest_path", "")))
-            if protection.get("manifest_path") else None
-        )
-        manifest_backup_file = (
-            manifest_backup / "appmanifest_489830.acf"
-            if manifest_backup is not None else None
-        )
-        manifest_backup_metadata = (
-            manifest_backup / "backup.json"
-            if manifest_backup is not None else None
-        )
-        manifest_is_read_only = bool(
-            manifest_path is not None
-            and not manifest_path.is_symlink()
-            and manifest_path.is_file()
-            and not (manifest_path.stat().st_mode & 0o222)
-        )
-        if (
-            not protection.get("active")
-            or manifest_backup is None
-            or manifest_backup.is_symlink()
-            or not manifest_backup.is_dir()
-            or manifest_backup_file is None
-            or manifest_backup_file.is_symlink()
-            or not manifest_backup_file.is_file()
-            or manifest_backup_metadata is None
-            or manifest_backup_metadata.is_symlink()
-            or not manifest_backup_metadata.is_file()
-            or not manifest_is_read_only
-        ):
+        manifest_issue = _manifest_protection_record_issue(protection)
+        if manifest_issue:
             QMessageBox.warning(
-                self, "Manifest protection required",
-                "Apply is blocked because Steam's appmanifest is not fully protected.\n\n"
-                "Next action: select Protect Steam Manifest after the verified game backup is complete. "
-                "Wyrd must retain the original manifest backup.",
+                self, "Manifest protection needs attention",
+                "Apply is blocked because Wyrd cannot verify this job's Steam manifest-protection record.\n\n"
+                f"Reason: {manifest_issue}\n\n"
+                "Next action: select Protect Manifest. Wyrd will verify the existing protection and, "
+                "when its original backup is valid, offer to restore it and create a fresh protection record.",
             )
             return
         quiescence = inspect_downgrade_quiescence()
@@ -1536,7 +1761,7 @@ class DepotDownloaderWorkflowMixin:
         target = str(record.get("target_executable_version", "unknown"))
         answer = QMessageBox.warning(
             self,
-            "Apply Skyrim downgrade",
+            "Switch Skyrim version",
             f"Replace the installed Skyrim game with verified version {target}?\n\n"
             f"The complete current game folder will be moved to an immediate rollback folder:\n{backup}\n\n"
             f"A separate verified pre-Apply copy already exists at:\n{pre_backup_path}\n\n"
@@ -1551,6 +1776,10 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        # The apply worker verifies the complete live source snapshot first,
+        # then removes only Wyrd-managed SKSE and rechecks the resulting tree.
+        # Do not remove SKSE here: doing so would invalidate the stage hash
+        # before the worker has had a chance to verify it.
         worker = DowngradeApplyWorker(
             self._downgrade_job_directory,
             game,
@@ -1575,10 +1804,11 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_progress.setRange(0, 1)
         self._downgrader_progress.setValue(1 if result.get("ok") else 0)
         self._downgrader_progress.setFormat(
-            "Downgrade applied" if result.get("ok") else "Apply failed"
+            "Version switch complete" if result.get("ok") else "Version switch failed"
         )
         self._downgrader_status_label.setText(result.get("message", "Apply finished."))
         if result.get("ok"):
+            self._refresh_downgrader_targets()
             if isinstance(result.get("job_record"), dict):
                 self._downgrade_job_record = result["job_record"]
             else:
@@ -1592,12 +1822,85 @@ class DepotDownloaderWorkflowMixin:
                 f"Installed Skyrim {result.get('installed_version', 'target version')}. "
                 "The previous game is retained in the restore list."
             )
-            self._log("Skyrim downgrade applied and installed executable version verified.")
-            QMessageBox.information(self, "Skyrim downgrade complete", result["message"])
+            self._log("Skyrim version switch applied and installed executable version verified.")
+            QMessageBox.information(self, "Skyrim version switch complete", result["message"])
+            try:
+                self.refresh_all()
+            except Exception as refresh_error:
+                self._log(f"Version switch completed, but the environment refresh failed: {refresh_error}")
+            self.offer_skse_for_current_runtime()
         else:
-            QMessageBox.critical(self, "Skyrim downgrade failed safely", result.get("message", "Apply failed."))
+            QMessageBox.critical(self, "Skyrim version switch failed safely", result.get("message", "Apply failed."))
+        if result.get("ok"):
+            self._pending_skse_removal_snapshot = None
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
+
+    def offer_skse_for_current_runtime(self, runtime_override: str | None = None) -> None:
+        """Always offer the existing SKSE page after a successful version transition.
+
+        The prompt is navigation only. It must still be shown when the runtime or
+        store cannot be identified so the SKSE page can expose the diagnostic
+        instead of silently skipping the handoff.
+        """
+        if runtime_override:
+            runtime = str(runtime_override)
+            build_record = SKSE_BUILDS.get(("steam", runtime))
+            build = build_record.get("skse_version") if build_record else None
+            inspection_message = (
+                f"Selected Steam target has a catalogued SKSE {build} build."
+                if build else
+                "No matching Steam SKSE build is currently catalogued for this target."
+            )
+        else:
+            game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
+            if game_value:
+                state = inspect_skse_installation(Path(game_value))
+            else:
+                state = {
+                    "state": "error",
+                    "runtime": None,
+                    "message": (
+                        "Wyrd could not inspect Skyrim because the environment scan "
+                        "did not detect an installation."
+                    ),
+                }
+            runtime = state.get("runtime") or "unknown"
+            build = (
+                state.get("available_skse_version")
+                or state.get("skse_version")
+            )
+            inspection_message = state.get("message") or state.get("state", "SKSE status unknown")
+            if state.get("state") == "installed":
+                inspection_message = (
+                    f"SKSE {state.get('skse_version', build or 'unknown')} is already installed "
+                    "and Wyrd-managed. Open the SKSE page to verify its files."
+                )
+            elif not build:
+                inspection_message = (
+                    inspection_message
+                    + " Wyrd will still open the SKSE page so this status can be reviewed."
+                )
+
+        build_label = f"SKSE {build}" if build else "No matching catalogue build detected"
+        answer = QMessageBox.question(
+            self,
+            "Open SKSE menu?",
+            f"Skyrim runtime: {runtime}\nMatching build: {build_label}\n\n"
+            f"{inspection_message}\n\n"
+            "Would you like to open Modding Tools → SKSE? "
+            "This only opens the existing page; it does not install or change SKSE files.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self._log(f"Skipped opening the SKSE page for Skyrim {runtime} at user request.")
+            return
+        self.modding_tools_tabs.setCurrentIndex(0)
+        self._select_page(4)
+        # Refresh explicitly after navigation so the page cannot retain the
+        # previous runtime's cached labels when opened from the restore dialog.
+        self.refresh_skse_detection()
 
     def _refresh_downgrader_backups(self) -> None:
         combo = self._downgrader_backup_combo
@@ -1642,6 +1945,7 @@ class DepotDownloaderWorkflowMixin:
             allowed_prefixes = (
                 f"{game.name} (Wyrd backup ",
                 f"{game.name} (Wyrd pre-Apply backup ",
+                f"{game.name} (Wyrd before-restore-",
             )
             if backup.parent != game.parent or not backup.name.startswith(allowed_prefixes):
                 raise RuntimeError("Selected folder is not a recognized Wyrd backup beside the active Skyrim installation.")
@@ -1678,6 +1982,12 @@ class DepotDownloaderWorkflowMixin:
     def _restore_skyrim_backup(self) -> None:
         selected = self._downgrader_backup_combo.currentData()
         if not selected or not self.game_state.get("found"):
+            QMessageBox.information(
+                self, "No backup selected",
+                "Choose a discovered Wyrd Skyrim backup before restoring.",
+            )
+            return
+        if self._downgrader_restore_worker and self._downgrader_restore_worker.isRunning():
             return
         quiescence = inspect_downgrade_quiescence()
         if not quiescence.get("ok"):
@@ -1686,29 +1996,84 @@ class DepotDownloaderWorkflowMixin:
                 quiescence.get("message", "Steam, MO2 and Skyrim must be closed before Restore."),
             )
             return
-        backup = Path(selected)
+        game = Path(self.game_state["game_dir"])
+        try:
+            backup = Path(selected).expanduser().resolve(strict=True)
+            known = {
+                Path(item["path"]).resolve(strict=True)
+                for item in discover_game_backups(game)
+            }
+            if backup not in known or backup.parent != game.parent:
+                raise RuntimeError("The selected backup is no longer in Wyrd's verified backup inventory.")
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "Backup unavailable", f"Wyrd could not validate this backup:\n\n{error}")
+            self._refresh_downgrader_backups()
+            return
         answer = QMessageBox.warning(
             self, "Restore Skyrim backup",
             f"Restore the complete game backup?\n\n{backup}\n\n"
-            "The currently installed Skyrim folder will be retained as a separate sibling directory. "
-            "The Proton prefix, saves, MO2 instances and Steam settings will not be touched.",
+            "The selected backup will remain intact. The currently installed Skyrim folder "
+            "will be retained as another backup. The Proton prefix, saves, MO2 instances "
+            "and Steam settings will not be touched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            result = restore_game_backup(
-                Path(self.game_state["game_dir"]),
-                backup,
-                confirmed=True,
+        skse_ok, skse_snapshot = self._remove_managed_skse_for_transition(game)
+        if not skse_ok:
+            return
+        self._pending_skse_removal_snapshot = skse_snapshot
+        loader = QProgressDialog(
+            "Preparing to restore the selected Skyrim backup…",
+            "", 0, 0, self,
+        )
+        loader.setWindowTitle("Restoring Skyrim backup")
+        loader.setWindowModality(Qt.WindowModality.WindowModal)
+        loader.setCancelButton(None)
+        loader.setMinimumDuration(0)
+        loader.setAutoClose(False)
+        loader.setAutoReset(False)
+        loader.show()
+        worker = SkyrimBackupRestoreWorker(game, backup)
+        worker.status.connect(loader.setLabelText)
+        worker.status.connect(self._downgrader_status_label.setText)
+        worker.completed.connect(self._restore_skyrim_backup_completed)
+        worker.finished.connect(self._downgrader_thread_finished)
+        self._downgrader_restore_loader = loader
+        self._downgrader_restore_worker = worker
+        worker.started.connect(self._update_downgrader_controls)
+        worker.start()
+        self._update_downgrader_controls()
+
+    def _restore_skyrim_backup_completed(self, result: dict) -> None:
+        game_value = self.game_state.get("game_dir")
+        game = Path(game_value) if game_value else None
+        if result.get("ok"):
+            self._pending_skse_removal_snapshot = None
+            self._downgrader_status_label.setText(result.get("message", "Skyrim backup restored."))
+            self._log("Skyrim backup restored and verified; previous installation retained.")
+            self._refresh_downgrader_backups()
+            self._refresh_downgrader_targets()
+            QMessageBox.information(
+                self, "Skyrim backup restored",
+                result.get("message", "The Skyrim backup was restored and verified."),
             )
-            self._downgrader_status_label.setText(result["message"])
-            self._log("Skyrim backup restored; the previously installed game folder was retained.")
-            QMessageBox.information(self, "Skyrim backup restored", result["message"])
-        except (OSError, RuntimeError, ValueError) as error:
-            QMessageBox.critical(self, "Restore failed safely", str(error))
+            try:
+                self.refresh_all()
+            except Exception as refresh_error:
+                self._log(f"Backup restore completed, but the environment refresh failed: {refresh_error}")
+            self.offer_skse_for_current_runtime()
+        else:
+            if game is not None:
+                self._restore_skse_after_failed_transition(game)
+            QMessageBox.critical(
+                self, "Restore failed safely",
+                result.get("message", "The Skyrim backup could not be restored."),
+            )
         self._refresh_downgrader_backups()
+        self._refresh_downgrader_targets()
+        self._update_downgrader_controls()
 
     def _downgrader_thread_finished(self) -> None:
         sender = self.sender()
@@ -1720,5 +2085,10 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_backup_worker = None
         elif sender is self._downgrader_apply_worker:
             self._downgrader_apply_worker = None
+        elif sender is self._downgrader_restore_worker:
+            self._downgrader_restore_worker = None
+            if self._downgrader_restore_loader is not None:
+                self._downgrader_restore_loader.close()
+                self._downgrader_restore_loader = None
         self._update_downgrader_controls()
         self._refresh_downgrader_jobs()

@@ -436,7 +436,7 @@ class MainWindowPagesMixin:
         maintenance_layout.addLayout(diagnostics_grid)
 
         recovery_panel = panel(
-            "RECOVERY & MAINTENANCE",
+            "RECOVERY && MAINTENANCE",
             "Rarely needed actions. Wyrd's Python packages are separate from MO2's Proton installation; reset actions do not remove Skyrim saves or Steam files."
         )
         maintenance_row = QHBoxLayout()
@@ -559,7 +559,7 @@ class MainWindowPagesMixin:
         downgrader_layout.setContentsMargins(16, 16, 16, 16)
         downgrader_layout.setSpacing(14)
 
-        downgrader_heading = QLabel("SKYRIM VERSION DOWNLOADER")
+        downgrader_heading = QLabel("SKYRIM VERSION MANAGER")
         downgrader_heading.setObjectName("heading")
         downgrader_layout.addWidget(downgrader_heading)
         downgrader_intro = QLabel(
@@ -716,11 +716,11 @@ class MainWindowPagesMixin:
         self._downgrader_status_label.setWordWrap(True)
         downloader_layout.addWidget(self._downgrader_status_label)
 
-        # Keep downgrade operations separate from recovery and protection tools.
+        # Keep version-switch operations separate from recovery and protection tools.
         downgrade_row = QHBoxLayout()
         downgrade_row.setSpacing(8)
 
-        self._downgrader_download_button = QPushButton("Download + Prepare")
+        self._downgrader_download_button = QPushButton("Download && Prepare")
         self._downgrader_download_button.setObjectName("primaryAction")
         self._downgrader_download_button.setToolTip(
             "Download the selected three-depot set when needed, then validate it and prepare the separate install folder. "
@@ -753,7 +753,7 @@ class MainWindowPagesMixin:
         self._downgrader_backup_button.clicked.connect(self._start_pre_apply_backup)
         downgrade_row.addWidget(self._downgrader_backup_button)
 
-        self._downgrader_apply_button = QPushButton("Apply downgrade")
+        self._downgrader_apply_button = QPushButton("Switch version")
         self._downgrader_apply_button.setObjectName("primaryAction")
         self._downgrader_apply_button.setEnabled(False)
         self._downgrader_apply_button.clicked.connect(self._apply_skyrim_downgrade)
@@ -762,7 +762,7 @@ class MainWindowPagesMixin:
         downloader_layout.addLayout(downgrade_row)
 
         catalog_help = QLabel(
-            "Downgraded Skyrim crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
+            "After switching Skyrim versions, crashes before the main menu? A newer (1.7+) ContentCatalog.txt can be incompatible "
             "with older 1.6.x runtimes. Try the reversible workaround below: Wyrd backs it up before disabling it. "
             "This is one possible cause, not a guaranteed fix."
         )
@@ -794,7 +794,7 @@ class MainWindowPagesMixin:
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
         self._downgrader_catalog_deactivate_button.setToolTip(
             "Create a verified recovery copy, then reversibly deactivate ContentCatalog.txt in the AppID 489830 prefix. "
-            "Use this only as a troubleshooting step for a downgraded game that crashes before the main menu. "
+            "Use this only as a troubleshooting step when a version-switched game crashes before the main menu. "
             "Steam, MO2 and Skyrim must be closed."
         )
         self._downgrader_catalog_deactivate_button.clicked.connect(self._deactivate_content_catalog)
@@ -837,15 +837,15 @@ class MainWindowPagesMixin:
         secondary_panels.setColumnStretch(0, 1)
         secondary_panels.setColumnStretch(1, 1)
         jobs_panel = panel(
-            "SAVED DOWNLOADS & STAGING",
-            "Manage saved downloads and prepared install folders. Delete depots + stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
+            "SAVED DOWNLOADS && STAGING",
+            "Manage saved downloads and prepared install folders. Delete depots && stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
         self._downgrader_jobs_combo.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
-        self._downgrader_jobs_combo.setPlaceholderText("No saved downgrade jobs")
+        self._downgrader_jobs_combo.setPlaceholderText("No saved version jobs")
         style_combo_popup(self._downgrader_jobs_combo)
         jobs_layout.addWidget(self._downgrader_jobs_combo)
         self._downgrader_jobs_summary = QLabel("Checking saved jobs…")
@@ -871,7 +871,7 @@ class MainWindowPagesMixin:
             lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
         )
         jobs_actions.addWidget(delete_stage_button, 1, 0)
-        delete_both_button = QPushButton("Delete depots + stage")
+        delete_both_button = QPushButton("Delete depots && stage")
         delete_both_button.setObjectName("secondaryAction")
         delete_both_button.clicked.connect(
             lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
@@ -880,8 +880,8 @@ class MainWindowPagesMixin:
         jobs_layout.addLayout(jobs_actions)
         secondary_panels.addWidget(jobs_panel, 0, 0)
         restore_panel = panel(
-            "RECOVERY & RESTORE",
-            "Restore a previous Skyrim installation or undo downgrade-related protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
+            "RECOVERY && RESTORE",
+            "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         self._downgrader_backup_combo = QComboBox()
         self._downgrader_backup_combo.setSizePolicy(
@@ -921,10 +921,129 @@ class MainWindowPagesMixin:
         downgrader_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         downgrader_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         downgrader_scroll.setWidget(downgrader_page)
-        self.tabs.addTab(downgrader_scroll, "DOWNGRADER")
+        self.tabs.addTab(downgrader_scroll, "VERSION MANAGER")
 
 
 
+
+        # Modding Tools is a small workspace with one focused tab per tool.
+        # Keep SKSE first and ReShade second; each tool owns its own scroll area.
+        modding_tools_page = QWidget()
+        modding_tools_layout = QVBoxLayout(modding_tools_page)
+        modding_tools_layout.setContentsMargins(0, 0, 0, 0)
+        modding_tools_layout.setSpacing(0)
+        self.modding_tools_tabs = QTabWidget()
+        self.modding_tools_tabs.setDocumentMode(True)
+        self.modding_tools_tabs.setObjectName("moddingToolsTabs")
+
+        skse_page = QWidget()
+        skse_layout = QVBoxLayout(skse_page)
+        skse_layout.setContentsMargins(18, 18, 18, 18)
+        skse_layout.setSpacing(14)
+
+        skse_heading = QLabel("ᚨ  SKYRIM SCRIPT EXTENDER")
+        skse_heading.setObjectName("heading")
+        skse_layout.addWidget(skse_heading)
+        skse_intro = QLabel(
+            "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
+            "If a mod requires SKSE, Wyrd can install the build matching your exact Skyrim version and keep a reversible record. "
+            "After installation, add skse64_loader.exe to MO2's executable list if it is not already there. "
+            "Wyrd reads MO2's executable list but does not edit or register entries in your MO2 instance."
+        )
+        skse_intro.setObjectName("muted")
+        skse_intro.setWordWrap(True)
+        skse_layout.addWidget(skse_intro)
+
+        skse_runtime_panel = panel(
+            "SKSE RUNTIME",
+            "Wyrd manages the official loader, runtime DLL and compiled base scripts as one versioned install. "
+            "Third-party SKSE plugins and Address Library remain ordinary MO2 mods."
+        )
+        self.skse_status_label = QLabel("SKSE has not been inspected")
+        self.skse_status_label.setObjectName("section")
+        self.skse_status_label.setWordWrap(True)
+        skse_runtime_panel.layout().addWidget(self.skse_status_label)
+        self.skse_details_label = QLabel(
+            "Detect Skyrim's executable version to find a matching official SKSE build."
+        )
+        self.skse_details_label.setObjectName("muted")
+        self.skse_details_label.setWordWrap(True)
+        skse_runtime_panel.layout().addWidget(self.skse_details_label)
+
+        skse_actions = QHBoxLayout()
+        skse_actions.setSpacing(8)
+        self.skse_install_button = QPushButton("Install SKSE")
+        self.skse_install_button.setObjectName("primaryAction")
+        self.skse_install_button.setToolTip(
+            "Download the matching official SKSE archive, verify its contents, back up a previous Wyrd-managed build, and install the loader plus base scripts."
+        )
+        self.skse_install_button.clicked.connect(self.install_skse_from_page)
+        self.skse_install_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_install_button)
+
+        self.skse_download_button = QPushButton("Get SKSE from Nexus")
+        self.skse_download_button.setObjectName("secondaryAction")
+        self.skse_download_button.setToolTip(
+            "Open the official SKSE team's Nexus page for the matching Steam build. Download and install it manually."
+        )
+        self.skse_download_button.clicked.connect(self.open_skse_download_page)
+        self.skse_download_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_download_button)
+
+        self.skse_verify_button = QPushButton("Refresh && Verify")
+        self.skse_verify_button.setObjectName("secondaryAction")
+        self.skse_verify_button.setToolTip(
+            "Refresh Skyrim detection and MO2 launch targets, then recheck the SKSE runtime, "
+            "Wyrd ownership record and installed SKSE file hashes. MO2 executable entries remain user-managed."
+        )
+        self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
+        self.skse_verify_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_verify_button)
+
+        self.skse_rollback_button = QPushButton("Restore Previous Version")
+        self.skse_rollback_button.setObjectName("dangerAction")
+        self.skse_rollback_button.setToolTip(
+            "Restore the previous Wyrd-managed SKSE files, or remove Wyrd's files when this was the first install."
+        )
+        self.skse_rollback_button.clicked.connect(self.rollback_skse_from_page)
+        self.skse_rollback_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_rollback_button)
+
+        self.skse_remove_button = QPushButton("Remove SKSE")
+        self.skse_remove_button.setObjectName("dangerAction")
+        self.skse_remove_button.setToolTip(
+            "Remove only hash-verified Wyrd-managed SKSE files. Third-party plugins and MO2 mods are left untouched; a recovery snapshot is retained."
+        )
+        self.skse_remove_button.clicked.connect(self.remove_skse_from_page)
+        self.skse_remove_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_remove_button)
+        skse_actions.addStretch(1)
+        skse_runtime_panel.layout().addLayout(skse_actions)
+        skse_layout.addWidget(skse_runtime_panel)
+
+        skse_safety_panel = panel(
+            "INSTALLATION BOUNDARIES",
+            "Only files supplied by the selected official SKSE archive are installed. Existing unowned files are never overwritten. "
+            "Wyrd installs the loader beside SkyrimSE.exe and base scripts under Data/Scripts; third-party plugins remain in MO2. "
+            "MO2 and Skyrim must be closed. The AppID 489830 Proton prefix, Steam settings and saves are not modified. "
+            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish a SHA-256 for this archive; Wyrd checks "
+            "the official HTTPS host, 7-Zip CRC integrity, x64 PE files and the exact runtime DLL name. "
+            "The catalogue includes Steam 1.5.97.0 (SKSE 2.0.20), Steam 1.6.640.0 (SKSE 2.2.3), "
+            "Steam 1.6.1170.0 (SKSE 2.2.6), and GOG 1.6.1179.0 (SKSE 2.2.6). " 
+            "GOG support is catalogued but untested, and Wyrd's wider game discovery/launch workflow remains Steam-based. " 
+            "Steam 1.7.104 (SKSE 2.3.1) is distributed through Nexus rather than the direct 7z endpoint used by this installer, " 
+            "so it is not yet enabled for automatic installation."
+        )
+        skse_layout.addWidget(skse_safety_panel)
+        skse_layout.addStretch(1)
+
+        skse_scroll = QScrollArea()
+        skse_scroll.setWidgetResizable(True)
+        skse_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        skse_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        skse_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        skse_scroll.setWidget(skse_page)
+        self.modding_tools_tabs.addTab(skse_scroll, "ᚨ   SKSE")
 
         reshade_page = QWidget()
         reshade_layout = QVBoxLayout(reshade_page)
@@ -1157,5 +1276,8 @@ class MainWindowPagesMixin:
         reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         reshade_scroll.setWidget(reshade_page)
-        self.tabs.addTab(reshade_scroll, "RESHADE")
+        self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
+        modding_tools_layout.addWidget(self.modding_tools_tabs)
+        self.tabs.addTab(modding_tools_page, "MODDING TOOLS")
+        self.modding_tools_tabs.currentChanged.connect(self._refresh_modding_tools_tab)
 

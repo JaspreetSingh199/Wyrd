@@ -1,0 +1,65 @@
+# Wyrd test and regression policy
+
+This policy applies to every change on every Wyrd branch. Tests are part of the implementation, not optional follow-up work.
+
+## Required workflow for every code change
+
+1. Inspect the existing tests beside the production code before editing. Identify the contracts and safety boundaries the change can affect.
+2. Add or update tests in the same change as the production code. Do not leave the tests for a later cleanup pass.
+3. For a bug fix, write a regression test that reproduces the reported failure against the old implementation first. Confirm that it fails for the intended reason, then make the smallest production fix and confirm the test passes.
+4. Keep the regression test permanently. A future refactor must continue to satisfy it. Do not delete, skip, weaken, or broaden its assertions merely to make CI green.
+5. When product behavior intentionally changes, update the old test to assert the new explicit contract and add coverage for the replaced behavior. Record why the contract changed. Never change an expected value just because the current code happens to produce it.
+6. Add negative and safety tests as well as the happy path. Cover invalid input, mismatched versions/snapshots, missing files, symlinks/path escapes where relevant, cancellation/rollback, and no-side-effect guarantees.
+7. Keep test fixtures deterministic and isolated in temporary directories. CI tests must not inspect or mutate a real Steam library, Skyrim installation, AppID 489830 prefix, saves, MO2 instance, or user's backup.
+8. For UI changes, update the Qt smoke/contract coverage to check the current UI and meaningful interactions. Remove tests for retired UI only when they are genuinely obsolete, and replace them with equivalent coverage of the current workflow where appropriate.
+
+## Required validation before asking the user to pull
+
+Run checks in this order and report each result truthfully:
+
+1. The new or changed regression test(s).
+2. The directly related module test file(s).
+3. The full test suite.
+4. Python compile checks.
+5. Qt import and current-window smoke tests for UI changes.
+6. Shell syntax checks for shell changes.
+7. GitHub Actions tests and release-bundle jobs.
+
+Do not mark a change ready or ask the user to pull while relevant checks are failing or still running. A passing focused test is not a substitute for the full suite. If CI has a pre-existing failure, identify the exact failing assertion/traceback and fix or explicitly isolate it without hiding it or weakening unrelated coverage.
+
+## Regression test quality
+
+A regression test should:
+
+- Name the bug or invariant it protects.
+- Fail when the original bug is reintroduced.
+- Assert observable behaviour and relevant safety properties, not incidental implementation details.
+- Include the specific input/fixture that triggered the real report where possible.
+- Remain independent of the order in which the suite runs.
+
+Examples of protected Wyrd invariants include:
+
+- Bethesda Installed Path must be read back from Proton's live registry export; registry value-name matching is case-insensitive. Do not replace this with an immediate system.reg filesystem check.
+- Protect Manifest does not require a separate full Skyrim game-folder backup. The manifest patcher creates and verifies its own original `appmanifest_489830.acf` backup for exact restore. Downgrader Apply remains separate: it must reject a backup whose exact staged source game-tree hash or Creation Club inventory hash does not match.
+- Skyrim AppID 489830 prefix and saves must not be reset, migrated, copied, or symlinked by unrelated workflows.
+- MO2 external instances/profiles and third-party mods must remain untouched by Wyrd maintenance operations.
+- Existing SteamCompat launch context must be preserved; never silently bypass qt-ui/steamcompat.py with a generic Proton launch.
+
+## Updating this policy
+
+When adding a feature or fixing a regression, update the relevant test files and this document if the test process, a protected invariant, or the required validation changes. Also update NEXT_CHAT_PROMPT.md with the new regression coverage, exact test names, CI run and commit. Keep the handoff concise and current.
+
+- Skyrim version transition / SKSE handoff: `test_version_transition_workflow.py` covers the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping, the optional SKSE-menu prompt after a successful depot download, menu-only Yes/No behavior (no installation from the prompt), and Launch environment refresh after Apply and Restore. The download prompt is target-aware; the SKSE page itself continues to inspect the currently installed runtime until the selected target is applied.
+
+- SKSE restore handoff regressions in `test_version_transition_workflow.py`: a successful restore must offer the SKSE page even when runtime/store inspection finds no catalogue match or temporarily cannot detect the game; Yes must navigate and refresh the SKSE page, while No must not navigate.
+- SKSE file-presence regressions in `test_skse_manager_detection.py`: root loader/runtime DLL files must be reported as unmanaged SKSE even when the store or exact runtime is not catalogued. Detection remains read-only and never adopts or modifies unowned files.
+
+- SKSE install refresh regression in `test_skse_workflow_refresh.py`: after a Wyrd SKSE install attempt, refresh both the full environment/MO2 launch inventory and the SKSE status card. The refresh reads MO2 `customExecutables`; it does not create or modify those entries.
+
+- SKSE full-refresh regression in `test_skse_workflow_refresh.py`: the Wyrd install-completion and explicit Refresh & Verify paths refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
+
+- Manifest protection recovery regressions in `test_depotdownloader_manifest_workflow.py`: an active record must be fully reverified before “already protected” is reported; stale protection may only be repaired from a verified original backup; an invalid/missing backup or pending Steam update work must stop without writing a new manifest patch.
+
+- Bidirectional Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: Steam 1.5.97.0 → 1.6.1170.0 is supported, and Wyrd-managed SKSE cleanup is performed only after the original full-game/Creation Club stage snapshot passes. The transaction then verifies the post-cleanup game-tree digest immediately before the directory swap. Unexpected game changes before cleanup still block Apply.
+
+- SKSE install responsiveness regressions in `test_skse_workflow_refresh.py` and `test_skse_workers.py`: the Install SKSE action starts a `QThread`, shows a non-cancellable indeterminate progress dialog, forwards stage updates, closes the dialog only on completion, refreshes Skyrim/MO2/SKSE detection, and releases the worker only after its `finished` signal. The manager reports download percentage when the server provides a content length, plus archive check, extraction, validation, recovery-copy, file-install and record-save stages.

@@ -11,9 +11,13 @@ from pe_test_support import make_versioned_pe
 from skyrim_downgrade_transaction import (
     apply_staged_downgrade,
     create_verified_game_backup,
+    find_verified_game_backup,
+    find_verified_game_backup_for_version,
     inspect_skyrim_content_catalog,
     prepare_staging_directory,
     restore_game_backup,
+    game_tree_sha256,
+    verify_game_source_snapshot,
 )
 
 
@@ -79,6 +83,61 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertTrue((backup / "SkyrimSE.exe").is_file())
         self.assertTrue((self.game / "Data.wyrd-broken-link").is_symlink())
         self.assertFalse(missing_target.exists())
+
+    def test_existing_backup_is_reused_only_for_exact_version_and_snapshot(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup(
+            self.game,
+            expected_sha256=created["sha256"],
+            expected_version=created["backup_version"],
+            expected_creation_club_manifest_sha256=created["creation_club_manifest_sha256"],
+        )
+
+        self.assertIsNotNone(found)
+        self.assertTrue(found["reused_existing"])
+        self.assertEqual(found["backup_directory"], created["backup_directory"])
+        self.assertEqual(found["sha256"], created["sha256"])
+
+    def test_existing_backup_with_same_exe_version_but_different_files_is_not_reused(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+        (self.game / "manual_root_plugin.dll").write_text("changed after backup")
+
+        found = find_verified_game_backup(
+            self.game,
+            expected_sha256="0" * 64,
+            expected_version=created["backup_version"],
+            expected_creation_club_manifest_sha256=created["creation_club_manifest_sha256"],
+        )
+
+        self.assertIsNone(found)
+
+    def test_existing_same_version_backup_is_available_for_manifest_protection(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup_for_version(
+            self.game,
+            expected_version=created["backup_version"],
+        )
+
+        self.assertIsNotNone(found)
+        self.assertTrue(found["reused_existing"])
+        self.assertFalse(found["matches_stage_snapshot"])
+        self.assertEqual(found["backup_version"], "1.7.104.0")
+
+    def test_existing_backup_with_different_runtime_is_not_reused_for_manifest_protection(self):
+        created = create_verified_game_backup(self.game)
+        self.assertTrue(created["ok"])
+
+        found = find_verified_game_backup_for_version(
+            self.game,
+            expected_version="1.6.1170.0",
+        )
+
+        self.assertIsNone(found)
 
     def test_stage_merges_complete_depots_and_allows_identical_overlaps(self):
         result = self._prepare()
@@ -184,21 +243,21 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         data.mkdir()
         (data / "ccbgssse001-fish.esm").write_bytes(b"installed fish plugin")
         (self.game / "Skyrim.ccc").write_text(
-            "ccbgssse001-fish.esm\\n_ResourcePack.esl\\n",
+            "ccbgssse001-fish.esm\n_ResourcePack.esl\n",
             encoding="utf-8",
         )
         (self.depot_directories["489831"] / "SkyrimSE.exe").write_bytes(
             make_versioned_pe((1, 6, 640, 0))
         )
         target_catalog = self.depot_directories["489831"] / "Skyrim.ccc"
-        target_catalog.write_text("ccbgssse001-fish.esm\\n", encoding="utf-8")
+        target_catalog.write_text("ccbgssse001-fish.esm\n", encoding="utf-8")
 
         result = self._prepare("1.6.640")
         stage = Path(result["stage_directory"])
 
         self.assertEqual(
             (stage / "Skyrim.ccc").read_text(encoding="utf-8"),
-            "ccbgssse001-fish.esm\\n",
+            "ccbgssse001-fish.esm\n",
         )
         self.assertNotIn(
             "_ResourcePack.esl",
@@ -263,6 +322,76 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertTrue(stage.is_dir())
         self.assertEqual(read_version(self.game), "1.7.104.0")
 
+    def test_upgrade_from_1597_to_161170_is_supported(self):
+        """Version Manager accepts an older source runtime and a newer selected target."""
+        (self.game / "SkyrimSE.exe").write_bytes(make_versioned_pe((1, 5, 97, 0)))
+
+        result = self._prepare("1.6.1170")
+        stage = Path(result["stage_directory"])
+        self.assertEqual(result["source_game_version"], "1.5.97.0")
+        self.assertEqual(result["target_version"], "1.6.1170.0")
+
+        applied = apply_staged_downgrade(
+            self.game,
+            stage,
+            "1.6.1170",
+            confirmed=True,
+            **self._apply_expected(result),
+        )
+
+        self.assertEqual(applied["prior_version"], "1.5.97.0")
+        self.assertEqual(applied["installed_version"], "1.6.1170.0")
+        self.assertTrue(Path(applied["backup_directory"]).is_dir())
+
+    def test_managed_skse_cleanup_is_allowed_only_after_original_source_snapshot_passes(self):
+        """Wyrd-owned SKSE removal is an intentional post-verification change."""
+        (self.game / "skse64_loader.exe").write_bytes(b"managed SKSE loader fixture")
+        (self.game / "skse64_1_7_104.dll").write_bytes(b"managed SKSE runtime fixture")
+        result = self._prepare("1.6.1170")
+        stage = Path(result["stage_directory"])
+
+        verified = verify_game_source_snapshot(
+            self.game,
+            result["source_game_sha256"],
+            expected_version=result["source_game_version"],
+            expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+        )
+        self.assertTrue(verified["ok"])
+
+        # Simulate the Wyrd-managed SKSE files being removed after the full
+        # original source snapshot was verified by the apply worker.
+        (self.game / "skse64_loader.exe").unlink()
+        (self.game / "skse64_1_7_104.dll").unlink()
+        post_cleanup_digest = game_tree_sha256(self.game)
+        self.assertNotEqual(post_cleanup_digest, result["source_game_sha256"])
+
+        applied = apply_staged_downgrade(
+            self.game,
+            stage,
+            "1.6.1170",
+            confirmed=True,
+            expected_source_game_sha256=result["source_game_sha256"],
+            expected_live_game_sha256=post_cleanup_digest,
+            expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+            expected_source_version=result["source_game_version"],
+            creation_club_conflicts=result["creation_club_conflicts"],
+        )
+
+        self.assertEqual(applied["installed_version"], "1.6.1170.0")
+        self.assertTrue((self.game / "SkyrimSE.exe").is_file())
+
+    def test_source_snapshot_verification_still_rejects_unexpected_changes(self):
+        result = self._prepare("1.6.1170")
+        (self.game / "manual_root_plugin.dll").write_text("changed before SKSE cleanup")
+
+        with self.assertRaisesRegex(RuntimeError, "installed Skyrim files changed after staging"):
+            verify_game_source_snapshot(
+                self.game,
+                result["source_game_sha256"],
+                expected_version=result["source_game_version"],
+                expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
+            )
+
     def test_content_catalog_detection_is_read_only(self):
         game = self.root / "library" / "steamapps" / "common" / "Skyrim Special Edition"
         game.mkdir(parents=True)
@@ -285,7 +414,7 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
     def test_prepare_requires_every_known_depot(self):
         incomplete = dict(self.depot_directories)
         incomplete.pop("489833")
-        with self.assertRaisesRegex(RuntimeError, "complete Skyrim downgrade"):
+        with self.assertRaisesRegex(RuntimeError, "complete Skyrim version switch"):
             prepare_staging_directory(self.game, incomplete, "1.6.1170")
         self.assertEqual(
             (self.game / "SkyrimSE.exe").read_bytes(),
@@ -367,7 +496,11 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
             read_version(retained),
             "1.6.1170.0",
         )
-        self.assertFalse(backup.exists())
+        # A successful restore retains the selected source backup as a
+        # reusable recovery point; it is never consumed or deleted.
+        self.assertTrue(backup.is_dir())
+        self.assertEqual(read_version(backup), "1.7.104.0")
+        self.assertEqual((backup / "manual_root_plugin.dll").read_text(), "keep in backup")
 
     def test_failed_stage_swap_rolls_back_the_original_game(self):
         result = self._prepare()

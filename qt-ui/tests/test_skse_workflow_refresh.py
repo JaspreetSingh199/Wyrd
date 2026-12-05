@@ -1,0 +1,199 @@
+"""SKSE installation stays responsive and refreshes Wyrd when it finishes."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import skse_workflow
+from skse_workflow import SkseWorkflowMixin
+
+
+class FakeSignal:
+    def __init__(self):
+        self.callbacks = []
+
+    def connect(self, callback):
+        self.callbacks.append(callback)
+
+    def emit(self, *args):
+        for callback in self.callbacks:
+            callback(*args)
+
+
+class FakeInstallWorker:
+    instances = []
+
+    def __init__(self, game_path, archive_path=None, parent=None):
+        self.game_path = Path(game_path)
+        self.archive_path = archive_path
+        self.parent = parent
+        self.progress = FakeSignal()
+        self.completed = FakeSignal()
+        self.finished = FakeSignal()
+        self.started = False
+        self.deleted = False
+        self.__class__.instances.append(self)
+
+    def start(self):
+        self.started = True
+
+    def isRunning(self):
+        return self.started and not self.deleted
+
+    def deleteLater(self):
+        self.deleted = True
+
+
+class FakeProgressDialog:
+    instances = []
+
+    def __init__(self, label, cancel_text, minimum, maximum, parent):
+        self.label = label
+        self.window_title = None
+        self.shown = False
+        self.closed = False
+        self.deleted = False
+        self.__class__.instances.append(self)
+
+    def setWindowTitle(self, value):
+        self.window_title = value
+
+    def setCancelButton(self, value):
+        self.cancel_button = value
+
+    def setWindowModality(self, value):
+        self.modality = value
+
+    def setMinimumDuration(self, value):
+        self.minimum_duration = value
+
+    def setAutoClose(self, value):
+        self.auto_close = value
+
+    def setAutoReset(self, value):
+        self.auto_reset = value
+
+    def setWindowFlag(self, *args):
+        self.window_flag = args
+
+    def show(self):
+        self.shown = True
+
+    def setLabelText(self, value):
+        self.label = value
+
+    def close(self):
+        self.closed = True
+
+    def deleteLater(self):
+        self.deleted = True
+
+
+class SkseWorkflowRefreshTests(unittest.TestCase):
+    def setUp(self):
+        FakeInstallWorker.instances.clear()
+        FakeProgressDialog.instances.clear()
+
+    @staticmethod
+    def _window():
+        class Window(SkseWorkflowMixin):
+            pass
+
+        window = Window()
+        window.game_state = {"found": True, "game_dir": "/tmp/Skyrim Special Edition"}
+        window.skse_status_label = Mock()
+        window.skse_details_label = Mock()
+        window.skse_install_button = Mock()
+        window.skse_download_button = Mock()
+        window.skse_verify_button = Mock()
+        window.skse_rollback_button = Mock()
+        window.skse_remove_button = Mock()
+        window.refresh_all = Mock()
+        window.refresh_skse_detection = Mock()
+        window._log = Mock()
+        return window
+
+    def _start_install(self, window):
+        def dialog_factory(*args):
+            return FakeProgressDialog(*args)
+
+        with (
+            patch.object(
+                skse_workflow.QMessageBox,
+                "question",
+                return_value=skse_workflow.QMessageBox.StandardButton.Yes,
+            ),
+            patch.object(
+                skse_workflow, "inspect_skse_installation",
+                return_value={"runtime": "1.6.1170.0"},
+            ),
+            patch.object(skse_workflow, "SkseInstallWorker", FakeInstallWorker),
+            patch.object(skse_workflow, "QProgressDialog", side_effect=dialog_factory),
+        ):
+            window.install_skse_from_page()
+
+    def test_install_starts_background_worker_and_shows_live_progress(self):
+        window = self._window()
+        with patch.object(skse_workflow.QMessageBox, "information"):
+            self._start_install(window)
+
+            worker = FakeInstallWorker.instances[-1]
+            dialog = FakeProgressDialog.instances[-1]
+            self.assertTrue(worker.started)
+            self.assertEqual(dialog.window_title, "Installing SKSE")
+            self.assertTrue(dialog.shown)
+            self.assertFalse(dialog.closed)
+            window.skse_install_button.setEnabled.assert_called_once_with(False)
+            window.refresh_all.assert_not_called()
+
+            worker.progress.emit("Extracting SKSE files…")
+            self.assertEqual(dialog.label, "Extracting SKSE files…")
+            window.skse_details_label.setText.assert_called_with("Extracting SKSE files…")
+
+            worker.completed.emit({
+                "ok": True,
+                "message": "SKSE 2.2.6 installed.",
+            })
+            worker.finished.emit()
+
+        self.assertTrue(dialog.closed)
+        self.assertTrue(dialog.deleted)
+        self.assertTrue(worker.deleted)
+        window.refresh_all.assert_called_once_with()
+        window.refresh_skse_detection.assert_called_once_with()
+
+    def test_failed_background_install_also_closes_loader_and_refreshes(self):
+        window = self._window()
+        with patch.object(skse_workflow.QMessageBox, "warning") as warning:
+            self._start_install(window)
+            worker = FakeInstallWorker.instances[-1]
+            dialog = FakeProgressDialog.instances[-1]
+            worker.completed.emit({
+                "ok": False,
+                "message": "Install safely refused.",
+            })
+            worker.finished.emit()
+
+        warning.assert_called_once()
+        self.assertTrue(dialog.closed)
+        window.refresh_all.assert_called_once_with()
+        window.refresh_skse_detection.assert_called_once_with()
+
+    def test_verify_action_refreshes_environment_and_skse_status(self):
+        window = self._window()
+        window.skse_status_label.text = Mock(return_value="SKSE detected.")
+        window.skse_details_label.text = Mock(return_value="Steam · 1.6.1170.0")
+
+        with patch.object(skse_workflow.QMessageBox, "information"):
+            SkseWorkflowMixin.verify_skse_from_page(window)
+
+        window.refresh_all.assert_called_once_with()
+        window.refresh_skse_detection.assert_called_once_with()
+
+
+if __name__ == "__main__":
+    unittest.main()

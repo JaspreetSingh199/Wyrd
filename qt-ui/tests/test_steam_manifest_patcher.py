@@ -12,6 +12,7 @@ from steam_manifest_patcher import (
     _serialize_vdf,
     _sha256_bytes,
     _validate_no_pending_update,
+    protect_skyrim_manifest,
     verify_skyrim_manifest_protection,
 )
 
@@ -159,6 +160,38 @@ class SteamManifestProtectionVerificationTests(unittest.TestCase):
             patch("steam_manifest_patcher._backup_root", return_value=self.backup_root.resolve()),
         ):
             return verify_skyrim_manifest_protection(self.game, self.protection)
+
+    def test_protection_creates_its_own_original_manifest_backup(self):
+        original_bytes = self.manifest.read_bytes()
+        with (
+            patch("steam_manifest_patcher._verify_all_closed"),
+            patch(
+                "steam_manifest_patcher._backup_root",
+                return_value=self.backup_root.resolve(),
+            ),
+        ):
+            result = protect_skyrim_manifest(self.game)
+
+        self.assertTrue(result["ok"], result)
+        backup_directory = Path(result["backup_directory"])
+        backup_file = backup_directory / self.manifest.name
+        metadata_file = backup_directory / "backup.json"
+        self.assertEqual(backup_file.read_bytes(), original_bytes)
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        self.assertEqual(metadata["original_sha256"], _sha256_bytes(original_bytes))
+        self.assertEqual(
+            metadata["backup_file"],
+            str(backup_file),
+        )
+        self.assertEqual(
+            (self.manifest.stat().st_mode & 0o222),
+            0,
+        )
+        # Manifest protection must not create a full Skyrim game backup.
+        self.assertEqual(
+            list(self.game.parent.glob("Skyrim Special Edition (Wyrd*")),
+            [],
+        )
 
     def test_valid_live_manifest_and_original_backup_pass(self):
         result = self._verify()

@@ -224,6 +224,51 @@ def inspect_skyrim_content_catalog(game_directory: Path) -> dict:
     }
 
 
+def game_tree_sha256(game_directory: Path) -> str:
+    """Return a read-only digest of the current Skyrim game tree."""
+    game = _safe_directory(Path(game_directory), "Skyrim game")
+    return _game_tree_digest(game)[0]
+
+
+def verify_game_source_snapshot(
+    game_directory: Path,
+    expected_sha256: str,
+    *,
+    expected_version: str,
+    expected_creation_club_manifest_sha256: str,
+) -> dict:
+    """Verify the live source game against the exact stage/backup snapshot."""
+    game = _safe_directory(Path(game_directory), "Skyrim game")
+    version = read_skyrim_runtime_version(game)
+    if not version or version != expected_version:
+        raise RuntimeError(
+            f"The installed Skyrim version changed after staging: expected source {expected_version}, "
+            f"found {version or 'unknown'}. Re-stage against the current installation."
+        )
+    content = _creation_club_inventory(game)
+    if content["sha256"] != expected_creation_club_manifest_sha256:
+        raise RuntimeError(
+            "The installed Creation Club files or Skyrim.ccc changed after staging. "
+            "Apply was blocked; stage and back up the current installation again."
+        )
+    digest, file_count, symlink_count, size_bytes = _game_tree_digest(game)
+    if digest != expected_sha256:
+        raise RuntimeError(
+            "The installed Skyrim files changed after staging/backup (for example, Steam may have "
+            "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
+            "and create a new verified backup."
+        )
+    return {
+        "ok": True,
+        "version": version,
+        "sha256": digest,
+        "file_count": file_count,
+        "symlink_count": symlink_count,
+        "size_bytes": size_bytes,
+        "creation_club_manifest_sha256": content["sha256"],
+    }
+
+
 def verify_game_backup_snapshot(
     backup_directory: Path,
     expected_sha256: str,
@@ -258,6 +303,112 @@ def verify_game_backup_snapshot(
         "creation_club_manifest_sha256": content["sha256"],
     }
 
+
+
+def find_verified_game_backup(
+    game_directory: Path,
+    *,
+    expected_sha256: str,
+    expected_version: str,
+    expected_creation_club_manifest_sha256: str,
+) -> dict | None:
+    """Find an existing Wyrd backup matching the exact staged source snapshot.
+
+    Version equality alone is not sufficient: two installs can report the same
+    executable version while containing different files. Reuse is allowed only
+    after the complete game-tree digest, runtime version and Creation Club
+    inventory all match the snapshot used to build the current stage.
+    """
+    game = _safe_directory(Path(game_directory), "installed Skyrim")
+    if not expected_sha256 or not expected_version or not expected_creation_club_manifest_sha256:
+        return None
+
+    prefixes = (
+        f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd backup ",
+        f"{game.name} (Wyrd before-restore-",
+    )
+    candidates = sorted(
+        (
+            item for item in game.parent.iterdir()
+            if item.name.startswith(prefixes)
+        ),
+        key=lambda item: item.name.casefold(),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            verified = verify_game_backup_snapshot(
+                candidate,
+                expected_sha256,
+                expected_version=expected_version,
+                expected_creation_club_manifest_sha256=expected_creation_club_manifest_sha256,
+            )
+        except (OSError, RuntimeError, ValueError):
+            continue
+        return {
+            "backup_directory": str(candidate.resolve(strict=True)),
+            "backup_version": verified["version"],
+            "file_count": verified["file_count"],
+            "symlink_count": verified["symlink_count"],
+            "size_bytes": verified["size_bytes"],
+            "sha256": verified["sha256"],
+            "creation_club_manifest_sha256": verified["creation_club_manifest_sha256"],
+            "reused_existing": True,
+        }
+    return None
+
+
+def find_verified_game_backup_for_version(
+    game_directory: Path,
+    *,
+    expected_version: str,
+) -> dict | None:
+    """Find an intact Wyrd backup of the requested runtime version.
+
+    This is sufficient as a rollback prerequisite for Steam manifest protection.
+    Apply remains stricter and separately requires a backup matching the exact
+    staged source tree and Creation Club inventory.
+    """
+    game = _safe_directory(Path(game_directory), "installed Skyrim")
+    if not expected_version:
+        return None
+
+    prefixes = (
+        f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd backup ",
+        f"{game.name} (Wyrd before-restore-",
+    )
+    candidates = sorted(
+        (item for item in game.parent.iterdir() if item.name.startswith(prefixes)),
+        key=lambda item: item.name.casefold(),
+        reverse=True,
+    )
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        try:
+            version = read_skyrim_runtime_version(candidate)
+            if version != expected_version:
+                continue
+            digest, file_count, symlink_count, size_bytes = _game_tree_digest(candidate)
+            cc_inventory = _creation_club_inventory(candidate)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        return {
+            "backup_directory": str(candidate.resolve(strict=True)),
+            "backup_version": version,
+            "file_count": file_count,
+            "symlink_count": symlink_count,
+            "size_bytes": size_bytes,
+            "sha256": digest,
+            "creation_club_manifest_sha256": cc_inventory["sha256"],
+            "reused_existing": True,
+            "matches_stage_snapshot": False,
+        }
+    return None
 
 
 def _raise_game_walk_error(error: OSError) -> None:
@@ -542,7 +693,7 @@ def prepare_staging_directory(
 
     if set(depot_directories) != set(STEAM_DEPOT_IDS):
         raise RuntimeError(
-            "A complete Skyrim downgrade requires downloaded depot directories "
+            "A complete Skyrim version switch requires downloaded depot directories "
             + ", ".join(STEAM_DEPOT_IDS) + ". No staging was created."
         )
 
@@ -713,13 +864,14 @@ def apply_staged_downgrade(
     expected_source_game_sha256: str | None = None,
     expected_creation_club_manifest_sha256: str | None = None,
     expected_source_version: str | None = None,
+    expected_live_game_sha256: str | None = None,
     allow_new_content_catalog: bool = False,
     creation_club_conflicts: list[str] | None = None,
     allow_creation_club_conflicts: bool = False,
 ) -> dict:
     """Atomically replace the game directory with a verified stage and retain backup."""
     if not confirmed:
-        raise RuntimeError("Applying a Skyrim downgrade requires explicit user confirmation.")
+        raise RuntimeError("Applying a Skyrim version switch requires explicit user confirmation.")
     if (
         not expected_source_game_sha256
         or not expected_creation_club_manifest_sha256
@@ -756,14 +908,9 @@ def apply_staged_downgrade(
             f"The installed Skyrim version changed after staging: expected source {expected_source_version}, "
             f"found {prior_version}. Re-stage against the current installation."
         )
-    if expected_source_game_sha256:
-        current_digest, _files, _links, _bytes = _game_tree_digest(game)
-        if current_digest != expected_source_game_sha256:
-            raise RuntimeError(
-                "The installed Skyrim files changed after staging/backup (for example, Steam may have "
-                "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
-                "and create a new verified backup."
-            )
+    # Check the separately recorded Creation Club inventory before the full
+    # game-tree digest so a CC/Skyrim.ccc-only change gets a precise blocker.
+    # Both checks remain mandatory; this only improves failure diagnosis.
     if expected_creation_club_manifest_sha256:
         current_content = _creation_club_inventory(game)
         if current_content["sha256"] != expected_creation_club_manifest_sha256:
@@ -771,6 +918,19 @@ def apply_staged_downgrade(
                 "The installed Creation Club files or Skyrim.ccc changed after staging. "
                 "Apply was blocked; stage and back up the current installation again."
             )
+    live_game_hash = expected_live_game_sha256 or expected_source_game_sha256
+    if live_game_hash:
+        current_digest, _files, _links, _bytes = _game_tree_digest(game)
+        if current_digest != live_game_hash:
+            message = (
+                "The installed Skyrim files changed after the final pre-Apply verification. "
+                "Apply was blocked; re-stage and back up the current installation."
+                if expected_live_game_sha256 else
+                "The installed Skyrim files changed after staging/backup (for example, Steam may have "
+                "replaced or repaired the game). Apply was blocked. Re-stage the current installation "
+                "and create a new verified backup."
+            )
+            raise RuntimeError(message)
     if creation_club_conflicts is not None:
         if not isinstance(creation_club_conflicts, list) or any(
             not isinstance(item, str) or not item or "\x00" in item
@@ -877,6 +1037,7 @@ def restore_game_backup(
     recognized_prefixes = (
         f"{game.name} (Wyrd backup ",
         f"{game.name} (Wyrd pre-Apply backup ",
+        f"{game.name} (Wyrd before-restore-",
     )
     if not backup.name.startswith(recognized_prefixes):
         raise RuntimeError("The selected directory is not a recognized Wyrd Skyrim backup.")
@@ -897,21 +1058,38 @@ def restore_game_backup(
         raise RuntimeError("The retained-game destination must be beside the installed game directory.")
     if retained.exists() or retained.is_symlink():
         raise RuntimeError("The retained-game destination already exists; no files were changed.")
+
+    # Restore from a verified copy. The selected backup is a reusable recovery
+    # point and must remain in the backup inventory after a successful restore.
+    backup_digest, _, _, _ = _game_tree_digest(backup)
+    temporary = Path(tempfile.mkdtemp(
+        prefix=f".{game.name}.wyrd-restore-",
+        dir=str(game.parent),
+    ))
+    shutil.rmtree(temporary)
     try:
+        shutil.copytree(backup, temporary, copy_function=shutil.copy2, symlinks=True)
+        copied_digest, _, _, _ = _game_tree_digest(temporary)
+        backup_digest_after, _, _, _ = _game_tree_digest(backup)
+        if copied_digest != backup_digest or backup_digest_after != backup_digest:
+            raise RuntimeError("The backup changed during restore verification; no game files were changed.")
+        copied_version = read_skyrim_runtime_version(temporary)
+        if copied_version != backup_version:
+            raise RuntimeError(
+                f"Copied backup runtime mismatch: expected {backup_version}, found {copied_version or 'unknown'}."
+            )
         if retained.exists() or retained.is_symlink():
             raise RuntimeError("The retained-game destination is no longer available.")
         game.rename(retained)
-        backup.rename(game)
-    except OSError as error:
-        if not game.exists() and retained.is_dir():
-            try:
-                retained.rename(game)
-            except OSError as rollback_error:
-                raise RuntimeError(
-                    f"Restore failed ({error}) and rollback failed ({rollback_error}). "
-                    f"The current game remains at {retained}; backup remains at {backup}."
-                ) from rollback_error
-        raise RuntimeError(f"Could not restore the backup; current game was restored: {error}") from error
+        try:
+            temporary.rename(game)
+        except OSError:
+            retained.rename(game)
+            raise
+    except BaseException:
+        if temporary.exists():
+            shutil.rmtree(temporary, ignore_errors=True)
+        raise
 
     restored_version = read_skyrim_runtime_version(game)
     if restored_version != backup_version:
@@ -919,16 +1097,16 @@ def restore_game_backup(
         try:
             game.rename(failed)
             retained.rename(game)
-            failed.rename(backup)
+            shutil.rmtree(failed)
         except OSError as rollback_error:
             raise RuntimeError(
                 f"Restored version verification failed and rollback needs manual attention. "
-                f"Current game: {retained}; backup: {failed if failed.exists() else backup}. "
-                f"Rollback error: {rollback_error}"
+                f"Current game: {retained}; failed copy: {failed}. "
+                f"The original reusable backup remains at {backup}. Rollback error: {rollback_error}"
             ) from rollback_error
         raise RuntimeError(
             f"Restored executable reports {restored_version or 'unknown'}, not {backup_version}. "
-            "The pre-restore game was put back."
+            "The pre-restore game was put back; the reusable backup remains intact."
         )
 
     return {
@@ -936,8 +1114,9 @@ def restore_game_backup(
         "game_directory": str(game),
         "restored_version": restored_version,
         "retained_current_directory": str(retained),
+        "backup_directory": str(backup),
         "message": (
-            f"Restored Skyrim {restored_version}. The previously installed {current_version} "
-            f"game was retained at {retained}."
+            f"Restored Skyrim {restored_version} from a verified copy. The original backup remains at {backup}. "
+            f"The previously installed {current_version} game was retained at {retained}."
         ),
     }
