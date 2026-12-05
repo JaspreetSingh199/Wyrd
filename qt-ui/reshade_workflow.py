@@ -213,8 +213,18 @@ class ReShadeWorkflowMixin:
         state = shader_result.get("state")
         effect_count = shader_result.get("effect_count", 0)
         texture_count = shader_result.get("texture_count", 0)
-        self.reshade_shader_install_button.setEnabled(state == "not_installed")
+        self.reshade_shader_install_button.setEnabled(
+            state in {"not_installed", "missing"}
+        )
         self.reshade_shader_remove_button.setEnabled(state == "installed")
+        if state == "missing":
+            self.reshade_shader_install_button.setToolTip(
+                "Restore Wyrd's missing shader collection. The old ownership record is verified and no shader folder exists to overwrite."
+            )
+        else:
+            self.reshade_shader_install_button.setToolTip(
+                "Install Wyrd's small starter collection of ReShade .fx effects."
+            )
         uimask_present = bool(shader_result.get("uimask_present", False))
         uimask_managed = bool(shader_result.get("uimask_managed", False))
         self.reshade_uimask_button.setEnabled(state == "installed" and not uimask_present)
@@ -239,8 +249,13 @@ class ReShadeWorkflowMixin:
                 details.append("Search paths ready.")
             else:
                 details.append("Search paths need setup; choose Configure Search Paths, then press Reload in ReShade.")
+        elif state == "missing":
+            details = [
+                "Wyrd's previous shader folder is missing, but its ownership record is intact. "
+                "Install Default Shaders is enabled to restore the pack safely."
+            ]
         elif state in {"installed", "existing", "modified"}:
-            details = ["Shader folder found, but no .fx effects are inside it. Reinstall or inspect the shader files."]
+            details = ["Shader folder found, but no .fx effects are inside it. Existing or modified files are left untouched."]
         elif config_result.get("state") == "blocked":
             details = [config_result.get("message", "ReShade.ini cannot be edited safely.")]
         else:
