@@ -192,8 +192,39 @@ def import_preset_package(
             f"{hashlib.sha256((details['name'] + _hash(staging / preset_relative)).encode()).hexdigest()[:8]}"
         )
         destination = root / package_id
-        if destination.exists() or destination.is_symlink():
-            raise ValueError("This preset package already exists in Wyrd's library.")
+        existing_backup = None
+        if destination.is_symlink():
+            raise ValueError("A preset package path is a symlink; Wyrd will not replace it.")
+        if destination.exists():
+            if not destination.is_dir():
+                raise ValueError("A non-directory item already uses this preset package name.")
+            existing_manifest = _manifest(destination)
+            if (
+                not existing_manifest
+                or existing_manifest.get("name") != details["name"]
+                or not isinstance(existing_manifest.get("files"), dict)
+                or not isinstance(existing_manifest.get("preset_file"), str)
+                or existing_manifest.get("package_id") != package_id
+            ):
+                raise ValueError(
+                    "A package with this ID exists but its Wyrd ownership record is invalid. "
+                    "It was left untouched; choose a different preset name or inspect the package manually."
+                )
+            existing_verified, _existing_message = _verify(destination, existing_manifest)
+            if existing_verified:
+                shutil.rmtree(staging)
+                staging = None
+                return {
+                    "ok": True,
+                    "already_imported": True,
+                    "package_id": package_id,
+                    "name": details["name"],
+                    "package_path": str(destination),
+                    "preset_path": str(destination / str(existing_manifest["preset_file"])),
+                    "file_count": len(existing_manifest["files"]),
+                    "message": f"{details['name']} is already imported and its package files are verified.",
+                }
+
         manifest = {"schema_version": 1, "package_id": package_id,
                     "preset_file": preset_relative, "files": files, **details}
         _notify_progress(progress_callback, "Saving the verified preset package into Wyrd's library…")
@@ -201,13 +232,35 @@ def import_preset_package(
             json.dump(manifest, stream, indent=2, sort_keys=True)
             stream.write("\n")
             stream.flush()
+            stream.flush()
             os.fsync(stream.fileno())
-        os.rename(staging, destination)
-        staging = None
+
+        # Re-importing the same preset ID may repair a missing/modified INI or
+        # asset. Preserve the previous damaged package by an atomic rename;
+        # never delete it as part of a repair.
+        if destination.exists():
+            existing_backup = root / f".{package_id}.recovery-{os.urandom(8).hex()}"
+            os.rename(destination, existing_backup)
+        try:
+            os.rename(staging, destination)
+            staging = None
+        except OSError:
+            if existing_backup is not None and existing_backup.exists() and not destination.exists():
+                os.rename(existing_backup, destination)
+                existing_backup = None
+            raise
+
+        message = f"Imported {details['name']} as a managed preset package ({len(files)} files)."
+        if existing_backup is not None:
+            message += (
+                "\n\nThe previous damaged package was preserved for recovery at: "
+                + str(existing_backup)
+            )
         return {"ok": True, "package_id": package_id, "name": details["name"],
                 "package_path": str(destination), "preset_path": str(destination / preset_relative),
-                "file_count": len(files),
-                "message": f"Imported {details['name']} as a managed preset package ({len(files)} files)."}
+                "file_count": len(files), "repaired_existing": existing_backup is not None,
+                "recovery_path": str(existing_backup) if existing_backup is not None else None,
+                "message": message}
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
         return {"ok": False, "message": f"Preset import failed safely: {error}"}
     finally:
