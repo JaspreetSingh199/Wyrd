@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QMessageBox, QDialog, QDialogButtonBox,
+    QFileDialog, QMessageBox, QDialog, QDialogButtonBox, QProgressDialog,
     QFormLayout, QLineEdit, QCheckBox, QPlainTextEdit, QLabel,
 )
 
@@ -25,6 +25,7 @@ from reshade_presets import (
     inspect_preset_packages, is_preset_package_active, remove_preset_package,
 )
 from reshade_config import configure_reshade_search_paths, inspect_reshade_search_paths
+from reshade_workers import ReShadeOperationWorker
 
 
 class ReShadeWorkflowMixin:
@@ -107,6 +108,120 @@ class ReShadeWorkflowMixin:
         )
         self.refresh_reshade_shader_state()
 
+    def _start_reshade_background_operation(
+        self,
+        title: str,
+        initial_message: str,
+        success_title: str,
+        operation,
+        *,
+        status_target: str = "runtime",
+    ) -> None:
+        """Run network/archive work off the GUI thread with a visible loader."""
+        active = getattr(self, "_reshade_operation_worker", None)
+        if active is not None and active.isRunning():
+            return
+
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before managing ReShade.")
+            return
+
+        self._reshade_operation_title = title
+        self._reshade_operation_success_title = success_title
+        self._reshade_operation_status_target = status_target
+
+        buttons = (
+            "reshade_install_button",
+            "reshade_remove_button",
+            "reshade_addon_button",
+            "reshade_shader_install_button",
+            "reshade_shader_remove_button",
+            "reshade_shader_config_button",
+            "reshade_uimask_button",
+            "reshade_uimask_upload_button",
+            "reshade_uimask_remove_button",
+            "reshade_preset_check_button",
+            "reshade_preset_apply_button",
+            "reshade_preset_open_button",
+            "reshade_preset_remove_button",
+        )
+        for name in buttons:
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
+
+        if status_target == "shaders":
+            self.reshade_shader_status.setText(initial_message)
+        elif status_target == "presets":
+            self.reshade_preset_status.setText(initial_message)
+        else:
+            self.reshade_status_label.setText(title)
+            self.reshade_details_label.setText(initial_message)
+
+        progress = QProgressDialog(initial_message, "", 0, 0, self)
+        progress.setWindowTitle(title)
+        progress.setCancelButton(None)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        self._reshade_operation_progress_dialog = progress
+        progress.show()
+
+        worker = ReShadeOperationWorker(operation, self)
+        self._reshade_operation_worker = worker
+        worker.progress.connect(self._update_reshade_operation_progress)
+        worker.completed.connect(self._complete_reshade_background_operation)
+        worker.finished.connect(self._release_reshade_operation_worker)
+        worker.start()
+
+    def _update_reshade_operation_progress(self, message: str) -> None:
+        progress = getattr(self, "_reshade_operation_progress_dialog", None)
+        if progress is not None:
+            progress.setLabelText(message)
+        target = getattr(self, "_reshade_operation_status_target", "runtime")
+        if target == "shaders":
+            self.reshade_shader_status.setText(message)
+        elif target == "presets":
+            self.reshade_preset_status.setText(message)
+        else:
+            self.reshade_status_label.setText(getattr(self, "_reshade_operation_title", "ReShade operation"))
+            self.reshade_details_label.setText(message)
+
+    def _complete_reshade_background_operation(self, result: dict) -> None:
+        progress = getattr(self, "_reshade_operation_progress_dialog", None)
+        self._reshade_operation_progress_dialog = None
+        if progress is not None:
+            progress.close()
+            progress.deleteLater()
+
+        self._log(result.get("message", "ReShade operation finished."))
+        try:
+            self.refresh_reshade_detection()
+        except Exception as refresh_error:
+            self._log(f"ReShade operation finished, but status refresh failed: {refresh_error}")
+
+        if result.get("ok"):
+            QMessageBox.information(
+                self,
+                getattr(self, "_reshade_operation_success_title", "ReShade"),
+                result.get("message", "ReShade operation completed."),
+            )
+        else:
+            QMessageBox.warning(
+                self,
+                f"{getattr(self, '_reshade_operation_title', 'ReShade')} blocked",
+                result.get("message", "ReShade operation failed safely."),
+            )
+
+    def _release_reshade_operation_worker(self) -> None:
+        worker = getattr(self, "_reshade_operation_worker", None)
+        self._reshade_operation_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
     def install_official_reshade(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
@@ -123,17 +238,15 @@ class ReShadeWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.reshade_status_label.setText("Downloading and verifying official ReShade…")
-        self.reshade_details_label.setText("No existing game files will be overwritten. Please wait.")
-        self.reshade_install_button.setEnabled(False)
-        QApplication.processEvents()
-        result = install_official_reshade(Path(game_path))
-        self._log(result.get("message", "ReShade installation finished."))
-        if result.get("ok"):
-            QMessageBox.information(self, "ReShade installation", result["message"])
-        else:
-            QMessageBox.warning(self, "ReShade installation blocked", result.get("message", "Installation failed safely."))
-        self.refresh_reshade_detection()
+        self._start_reshade_background_operation(
+            "Installing official ReShade",
+            "Downloading and verifying the official ReShade runtime…",
+            "ReShade installation",
+            lambda progress: install_official_reshade(
+                Path(game_path), progress_callback=progress,
+            ),
+            status_target="runtime",
+        )
 
     def install_reshade_addon_support(self) -> None:
         """Install the official full add-on-support build for CS compatibility."""
@@ -154,16 +267,15 @@ class ReShadeWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.reshade_status_label.setText("Downloading and verifying ReShade add-on build…")
-        self.reshade_addon_button.setEnabled(False)
-        QApplication.processEvents()
-        result = install_official_reshade(Path(game_path), variant="addon")
-        self._log(result.get("message", "ReShade add-on build installation finished."))
-        if result.get("ok"):
-            QMessageBox.information(self, "ReShade add-on build", result["message"])
-        else:
-            QMessageBox.warning(self, "ReShade add-on build blocked", result.get("message", "Installation failed safely."))
-        self.refresh_reshade_detection()
+        self._start_reshade_background_operation(
+            "Installing ReShade add-on build",
+            "Downloading and verifying the official add-on build…",
+            "ReShade add-on build",
+            lambda progress: install_official_reshade(
+                Path(game_path), variant="addon", progress_callback=progress,
+            ),
+            status_target="runtime",
+        )
 
     def uninstall_official_reshade(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
