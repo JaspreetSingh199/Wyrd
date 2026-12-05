@@ -30,6 +30,7 @@ from mo2_management_workflow import Mo2ManagementWorkflowMixin
 from setup_workflow import SetupWorkflowMixin
 from depotdownloader_workflow import DepotDownloaderWorkflowMixin
 from reshade_workflow import ReShadeWorkflowMixin
+from skse_workflow import SkseWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -45,6 +46,7 @@ class MainWindow(
     Mo2ManagementWorkflowMixin,
     SetupWorkflowMixin,
     DepotDownloaderWorkflowMixin,
+    SkseWorkflowMixin,
     ReShadeWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
@@ -119,22 +121,22 @@ class MainWindow(
         sidebar_layout.addWidget(brand_subtitle)
         sidebar_layout.addSpacing(30)
 
-        self.environment_nav = QPushButton("⌂   Launch")
+        self.environment_nav = QPushButton("ᚱ   Launch")
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
-        self.maintenance_nav = QPushButton("⚒   Troubleshooting")
+        self.maintenance_nav = QPushButton("ᚾ   Troubleshooting")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
-        self.logs_nav = QPushButton("☷   Logs")
+        self.logs_nav = QPushButton("ᛚ   Logs")
         self.logs_nav.setObjectName("navButton")
         self.logs_nav.setCheckable(True)
         self.environment_nav.clicked.connect(lambda: self._select_page(0))
-        self.downgrader_nav = QPushButton("⇩   Skyrim Downgrader")
+        self.downgrader_nav = QPushButton("ᛃ   Skyrim Downgrader")
         self.downgrader_nav.setObjectName("navButton")
         self.downgrader_nav.setCheckable(True)
         self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
-        self.modding_tools_nav = QPushButton("✧   Modding Tools")
+        self.modding_tools_nav = QPushButton("ᛒ   Modding Tools")
         self.modding_tools_nav.setObjectName("navButton")
         self.modding_tools_nav.setCheckable(True)
         self.modding_tools_nav.clicked.connect(lambda: self._select_page(4))
@@ -273,7 +275,7 @@ class MainWindow(
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
         if index == 4:
-            self.refresh_reshade_detection()
+            self._refresh_modding_tools_tab()
         if index == 2:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
