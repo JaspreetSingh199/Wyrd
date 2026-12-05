@@ -1797,6 +1797,7 @@ class DepotDownloaderWorkflowMixin:
             "Open SKSE menu?",
             f"Skyrim {runtime} has a matching SKSE build ({build}).\n\n"
             "Would you like to open Modding Tools → SKSE to review it? "
+            "The SKSE page reflects the currently installed runtime until this target is applied. "
             "Wyrd will not install or change any SKSE files from this prompt.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
