@@ -419,15 +419,13 @@ class EnvironmentWorkflowMixin:
                 "The existing Bethesda Installed Path does not resolve to the detected game. "
                 "No registry changes were made. Use Repair Skyrim Registry only if you intend to change it.",
             )
-            + "\\n\\nNo changes were made to Skyrim's AppID 489830 prefix.",
+            + "\n\nNo changes were made to Skyrim's AppID 489830 prefix.",
         )
         self._log(
             "Bethesda Installed Path check failed read-only; automatic registry repair was not attempted: "
             + already.get("message", "unknown registry mismatch")
         )
         return False
-
-        return True
 
     def repair_skyrim_registry(self, on_success=None) -> None:
         """Explicitly repair Skyrim's Bethesda Installed Path in its existing prefix."""
