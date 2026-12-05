@@ -759,7 +759,7 @@ class DowngradeApplyWorker(QThread):
                 "installed_version": result["installed_version"],
                 "job_record": record,
             })
-        except (OSError, RuntimeError, ValueError, KeyError) as error:
+        except Exception as error:
             message = f"Apply failed safely: {error}"
             if skse_removal_snapshot:
                 try:
