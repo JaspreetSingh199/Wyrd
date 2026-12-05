@@ -99,8 +99,10 @@ def _target_registry_section(path: Path) -> dict:
     if not snapshot.get("is_file"):
         return snapshot
     try:
-        raw = path.read_bytes()
-        decoded = _decode(raw[:MAX_CAPTURE_BYTES])
+        # The Bethesda key can occur well beyond the first 256 KiB of a large
+        # Wine system.reg. Scan the complete file, but only retain the target
+        # section (plus a few candidate headers) in the diagnostic report.
+        decoded = _decode(path.read_bytes())
     except OSError as error:
         snapshot["read_error"] = str(error)
         return snapshot
@@ -108,6 +110,8 @@ def _target_registry_section(path: Path) -> dict:
     target = steam_game_registry._REGISTRY_SECTION
     active = False
     excerpt: list[str] = []
+    candidate_headers: list[str] = []
+    excerpt_size = 0
     for line in decoded.splitlines():
         stripped = line.strip()
         if stripped.startswith("[") and "]" in stripped:
@@ -116,15 +120,22 @@ def _target_registry_section(path: Path) -> dict:
             prefix = "hkey_local_machine\\"
             if normalized.startswith(prefix):
                 normalized = normalized[len(prefix):]
+            if ("bethesda" in normalized or "skyrim" in normalized) and len(candidate_headers) < 20:
+                candidate_headers.append(stripped[:500])
             active = normalized == target
-            if active:
+            if active and excerpt_size < MAX_CAPTURE_BYTES:
                 excerpt.append(line)
+                excerpt_size += len(line) + 1
             continue
-        if active:
+        if active and excerpt_size < MAX_CAPTURE_BYTES:
             excerpt.append(line)
+            excerpt_size += len(line) + 1
+
+    target_text = "\n".join(excerpt)
     snapshot["target_section_found"] = bool(excerpt)
-    snapshot["target_section_excerpt"] = "\n".join(excerpt)[:MAX_CAPTURE_BYTES]
-    snapshot["excerpt_truncated"] = len("\n".join(excerpt)) > MAX_CAPTURE_BYTES
+    snapshot["target_section_excerpt"] = target_text[:MAX_CAPTURE_BYTES]
+    snapshot["excerpt_truncated"] = excerpt_size > MAX_CAPTURE_BYTES
+    snapshot["candidate_section_headers"] = candidate_headers
     snapshot["parsed_installed_path"] = steam_game_registry._read_installed_path(path)
     return snapshot
 
@@ -331,11 +342,17 @@ def _run_read_only_export(context: dict, report: dict) -> None:
                 command, cwd=str(context["steam"]), env=env,
                 capture_output=True, text=True, timeout=120, check=False,
             )
+        exported_path = (
+            steam_game_registry._read_installed_path(export_path)
+            if not export_path.is_symlink() and export_path.is_file() else None
+        )
+        expected_path = context["mapping"]["windows_game_path"].rstrip("\\") + "\\"
         report["read_only_live_export"] = {
             "return_code": completed.returncode,
-            "exported_installed_path": (
-                steam_game_registry._read_installed_path(export_path)
-                if not export_path.is_symlink() and export_path.is_file() else None
+            "expected_installed_path": expected_path,
+            "exported_installed_path": exported_path,
+            "matches_expected_path": bool(
+                exported_path and exported_path.casefold() == expected_path.casefold()
             ),
             "export_file": _file_snapshot(export_path),
         }
@@ -434,7 +451,14 @@ def main() -> int:
                 exit_code = 1
         else:
             _run_read_only_export(context, report)
-            if report.get("read_only_live_export", {}).get("return_code") != 0:
+            read_only_export = report.get("read_only_live_export", {})
+            report["summary"]["live_export_matches_expected"] = bool(
+                read_only_export.get("matches_expected_path")
+            )
+            if (
+                read_only_export.get("return_code") != 0
+                or not read_only_export.get("matches_expected_path")
+            ):
                 exit_code = 1
     except Exception as error:
         report["fatal_error"] = f"{type(error).__name__}: {error}"
