@@ -243,6 +243,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
                 "available_skse_version": build["skse_version"] if build else None,
                 "installed_runtime": installed_runtime,
                 "installed_distribution": installed_distribution,
+                "installable": bool(build and build.get("installable", True)),
                 "file_count": len(owned_files), "rollback_available": rollback_available,
                 "message": (
                     f"SKSE {manifest.get('skse_version', 'unknown')} is installed and all "
@@ -299,7 +300,12 @@ def inspect_skse_installation(game_path: Path) -> dict:
             "distribution": distribution,
             "skse_version": build["skse_version"], "file_count": 0,
             "rollback_available": False,
-            "message": f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available.",
+            "installable": bool(build.get("installable", True)),
+            "message": (
+                f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available."
+                if build.get("installable", True) else
+                f"SKSE {build['skse_version']} matches Steam runtime {runtime}, but its official package is hosted on Nexus. Automatic Nexus acquisition is not enabled yet."
+            ),
         }
     except Exception as error:
         return {
@@ -597,6 +603,11 @@ def install_skse(game_path: Path) -> dict:
         return {
             "ok": False,
             "message": f"No verified SKSE package is catalogued for {distribution.upper()} Skyrim {runtime or 'unknown'}. Nothing was changed.",
+        }
+    if not build.get("installable", True):
+        return {
+            "ok": False,
+            "message": f"SKSE {build['skse_version']} matches {distribution.upper()} runtime {runtime}, but the official package requires Nexus acquisition. Automatic installation is not enabled; nothing was changed.",
         }
     state = inspect_skse_installation(game)
     if state.get("state") == "installed" and state.get("skse_version") == build["skse_version"]:
