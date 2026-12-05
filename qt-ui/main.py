@@ -59,6 +59,8 @@ class MainWindow(
         self.worker: QThread | None = None
         self._skse_install_worker: QThread | None = None
         self._skse_install_progress_dialog = None
+        self._reshade_operation_worker: QThread | None = None
+        self._reshade_operation_progress_dialog = None
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
@@ -405,6 +407,7 @@ class MainWindow(
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
             getattr(self, "_skse_install_worker", None),
+            getattr(self, "_reshade_operation_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
@@ -480,7 +483,7 @@ class MainWindow(
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
                 self, "Background operation is running",
-                "Wait for the current download, staging, backup, version switch or SKSE installation to finish before closing Wyrd. "
+                "Wait for the current download, staging, backup, version switch, SKSE installation or ReShade operation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()
