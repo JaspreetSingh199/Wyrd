@@ -1470,3 +1470,29 @@ Reference: Official crosire/reshade-shaders README instructs adding the extracte
 
 No tests, CI, compile checks or GUI validation were run; tests remain paused. No local game was touched; only repository source files changed.
 Latest branch HEAD before this handover note: `2970dfd5110448e92c166da76e7eb22bf0bac874`.
+## Downgrader crash guidance + ReShade page simplification (2026-12-05)
+
+User showed the Downgrader catalog buttons and the ReShade page and asked:
+- Add guidance/action for a downgraded Skyrim that crashes before the main menu.
+- Make the ReShade controls easier to understand.
+
+### Downgrader changes
+- Added visible guidance above the recovery tool row: a newer (1.7+) ContentCatalog.txt can be incompatible with older 1.6.x runtimes; it is one possible pre-menu crash cause, not a guaranteed diagnosis.
+- Renamed 'Back Up Catalog' to 'Try Catalog Workaround' and 'Restore Catalog' to 'Restore Original Catalog'.
+- The button calls the existing _deactivate_content_catalog() operation; no new file operation was added. It still requires Steam, MO2 and Skyrim closed, checks the catalog path/state, creates a recovery copy, verifies the backup SHA-256, writes a durable journal, and only then renames the active file aside. Restore remains available through _restore_content_catalog().
+- Confirmation now says this is one possible cause rather than a guaranteed fix, explains the backup/deactivation, and says no other Proton-prefix files are changed.
+- Source research supports the compatibility caveat: current downgrade guides and community tools document a newer ContentCatalog format causing crashes on older downgraded runtimes. This is troubleshooting guidance only; Wyrd does not run the operation automatically.
+
+### ReShade changes
+- Reorganized the page into three distinct sections:
+  1. ReShade Runtime — provides the in-game overlay. Standard build is sufficient for ordinary presets; switch to the add-on build only when Community Shaders or a particular add-on needs it.
+  2. Shader Effects — installs .fx effect files; this starter collection is not a visual preset. Kept user's requested 'Install Default Shaders' and 'Remove Default Shaders' wording.
+  3. Presets — imports a standalone .ini or a ZIP bundle, lists imported packages, checks requirements, opens the package folder and removes imported packages. Explains that the user must select the imported .ini in ReShade Home to apply it.
+- Runtime controls clarified: Install Standard Build, Remove ReShade Runtime, Switch to Add-on Build, Refresh Status.
+- Shader-path action now displays 'Search Paths Ready' and is disabled once Wyrd detects the required paths; otherwise it remains 'Configure Search Paths' only when .fx files are present and the config is safe to edit.
+- Shader status is shortened to effect/texture counts and path readiness. ReShade runtime details no longer dump the full prefix state and all marker names into the visible UI.
+- Added button tooltips to distinguish the runtime, starter shader collection, and safe removal behaviour.
+
+No tests, CI, compile checks or local GUI validation were run; tests remain paused. These are source/UI edits only. The catalog workaround has not been executed. No local Skyrim files, Steam appmanifest, AppID 489830 prefix, saves, MO2 data or runtime DLLs were modified by this work.
+
+Latest branch HEAD before this handover-note commit: 61cb16086da8622fcdff7922d32a3ef43c4e6465.
