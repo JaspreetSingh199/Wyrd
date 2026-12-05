@@ -10,9 +10,11 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 from proton_runtime import managed_paths
@@ -106,6 +108,26 @@ def _tracked_file(destination: Path, relative: str) -> Path:
     return target
 
 
+
+
+def _png_chunk(kind: bytes, payload: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(payload)) + kind + payload
+        + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+    )
+
+
+def _neutral_uimask_png() -> bytes:
+    """Return a 1x1 black grayscale mask: a safe no-op until a custom mask is made."""
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", header)
+        + _png_chunk(b"IDAT", zlib.compress(b"\x00\x00"))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
 def _shader_inventory(destination: Path) -> dict:
     if destination.is_symlink() or not destination.is_dir():
         return {"effect_count": 0, "texture_count": 0, "effect_path": str(destination / "Shaders"), "texture_path": str(destination / "Textures")}
@@ -119,11 +141,18 @@ def _shader_inventory(destination: Path) -> dict:
             effects += 1
         elif suffix in {".png", ".jpg", ".jpeg", ".bmp", ".dds", ".tga", ".tif", ".tiff", ".hdr"}:
             textures += 1
+    textures_dir = destination / "Textures"
+    mask_path = textures_dir / "UIMask.png"
+    uimask_present = (
+        not textures_dir.is_symlink() and textures_dir.is_dir()
+        and not mask_path.is_symlink() and mask_path.is_file()
+    )
     return {
         "effect_count": effects,
         "texture_count": textures,
+        "uimask_present": uimask_present,
         "effect_path": str(destination / "Shaders"),
-        "texture_path": str(destination / "Textures"),
+        "texture_path": str(textures_dir),
     }
 
 
@@ -215,7 +244,19 @@ def _extract_shader_archive(archive: Path, staging: Path) -> dict[str, str]:
         raise ValueError("The downloaded repository did not contain ReShade .fx effects.")
     if not any(name.startswith("Shaders/") for name in tracked):
         raise ValueError("The downloaded repository did not contain a Shaders folder.")
-    (staging / "Textures").mkdir(exist_ok=True)
+    textures_dir = staging / "Textures"
+    textures_dir.mkdir(exist_ok=True)
+    # UIMask.fx declares UIMask.png as its default external texture. The
+    # upstream slim branch does not ship that file. Add an all-black mask so
+    # both UIMask techniques load as a no-op until the user creates a real UI mask.
+    default_mask = textures_dir / "UIMask.png"
+    if not default_mask.exists():
+        payload = _neutral_uimask_png()
+        with default_mask.open("xb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        tracked["Textures/UIMask.png"] = hashlib.sha256(payload).hexdigest()
     return tracked
 
 
@@ -304,6 +345,81 @@ def install_default_shader_pack(game_path: Path) -> dict:
             archive_path.unlink(missing_ok=True)
         if staging is not None and staging.exists() and not staging.is_symlink():
             shutil.rmtree(staging, ignore_errors=True)
+
+
+def add_default_uimask_texture(game_path: Path) -> dict:
+    """Add Wyrd's neutral UIMask.png only to an intact Wyrd-managed shader pack."""
+    created: Path | None = None
+    try:
+        game = _game_root(game_path)
+        destination = game / SHADER_DIRECTORY
+        manifest = _load_manifest(game)
+        if not manifest or manifest.get("repository") != SHADER_REPOSITORY:
+            return {
+                "ok": False,
+                "message": "The shader folder is not verified as Wyrd-managed. Wyrd will not add files to an unmanaged collection.",
+            }
+        files = manifest.get("files")
+        if not isinstance(files, dict) or not files:
+            raise ValueError("Wyrd shader ownership manifest is empty or invalid.")
+        for relative, expected in files.items():
+            target = _tracked_file(destination, relative)
+            if not target.is_file() or _sha256(target) != expected:
+                raise ValueError(f"Existing Wyrd shader file changed or is missing: {relative}. Nothing was added.")
+
+        textures_dir = destination / "Textures"
+        if textures_dir.is_symlink():
+            raise ValueError("The shader Textures folder is a symlink; nothing was changed.")
+        textures_dir.mkdir(exist_ok=True)
+        mask = textures_dir / "UIMask.png"
+        if mask.is_symlink():
+            raise ValueError("UIMask.png is a symlink; nothing was changed.")
+        if mask.exists():
+            if not mask.is_file():
+                raise ValueError("UIMask.png is not a regular file; nothing was changed.")
+            return {"ok": True, "already_present": True, "message": "UIMask.png already exists; it was left untouched."}
+
+        payload = _neutral_uimask_png()
+        fd, temp_name = tempfile.mkstemp(prefix=".uimask-", dir=str(textures_dir))
+        temp = Path(temp_name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temp, 0o644)
+            digest = _sha256(temp)
+            os.link(temp, mask, follow_symlinks=False)
+            created = mask
+            updated = dict(manifest)
+            updated_files = dict(files)
+            updated_files["Textures/UIMask.png"] = digest
+            updated["files"] = updated_files
+            try:
+                _write_manifest(_state_paths(game)[1], updated)
+            except BaseException:
+                if mask.is_file() and not mask.is_symlink() and _sha256(mask) == digest:
+                    mask.unlink()
+                created = None
+                raise
+        finally:
+            temp.unlink(missing_ok=True)
+
+        return {
+            "ok": True,
+            "already_present": False,
+            "message": (
+                "Added a neutral black UIMask.png. The UIMask effects can now load, "
+                "but the blank mask does not hide any UI yet. Create a custom mask later if needed."
+            ),
+        }
+    except (OSError, ValueError) as error:
+        if created is not None and created.is_file() and not created.is_symlink():
+            try:
+                created.unlink()
+            except OSError:
+                pass
+        return {"ok": False, "message": f"Could not add the default UI mask safely: {error}"}
 
 
 def remove_default_shader_pack(game_path: Path) -> dict:
