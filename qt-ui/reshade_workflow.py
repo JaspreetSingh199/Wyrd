@@ -664,9 +664,16 @@ class ReShadeWorkflowMixin:
         index = self.reshade_preset_combo.findData(result.get("package_id", ""))
         if index >= 0:
             self.reshade_preset_combo.setCurrentIndex(index)
+        title = (
+            "Preset package repaired"
+            if result.get("repaired_existing") else
+            "Preset already imported"
+            if result.get("already_imported") else
+            "Preset package imported"
+        )
         QMessageBox.information(
-            self, "Preset package imported",
-            result.get("message", "Preset package imported.")
+            self, title,
+            result.get("message", "Preset package ready.")
             + "\n\nThe preset is now in Wyrd's managed library, but it is not active yet. "
             "Select it and click Apply to ReShade. Wyrd will set ReShade's PresetPath and add the bundled "
             "shader/texture search folders. Restart Skyrim to load the selected preset.",
