@@ -579,6 +579,16 @@ class ReShadeWorkflowMixin:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not package_id or not game_path:
             return
+        answer = QMessageBox.warning(
+            self, "Apply preset to ReShade",
+            "Close Skyrim before continuing. Wyrd will update ReShade.ini so this managed .ini becomes "
+            "the active preset and add the package's shader/texture folders to ReShade's search paths. "
+            "It will not copy over or replace existing shader files. Restart Skyrim after applying.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         report = analyze_preset_package(Path(game_path), package_id)
         if not report.get("ok"):
             QMessageBox.warning(
