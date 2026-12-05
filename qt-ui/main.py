@@ -132,7 +132,7 @@ class MainWindow(
         self.logs_nav.setObjectName("navButton")
         self.logs_nav.setCheckable(True)
         self.environment_nav.clicked.connect(lambda: self._select_page(0))
-        self.downgrader_nav = QPushButton("ᛃ   Skyrim Downgrader")
+        self.downgrader_nav = QPushButton("ᛃ   Version Manager")
         self.downgrader_nav.setObjectName("navButton")
         self.downgrader_nav.setCheckable(True)
         self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
