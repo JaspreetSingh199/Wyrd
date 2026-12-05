@@ -1013,17 +1013,48 @@ class MainWindowPagesMixin:
         self.reshade_shader_config_button.setToolTip(
             "Adds Wyrd's Shaders and Textures folders to ReShade.ini without removing your existing paths."
         )
-        self.reshade_uimask_button = QPushButton("Add UI Mask Texture")
+        shader_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(shader_actions)
+
+        uimask_heading = QLabel("UI MASK TEXTURE")
+        uimask_heading.setObjectName("section")
+        reshade_shader_panel.layout().addWidget(uimask_heading)
+        uimask_help = QLabel(
+            "A blank mask only stops the missing-file error; it does not hide UI. For a real mask, upload your own PNG "
+            "made for your Skyrim UI and display resolution. Start from a screenshot with the UI visible: paint UI areas "
+            "white (protected from effects) and the areas where effects should remain black. Save as UIMask.png."
+        )
+        uimask_help.setObjectName("muted")
+        uimask_help.setWordWrap(True)
+        reshade_shader_panel.layout().addWidget(uimask_help)
+        uimask_actions = QHBoxLayout()
+        self.reshade_uimask_button = QPushButton("Add Blank Mask")
         self.reshade_uimask_button.setObjectName("secondaryAction")
         self.reshade_uimask_button.setToolTip(
-            "Adds a neutral 1×1 black UIMask.png to Wyrd's verified shader collection so UIMask.fx can load. "
-            "It is a blank placeholder: it does not hide UI until you provide a custom mask image."
+            "Adds a neutral 1×1 black UIMask.png so UIMask.fx can load. It does not mask any UI."
         )
         self.reshade_uimask_button.clicked.connect(self.add_reshade_uimask_texture)
         self.reshade_uimask_button.setEnabled(False)
-        shader_actions.addWidget(self.reshade_uimask_button)
-        shader_actions.addStretch(1)
-        reshade_shader_panel.layout().addLayout(shader_actions)
+        uimask_actions.addWidget(self.reshade_uimask_button)
+        self.reshade_uimask_upload_button = QPushButton("Upload Custom Mask PNG")
+        self.reshade_uimask_upload_button.setObjectName("primaryAction")
+        self.reshade_uimask_upload_button.setToolTip(
+            "Choose your own UIMask PNG. White areas protect UI from effects; black areas remain affected. "
+            "Wyrd validates it and replaces only a mask already managed by Wyrd."
+        )
+        self.reshade_uimask_upload_button.clicked.connect(self.upload_reshade_uimask_texture)
+        self.reshade_uimask_upload_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_upload_button)
+        self.reshade_uimask_remove_button = QPushButton("Remove UI Mask PNG")
+        self.reshade_uimask_remove_button.setObjectName("dangerAction")
+        self.reshade_uimask_remove_button.setToolTip(
+            "Remove only the unchanged UIMask.png recorded in Wyrd's shader ownership manifest."
+        )
+        self.reshade_uimask_remove_button.clicked.connect(self.remove_reshade_uimask_texture)
+        self.reshade_uimask_remove_button.setEnabled(False)
+        uimask_actions.addWidget(self.reshade_uimask_remove_button)
+        uimask_actions.addStretch(1)
+        reshade_shader_panel.layout().addLayout(uimask_actions)
         reshade_layout.addWidget(reshade_shader_panel)
 
         reshade_preset_panel = panel(
