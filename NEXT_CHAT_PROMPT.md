@@ -2231,3 +2231,23 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - A missing Wyrd-managed shader folder remains safely recoverable, but the recovery button stays disabled until ReShade runtime is installed. The status copy now says this explicitly.
 - This is a dependency/UX choice, not a claim that the upstream shader files are dangerous without ReShade: the shader collection can exist as inert files, but Skyrim cannot load those effects without the ReShade runtime. Wyrd's guided install flow should not offer a shader installation action before the runtime exists.
 - Regression coverage added in `test_reshade_workflow.py`: runtime-absent shader install disabled, missing-folder recovery gated on runtime, direct install action rechecks runtime after stale UI. Existing recovery tests now explicitly mock an installed runtime.
+
+
+## ReShade preset Apply disabled / missing preset file (2026-12-05)
+
+- User screenshot showed the selected imported preset had **Apply to ReShade** disabled with exact status: `Wyrd package integrity is not verified; Apply is disabled. Package file changed or is missing: ReShadeTrueLight2.ini`.
+- This is a package ownership/hash failure, not ReShade effect discovery. Importing a preset into Wyrd's managed library does not make it visible to ReShade yet. ReShade's active `PresetPath` is written to `ReShade.ini` only when the verified package is applied. Until that happens, the overlay will not list the managed preset.
+- Current package integrity guard is intentional: `analyze_preset_package()` verifies every file recorded in `wyrd-preset.json`; `activate_preset_package()` refuses to edit `ReShade.ini` if any recorded preset or asset is missing/modified.
+- Added safe re-import repair to `import_preset_package()`:
+  - Re-importing the exact original source (.ini or .zip) re-creates the same package ID when the preset file is identical.
+  - If that same package exists and its package contents are changed/missing, Wyrd atomically renames the old damaged package into a hidden `.recovery-...` sibling and installs the fully staged new package into the original package path.
+  - The damaged copy is retained, never deleted during repair.
+  - If the existing package is already fully verified and the imported files + metadata are identical, return `already_imported` rather than duplicate it.
+  - ZIP bundles with unchanged INI but changed FX/texture assets are refreshed because the complete tracked file map is compared, not just the INI hash.
+  - Invalid/foreign ownership manifests or symlink package paths are refused and left untouched.
+- ReShade preset integrity status now tells the user to re-import the original .ini/.zip using **Import Preset** to repair the package; the tooltip also explains that Import Preset can repair a damaged Wyrd package and preserve the old copy.
+- Completion dialog distinguishes repaired, already imported, and newly imported packages.
+- The user should re-import the original `ReShadeTrueLight2.ini` if that was imported as a standalone file, or the exact original ZIP bundle if it contained the shader/texture assets. Re-importing only the INI does not restore bundled shader files if the original package was a ZIP.
+- After the replacement package verifies, select it and click **Apply to ReShade**. Wyrd writes the package path into Skyrim's `ReShade.ini` and appends its shader/texture directories to ReShade search paths. Close Skyrim before applying and relaunch it; the ReShade overlay should then load that preset from its PresetPath.
+- New tests: `qt-ui/tests/test_reshade_preset_import_repair.py` covers missing INI, modified INI, changed ZIP assets with same INI, verified duplicate package and invalid ownership manifest.
+- No package data from the user's machine was inspected or changed. The user must select the original source again to repair their local Wyrd preset library.
