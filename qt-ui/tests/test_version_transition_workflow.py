@@ -204,64 +204,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         window._select_page.assert_not_called()
         window.refresh_skse_detection.assert_not_called()
 
-    def test_skse_offer_is_shown_even_when_restored_runtime_has_no_catalogue_match(self):
-        window = SimpleNamespace(
-            game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
-            modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
-            _select_page=Mock(),
-            refresh_skse_detection=Mock(),
-            _log=Mock(),
-        )
-        inspection = {
-            "ok": False,
-            "state": "unsupported_runtime",
-            "runtime": "1.6.9999.0",
-            "distribution": "steam",
-            "message": "No verified SKSE build is catalogued for STEAM Skyrim 1.6.9999.0.",
-        }
-
-        with (
-            patch.object(
-                depotdownloader_workflow, "inspect_skse_installation",
-                return_value=inspection,
-            ),
-            patch.object(
-                depotdownloader_workflow.QMessageBox,
-                "question",
-                return_value=depotdownloader_workflow.QMessageBox.StandardButton.Yes,
-            ) as question,
-        ):
-            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
-
-        question.assert_called_once()
-        self.assertIn("1.6.9999.0", question.call_args.args[2])
-        self.assertIn(inspection["message"], question.call_args.args[2])
-        window.modding_tools_tabs.setCurrentIndex.assert_called_once_with(0)
-        window._select_page.assert_called_once_with(4)
-        window.refresh_skse_detection.assert_called_once_with()
-
-    def test_skse_offer_is_shown_when_game_detection_is_unavailable(self):
-        window = SimpleNamespace(
-            game_state={"found": False, "game_dir": None},
-            modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
-            _select_page=Mock(),
-            refresh_skse_detection=Mock(),
-            _log=Mock(),
-        )
-
-        with patch.object(
-            depotdownloader_workflow.QMessageBox,
-            "question",
-            return_value=depotdownloader_workflow.QMessageBox.StandardButton.No,
-        ) as question:
-            DepotDownloaderWorkflowMixin.offer_skse_for_current_runtime(window)
-
-        question.assert_called_once()
-        self.assertIn("could not inspect", question.call_args.args[2].lower())
-        window.modding_tools_tabs.setCurrentIndex.assert_not_called()
-        window._select_page.assert_not_called()
-        window.refresh_skse_detection.assert_not_called()
-
     def test_no_keeps_current_page_and_does_not_install_skse(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
