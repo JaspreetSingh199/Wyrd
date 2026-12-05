@@ -1979,3 +1979,11 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - No further registry write is required merely to fix this parser. The user's trace already shows that the imported value exists in the live exported registry and matches the expected Skyrim directory.
 - Additional discrepancy to verify with user: the diagnostic report identified Skyrim runtime `1.6.640.0`, whereas the earlier user-provided target was `1.5.97.0`. This does not explain the registry parser bug, but the installed game version should be confirmed before further SKSE/Downgrader work.
 - Preserve the existing explicit repair scope and do not reset AppID 489830 prefix or touch saves/MO2/game files.
+
+
+### Follow-up parser cleanup and CI result — 2026-12-05
+- Restored the complete \`_read_installed_path()\` function after an intermediate malformed edit. Latest parser source commit: \`61f76acedf5172e647af16f1c120c09c0393207f\`.
+- Current parser matches the exact value name \`Installed Path\` case-insensitively, so Proton's exported \`"installed path"\` is recognized. It does not confuse the separate \`"Install path"\` value (which lacks the \`ed\`) with the requested value.
+- On workflow run \`47534216821\`, the focused **Validate Skyrim registry diagnostic script** step passed, and **Verify Qt application imports** passed. The later Qt main-window smoke step still fails because \`steam_client_downloader\` is missing from the branch; the full unit/compile steps are skipped after that unrelated failure. Do not claim full CI green.
+- User should pull latest \`v1-extension-skse\` and rerun only the read-only command \`python3 qt-ui/diagnose_skyrim_registry.py\`. Do not run \`--repair\` again unless a fresh read-only report proves the live value is still missing or mismatched.
+- The uploaded live exports show the matching Installed Path existed before the explicit repair and remained identical after it; the main reported failure was parser casing, not a missing live registry value.
