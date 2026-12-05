@@ -1005,7 +1005,9 @@ class MainWindowPagesMixin:
             "Only files supplied by the selected official SKSE archive are installed. Existing unowned files are never overwritten. "
             "Wyrd installs the loader beside SkyrimSE.exe and base scripts under Data/Scripts; third-party plugins remain in MO2. "
             "MO2 and Skyrim must be closed. The AppID 489830 Proton prefix, Steam settings and saves are not modified. "
-            "A system 7-Zip command (7zz or 7z) is required to unpack the official archive."
+            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish a SHA-256 for this archive; Wyrd checks "
+            "the official HTTPS host, 7-Zip CRC integrity, x64 PE files and the exact runtime DLL name. "
+            "This catalogue currently supports Skyrim 1.6.1170.0."
         )
         skse_layout.addWidget(skse_safety_panel)
         skse_layout.addStretch(1)
