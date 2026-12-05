@@ -1644,3 +1644,16 @@ User agreed that a targeted modification to Skyrim's AppID 489830 Proton prefix 
 No tests, CI, compilation or GUI validation were run; the user's paused-testing preference remains in force. No local game or prefix was modified by the source-code commits. The prefix will only be modified after the user checks the Maintenance box, confirms, and runs the operation.
 
 Latest branch HEAD before this handover-note commit: `85ddb328613e5793d0c9ec3ae520f335b24cbb43`.
+## Navigation and ReShade Maintenance entry-point polish (2026-12-05)
+
+User requested moving the ReShade Maintenance button from the ReShade page into the left-side Maintenance destination, making it look nicer, and renaming the left navigation item to Troubleshooting.
+- `qt-ui/main.py`: sidebar navigation label changed from `⚒ Maintenance` to `⚒ Troubleshooting`. Navigation target/index remains unchanged.
+- `qt-ui/ui_pages.py`: removed the standalone `Maintenance…` button from the ReShade Runtime action row. Added a dedicated `RESHADE TROUBLESHOOTING` panel at the top of the existing Troubleshooting page, directly after the environment precheck panel. It explains the available scan/repair work and includes a primary **Open ReShade Maintenance** action with a larger click target and tooltip.
+- The hidden stacked-page tab label is also changed from MAINTENANCE to TROUBLESHOOTING for consistency.
+- `qt-ui/reshade_workflow.py`: re-wired detected-game availability state to `reshade_maintenance_page_button`; it is disabled until Skyrim is detected and remains available when game path exists even if Proton/ReShade inspection needs attention. Removed all old references to the former ReShade-page button.
+- Updated ReShade status detail copy to say compiler repair is available in Troubleshooting and that the prefix is not reset; avoids the old inaccurate blanket statement that the prefix is always untouched.
+- Maintenance dialog and its actual checks/repairs were not changed.
+- Commits: `386aa07ed0aa1db3055d0d6c2e3932ab8fcb1bdd` (page move/card), `62d458d9c4e0270d2110531e140658927aa9bfc9` (sidebar rename), `cd91dc55e6a5297eaeed158cf3c889e1a4704828` (workflow state wiring).
+- No tests, compilation, CI or GUI validation run, respecting user's paused-testing preference.
+
+Latest branch HEAD before this handover-note commit: `cd91dc55e6a5297eaeed158cf3c889e1a4704828`.
