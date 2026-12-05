@@ -68,6 +68,28 @@ class ReShadePresetImportRepairTests(unittest.TestCase):
         self.assertFalse((recovery / original_manifest["preset_file"]).exists())
         self.assertTrue(recovery.name.startswith("."))
 
+    def test_reimport_finds_damaged_package_when_display_name_differs_from_filename(self):
+        first = self._import()
+        package = Path(first["package_path"])
+        manifest = _manifest(package)
+        (package / manifest["preset_file"]).unlink()
+
+        # The import dialog defaults to the filename stem, not the previous
+        # friendly package name. Repair should still find the single matching
+        # damaged package by its recorded INI hash and asset-name set.
+        new_metadata = {
+            "name": "ReShadeTrueLight2",
+            "source_url": "https://example.invalid/preset",
+            "notes": "fixture",
+        }
+        repaired = import_preset_package(self.source, new_metadata)
+
+        self.assertTrue(repaired["ok"], repaired.get("message"))
+        self.assertTrue(repaired.get("repaired_existing"))
+        self.assertEqual(repaired["package_id"], first["package_id"])
+        self.assertEqual(_manifest(Path(repaired["package_path"]))["name"], "ReShadeTrueLight II")
+        self.assertTrue((Path(repaired["package_path"]) / manifest["preset_file"]).is_file())
+
     def test_reimport_repairs_modified_preset_and_keeps_previous_copy(self):
         first = self._import()
         package = Path(first["package_path"])
