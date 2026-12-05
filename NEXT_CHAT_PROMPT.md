@@ -1845,6 +1845,7 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - If an SKSE-like root file already exists without a Wyrd ownership manifest, the manager reports an unmanaged installation and refuses to overwrite it. No automatic adoption workflow is implemented.
 - After installing, the user should add `skse64_loader.exe` as an MO2 executable if it is not already registered. Wyrd's existing `mo2_targets.py` already recognizes configured `skse64_loader.exe` entries, and the normal launch flow uses the existing SteamCompat adapter. Do not create an alternate Proton launch path or bypass MO2.
 - UI workflow lives in `qt-ui/skse_workflow.py`; the SKSE page is built in `qt-ui/ui_pages.py`; `qt-ui/main.py` includes `SkseWorkflowMixin` and routes Modding Tools tab changes to the correct detector.
+- Latest source implementation HEAD before this handover-note update: `f54c43a799f12b1a847d33edd2de3f28c509f244` (19 commits ahead of the `v1-extension` base, 0 behind).
 
 ### Docs
 - Root README and `qt-ui/README.md` now mention the SKSE scope and optional system 7-Zip requirement.
