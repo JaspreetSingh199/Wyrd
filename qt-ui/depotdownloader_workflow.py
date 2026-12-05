@@ -1776,10 +1776,10 @@ class DepotDownloaderWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        skse_ok, skse_snapshot = self._remove_managed_skse_for_transition(game)
-        if not skse_ok:
-            return
-        self._pending_skse_removal_snapshot = skse_snapshot
+        # The apply worker verifies the complete live source snapshot first,
+        # then removes only Wyrd-managed SKSE and rechecks the resulting tree.
+        # Do not remove SKSE here: doing so would invalidate the stage hash
+        # before the worker has had a chance to verify it.
         worker = DowngradeApplyWorker(
             self._downgrade_job_directory,
             game,
@@ -1830,8 +1830,7 @@ class DepotDownloaderWorkflowMixin:
                 self._log(f"Version switch completed, but the environment refresh failed: {refresh_error}")
             self.offer_skse_for_current_runtime()
         else:
-            self._restore_skse_after_failed_transition(Path(self.game_state.get("game_dir", "")))
-            QMessageBox.critical(self, "Skyrim downgrade failed safely", result.get("message", "Apply failed."))
+            QMessageBox.critical(self, "Skyrim version switch failed safely", result.get("message", "Apply failed."))
         if result.get("ok"):
             self._pending_skse_removal_snapshot = None
         self._refresh_downgrader_backups()
