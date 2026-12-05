@@ -969,6 +969,14 @@ class MainWindowPagesMixin:
         self.reshade_addon_button.clicked.connect(self.install_reshade_addon_support)
         self.reshade_addon_button.setEnabled(False)
         reshade_actions.addWidget(self.reshade_addon_button)
+        self.reshade_maintenance_button = QPushButton("Maintenance…")
+        self.reshade_maintenance_button.setObjectName("secondaryAction")
+        self.reshade_maintenance_button.setToolTip(
+            "Scan ReShade requirements and run selected safe repairs with a progress log."
+        )
+        self.reshade_maintenance_button.clicked.connect(self.open_reshade_maintenance)
+        self.reshade_maintenance_button.setEnabled(False)
+        reshade_actions.addWidget(self.reshade_maintenance_button)
         self.reshade_inspect_button = QPushButton("Refresh Status")
         self.reshade_inspect_button.setObjectName("secondaryAction")
         self.reshade_inspect_button.clicked.connect(self.refresh_reshade_detection)
