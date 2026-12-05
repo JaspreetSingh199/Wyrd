@@ -2080,3 +2080,17 @@ User explicitly requested returning to a safer test-first workflow. This is a pe
 - Skyrim launch continues through the existing SteamCompat integration and prefix context.
 
 Latest test baseline before this policy addition: Actions run 47537175865 passed both jobs; full V1 suite reported 117 tests, all passed. Policy file added as qt-ui/tests/README.md.
+
+
+## Protect Manifest — separate full-game backup prerequisite removed (2026-12-05)
+- User explicitly requested: **Remove backup check for Protect Manifest**. Do not reintroduce a requirement for `pre_apply_backup`, a same-version Wyrd game backup, or a discovered sibling game backup to protect the Steam appmanifest.
+- The previous behavior in `DepotDownloaderWorkflowMixin._protect_skyrim_manifest()` was incorrect: it demanded a verified full Skyrim game backup (including stage snapshot/version checks and search/reuse of existing game backup folders) before calling the manifest patcher. This entire game-backup prerequisite and the corresponding imports were removed.
+- Protect Manifest still requires a valid staged downgrade job, refuses an already-applied job, checks game detection, requires Steam/MO2/Skyrim to be closed, and asks the user to confirm. These are independent preconditions and remain in place.
+- **Keep the manifest's own backup/restore intact.** `protect_skyrim_manifest()` backs up the original `appmanifest_489830.acf`, verifies the copy's SHA-256, records metadata and original permissions, then patches/validates the live ACF. The existing Restore original manifest action must continue restoring the exact ACF backup. This is not a full game-folder backup.
+- Downgrader Apply is unchanged: it still requires its own verified pre-Apply game backup and exact staged source game-tree SHA-256 + Creation Club inventory SHA-256. Never weaken this Apply safety gate as part of manifest protection changes.
+- Test-first regression: `test_manifest_protection_does_not_require_a_separate_game_backup` was added first and was observed failing against the old handler because `protect_skyrim_manifest()` was never called. After removing the gate it passed. Test fixture includes no `pre_apply_backup`.
+- Manifest backup integrity coverage: `test_protection_creates_its_own_original_manifest_backup` checks the original ACF bytes, metadata SHA-256 and read-only result while confirming no full Skyrim sibling backup is created.
+- Also retain `test_missing_original_manifest_backup_is_refused`, `test_valid_live_manifest_and_original_backup_pass`, and the existing manifest fingerprint/update-workspace refusal cases.
+- Related files: `qt-ui/depotdownloader_workflow.py`, `qt-ui/tests/test_depotdownloader_manifest_workflow.py`, `qt-ui/tests/test_steam_manifest_patcher.py`, `qt-ui/tests/README.md`, and this handoff.
+- Latest fully green CI for the code: Actions run `47539613444`, HEAD `d8e4b39da951a612d239199a58e11fa76ba0249b`. Release bundle passed; tests passed all focused checks, current Qt smoke, Python compile, shell checks, and full V1 suite (**119 tests, all passed**).
+- Commits: production gate removal `285587e840fd692e722c5aee9d1e71120cce026f`; test fixture completion `d8e4b39da951a612d239199a58e11fa76ba0249b`; regression test added before fix `084ee7b0c31c35fb9be08344cc88040ed18a614f`.
