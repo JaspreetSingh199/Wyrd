@@ -29,8 +29,6 @@ from skse_manager import install_skse, inspect_skse_installation, remove_skse, r
 from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
-    find_verified_game_backup,
-    find_verified_game_backup_for_version,
     inspect_skyrim_content_catalog,
     preview_backup_directory,
     restore_game_backup,
@@ -1280,14 +1278,9 @@ class DepotDownloaderWorkflowMixin:
 
     def _protect_skyrim_manifest(self) -> None:
         record = self._downgrade_job_record or {}
-        pre_backup = (
-            record.get("pre_apply_backup")
-            if isinstance(record.get("pre_apply_backup"), dict) else {}
-        )
-        backup_path = (
-            Path(str(pre_backup.get("directory", "")))
-            if pre_backup.get("directory") else None
-        )
+        # Protect Manifest has its own verified appmanifest backup/restore
+        # cycle in steam_manifest_patcher. It must not depend on a separate
+        # full Skyrim game backup; that prerequisite belongs to Apply only.
         if not self._downgrade_job_directory or not record.get("stage_directory"):
             QMessageBox.warning(
                 self, "No verified stage",
@@ -1298,123 +1291,6 @@ class DepotDownloaderWorkflowMixin:
             QMessageBox.warning(
                 self, "Downgrade already applied",
                 "This job has already been applied. Use the existing manifest restore action or create a new downgrade job.",
-            )
-            return
-        stage_source_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
-        stage_source_version = str(record.get("stage_source_game_version", "")).strip()
-        stage_creation_club_sha256 = str(
-            record.get("stage_creation_club_manifest_sha256", "")
-        ).strip()
-        backup_verified = False
-        if (
-            backup_path is not None
-            and not backup_path.is_symlink()
-            and backup_path.is_dir()
-            and (backup_path / "SkyrimSE.exe").is_file()
-            and pre_backup.get("sha256")
-            and stage_source_sha256
-            and stage_source_version
-            and stage_creation_club_sha256
-        ):
-            try:
-                from skyrim_downgrade_transaction import verify_game_backup_snapshot
-                verified = verify_game_backup_snapshot(
-                    backup_path,
-                    stage_source_sha256,
-                    expected_version=stage_source_version,
-                    expected_creation_club_manifest_sha256=stage_creation_club_sha256,
-                )
-                backup_verified = (
-                    verified["sha256"] == pre_backup.get("sha256")
-                    and verified["version"] == pre_backup.get("version")
-                    and verified["creation_club_manifest_sha256"]
-                    == pre_backup.get("creation_club_manifest_sha256")
-                )
-            except (OSError, RuntimeError, ValueError):
-                backup_verified = False
-
-        if not backup_verified and stage_source_sha256 and stage_source_version and stage_creation_club_sha256:
-            try:
-                existing = find_verified_game_backup(
-                    Path(self.game_state["game_dir"]),
-                    expected_sha256=stage_source_sha256,
-                    expected_version=stage_source_version,
-                    expected_creation_club_manifest_sha256=stage_creation_club_sha256,
-                )
-            except (OSError, RuntimeError, ValueError):
-                existing = None
-            if existing is not None:
-                record["pre_apply_backup"] = {
-                    "directory": existing["backup_directory"],
-                    "version": existing["backup_version"],
-                    "file_count": existing["file_count"],
-                    "symlink_count": existing["symlink_count"],
-                    "size_bytes": existing["size_bytes"],
-                    "sha256": existing["sha256"],
-                    "creation_club_manifest_sha256": existing["creation_club_manifest_sha256"],
-                    "reused_existing": True,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
-                }
-                try:
-                    write_job_record(self._downgrade_job_directory, record)
-                    self._downgrade_job_record = record
-                    pre_backup = record["pre_apply_backup"]
-                    backup_path = Path(existing["backup_directory"])
-                    backup_verified = True
-                    self._downgrader_status_label.setText(
-                        f"Reusing verified Skyrim {existing['backup_version']} backup: {backup_path}"
-                    )
-                except (OSError, RuntimeError, ValueError) as error:
-                    QMessageBox.warning(
-                        self, "Could not record existing backup",
-                        "Wyrd found a matching verified backup but could not record it for this job. "
-                        f"No manifest changes were made. Error: {error}",
-                    )
-                    return
-
-        if not backup_verified and stage_source_version:
-            try:
-                same_version_backup = find_verified_game_backup_for_version(
-                    Path(self.game_state["game_dir"]),
-                    expected_version=stage_source_version,
-                )
-            except (OSError, RuntimeError, ValueError):
-                same_version_backup = None
-            if same_version_backup is not None:
-                record["pre_apply_backup"] = {
-                    "directory": same_version_backup["backup_directory"],
-                    "version": same_version_backup["backup_version"],
-                    "file_count": same_version_backup["file_count"],
-                    "symlink_count": same_version_backup["symlink_count"],
-                    "size_bytes": same_version_backup["size_bytes"],
-                    "sha256": same_version_backup["sha256"],
-                    "creation_club_manifest_sha256": same_version_backup["creation_club_manifest_sha256"],
-                    "reused_existing": True,
-                    "matches_stage_snapshot": False,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
-                }
-                try:
-                    write_job_record(self._downgrade_job_directory, record)
-                    self._downgrade_job_record = record
-                    backup_verified = True
-                    self._downgrader_status_label.setText(
-                        f"Reusing verified Skyrim {same_version_backup['backup_version']} backup "
-                        "for manifest protection. Apply will still verify an exact stage-matching backup."
-                    )
-                except (OSError, RuntimeError, ValueError) as error:
-                    QMessageBox.warning(
-                        self, "Could not record existing backup",
-                        "Wyrd found an intact backup for the current Skyrim version but could not "
-                        f"record it for this job. No manifest changes were made. Error: {error}",
-                    )
-                    return
-
-        if not backup_verified:
-            QMessageBox.warning(
-                self, "Matching backup required",
-                "No verified backup matching this stage's exact Skyrim version, game-file snapshot "
-                "and Creation Club inventory was found. Create and verify a backup before protecting "
-                "the Steam manifest.",
             )
             return
         previous_protection = (
