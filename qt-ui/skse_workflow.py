@@ -28,7 +28,12 @@ class SkseWorkflowMixin:
         self.skse_status_label.setText(result.get("message", "SKSE status unavailable."))
         runtime = result.get("runtime") or "Unknown"
         version = result.get("available_skse_version") or result.get("skse_version") or "No compatible build"
-        details = [f"Skyrim runtime: {runtime}", f"Matching SKSE build: {version}"]
+        distribution = result.get("distribution") or "Unidentified store"
+        details = [
+            f"Store: {distribution.upper() if distribution != 'Unidentified store' else distribution}",
+            f"Skyrim runtime: {runtime}",
+            f"Matching SKSE build: {version}",
+        ]
         installed_version = result.get("skse_version")
         if installed_version:
             details.append(f"Installed SKSE version: {installed_version}")
