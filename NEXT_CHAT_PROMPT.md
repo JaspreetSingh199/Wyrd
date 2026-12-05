@@ -1880,3 +1880,12 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - Steam 1.7.104.0 → SKSE 2.3.1 is now represented in the catalogue as an official but non-installable reference build. The official page directs this build to Nexus rather than a direct Silverlock 7z archive. The UI detects and reports the matching build but disables automatic installation until a safe Nexus/manual archive acquisition flow is designed. Do not guess a download URL.
 - Source references: official SKSE release page lists Steam 1.7.104 / 2.3.1, GOG 1.6.1179 / 2.2.6, and Steam 1.5.97 / 2.0.20.
 - No tests, compile, CI or GOG runtime validation were run. Testing remains deferred as previously requested.
+
+
+### SKSE Nexus download button (2026-12-05)
+- Added a contextual **Get SKSE from Nexus** button to the SKSE page.
+- It is enabled only when the detected store/runtime has a catalogued external download URL (currently Steam 1.7.104.0 / SKSE 2.3.1).
+- Opens the SKSE Team's official Nexus Mods files page: `https://www.nexusmods.com/skyrimspecialedition/mods/30379?tab=files`.
+- This is a manual download handoff; Wyrd does not scrape Nexus, bypass login, or claim it can install the archive automatically.
+- The button is disabled for Steam 1.5.97.0 and GOG 1.6.1179.0, which use their official direct Silverlock archives.
+- No runtime test or GUI test has been run.
