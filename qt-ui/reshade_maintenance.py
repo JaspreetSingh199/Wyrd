@@ -196,6 +196,7 @@ class ReShadeMaintenanceDialog(QDialog):
         buttons.addButton(self.cancel_button, QDialogButtonBox.ButtonRole.RejectRole)
         layout.addWidget(buttons)
 
+        self._set_running(False)
         self._scan_setup()
 
     def _add_task(self, layout: QVBoxLayout, key: str, title: str, description: str) -> None:
