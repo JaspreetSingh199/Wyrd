@@ -402,6 +402,7 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
+            getattr(self, "_skse_install_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
@@ -475,8 +476,8 @@ class MainWindow(
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
-                self, "Downgrader operation is running",
-                "Cancel the DepotDownloader transfer or wait for staging, backup creation or Apply to finish before closing Wyrd. "
+                self, "Background operation is running",
+                "Wait for the current download, staging, backup, version switch or SKSE installation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()
