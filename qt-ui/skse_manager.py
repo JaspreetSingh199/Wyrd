@@ -260,6 +260,37 @@ def inspect_skse_installation(game_path: Path) -> dict:
                     f"SKSE files are recorded, but runtime {runtime or 'unknown'} has no supported build for {distribution} in Wyrd."
                 ),
             }
+        # Presence detection must not depend on the store/runtime catalogue.
+        # A valid loader or runtime DLL can exist even when this exact build is
+        # not catalogued, or when store metadata is temporarily unavailable.
+        unmanaged_entries = sorted(
+            item.name for item in game.iterdir()
+            if (
+                item.name.casefold() == "skse64_loader.exe"
+                or (
+                    item.name.casefold().startswith("skse64_")
+                    and item.suffix.casefold() == ".dll"
+                )
+            )
+            and (item.is_file() or item.is_symlink())
+        )
+        if unmanaged_entries:
+            build_version = build.get("skse_version") if build else None
+            return {
+                "ok": False, "state": "unmanaged", "runtime": runtime,
+                "distribution": distribution,
+                "skse_version": build_version,
+                "available_skse_version": build_version,
+                "file_count": 0, "rollback_available": False,
+                "installable": bool(build and build.get("installable", True)),
+                "download_url": (build.get("download_url") or build.get("archive_url")) if build else None,
+                "message": (
+                    "SKSE-like root files already exist but are not owned by Wyrd. "
+                    "Their compatibility cannot be verified without an exact store/runtime match; "
+                    "the files have been left untouched."
+                ),
+                "unmanaged_files": unmanaged_entries,
+            }
         if not distribution:
             return {
                 "ok": False, "state": "unsupported_distribution",
@@ -278,25 +309,6 @@ def inspect_skse_installation(game_path: Path) -> dict:
                 "ok": False, "state": "unsupported_runtime", "runtime": runtime,
                 "distribution": distribution, "rollback_available": False,
                 "message": f"No verified SKSE build is catalogued for {distribution.upper()} Skyrim {runtime}.",
-            }
-        loader = game / "skse64_loader.exe"
-        runtime_dll = game / build["runtime_dll"]
-        other_loaders = sorted(
-            item.name for item in game.iterdir()
-            if item.is_file() and not item.is_symlink()
-            and item.name.casefold().startswith("skse64_")
-            and item.suffix.casefold() == ".dll"
-        )
-        if loader.exists() or runtime_dll.exists() or other_loaders:
-            return {
-                "ok": False, "state": "unmanaged", "runtime": runtime,
-                "distribution": distribution,
-                "skse_version": build["skse_version"], "available_skse_version": build["skse_version"],
-                "file_count": 0, "rollback_available": False,
-                "installable": bool(build.get("installable", True)),
-                "download_url": build.get("download_url") or build.get("archive_url"),
-                "message": "SKSE-like root files already exist but are not owned by Wyrd. They are left untouched.",
-                "unmanaged_files": [name for name in ["skse64_loader.exe", *other_loaders] if (game / name).exists()],
             }
         return {
             "ok": False, "state": "not_installed", "runtime": runtime,
