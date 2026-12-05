@@ -1726,10 +1726,19 @@ class DepotDownloaderWorkflowMixin:
         if not build:
             return
         runtime = state.get("runtime") or "unknown"
-        answer = QMessageBox.question(
-            self, "Install matching SKSE?",
+        unmanaged = state.get("state") == "unmanaged"
+        prompt_text = (
             f"Skyrim {runtime} is now installed. Matching SKSE: {build}.\n\n"
-            "Do you want to install SKSE for this version?",
+            + (
+                "This restored backup already contains SKSE-like files that Wyrd does not own. "
+                "Wyrd will not overwrite or remove them. If you continue, installation will stop "
+                "safely if those files conflict.\n\n"
+                if unmanaged else ""
+            )
+            + "Do you want Wyrd to check and install the matching SKSE build?"
+        )
+        answer = QMessageBox.question(
+            self, "Install matching SKSE?", prompt_text,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
