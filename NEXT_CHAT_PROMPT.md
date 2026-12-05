@@ -1432,3 +1432,41 @@ Latest branch HEAD after this implementation: `16679aaf6c7ea3add3dc46844c48e2607
 - ZIP import also reports encrypted/unsupported archive compression failures safely.
 - On package removal, Wyrd removes only unchanged tracked files. If user-added/untracked content remains, the ownership manifest stays so the remaining package folder remains visible/openable for manual review.
 - Latest branch HEAD before this handover-note commit: `4f2227268a10bb8131129154d8d3540345fef940`.
+
+## ReShade default shader detection + search-path fix (2026-12-05)
+
+User supplied screenshots showing:
+- ReShade Home reported no `.fx` files and displayed its Effect Search Paths as the Skyrim root:
+  `S:\steamapps\common\Skyrim Special Edition\`.
+- The preset file picker showed the game's `reshade-shaders` directory exists.
+This indicates the search path is wrong or the folder contents need checking; a folder entry alone does not prove effects were installed.
+
+Implemented on `v1-extension-reshade`:
+- `qt-ui/reshade_shaders.py`
+  - Inspects the shader tree for actual `.fx` effect files and common texture assets.
+  - Reports counts and absolute folder paths for both Wyrd-managed and pre-existing/unmanaged trees.
+  - Existing unmanaged shader directories remain protected from overwrite/removal.
+- `qt-ui/reshade_config.py` (new)
+  - Inspects and safely appends the official relative ReShade paths under `[GENERAL]`:
+    `.\reshade-shaders\Shaders\**`
+    `.\reshade-shaders\Textures\**`
+  - Preserves existing effect/texture search paths and all unrelated ReShade.ini content.
+  - Rejects symlinks/non-regular ReShade.ini, checks for concurrent changes, and writes atomically.
+  - Does not modify the Steam/Proton prefix or any ReShade runtime DLL.
+- `qt-ui/reshade_workflow.py`
+  - Shows actual effect/texture file counts and whether ReShade search paths are configured.
+  - Adds Configure Search Paths action; can configure paths for existing unmanaged packs when .fx files are present.
+  - Runs path configuration automatically after a successful Default Shaders install.
+- `qt-ui/ui_pages.py`
+  - Adds **Configure Search Paths** next to Install/Remove Default Shaders.
+
+User workflow after pulling:
+1. Open Modding Tools → ReShade.
+2. Check the shader status. If effects are found, click **Configure Search Paths**.
+3. Return to the ReShade overlay → Home → **Reload**.
+4. The proper paths should now point into `reshade-shaders/Shaders` and `reshade-shaders/Textures`, instead of only the Skyrim root.
+
+Reference: Official crosire/reshade-shaders README instructs adding the extracted Shaders directory to Effect Search Paths and Textures directory to Texture Search Paths, then Reload. ReShade's setup source initializes those paths as `.\reshade-shaders\Shaders\**` and `.\reshade-shaders\Textures\**`.
+
+No tests, CI, compile checks or GUI validation were run; tests remain paused. No local game was touched; only repository source files changed.
+Latest branch HEAD before this handover note: `2970dfd5110448e92c166da76e7eb22bf0bac874`.
