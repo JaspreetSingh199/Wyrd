@@ -926,6 +926,98 @@ class MainWindowPagesMixin:
 
 
 
+        # Modding Tools is a small workspace with one focused tab per tool.
+        # Keep SKSE first and ReShade second; each tool owns its own scroll area.
+        modding_tools_page = QWidget()
+        modding_tools_layout = QVBoxLayout(modding_tools_page)
+        modding_tools_layout.setContentsMargins(0, 0, 0, 0)
+        modding_tools_layout.setSpacing(0)
+        self.modding_tools_tabs = QTabWidget()
+        self.modding_tools_tabs.setDocumentMode(True)
+        self.modding_tools_tabs.setObjectName("moddingToolsTabs")
+
+        skse_page = QWidget()
+        skse_layout = QVBoxLayout(skse_page)
+        skse_layout.setContentsMargins(18, 18, 18, 18)
+        skse_layout.setSpacing(14)
+
+        skse_heading = QLabel("ᚨ  SKYRIM SCRIPT EXTENDER")
+        skse_heading.setObjectName("heading")
+        skse_layout.addWidget(skse_heading)
+        skse_intro = QLabel(
+            "Install the SKSE build that matches the detected Skyrim executable. "
+            "Wyrd verifies the archive and runtime-specific files, then keeps a reversible installation record."
+        )
+        skse_intro.setObjectName("muted")
+        skse_intro.setWordWrap(True)
+        skse_layout.addWidget(skse_intro)
+
+        skse_runtime_panel = panel(
+            "SKSE RUNTIME",
+            "Wyrd manages the official loader, runtime DLL and compiled base scripts as one versioned install. "
+            "Third-party SKSE plugins and Address Library remain ordinary MO2 mods."
+        )
+        self.skse_status_label = QLabel("SKSE has not been inspected")
+        self.skse_status_label.setObjectName("section")
+        self.skse_status_label.setWordWrap(True)
+        skse_runtime_panel.layout().addWidget(self.skse_status_label)
+        self.skse_details_label = QLabel(
+            "Detect Skyrim's executable version to find a matching official SKSE build."
+        )
+        self.skse_details_label.setObjectName("muted")
+        self.skse_details_label.setWordWrap(True)
+        skse_runtime_panel.layout().addWidget(self.skse_details_label)
+
+        skse_actions = QHBoxLayout()
+        skse_actions.setSpacing(8)
+        self.skse_install_button = QPushButton("Install SKSE")
+        self.skse_install_button.setObjectName("primaryAction")
+        self.skse_install_button.setToolTip(
+            "Download the matching official SKSE archive, verify its contents, back up a previous Wyrd-managed build, and install the loader plus base scripts."
+        )
+        self.skse_install_button.clicked.connect(self.install_skse_from_page)
+        self.skse_install_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_install_button)
+
+        self.skse_verify_button = QPushButton("Verify Installation")
+        self.skse_verify_button.setObjectName("secondaryAction")
+        self.skse_verify_button.setToolTip(
+            "Read-only check of the Skyrim runtime, Wyrd ownership record and installed SKSE file hashes."
+        )
+        self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
+        self.skse_verify_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_verify_button)
+
+        self.skse_rollback_button = QPushButton("Restore Previous Version")
+        self.skse_rollback_button.setObjectName("dangerAction")
+        self.skse_rollback_button.setToolTip(
+            "Restore the previous Wyrd-managed SKSE files, or remove Wyrd's files when this was the first install."
+        )
+        self.skse_rollback_button.clicked.connect(self.rollback_skse_from_page)
+        self.skse_rollback_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_rollback_button)
+        skse_actions.addStretch(1)
+        skse_runtime_panel.layout().addLayout(skse_actions)
+        skse_layout.addWidget(skse_runtime_panel)
+
+        skse_safety_panel = panel(
+            "INSTALLATION BOUNDARIES",
+            "Only files supplied by the selected official SKSE archive are installed. Existing unowned files are never overwritten. "
+            "Wyrd installs the loader beside SkyrimSE.exe and base scripts under Data/Scripts; third-party plugins remain in MO2. "
+            "MO2 and Skyrim must be closed. The AppID 489830 Proton prefix, Steam settings and saves are not modified. "
+            "A system 7-Zip command (7zz or 7z) is required to unpack the official archive."
+        )
+        skse_layout.addWidget(skse_safety_panel)
+        skse_layout.addStretch(1)
+
+        skse_scroll = QScrollArea()
+        skse_scroll.setWidgetResizable(True)
+        skse_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        skse_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        skse_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        skse_scroll.setWidget(skse_page)
+        self.modding_tools_tabs.addTab(skse_scroll, "ᚨ   SKSE")
+
         reshade_page = QWidget()
         reshade_layout = QVBoxLayout(reshade_page)
         reshade_layout.setContentsMargins(18, 18, 18, 18)
@@ -1157,5 +1249,8 @@ class MainWindowPagesMixin:
         reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         reshade_scroll.setWidget(reshade_page)
-        self.tabs.addTab(reshade_scroll, "RESHADE")
+        self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
+        modding_tools_layout.addWidget(self.modding_tools_tabs)
+        self.tabs.addTab(modding_tools_page, "MODDING TOOLS")
+        self.modding_tools_tabs.currentChanged.connect(self._refresh_modding_tools_tab)
 
