@@ -10,6 +10,7 @@ import stat
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from typing import Callable
 
 from proton_runtime import managed_paths
 from reshade_shaders import preset_library_path
@@ -84,9 +85,23 @@ def _metadata(value: dict | None, default_name: str) -> dict:
     }
 
 
-def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
+def _notify_progress(callback: Callable[[str], None] | None, message: str) -> None:
+    if callback is None:
+        return
+    try:
+        callback(message)
+    except Exception:
+        pass
+
+
+def _extract(
+    source: Path,
+    staging: Path,
+    progress_callback: Callable[[str], None] | None = None,
+) -> tuple[str, dict[str, str]]:
     tracked: dict[str, str] = {}
     if source.suffix.lower() == ".ini":
+        _notify_progress(progress_callback, "Copying the selected ReShade preset…")
         target = staging / source.name
         shutil.copy2(source, target)
         tracked[target.name] = _hash(target)
@@ -98,11 +113,17 @@ def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
 
     presets = []
     expanded = 0
+    _notify_progress(progress_callback, "Inspecting the preset ZIP archive…")
     with zipfile.ZipFile(source) as archive:
         entries = archive.infolist()
         if len(entries) > MAX_FILES:
             raise ValueError("Preset archive contains too many entries.")
-        for entry in entries:
+        for index, entry in enumerate(entries, start=1):
+            if index == 1 or index % 100 == 0:
+                _notify_progress(
+                    progress_callback,
+                    f"Extracting preset assets… {index} of {len(entries)} archive entries",
+                )
             raw = entry.filename.replace("\\", "/")
             parts = PurePosixPath(raw).parts
             if not parts or raw.startswith("/") or any(p in {"", ".", ".."} for p in parts):
@@ -148,10 +169,15 @@ def _extract(source: Path, staging: Path) -> tuple[str, dict[str, str]]:
     return presets[0], tracked
 
 
-def import_preset_package(source_path: Path, metadata: dict | None = None) -> dict:
+def import_preset_package(
+    source_path: Path,
+    metadata: dict | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
     """Import an .ini or a ZIP bundle without writing into the game directory."""
     staging = None
     try:
+        _notify_progress(progress_callback, "Checking the selected preset package…")
         source = Path(source_path).expanduser()
         if source.is_symlink() or not source.is_file():
             raise ValueError("Selected preset file is missing or is a symlink.")
@@ -159,7 +185,7 @@ def import_preset_package(source_path: Path, metadata: dict | None = None) -> di
             raise ValueError("Choose a ReShade .ini preset or ZIP preset bundle.")
         root = _packages_root()
         staging = Path(tempfile.mkdtemp(prefix=".preset-import-", dir=str(root)))
-        preset_relative, files = _extract(source, staging)
+        preset_relative, files = _extract(source, staging, progress_callback=progress_callback)
         details = _metadata(metadata, Path(preset_relative).stem)
         package_id = (
             f"{_slug(details['name'])}-"
@@ -170,6 +196,7 @@ def import_preset_package(source_path: Path, metadata: dict | None = None) -> di
             raise ValueError("This preset package already exists in Wyrd's library.")
         manifest = {"schema_version": 1, "package_id": package_id,
                     "preset_file": preset_relative, "files": files, **details}
+        _notify_progress(progress_callback, "Saving the verified preset package into Wyrd's library…")
         with (staging / MANIFEST).open("x", encoding="utf-8") as stream:
             json.dump(manifest, stream, indent=2, sort_keys=True)
             stream.write("\n")
