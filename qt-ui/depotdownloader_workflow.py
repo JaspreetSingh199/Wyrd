@@ -25,7 +25,8 @@ from depotdownloader_workers import (
     DowngradeStageWorker, SkyrimBackupRestoreWorker,
 )
 from downgrade_preflight import inspect_downgrade_quiescence
-from skse_manager import install_skse, inspect_skse_installation, remove_skse, restore_removed_skse
+from skse_manager import inspect_skse_installation, remove_skse, restore_removed_skse
+from skse_catalog import SKSE_BUILDS
 from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
@@ -771,6 +772,17 @@ class DepotDownloaderWorkflowMixin:
                 "\n\nWyrd validation passed. The installed Skyrim game has not been changed.\n"
             )
             self._refresh_downgrader_backups()
+            # DepotDownloader only changes the Wyrd-owned download cache. Offer
+            # the matching SKSE page for the selected target, but do not install
+            # SKSE until the user has applied that Skyrim runtime.
+            record = self._downgrade_job_record or {}
+            target_key = record.get("target_key")
+            target = next(
+                (item for item in supported_downgrade_targets() if item.key == target_key),
+                None,
+            )
+            if target is not None:
+                self.offer_skse_for_current_runtime(target.executable_version)
             if self._downgrader_auto_prepare:
                 self._downgrader_status_label.setText(
                     "Depot download validated. Preparing the install folder…"
@@ -1721,7 +1733,7 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_progress.setRange(0, 1)
         self._downgrader_progress.setValue(1 if result.get("ok") else 0)
         self._downgrader_progress.setFormat(
-            "Downgrade applied" if result.get("ok") else "Apply failed"
+            "Version switch complete" if result.get("ok") else "Version switch failed"
         )
         self._downgrader_status_label.setText(result.get("message", "Apply finished."))
         if result.get("ok"):
@@ -1739,8 +1751,12 @@ class DepotDownloaderWorkflowMixin:
                 f"Installed Skyrim {result.get('installed_version', 'target version')}. "
                 "The previous game is retained in the restore list."
             )
-            self._log("Skyrim downgrade applied and installed executable version verified.")
-            QMessageBox.information(self, "Skyrim downgrade complete", result["message"])
+            self._log("Skyrim version switch applied and installed executable version verified.")
+            QMessageBox.information(self, "Skyrim version switch complete", result["message"])
+            try:
+                self.refresh_all()
+            except Exception as refresh_error:
+                self._log(f"Version switch completed, but the environment refresh failed: {refresh_error}")
             self.offer_skse_for_current_runtime()
         else:
             self._restore_skse_after_failed_transition(Path(self.game_state.get("game_dir", "")))
@@ -1750,59 +1766,46 @@ class DepotDownloaderWorkflowMixin:
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
-    def offer_skse_for_current_runtime(self) -> None:
-        """Offer the matching SKSE build after a successful Skyrim version transition."""
+    def offer_skse_for_current_runtime(self, runtime_override: str | None = None) -> None:
+        """Ask whether to open the existing SKSE page for the selected or installed runtime.
+
+        This is navigation only. Depot downloads never install SKSE into the active
+        game, and the user chooses installation from the dedicated SKSE page later.
+        """
         game_value = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_value:
             return
-        game = Path(game_value)
-        state = inspect_skse_installation(game)
-        if state.get("state") == "installed":
-            return
-        build = state.get("available_skse_version")
-        if not build:
-            return
-        runtime = state.get("runtime") or "unknown"
-        unmanaged = state.get("state") == "unmanaged"
-        prompt_text = (
-            f"Skyrim {runtime} is now installed. Matching SKSE: {build}.\n\n"
-            + (
-                "This restored backup already contains SKSE-like files that Wyrd does not own. "
-                "Wyrd will not overwrite or remove them. If you continue, installation will stop "
-                "safely if those files conflict.\n\n"
-                if unmanaged else ""
-            )
-            + "Do you want Wyrd to check and install the matching SKSE build?"
-        )
+
+        if runtime_override:
+            runtime = str(runtime_override)
+            build_record = SKSE_BUILDS.get(("steam", runtime))
+            if build_record is None:
+                self._log(f"No catalogued Steam SKSE build for target Skyrim {runtime}; no SKSE prompt shown.")
+                return
+            build = build_record.get("skse_version")
+        else:
+            state = inspect_skse_installation(Path(game_value))
+            if state.get("state") == "installed":
+                return
+            runtime = state.get("runtime") or "unknown"
+            build = state.get("available_skse_version")
+            if not build:
+                return
+
         answer = QMessageBox.question(
-            self, "Install matching SKSE?", prompt_text,
+            self,
+            "Open SKSE menu?",
+            f"Skyrim {runtime} has a matching SKSE build ({build}).\n\n"
+            "Would you like to open Modding Tools → SKSE to review it? "
+            "Wyrd will not install or change any SKSE files from this prompt.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
-            self._log(f"Skipped SKSE installation for Skyrim {runtime} at user request.")
+            self._log(f"Skipped opening the SKSE page for Skyrim {runtime} at user request.")
             return
-        archive_path = None
-        if runtime == "1.7.104.0":
-            archive_path, _ = QFileDialog.getOpenFileName(
-                self, "Select matching SKSE archive", str(Path.home()),
-                "SKSE archives (*.7z *.zip);;All files (*)",
-            )
-            if not archive_path:
-                QMessageBox.information(
-                    self, "SKSE not installed",
-                    "No archive was selected. Skyrim remains installed; SKSE was not changed.",
-                )
-                return
-        result = install_skse(game, Path(archive_path) if archive_path else None)
-        if result.get("ok"):
-            QMessageBox.information(self, "SKSE", result.get("message", "SKSE installation completed."))
-        else:
-            QMessageBox.warning(
-                self, "SKSE was not installed",
-                result.get("message", "The matching SKSE build could not be installed. Skyrim remains unchanged."),
-            )
-        self.refresh_skse_detection()
+        self.modding_tools_tabs.setCurrentIndex(0)
+        self._select_page(4)
 
     def _refresh_downgrader_backups(self) -> None:
         combo = self._downgrader_backup_combo
@@ -1961,6 +1964,10 @@ class DepotDownloaderWorkflowMixin:
                 self, "Skyrim backup restored",
                 result.get("message", "The Skyrim backup was restored and verified."),
             )
+            try:
+                self.refresh_all()
+            except Exception as refresh_error:
+                self._log(f"Backup restore completed, but the environment refresh failed: {refresh_error}")
             self.offer_skse_for_current_runtime()
         else:
             if game is not None:
