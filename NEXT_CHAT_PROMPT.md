@@ -1829,7 +1829,7 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 - SKSE is deliberately its own page, before ReShade. The outer sidebar navigation and page index remain unchanged.
 
 ### SKSE scope implemented
-- `qt-ui/skse_catalog.py`: exact-runtime catalogue. The first pinned build is SKSE 2.2.6 for Skyrim runtime 1.6.1170.0, archive `skse64_2_02_06.7z`, from the official SKSE archive URL. Unknown runtimes are unsupported; do not guess a build.
+- `qt-ui/skse_catalog.py`: exact-runtime catalogue. The user confirmed their installed Skyrim runtime is 1.5.97.0. The pinned official match is SKSE 2.0.20, archive `skse64_2_00_20.7z`, URL `https://skse.silverlock.org/beta/skse64_2_00_20.7z`, runtime DLL `skse64_1_5_97.dll`. Unknown runtimes are unsupported; do not guess a build.
 - `qt-ui/skse_manager.py`:
   - Read-only Skyrim runtime detection using the existing `skyrim_version.py` parser.
   - Downloads only from the exact official SKSE HTTPS host/path in the catalogue.
@@ -1841,7 +1841,7 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
   - Retains a snapshot of the previous Wyrd-managed version and offers rollback. For a first Wyrd install, rollback removes the unchanged Wyrd-installed files.
   - Requires MO2 and Skyrim closed for install/rollback; Steam may remain open. Does not modify the AppID 489830 Proton prefix, Steam settings or saves.
 - Important integrity limitation: SKSE does not publish a cryptographic SHA-256 for this archived 7z package. Wyrd records the computed archive digest for traceability, but does not claim it matches a publisher-pinned hash. Checks are the fixed official HTTPS host, 7-Zip's archive CRC test, the x64 PE checks, exact runtime DLL name, and post-install file hashes.
-- Current catalogue support is deliberately limited to Skyrim 1.6.1170.0 / SKSE 2.2.6. Expand the catalogue only after verifying each exact mapping and official archive.
+- Current catalogue support is deliberately limited to Skyrim 1.5.97.0 / SKSE 2.0.20, matching the user's actual downgraded runtime. Expand the catalogue only after verifying each exact mapping and official archive.
 - If an SKSE-like root file already exists without a Wyrd ownership manifest, the manager reports an unmanaged installation and refuses to overwrite it. No automatic adoption workflow is implemented.
 - After installing, the user should add `skse64_loader.exe` as an MO2 executable if it is not already registered. Wyrd's existing `mo2_targets.py` already recognizes configured `skse64_loader.exe` entries, and the normal launch flow uses the existing SteamCompat adapter. Do not create an alternate Proton launch path or bypass MO2.
 - UI workflow lives in `qt-ui/skse_workflow.py`; the SKSE page is built in `qt-ui/ui_pages.py`; `qt-ui/main.py` includes `SkseWorkflowMixin` and routes Modding Tools tab changes to the correct detector.
@@ -1853,6 +1853,15 @@ Checkpoint branch HEAD before this handover-note commit: `4edc889f1e1ff5ff940b7f
 
 ### Verification status / next steps
 - No tests, compile, CI or GUI validation were run. The user's request to defer tests until the planned feature work is complete remains in force.
-- Source review only. Before runtime testing, install or verify a system 7-Zip command, then test against the user's Skyrim 1.6.1170.0 installation with MO2 and Skyrim closed.
-- Verify the official archive extracts to the expected `skse64_loader.exe`, `skse64_1_6_1170.dll` and `Data/Scripts/*.pex` payload. The archive is small (official listing: approximately 734 KiB); if its structure differs, stop rather than broaden extraction heuristics blindly.
+- Source review only. Before runtime testing, install or verify a system 7-Zip command, then test against the user's Skyrim 1.5.97.0 installation with MO2 and Skyrim closed.
+- Verify the official archive extracts to the expected `skse64_loader.exe`, `skse64_1_5_97.dll` and `Data/Scripts/*.pex` payload. The official SKSE page explicitly lists 2.0.20 for runtime 1.5.97.0 and links its 7z package from `/beta/`; if its structure differs, stop rather than broaden extraction heuristics blindly.
 - Test install, file hash verification, MO2 executable registration/launch via the existing SteamCompat route, update and rollback. Then run the wider regression suite only when the user re-enables testing.
+
+
+### Runtime correction from user (2026-12-05)
+- User clarified: the actual installed Skyrim runtime is **1.5.97.0**, not 1.6.1170.0.
+- Official SKSE website checked 2026-12-05 lists **Special Edition build 2.0.20 for game version 1.5.97**. The download link resolves to `https://skse.silverlock.org/beta/skse64_2_00_20.7z`.
+- `qt-ui/skse_catalog.py` now uses runtime key `1.5.97.0`, SKSE `2.0.20`, archive `skse64_2_00_20.7z`, runtime DLL `skse64_1_5_97.dll`, and the official URL above.
+- `qt-ui/ui_pages.py`, root `README.md`, and `qt-ui/README.md` now describe the supported runtime/build as 1.5.97.0 / 2.0.20.
+- Do not revert to the earlier incorrect 1.6.1170.0 / 2.2.6 mapping.
+- The installer has not been run against the user's actual game folder. No tests, compile, CI or GUI validation were run; the deferred-testing policy remains in force.
