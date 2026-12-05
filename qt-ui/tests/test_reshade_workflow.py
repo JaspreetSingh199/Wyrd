@@ -159,6 +159,10 @@ class ReShadeShaderWorkflowTests(unittest.TestCase):
         }
 
         with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "installed"},
+            ),
             patch.object(reshade_workflow, "inspect_shader_pack", return_value=missing),
             patch.object(
                 reshade_workflow, "inspect_reshade_search_paths",
@@ -183,6 +187,10 @@ class ReShadeShaderWorkflowTests(unittest.TestCase):
         }
 
         with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "installed"},
+            ),
             patch.object(reshade_workflow, "inspect_shader_pack", return_value=existing),
             patch.object(
                 reshade_workflow, "inspect_reshade_search_paths",
@@ -194,9 +202,60 @@ class ReShadeShaderWorkflowTests(unittest.TestCase):
         self.assertFalse(window.reshade_shader_install_button.enabled)
         self.assertFalse(window.reshade_shader_remove_button.enabled)
 
+    def test_default_shaders_stay_disabled_without_reshade_runtime(self):
+        window = self._window()
+        not_installed = {
+            "state": "not_installed",
+            "effect_count": 0,
+            "texture_count": 0,
+            "uimask_present": False,
+            "message": "No Wyrd-managed shader collection is installed.",
+        }
+
+        with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "not_installed"},
+            ),
+            patch.object(reshade_workflow, "inspect_shader_pack", return_value=not_installed),
+            patch.object(
+                reshade_workflow, "inspect_reshade_search_paths",
+                return_value={"state": "needs_configuration"},
+            ),
+        ):
+            ReShadeWorkflowMixin.refresh_reshade_shader_state(window)
+
+        self.assertFalse(window.reshade_shader_install_button.enabled)
+        self.assertIn("Install the ReShade runtime first", window.reshade_shader_install_button.tooltip)
+        self.assertIn("shader installation is disabled", window.reshade_shader_status.setText.call_args.args[0])
+        self.assertFalse(window.reshade_shader_config_button.enabled)
+
+    def test_install_action_refuses_when_runtime_was_removed_after_refresh(self):
+        window = self._window()
+        with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "not_installed"},
+            ),
+            patch.object(reshade_workflow.QMessageBox, "information") as info,
+            patch.object(window, "refresh_reshade_shader_state") as refresh,
+            patch.object(reshade_workflow.QMessageBox, "question") as question,
+        ):
+            ReShadeWorkflowMixin.install_reshade_shaders(window)
+
+        info.assert_called_once()
+        self.assertIn("Install the official ReShade runtime", info.call_args.args[2])
+        refresh.assert_called_once()
+        question.assert_not_called()
+        self.assertFalse(FakeOperationWorker.instances)
+
     def test_shader_install_uses_background_worker_and_live_progress(self):
         window = self._window()
         with (
+            patch.object(
+                reshade_workflow, "inspect_reshade_installation",
+                return_value={"state": "installed"},
+            ),
             patch.object(
                 reshade_workflow.QMessageBox,
                 "question",
