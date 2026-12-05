@@ -980,6 +980,15 @@ class MainWindowPagesMixin:
         self.skse_install_button.setEnabled(False)
         skse_actions.addWidget(self.skse_install_button)
 
+        self.skse_download_button = QPushButton("Get SKSE from Nexus")
+        self.skse_download_button.setObjectName("secondaryAction")
+        self.skse_download_button.setToolTip(
+            "Open the official SKSE team's Nexus page for the matching Steam build. Download and install it manually."
+        )
+        self.skse_download_button.clicked.connect(self.open_skse_download_page)
+        self.skse_download_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_download_button)
+
         self.skse_verify_button = QPushButton("Verify Installation")
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
