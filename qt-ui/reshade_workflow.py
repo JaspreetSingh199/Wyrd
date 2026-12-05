@@ -626,21 +626,28 @@ class ReShadeWorkflowMixin:
             "community_shaders_features": feature_edit.text(),
             "notes": notes_edit.toPlainText(),
         }
-        result = import_preset_package(source_path, metadata)
-        self._log(result.get("message", "Preset package import finished."))
-        if result.get("ok"):
-            self.refresh_reshade_preset_state()
-            index = self.reshade_preset_combo.findData(result.get("package_id", ""))
-            if index >= 0:
-                self.reshade_preset_combo.setCurrentIndex(index)
-            QMessageBox.information(
-                self, "Preset package imported",
-                result["message"] + "\n\nThe preset is now in Wyrd's managed library, but it is not active yet. "
-                "Select it and click Apply to ReShade. Wyrd will set ReShade's PresetPath and add the bundled "
-                "shader/texture search folders. Restart Skyrim to load the selected preset.",
-            )
-        else:
-            QMessageBox.warning(self, "Preset package import failed", result.get("message", "Import failed safely."))
+        self._start_reshade_background_operation(
+            "Importing ReShade preset",
+            "Inspecting the selected preset and its bundled assets…",
+            "Preset package imported",
+            lambda progress: import_preset_package(
+                source_path, metadata, progress_callback=progress,
+            ),
+            status_target="presets",
+            on_success=self._complete_reshade_preset_import,
+        )
+
+    def _complete_reshade_preset_import(self, result: dict) -> None:
+        index = self.reshade_preset_combo.findData(result.get("package_id", ""))
+        if index >= 0:
+            self.reshade_preset_combo.setCurrentIndex(index)
+        QMessageBox.information(
+            self, "Preset package imported",
+            result.get("message", "Preset package imported.")
+            + "\n\nThe preset is now in Wyrd's managed library, but it is not active yet. "
+            "Select it and click Apply to ReShade. Wyrd will set ReShade's PresetPath and add the bundled "
+            "shader/texture search folders. Restart Skyrim to load the selected preset.",
+        )
 
     def refresh_reshade_preset_state(self) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
