@@ -123,7 +123,7 @@ class MainWindow(
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
-        self.maintenance_nav = QPushButton("⚒   Maintenance")
+        self.maintenance_nav = QPushButton("⚒   Troubleshooting")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
         self.logs_nav = QPushButton("☷   Logs")
