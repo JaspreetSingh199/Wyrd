@@ -2094,3 +2094,19 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Related files: `qt-ui/depotdownloader_workflow.py`, `qt-ui/tests/test_depotdownloader_manifest_workflow.py`, `qt-ui/tests/test_steam_manifest_patcher.py`, `qt-ui/tests/README.md`, and this handoff.
 - Latest fully green CI for the code: Actions run `47539613444`, HEAD `d8e4b39da951a612d239199a58e11fa76ba0249b`. Release bundle passed; tests passed all focused checks, current Qt smoke, Python compile, shell checks, and full V1 suite (**119 tests, all passed**).
 - Commits: production gate removal `285587e840fd692e722c5aee9d1e71120cce026f`; test fixture completion `d8e4b39da951a612d239199a58e11fa76ba0249b`; regression test added before fix `084ee7b0c31c35fb9be08344cc88040ed18a614f`.
+
+
+## Version Manager + SKSE depot handoff (2026-12-05)
+
+- Active branch is `v1-extension-skse`. The user explicitly requested this branch instead of `v1-extension-skse-multistore`. Do not work on `main`.
+- The user has not yet deleted `v1-extension-skse-multistore`. A comparison showed the multistore branch is divergent (17 commits ahead / 114 behind) and its distinct file delta was reviewed. The intended recent Version Manager/SKSE changes have been ported to this branch; do not merge the branch wholesale.
+- The Steam SKSE catalogue already contains the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping on this branch, using `skse64_2_02_06.7z` and `skse64_1_6_1170.dll`. It remains distinct from GOG 1.6.1179.0.
+- The former Downgrader UI is now labelled **Version Manager**; primary operation is **Switch version**. The internal Python identifiers remain `downgrader_*` to avoid a needless internal rename.
+- After a successful depot download, Wyrd looks up the selected target's exact Steam SKSE catalogue entry and asks whether to open Modding Tools → SKSE. Yes navigates to the existing SKSE tab; No leaves the current page unchanged. This is navigation only: no SKSE archive download or installation is performed by DepotDownloader, and no SKSE files are changed by the prompt.
+- The prompt explains that the SKSE page reflects the currently installed runtime until the selected target is applied. This avoids implying the page has already switched to the downloaded target.
+- The same menu-only prompt is reused after successful Apply and Restore. After Apply/Restore, Wyrd calls `refresh_all()` before inspecting the currently installed runtime and offering the SKSE page.
+- Added `qt-ui/tests/test_version_transition_workflow.py`: checks Steam 1.6.1170 SKSE archive identity, prompt after successful depot download, Yes/No navigation behavior, and refresh ordering after Apply/Restore.
+- Updated Qt smoke expectations in `.github/workflows/ci.yml`, UI/root README terminology, SKSE catalogue source note, and `qt-ui/tests/README.md`.
+- Tests and CI were **not run**; the standing policy says they remain paused until the user explicitly re-enables them. Do not claim green. The GitHub push may have triggered Actions automatically; check the latest run before asking the user to pull.
+- Recent port commits on this branch include: `df0d2a0`, `b4da54f`, `11399d1`, `ed8014f`, `0fc8e67`, `aafcc59`, `f81a7d6`, `76b80b9`, `c551b1a`, `59e52c5`, and `e0f08a7`.
+- The test suite has not been executed. Inspect source and Actions status before final handoff; never ask the user to pull while a relevant check is failing or queued/in progress.
