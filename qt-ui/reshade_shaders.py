@@ -540,11 +540,6 @@ def upload_custom_uimask_texture(game_path: Path, source_path: Path) -> dict:
             raise ValueError("Selected UI mask PNG is missing or is a symlink.")
         if source.suffix.casefold() != ".png":
             raise ValueError("Choose a PNG image file.")
-        if source.resolve(strict=True) == mask.resolve(strict=False):
-            return {"ok": True, "already_present": True,
-                    "message": "That PNG is already installed as UIMask.png."}
-        width, height = _validate_uimask_png(source)
-
         mask_key = "Textures/UIMask.png"
         tracked_hash = files.get(mask_key)
         if mask.exists():
@@ -554,11 +549,15 @@ def upload_custom_uimask_texture(game_path: Path, source_path: Path) -> dict:
                 raise ValueError(
                     "An untracked or user-managed UIMask.png already exists. Wyrd will not overwrite it."
                 )
+            if source.resolve(strict=True) == mask.resolve(strict=True):
+                return {"ok": True, "already_present": True,
+                        "message": "That PNG is already installed as the Wyrd-managed UIMask.png."}
         elif tracked_hash:
             raise ValueError(
                 "Wyrd's manifest still records UIMask.png, but the file is missing. "
                 "Repair the shader pack before uploading another mask."
             )
+        width, height = _validate_uimask_png(source)
 
         fd, staged_name = tempfile.mkstemp(prefix=".uimask-upload-", dir=str(textures_dir))
         staged = Path(staged_name)
