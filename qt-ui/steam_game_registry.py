@@ -128,13 +128,51 @@ def repair_skyrim_se_registry(
                 + (" " + details[-2000:] if details else "")
             )
 
-        persisted = _read_installed_path(resolved_prefix / "pfx/system.reg")
-        if not persisted or persisted.casefold() != windows_path.casefold():
-            raise RuntimeError(
-                "Registry import completed, but the existing Skyrim prefix does not contain "
-                "the expected Installed Path value in system.reg. "
-                f"Expected {windows_path}; found {persisted or '(missing)'}."
+        # IMPORTANT: DO NOT replace this live-registry read-back with a system.reg
+        # filesystem check. Proton/Wine may not have flushed or normalized the
+        # backing file when regedit returns. A stale system.reg read caused a
+        # false repair failure even though the registry import had succeeded.
+        # Keep this verification in the existing AppID 489830 prefix and export
+        # only the one Bethesda key we changed.
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", suffix=".reg", delete=False, newline="\\n"
+        ) as export_handle:
+            export_path = Path(export_handle.name)
+        # regedit /E expects to create the destination itself; do not leave the
+        # empty NamedTemporaryFile in place.
+        export_path.unlink(missing_ok=True)
+        try:
+            exported = subprocess.run(
+                [
+                    str(proton_launcher), "run", "regedit", "/E",
+                    str(export_path),
+                    r"HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Bethesda Softworks\\Skyrim Special Edition",
+                ],
+                cwd=str(resolved_steam), env=env, capture_output=True,
+                text=True, timeout=120, check=False,
             )
+            if exported.returncode != 0:
+                details = (exported.stdout + "\\n" + exported.stderr).strip()
+                raise RuntimeError(
+                    "Registry import completed, but Proton could not export Skyrim's "
+                    "Bethesda Installed Path for verification."
+                    + (" " + details[-2000:] if details else "")
+                )
+            if export_path.is_symlink() or not export_path.is_file():
+                raise RuntimeError(
+                    "Proton reported a successful registry export but did not create "
+                    "a safe verification file."
+                )
+            exported_path = _read_installed_path(export_path)
+            if not exported_path or exported_path.casefold() != windows_path.casefold():
+                raise RuntimeError(
+                    "Registry import ran, but the live Bethesda Installed Path did not "
+                    "match the detected Skyrim directory. "
+                    f"Expected {windows_path}; exported {exported_path or '(missing)'}. "
+                    "The existing system.reg file was not used as proof of failure."
+                )
+        finally:
+            export_path.unlink(missing_ok=True)
         return {
             "ok": True, "already_configured": False,
             "registry_key": r"HKLM\SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition",
