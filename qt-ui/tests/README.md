@@ -76,3 +76,5 @@ When adding a feature or fixing a regression, update the relevant test files and
 - ReShade runtime dependency regressions in `test_reshade_workflow.py`: **Install Default Shaders** and search-path configuration are disabled unless the official ReShade runtime is currently installed; the install action rechecks runtime state to handle a stale UI after runtime removal. A recoverable missing shader folder remains recoverable but waits until the runtime is installed.
 
 - ReShade preset import repair regressions in `test_reshade_preset_import_repair.py`: re-importing the original source repairs a missing or modified preset INI under the same package ID while retaining the damaged package as a hidden recovery copy; an unchanged verified duplicate is recognized without duplication; changed ZIP assets are refreshed even when the INI is unchanged; invalid ownership manifests are never replaced.
+
+- Preset repair also matches a uniquely damaged package by the recorded preset INI SHA-256, preset filename and complete asset-name set when the re-import dialog's filename-derived display name differs from the original friendly package name. Ambiguous matches are not guessed.
