@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from depotdownloader import (
     discover_game_backups,
@@ -22,10 +22,10 @@ from depotdownloader import (
 )
 from depotdownloader_workers import (
     DepotDownloadWorker, DowngradeApplyWorker, DowngradeBackupWorker,
-    DowngradeStageWorker,
+    DowngradeStageWorker, SkyrimBackupRestoreWorker,
 )
 from downgrade_preflight import inspect_downgrade_quiescence
-from skse_manager import inspect_skse_installation, remove_skse, restore_removed_skse
+from skse_manager import install_skse, inspect_skse_installation, remove_skse, restore_removed_skse
 from content_catalog_recovery import deactivate_catalog, latest_recovery_transaction, restore_catalog
 from skyrim_depot_catalog import supported_downgrade_targets
 from skyrim_downgrade_transaction import (
@@ -47,6 +47,8 @@ class DepotDownloaderWorkflowMixin:
         self._downgrader_stage_worker: DowngradeStageWorker | None = None
         self._downgrader_backup_worker: DowngradeBackupWorker | None = None
         self._downgrader_apply_worker: DowngradeApplyWorker | None = None
+        self._downgrader_restore_worker: SkyrimBackupRestoreWorker | None = None
+        self._downgrader_restore_loader: QProgressDialog | None = None
         self._pending_skse_removal_snapshot: str | None = None
         self._downgrader_auto_prepare = False
         self._downgrade_job_directory: Path | None = None
@@ -224,6 +226,7 @@ class DepotDownloaderWorkflowMixin:
             or (stage_worker is not None and stage_worker.isRunning())
             or (backup_worker is not None and backup_worker.isRunning())
             or (apply_worker is not None and apply_worker.isRunning())
+            or (self._downgrader_restore_worker is not None and self._downgrader_restore_worker.isRunning())
         )
         record = self._downgrade_job_record or {}
         stage_value = record.get("stage_directory")
@@ -1425,6 +1428,9 @@ class DepotDownloaderWorkflowMixin:
                 + state.get("message", "SKSE state is not safe to modify."),
             )
             return False, None
+        if status == "unmanaged":
+            # User-owned files travel with the outgoing game folder; never remove them.
+            return True, None
         if not state.get("file_count"):
             return True, None
         result = remove_skse(game)
@@ -1810,6 +1816,7 @@ class DepotDownloaderWorkflowMixin:
             allowed_prefixes = (
                 f"{game.name} (Wyrd backup ",
                 f"{game.name} (Wyrd pre-Apply backup ",
+                f"{game.name} (Wyrd before-restore-",
             )
             if backup.parent != game.parent or not backup.name.startswith(allowed_prefixes):
                 raise RuntimeError("Selected folder is not a recognized Wyrd backup beside the active Skyrim installation.")
@@ -1846,6 +1853,12 @@ class DepotDownloaderWorkflowMixin:
     def _restore_skyrim_backup(self) -> None:
         selected = self._downgrader_backup_combo.currentData()
         if not selected or not self.game_state.get("found"):
+            QMessageBox.information(
+                self, "No backup selected",
+                "Choose a discovered Wyrd Skyrim backup before restoring.",
+            )
+            return
+        if self._downgrader_restore_worker and self._downgrader_restore_worker.isRunning():
             return
         quiescence = inspect_downgrade_quiescence()
         if not quiescence.get("ok"):
@@ -1854,37 +1867,80 @@ class DepotDownloaderWorkflowMixin:
                 quiescence.get("message", "Steam, MO2 and Skyrim must be closed before Restore."),
             )
             return
-        backup = Path(selected)
+        game = Path(self.game_state["game_dir"])
+        try:
+            backup = Path(selected).expanduser().resolve(strict=True)
+            known = {
+                Path(item["path"]).resolve(strict=True)
+                for item in discover_game_backups(game)
+            }
+            if backup not in known or backup.parent != game.parent:
+                raise RuntimeError("The selected backup is no longer in Wyrd's verified backup inventory.")
+        except (OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(self, "Backup unavailable", f"Wyrd could not validate this backup:\n\n{error}")
+            self._refresh_downgrader_backups()
+            return
         answer = QMessageBox.warning(
             self, "Restore Skyrim backup",
             f"Restore the complete game backup?\n\n{backup}\n\n"
-            "The currently installed Skyrim folder will be retained as a separate sibling directory. "
-            "The Proton prefix, saves, MO2 instances and Steam settings will not be touched.",
+            "The selected backup will remain intact. The currently installed Skyrim folder "
+            "will be retained as another backup. The Proton prefix, saves, MO2 instances "
+            "and Steam settings will not be touched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        game = Path(self.game_state["game_dir"])
         skse_ok, skse_snapshot = self._remove_managed_skse_for_transition(game)
         if not skse_ok:
             return
         self._pending_skse_removal_snapshot = skse_snapshot
-        try:
-            result = restore_game_backup(
-                game,
-                backup,
-                confirmed=True,
-            )
+        loader = QProgressDialog(
+            "Preparing to restore the selected Skyrim backup…",
+            "", 0, 0, self,
+        )
+        loader.setWindowTitle("Restoring Skyrim backup")
+        loader.setWindowModality(Qt.WindowModality.WindowModal)
+        loader.setCancelButton(None)
+        loader.setMinimumDuration(0)
+        loader.setAutoClose(False)
+        loader.setAutoReset(False)
+        loader.show()
+        worker = SkyrimBackupRestoreWorker(game, backup)
+        worker.status.connect(loader.setLabelText)
+        worker.status.connect(self._downgrader_status_label.setText)
+        worker.completed.connect(self._restore_skyrim_backup_completed)
+        worker.finished.connect(self._downgrader_thread_finished)
+        self._downgrader_restore_loader = loader
+        self._downgrader_restore_worker = worker
+        worker.started.connect(self._update_downgrader_controls)
+        worker.start()
+        self._update_downgrader_controls()
+
+    def _restore_skyrim_backup_completed(self, result: dict) -> None:
+        game_value = self.game_state.get("game_dir")
+        game = Path(game_value) if game_value else None
+        if result.get("ok"):
             self._pending_skse_removal_snapshot = None
-            self._downgrader_status_label.setText(result["message"])
-            self._log("Skyrim backup restored; the previously installed game folder was retained.")
-            QMessageBox.information(self, "Skyrim backup restored", result["message"])
+            self._downgrader_status_label.setText(result.get("message", "Skyrim backup restored."))
+            self._log("Skyrim backup restored and verified; previous installation retained.")
+            self._refresh_downgrader_backups()
+            self._refresh_downgrader_targets()
+            QMessageBox.information(
+                self, "Skyrim backup restored",
+                result.get("message", "The Skyrim backup was restored and verified."),
+            )
             self.offer_skse_for_current_runtime()
-        except (OSError, RuntimeError, ValueError) as error:
-            self._restore_skse_after_failed_transition(game)
-            QMessageBox.critical(self, "Restore failed safely", str(error))
+        else:
+            if game is not None:
+                self._restore_skse_after_failed_transition(game)
+            QMessageBox.critical(
+                self, "Restore failed safely",
+                result.get("message", "The Skyrim backup could not be restored."),
+            )
         self._refresh_downgrader_backups()
+        self._refresh_downgrader_targets()
+        self._update_downgrader_controls()
 
     def _downgrader_thread_finished(self) -> None:
         sender = self.sender()
@@ -1896,5 +1952,10 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_backup_worker = None
         elif sender is self._downgrader_apply_worker:
             self._downgrader_apply_worker = None
+        elif sender is self._downgrader_restore_worker:
+            self._downgrader_restore_worker = None
+            if self._downgrader_restore_loader is not None:
+                self._downgrader_restore_loader.close()
+                self._downgrader_restore_loader = None
         self._update_downgrader_controls()
         self._refresh_downgrader_jobs()
