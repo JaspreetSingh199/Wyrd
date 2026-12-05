@@ -1059,9 +1059,9 @@ class MainWindowPagesMixin:
 
         reshade_preset_panel = panel(
             "PRESETS",
-            "A preset (.ini) chooses which effects to use and how they look. Import an .ini or a ZIP containing "
-            "the preset plus its shader/texture files. Nothing changes visually until you select the .ini "
-            "in ReShade's Home tab."
+            "A preset (.ini) chooses which effects to use and how they look. Import an .ini or ZIP to Wyrd's managed "
+            "library, select it below, then click Apply to ReShade. Wyrd updates ReShade.ini to point at the preset "
+            "and its bundled shader/texture folders. Close Skyrim before applying, then relaunch it."
         )
         preset_actions = QHBoxLayout()
         import_preset_button = QPushButton("Import Preset (.ini / .zip)")
