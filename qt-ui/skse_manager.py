@@ -26,6 +26,40 @@ from skse_catalog import SKSE_BUILDS
 from skyrim_version import read_skyrim_runtime_version
 
 
+def detect_skyrim_distribution(game_path: Path) -> str | None:
+    """Identify Steam or GOG from store-owned metadata without guessing.
+
+    Steam's AppID manifest is outside the game directory in steamapps/.
+    GOG's installer metadata is expected beside the game executable. A copied
+    game folder without either marker remains unknown and cannot be installed
+    against a store-specific SKSE package.
+    """
+    game = Path(game_path).expanduser()
+    steam_manifest = game.parent.parent / "appmanifest_489830.acf"
+    if steam_manifest.is_file() and not steam_manifest.is_symlink():
+        try:
+            manifest_text = steam_manifest.read_text(encoding="utf-8", errors="replace")
+            if re.search(r'"appid"\\s+"489830"', manifest_text):
+                return "steam"
+        except OSError:
+            pass
+
+    try:
+        for marker in game.glob("goggame-*.info"):
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            try:
+                metadata = json.loads(marker.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            searchable = json.dumps(metadata, ensure_ascii=False).casefold()
+            if "skyrim" in searchable and ("elder scrolls" in searchable or "special edition" in searchable):
+                return "gog"
+    except OSError:
+        pass
+    return None
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -167,10 +201,12 @@ def inspect_skse_installation(game_path: Path) -> dict:
     try:
         game = _game_root(game_path)
         runtime = read_skyrim_runtime_version(game)
-        build = SKSE_BUILDS.get(runtime or "")
+        distribution = detect_skyrim_distribution(game)
+        build = SKSE_BUILDS.get((distribution, runtime or ""))
         manifest = _load_manifest(game)
         if manifest:
             installed_runtime = str(manifest.get("game_runtime", ""))
+            installed_distribution = str(manifest.get("distribution", "steam"))
             try:
                 owned_files = _read_manifest_files(game, manifest)
             except (OSError, ValueError) as error:
@@ -189,15 +225,24 @@ def inspect_skse_installation(game_path: Path) -> dict:
                 and not (backup_root / snapshot).is_symlink()
             )
             matches_runtime = bool(runtime and installed_runtime == runtime)
+            matches_distribution = bool(distribution and installed_distribution == distribution)
             files_ok = bool(owned_files)
-            state = "installed" if matches_runtime and files_ok else "runtime_mismatch"
-            if not build:
+            state = (
+                "installed" if matches_runtime and matches_distribution and files_ok
+                else "distribution_mismatch" if not matches_distribution
+                else "runtime_mismatch"
+            )
+            if not distribution:
+                state = "unsupported_distribution"
+            elif not build:
                 state = "unsupported_runtime"
             return {
                 "ok": state == "installed", "state": state,
-                "runtime": runtime, "skse_version": manifest.get("skse_version", "unknown"),
+                "runtime": runtime, "distribution": distribution,
+                "skse_version": manifest.get("skse_version", "unknown"),
                 "available_skse_version": build["skse_version"] if build else None,
                 "installed_runtime": installed_runtime,
+                "installed_distribution": installed_distribution,
                 "file_count": len(owned_files), "rollback_available": rollback_available,
                 "message": (
                     f"SKSE {manifest.get('skse_version', 'unknown')} is installed and all "
@@ -206,8 +251,19 @@ def inspect_skse_installation(game_path: Path) -> dict:
                     f"Installed SKSE targets Skyrim {installed_runtime}; detected game runtime is "
                     f"{runtime or 'unknown'}."
                     if state == "runtime_mismatch" else
-                    f"SKSE files are recorded, but runtime {runtime or 'unknown'} has no supported build in Wyrd."
+                    f"Installed SKSE is for {installed_distribution}; detected store is {distribution or 'unknown'}."
+                    if state == "distribution_mismatch" else
+                    "Could not identify this Skyrim installation as Steam or GOG; no store-specific build will be selected."
+                    if state == "unsupported_distribution" else
+                    f"SKSE files are recorded, but runtime {runtime or 'unknown'} has no supported build for {distribution} in Wyrd."
                 ),
+            }
+        if not distribution:
+            return {
+                "ok": False, "state": "unsupported_distribution",
+                "runtime": runtime, "distribution": None,
+                "rollback_available": False,
+                "message": "Could not identify this game folder as a Steam or GOG installation. Store-specific SKSE packages will not be guessed.",
             }
         if not runtime:
             return {
@@ -218,8 +274,8 @@ def inspect_skse_installation(game_path: Path) -> dict:
         if not build:
             return {
                 "ok": False, "state": "unsupported_runtime", "runtime": runtime,
-                "rollback_available": False,
-                "message": f"No verified SKSE build is catalogued for Skyrim {runtime}.",
+                "distribution": distribution, "rollback_available": False,
+                "message": f"No verified SKSE build is catalogued for {distribution.upper()} Skyrim {runtime}.",
             }
         loader = game / "skse64_loader.exe"
         runtime_dll = game / build["runtime_dll"]
@@ -232,6 +288,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
         if loader.exists() or runtime_dll.exists() or other_loaders:
             return {
                 "ok": False, "state": "unmanaged", "runtime": runtime,
+                "distribution": distribution,
                 "skse_version": build["skse_version"], "file_count": 0,
                 "rollback_available": False,
                 "message": "SKSE-like root files already exist but are not owned by Wyrd. They are left untouched.",
@@ -239,6 +296,7 @@ def inspect_skse_installation(game_path: Path) -> dict:
             }
         return {
             "ok": False, "state": "not_installed", "runtime": runtime,
+            "distribution": distribution,
             "skse_version": build["skse_version"], "file_count": 0,
             "rollback_available": False,
             "message": f"Skyrim {runtime} is detected. Official SKSE {build['skse_version']} is available.",
@@ -528,11 +586,17 @@ def install_skse(game_path: Path) -> dict:
     if not quiescence.get("ok"):
         return {"ok": False, "message": quiescence.get("message", "Close MO2 and Skyrim before installing SKSE.")}
     runtime = read_skyrim_runtime_version(game)
-    build = SKSE_BUILDS.get(runtime or "")
+    distribution = detect_skyrim_distribution(game)
+    build = SKSE_BUILDS.get((distribution, runtime or ""))
+    if not distribution:
+        return {
+            "ok": False,
+            "message": "Could not identify this game folder as Steam or GOG. No store-specific SKSE package was selected and nothing was changed.",
+        }
     if not build:
         return {
             "ok": False,
-            "message": f"No verified SKSE package is catalogued for Skyrim {runtime or 'unknown'}. Nothing was changed.",
+            "message": f"No verified SKSE package is catalogued for {distribution.upper()} Skyrim {runtime or 'unknown'}. Nothing was changed.",
         }
     state = inspect_skse_installation(game)
     if state.get("state") == "installed" and state.get("skse_version") == build["skse_version"]:
@@ -634,6 +698,7 @@ def install_skse(game_path: Path) -> dict:
             "managed_by": "Wyrd-SKSE",
             "game_path": str(game),
             "game_runtime": runtime,
+            "distribution": distribution,
             "skse_version": build["skse_version"],
             "archive_name": build["archive_name"],
             "archive_url": build["archive_url"],
