@@ -71,6 +71,7 @@ def _storage_paths(game: Path, *, create: bool) -> tuple[Path, Path]:
 
 def _result_from_layer(layer_dir: Path, game: Path, runtime: str, distribution: str, build: dict) -> dict:
     verified = _load_verified_skse_virtual_layer(layer_dir / "payload")
+    manifest = json.loads((layer_dir / "layer.json").read_text(encoding="utf-8"))
     return {
         "ok": True,
         "state": "prepared",
@@ -80,6 +81,8 @@ def _result_from_layer(layer_dir: Path, game: Path, runtime: str, distribution: 
         "runtime": runtime,
         "distribution": distribution,
         "skse_version": build["skse_version"],
+        "archive_name": manifest.get("archive_name"),
+        "archive_sha256": manifest.get("archive_sha256"),
         "already_prepared": True,
         "game_files_changed": False,
         "message": (
@@ -487,6 +490,51 @@ def _commit_single_archive_cache(
     return cache_path
 
 
+def _consolidate_existing_layer_archive_cache(
+    downloads: Path,
+    existing: dict,
+    build: dict,
+    runtime: str,
+    distribution: str,
+) -> bool:
+    """Migrate the active layer's exact source archive and discard known legacy copies."""
+    archive_name = existing.get("archive_name")
+    archive_hash = existing.get("archive_sha256")
+    if (
+        not isinstance(archive_name, str)
+        or not archive_name
+        or Path(archive_name).name != archive_name
+        or not isinstance(archive_hash, str)
+        or len(archive_hash) != 64
+        or any(character not in "0123456789abcdef" for character in archive_hash)
+    ):
+        return False
+
+    cache_path = downloads / _SINGLE_ARCHIVE_NAME
+    if cache_path.is_symlink():
+        raise OSError("The SKSE single-archive cache is a symlink; refusing to consolidate it.")
+    if cache_path.exists() and not cache_path.is_file():
+        raise OSError("The SKSE single-archive cache is not a regular file.")
+
+    if cache_path.is_file() and _sha256(cache_path) == archive_hash:
+        _commit_single_archive_cache(
+            downloads, cache_path, archive_is_current=True,
+            archive_name=archive_name, archive_hash=archive_hash,
+            build=build, runtime=runtime, distribution=distribution,
+        )
+        return True
+
+    legacy = _legacy_single_archive_candidate(downloads, archive_name)
+    if legacy is None or _sha256(legacy) != archive_hash:
+        return False
+    _commit_single_archive_cache(
+        downloads, legacy, archive_is_current=False,
+        archive_name=archive_name, archive_hash=archive_hash,
+        build=build, runtime=runtime, distribution=distribution,
+    )
+    return True
+
+
 def prepare_skse_virtual_layer(
     game_path: Path,
     archive_path: Path | None = None,
@@ -522,6 +570,24 @@ def prepare_skse_virtual_layer(
                 ),
             }
         if existing.get("ok") and archive_path is None:
+            # A previously prepared layer remains usable even if its archive
+            # was not retained. When its exact source archive is still present
+            # under an old versioned filename, migrate it and prune other
+            # known legacy SKSE archive copies without re-extracting the layer.
+            try:
+                game_store, _layers_root = _storage_paths(game, create=False)
+                downloads = _ensure_virtual_storage_directory(game_store / "downloads")
+                _consolidate_existing_layer_archive_cache(
+                    downloads, existing, build, runtime, distribution,
+                )
+            except Exception as cache_error:
+                existing = {
+                    **existing,
+                    "archive_cache_message": (
+                        "The prepared SKSE layer is valid, but its single-archive cache "
+                        f"could not be normalized: {cache_error}"
+                    ),
+                }
             return {**existing, "already_prepared": True}
         if existing.get("state") == "modified":
             return {**existing, "ok": False, "game_files_changed": False}
