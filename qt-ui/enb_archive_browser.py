@@ -227,6 +227,7 @@ class EnbArchiveBrowserDialog(QDialog):
             child = item.child(index)
             if child.data(0, _DIRECTORY_ROLE):
                 self._set_descendants(child, state)
+                child.setCheckState(0, state)
             else:
                 child.setCheckState(0, state)
 
@@ -244,6 +245,22 @@ class EnbArchiveBrowserDialog(QDialog):
                 next_state = Qt.CheckState.PartiallyChecked
             item.setCheckState(0, next_state)
             item = item.parent()
+
+    def _sync_directory_states(self, item: QTreeWidgetItem) -> None:
+        for index in range(item.childCount()):
+            child = item.child(index)
+            if child.data(0, _DIRECTORY_ROLE):
+                self._sync_directory_states(child)
+        states = [
+            item.child(index).checkState(0)
+            for index in range(item.childCount())
+        ]
+        if states and all(state == Qt.CheckState.Checked for state in states):
+            item.setCheckState(0, Qt.CheckState.Checked)
+        elif states and all(state == Qt.CheckState.Unchecked for state in states):
+            item.setCheckState(0, Qt.CheckState.Unchecked)
+        else:
+            item.setCheckState(0, Qt.CheckState.PartiallyChecked)
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
         if self._updating_checks or column != 0:
@@ -295,9 +312,12 @@ class EnbArchiveBrowserDialog(QDialog):
             for path in self._file_paths:
                 item = self._items_by_path[path.casefold()]
                 item.setCheckState(0, Qt.CheckState.Checked)
-            for item in self._items_by_path.values():
-                if item.data(0, _DIRECTORY_ROLE):
-                    self._update_parent_states(item)
+            roots = [
+                item for item in self._items_by_path.values()
+                if item.data(0, _DIRECTORY_ROLE) and item.parent() is None
+            ]
+            for item in roots:
+                self._sync_directory_states(item)
         finally:
             self.tree.blockSignals(False)
             self._updating_checks = False
