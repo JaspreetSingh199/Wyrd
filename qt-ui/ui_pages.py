@@ -948,7 +948,7 @@ class MainWindowPagesMixin:
             "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
             "Wyrd downloads and extracts the matching build into its own storage, then exposes it through a private "
             "OverlayFS mount only for the launch. The physical Skyrim directory is left untouched. "
-            "Configure skse64_loader.exe as an MO2 executable; Wyrd reads but does not edit MO2's entries."
+            "Configure skse64_loader.exe as an MO2 executable. Removing SKSE in Wyrd also removes only matching entries for this exact Skyrim installation after backing up the affected ModOrganizer.ini; add the executable again in MO2 after preparing SKSE again."
         )
         skse_intro.setObjectName("muted")
         skse_intro.setWordWrap(True)
@@ -995,17 +995,17 @@ class MainWindowPagesMixin:
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
             "Refresh Skyrim detection and MO2 launch targets, then verify the prepared SKSE archive layer, "
-            "runtime identity and every payload file hash. MO2 executable entries remain user-managed."
+            "runtime identity and every payload file hash. MO2 executable entries are changed only by the explicit Remove SKSE action, which backs up the configuration and removes exact-game SKSE loader paths."
         )
         self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
         self.skse_verify_button.setEnabled(False)
         skse_actions.addWidget(self.skse_verify_button)
 
 
-        self.skse_remove_layer_button = QPushButton("Remove Virtual Layer")
+        self.skse_remove_layer_button = QPushButton("Remove SKSE")
         self.skse_remove_layer_button.setObjectName("dangerAction")
         self.skse_remove_layer_button.setToolTip(
-            "Remove only the verified SKSE layer stored by Wyrd. Physical Skyrim files, MO2 and the Steam prefix are left untouched."
+            "Remove Wyrd's verified SKSE virtual layer and matching stale MO2 executable entries. Wyrd backs up each affected ModOrganizer.ini and preserves unrelated MO2 entries and physical Skyrim files."
         )
         self.skse_remove_layer_button.clicked.connect(self.remove_skse_layer_from_page)
         self.skse_remove_layer_button.setEnabled(False)
