@@ -3300,7 +3300,7 @@ The user confirmed the final remaining SKSE issue: after the virtual SKSE payloa
 - Each affected `ModOrganizer.ini` receives a byte-for-byte sibling backup named `ModOrganizer.ini.wyrd-backup-<timestamp>-<hash>` before an atomic replacement. The operation rechecks quiescence and the original file bytes before writing, and attempts a guarded rollback if a later config update fails.
 - The SKSE page's **Remove SKSE** action now removes Wyrd's verified virtual layer and then cleans matching MO2 entries.
 - When SKSE was already explicitly disabled before this update, the page exposes **Clean MO2 SKSE Entry** so the stale registration can still be removed without requiring another virtual-layer removal.
-- After explicitly preparing SKSE again, the user adds `skse64_loader.exe` back to MO2's executable list. Wyrd does not silently recreate user-owned MO2 entries.
+- After explicitly preparing SKSE again, the user must add `skse64_loader.exe` back to MO2's executable list. Removal deliberately deletes that MO2 registration; Wyrd does not silently recreate user-owned MO2 entries.
 
 ## Regression coverage
 
@@ -3310,7 +3310,7 @@ The user confirmed the final remaining SKSE issue: after the virtual SKSE payloa
 
 ## Validation status at handoff
 
-- Source and tests are committed on `v1-extension-enb`; latest commit from this change sequence: `c68d387b8cd490ca84df781d25df56e1a858ac62`.
+- Source and tests are committed on `v1-extension-enb`; latest commit from this change sequence: `6c4ae96927b56e82ef0236d4edf86ac3666be6e7`.
 - GitHub Actions validation has **not yet been confirmed** for this change. Check the latest push run for the branch before asking the user to pull.
 - User-host acceptance remains required: close MO2 and Skyrim, open Modding Tools → SKSE, click **Clean MO2 SKSE Entry** (because the Wyrd layer is already disabled), and confirm the stale SKSE entry disappears from MO2's executable dropdown. Confirm unrelated MO2 executables remain, then test that Run no longer launches the missing loader.
 - Inspect the created `ModOrganizer.ini.wyrd-backup-*` file only if rollback is needed. Do not delete it automatically.
