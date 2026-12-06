@@ -77,7 +77,7 @@ class EnbWorkflowMixin:
         )
 
     def _start_enb_background_operation(
-        self, title: str, operation, *, on_success=None,
+        self, title: str, operation, *, on_success=None, refresh_state: bool = True,
     ) -> None:
         worker = getattr(self, "_enb_operation_worker", None)
         if worker is not None and worker.isRunning():
@@ -87,6 +87,7 @@ class EnbWorkflowMixin:
             return
         self._enb_operation_title = title
         self._enb_operation_on_success = on_success
+        self._enb_operation_refresh_state = bool(refresh_state)
         for name in self._enb_operation_buttons():
             button = getattr(self, name, None)
             if button is not None:
@@ -123,10 +124,11 @@ class EnbWorkflowMixin:
             progress.close()
             progress.deleteLater()
         self._log(result.get("message", "ENB operation finished."))
-        try:
-            self.refresh_enb_manager_state()
-        except Exception as error:
-            self._log(f"ENB status refresh failed: {error}")
+        if getattr(self, "_enb_operation_refresh_state", True):
+            try:
+                self.refresh_enb_manager_state()
+            except Exception as error:
+                self._log(f"ENB status refresh failed: {error}")
         callback = getattr(self, "_enb_operation_on_success", None)
         self._enb_operation_on_success = None
         if result.get("ok"):
@@ -163,35 +165,73 @@ class EnbWorkflowMixin:
         )
         if not archive:
             return
-        try:
-            preview = inspect_enb_archive_for_manager(Path(archive), kind)
-            if kind == "setups" and preview.get("requires_root_selection"):
-                selected_root, accepted = QInputDialog.getItem(
-                    self,
-                    "Choose ENB setup folder",
-                    "This archive contains more than one top-level folder. "
-                    "Choose the folder that represents the complete ENB setup:",
-                    preview.get("root_options", []),
-                    0,
-                    False,
-                )
-                if not accepted:
-                    return
-                preview = inspect_enb_archive_for_manager(
-                    Path(archive), kind, root_prefix=selected_root,
-                )
-        except Exception as error:
-            QMessageBox.warning(self, "ENB archive rejected", str(error))
-            return
+        archive_path = Path(archive)
         selected_id = getattr(self, f"enb_{kind}_combo").currentData()
-        display_name = None
-        if update and selected_id:
-            inventory = inspect_enb_manager(Path(game_path), kind)
-            display_name = next(
-                (item["name"] for item in inventory.get("packages", [])
-                 if item.get("package_id") == selected_id),
-                None,
+
+        def inspect_archive(progress):
+            progress("Inspecting archive structure and file safety…")
+            preview = inspect_enb_archive_for_manager(archive_path, kind)
+            display_name = None
+            if update and selected_id:
+                inventory = inspect_enb_manager(Path(game_path), kind)
+                display_name = next(
+                    (item["name"] for item in inventory.get("packages", [])
+                     if item.get("package_id") == selected_id),
+                    None,
+                )
+            return {
+                "ok": True, "message": "Archive inspection completed.",
+                "preview": preview, "display_name": display_name,
+            }
+
+        self._start_enb_background_operation(
+            "Inspecting ENB archive",
+            inspect_archive,
+            on_success=lambda result: self._continue_enb_import_preview(
+                kind, archive_path, update, result["preview"], result.get("display_name"),
+            ),
+            refresh_state=False,
+        )
+
+    def _continue_enb_import_preview(
+        self, kind: str, archive: Path, update: bool, preview: dict,
+        display_name: str | None,
+    ) -> None:
+        if kind == "setups" and preview.get("requires_root_selection"):
+            selected_root, accepted = QInputDialog.getItem(
+                self,
+                "Choose ENB setup folder",
+                "This archive contains more than one top-level folder or loose root files. "
+                "Choose the folder that represents the complete ENB setup:",
+                preview.get("root_options", []),
+                0,
+                False,
             )
+            if not accepted:
+                return
+            self._start_enb_background_operation(
+                "Inspecting selected ENB setup folder",
+                lambda progress: (
+                    progress("Preparing the selected setup file list…")
+                    or inspect_enb_archive_for_manager(
+                        archive, kind, root_prefix=selected_root,
+                    )
+                ),
+                on_success=lambda result: self._show_enb_archive_import_confirmation(
+                    kind, archive, update, result, display_name,
+                ),
+                refresh_state=False,
+            )
+            return
+        self._show_enb_archive_import_confirmation(
+            kind, archive, update, preview, display_name,
+        )
+
+    def _show_enb_archive_import_confirmation(
+        self, kind: str, archive: Path, update: bool, preview: dict,
+        display_name: str | None,
+    ) -> None:
+        title = "Manage ENB File" if kind == "binaries" else "Manage ENBs"
         lines = [
             f"Archive: {preview['archive_name']}",
             f"Format: {preview['archive_format']}",
@@ -223,8 +263,11 @@ class EnbWorkflowMixin:
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
         operation = lambda progress: import_enb_archive(
-            Path(game_path), Path(archive), kind, display_name=display_name,
+            Path(game_path), archive, kind, display_name=display_name,
             selected_paths=preview["selected_files"], progress_callback=progress,
         )
         callback = (
