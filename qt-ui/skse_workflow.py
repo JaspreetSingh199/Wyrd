@@ -17,6 +17,11 @@ from skse_workers import SkseInstallWorker
 def _skse_user_guidance(result: dict) -> tuple[str, str]:
     """Translate SKSE inspection states into a plain-language status and next step."""
     state = result.get("state", "error")
+    if state == "not_prepared" and result.get("requires_archive"):
+        return (
+            "SKSE has not been prepared for this Skyrim version.",
+            "Open the matching Nexus file page, download the archive, then click Select && Prepare SKSE and choose that archive.",
+        )
     guidance = {
         "prepared": (
             "SKSE is prepared for virtual launch.",
