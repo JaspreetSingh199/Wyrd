@@ -2808,3 +2808,64 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Correct next validation premise: verify read-only that the physical game directory no longer contains the SKSE root loader/runtime DLLs, while the Wyrd-managed staged payload remains present and manifest-valid. The known staged payload from the successful host smoke test is under `~/.local/share/wyrd/virtual-deployment/games/a4a5b88847f493924bd35b27/layers/skse-05c1e2d3067d36afc0c54e34/payload` (64 files; source unchanged at the time of the smoke test).
 - Do not assume the physical directory is clean solely from the supervisor's `cleanly_unmounted=true` result. Check the exact `game_path` from the latest virtual session config and report the presence/absence of `skse64_loader.exe`, `skse64_*.dll`, and relevant SKSE files without changing anything.
 - If the physical SKSE root files are absent and the staged layer verifies, proceed with the already-planned MO2 private-mount-namespace observation, then launch SKSE and Skyrim from MO2. Keep the experimental virtual SKSE option opt-in and fail-closed.
+
+
+### SKSE archive-first OverlayFS overhaul and runtime test handoff (2026-12-06)
+
+**This section supersedes the earlier instructions to stage SKSE from a physical Wyrd-managed game-folder installation.** The user explicitly requested: download and extract SKSE into Wyrd storage, expose it with OverlayFS on launch, then verify the in-game SKSE version.
+
+- Branch: `v1-extension-enb`
+- Source/test head before this handoff update: `c2163c55162e53c5486769e1acd95c45306a67a6`
+- GitHub Actions run: [47660167785](https://github.com/JaspreetSingh199/Wyrd/actions/runs/47660167785) — tests job and release-bundle job both passed.
+- Fast V1 suite: **287 tests passed**. Qt import/render smoke, Python compile checks, Fast V1 contract tests and shell syntax checks passed.
+- `main` and `v1-extension` were not changed; no merge or PR was created.
+
+#### New archive-first preparation flow
+
+- Added `qt-ui/skse_virtual_layer.py`.
+- `inspect_skse_virtual_layer(game_path)` performs read-only runtime/store detection and finds only an archive-provenance-verified Wyrd virtual layer.
+- `prepare_skse_virtual_layer(game_path, archive_path=None, progress_callback=None)` downloads the catalogue's exact archive (or accepts a user-selected archive for builds without a direct official endpoint), validates/extracts it using the existing SKSE archive validators, then copies the loader, runtime DLL and base scripts into an immutable Wyrd-owned layer under:
+  `~/.local/share/wyrd/virtual-deployment/games/<game-key>/layers/skse-<layer-id>/payload`
+  Downloaded archives are retained separately under that game's Wyrd `downloads` folder; temporary extraction folders are cleaned.
+- For the user's documented Steam runtime `1.6.1170.0`, the catalogue selects official SKSE `2.2.6` archive `skse64_2_02_06.7z` from `https://skse.silverlock.org/download/archive/skse64_2_02_06.7z`.
+- Runtime `1.7.104.0` / SKSE `2.3.1` currently has no direct archive URL in the catalogue; Wyrd asks the user to select the matching downloaded archive.
+- Archive provenance is required: the layer records `archive_name` and `archive_sha256`, tied to `source_manifest_sha256` and the content-derived layer ID. Existing old layers copied from a physical SKSE install are not treated as satisfying the archive-first workflow.
+- The archive is SHA-256 hashed before extraction and re-hashed afterwards. The extracted inventory is verified, including the loader, exact runtime DLL, compiled scripts, x64 PE/CRC checks from the existing extractor, file sizes and individual hashes.
+- Storage path components are checked for symlinks. Unsafe or tampered layers fail closed and are not automatically overwritten.
+- `remove_skse_virtual_layer()` removes only a verified Wyrd-owned virtual layer after the existing quiescence check. It retains the archive cache and never changes physical Skyrim, Steam prefix, saves or MO2.
+
+#### UI and launch integration
+
+- `qt-ui/skse_workers.py` now invokes `prepare_skse_virtual_layer()`; the legacy worker class name is retained to avoid churn in UI/tests.
+- The SKSE page action is now **Download && Extract SKSE**. Copy explains that files live in Wyrd storage and are exposed only through a private OverlayFS mount. Physical-folder rollback is hidden; removal is labelled **Remove Virtual Layer**.
+- `qt-ui/mo2_instances.py` adds an opt-in missing-final-component resolver. Its default remains strict. `qt-ui/mo2_targets.py` uses it only to recognise the exact missing root-level `skse64_loader.exe` configured in MO2; other missing executables remain rejected. This allows the physical loader to be absent while MO2's executable entry remains available.
+- The launch confirmation defaults the OverlayFS option on only when the selected MO2 target is `skse64_loader.exe`. The adapter independently checks the target name and exact game-root location.
+- `qt-ui/steam_mo2_launch.py` now prepares the downloaded virtual layer instead of calling `stage_skse_virtual_layer()`. It passes that layer to the existing `create_virtual_session_config()` / `start_virtual_deployment_session()` supervisor.
+- The existing Wyrd-managed launch path still uses MO2 → selected Proton → SteamCompat AppID `489830`. It preserves `SteamAppId`, `SteamGameId`, `STEAM_COMPAT_APP_ID`, the existing `STEAM_COMPAT_DATA_PATH`, selected Proton, DLL overrides, audio settings and launch token.
+- If virtual preparation, FUSE preflight or supervisor startup fails, launch is refused. There is no normal Proton fallback after selecting virtual SKSE.
+- The existing private mount namespace and supervisor lifetime behavior remain responsible for mounting the merged game view at the real game path within the child namespace, keeping it mounted while MO2/game processes remain, and cleaning up after the last process exits.
+
+#### Regression coverage added/updated
+
+- `qt-ui/tests/test_skse_virtual_layer_preparation.py`: archive download/extraction, Wyrd-only storage, physical-game immutability, layer reuse, archive changed during extraction, archive/extraction failure, unknown runtime refusal, legacy staged-layer rejection, tamper detection and safe layer removal.
+- `qt-ui/tests/test_mo2_targets_virtual_skse.py`: missing-leaf path resolution remains opt-in; only the exact root loader is advertised as a virtual-only target; path escape through a symlink is rejected.
+- `qt-ui/tests/test_v1_contracts.py`: virtual-only missing loader launches through the supervisor while preserving SteamCompat; refuses a non-SKSE target; refuses ordinary launch when SKSE exists only in the virtual layer; retains pre-existing MO2/process-scan/FUSE fail-closed checks.
+- Updated SKSE worker, workflow-refresh and guidance tests for the new preparation semantics.
+
+#### Next action: user-host in-game verification
+
+1. Pull `v1-extension-enb` with `git pull --ff-only`. Preserve untracked files; never use `git clean`.
+2. Check the physical Skyrim folder read-only. Do not manually delete or install SKSE files; the user's Wyrd removal workflow has already been used.
+3. Open **Modding Tools → SKSE** and click **Download && Extract SKSE**. Close MO2 and Skyrim before preparation. For the documented Steam runtime `1.6.1170.0`, expect SKSE `2.2.6`.
+4. Confirm Wyrd shows the payload as prepared and reports the matching runtime/version and verified file count. Verify the physical Skyrim directory has not gained `skse64_loader.exe`, `skse64_*.dll` or SKSE base scripts.
+5. Confirm MO2 still has its user-managed executable entry pointing to the root-level `skse64_loader.exe` beside `SkyrimSE.exe`. Wyrd reads MO2's entries but deliberately does not edit them. Do not point it at the Wyrd storage payload.
+6. In Wyrd's Launch flow, select the SKSE target. The **Use downloaded SKSE through OverlayFS for this launch** option should be checked by default. Start the launch through Wyrd so MO2 itself is started inside the private mount namespace. Do not start an already-open MO2 process and expect it to see the overlay.
+7. Once the game is running, open the Skyrim console and run `getskseversion`. For the documented runtime, expect it to report `2.2.6`. This in-game response is the acceptance test; a successful supervisor exit alone is not enough.
+8. After verification, close Skyrim and MO2 normally. Confirm the log reports the expected layer ID, private game-path mount, final namespace-process exit and clean unmount. If the command does not return the expected version, collect the Wyrd launch log and stop; do not reinstall files physically, kill Wine/wineserver, edit the prefix or force a fallback.
+
+#### Steam Play follow-up requirement
+
+- The user explicitly wants the same proven SKSE virtual-layer functionality reused with Steam once the SKSE test succeeds.
+- **Not implemented yet:** the current verified route is still Wyrd → MO2 → Proton inside the existing AppID 489830 SteamCompat context. Wyrd's separate unmodded **Launch Skyrim (Steam)** action still uses Steam's normal `-applaunch` route and does not currently receive the virtual layer.
+- Do not claim Steam's native Play button path is supported. After the in-game SKSE test passes, design and implement the Steam-launched integration using the same verified archive layer and OverlayFS/session mechanism without breaking Steam's ownership of the game launch.
+- Keep all work on `v1-extension-enb`. Never modify `main`; do not merge or create a PR unless explicitly instructed.
