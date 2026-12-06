@@ -15,7 +15,7 @@ import enb_manager
 from enb_manager import (
     EnbManagerError, apply_enb_package, deactivate_enb_package,
     delete_enb_package, import_enb_archive, inspect_enb_manager,
-    preview_enb_apply_plan,
+    inspect_enb_archive_for_manager, preview_enb_apply_plan,
 )
 
 
