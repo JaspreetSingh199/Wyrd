@@ -307,12 +307,26 @@ def stage_skse_virtual_layer(game_path: Path) -> dict:
         game = _game_root(game_path)
         inspection = inspect_skse_installation(game)
         if not inspection.get("ok") or inspection.get("state") != "installed":
+            detected_state = str(inspection.get("state", "unknown"))
+            detail = inspection.get(
+                "message",
+                "Only a current, hash-verified Wyrd-managed SKSE installation can be staged.",
+            )
+            next_step = (
+                "Install the matching SKSE build through Wyrd, verify that the SKSE status becomes Installed, then stage the virtual layer."
+                if detected_state == "not_installed" else
+                "Resolve the SKSE ownership/runtime status in Wyrd before staging; unmanaged or unverified files are never adopted automatically."
+                if detected_state in {"unmanaged", "modified", "runtime_mismatch", "distribution_mismatch"} else
+                "Refresh and verify the SKSE status before staging."
+            )
             return {
                 "ok": False,
-                "message": inspection.get(
-                    "message",
-                    "Only a current, hash-verified Wyrd-managed SKSE installation can be staged.",
-                ),
+                "state": detected_state,
+                "runtime": inspection.get("runtime"),
+                "distribution": inspection.get("distribution"),
+                "available_skse_version": inspection.get("available_skse_version", inspection.get("skse_version")),
+                "unmanaged_files": inspection.get("unmanaged_files", []),
+                "message": f"SKSE virtual staging requires a verified Wyrd-managed installation. Current state: {detected_state}. {detail} {next_step}",
                 "game_files_changed": False,
             }
 
