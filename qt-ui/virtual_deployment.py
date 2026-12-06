@@ -6,6 +6,7 @@ directory and never changes Skyrim, Steam, Proton, MO2 or saves.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -14,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 
@@ -53,6 +54,141 @@ def _option_path(path: Path, label: str) -> str:
             f"{label} contains ':' or ',' which cannot be represented safely in FUSE overlay options."
         )
     return value
+
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_verified_skse_virtual_layer(value: Path | str) -> dict:
+    """Load the adjacent Wyrd SKSE layer manifest and verify every payload file."""
+    payload = _safe_directory(value, "Staged SKSE payload")
+    if payload.name != "payload":
+        raise VirtualDeploymentError("The SKSE layer path must point to the staged payload/ directory.")
+    layer_root = _safe_directory(payload.parent, "Staged SKSE layer directory")
+    manifest_path = layer_root / "layer.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise VirtualDeploymentError("The staged SKSE layer is missing its adjacent layer.json manifest.")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise VirtualDeploymentError(f"The staged SKSE layer manifest could not be read: {error}") from error
+    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
+        raise VirtualDeploymentError("The staged SKSE layer manifest has an unsupported schema.")
+    if manifest.get("managed_by") != "Wyrd-SKSE-VirtualLayer":
+        raise VirtualDeploymentError("The staged payload is not identified as a Wyrd-managed SKSE virtual layer.")
+    layer_id = manifest.get("layer_id")
+    if not isinstance(layer_id, str) or len(layer_id) != 64 or any(c not in "0123456789abcdef" for c in layer_id):
+        raise VirtualDeploymentError("The staged SKSE layer manifest has an invalid content identifier.")
+    raw_files = manifest.get("files")
+    if not isinstance(raw_files, dict) or not raw_files:
+        raise VirtualDeploymentError("The staged SKSE layer manifest contains no file records.")
+
+    verified_files = {}
+    for relative, record in sorted(raw_files.items()):
+        if not isinstance(relative, str) or not isinstance(record, dict):
+            raise VirtualDeploymentError("The staged SKSE layer contains an invalid file record.")
+        relative_path = PurePosixPath(relative)
+        if (not relative or relative_path.is_absolute() or relative_path.as_posix() != relative
+                or "\\" in relative or ":" in relative
+                or any(part in {"", ".", ".."} for part in relative_path.parts)):
+            raise VirtualDeploymentError(f"The staged SKSE layer contains an unsafe relative path: {relative!r}.")
+        expected_sha256, expected_size = record.get("sha256"), record.get("size")
+        if (not isinstance(expected_sha256, str) or len(expected_sha256) != 64
+                or any(c not in "0123456789abcdef" for c in expected_sha256)
+                or not isinstance(expected_size, int) or isinstance(expected_size, bool) or expected_size < 0):
+            raise VirtualDeploymentError(f"The staged SKSE layer has invalid integrity metadata for {relative}.")
+        target = payload
+        for component in relative_path.parts:
+            target = target / component
+            if target.is_symlink():
+                raise VirtualDeploymentError(f"The staged SKSE layer contains a symlink: {relative}.")
+        if not target.is_file():
+            raise VirtualDeploymentError(f"The staged SKSE layer is missing a regular file: {relative}.")
+        try:
+            target.resolve(strict=True).relative_to(payload)
+        except (OSError, RuntimeError, ValueError) as error:
+            raise VirtualDeploymentError(f"The staged SKSE layer path escapes its payload: {relative}.") from error
+        if target.stat().st_size != expected_size or _sha256_file(target) != expected_sha256:
+            raise VirtualDeploymentError(f"The staged SKSE layer failed hash/size verification: {relative}.")
+        verified_files[relative] = {"sha256": expected_sha256, "size": expected_size}
+
+    actual_files = set()
+    for entry in payload.rglob("*"):
+        if entry.is_symlink():
+            raise VirtualDeploymentError(f"The staged SKSE payload contains a symlink: {entry.relative_to(payload)}.")
+        if entry.is_file():
+            actual_files.add(entry.relative_to(payload).as_posix())
+    if actual_files != set(verified_files):
+        extra, missing = sorted(actual_files - set(verified_files)), sorted(set(verified_files) - actual_files)
+        detail = []
+        if extra: detail.append("unrecorded: " + ", ".join(extra[:8]))
+        if missing: detail.append("missing: " + ", ".join(missing[:8]))
+        raise VirtualDeploymentError("The staged SKSE payload file inventory does not match layer.json (" + "; ".join(detail) + ").")
+    loader = verified_files.get("skse64_loader.exe")
+    if loader is None:
+        raise VirtualDeploymentError("The staged SKSE payload does not contain skse64_loader.exe.")
+    if not any(PurePosixPath(p).name.lower().startswith("skse64_") and PurePosixPath(p).suffix.lower() == ".dll"
+               for p in verified_files):
+        raise VirtualDeploymentError("The staged SKSE payload does not contain an SKSE runtime DLL.")
+
+    source_game_path = manifest.get("source_game_path")
+    source_manifest_sha256 = manifest.get("source_manifest_sha256")
+    runtime = manifest.get("game_runtime")
+    distribution = manifest.get("distribution")
+    skse_version = manifest.get("skse_version")
+    if not all(isinstance(value, str) and value for value in (
+        source_game_path, source_manifest_sha256, runtime, distribution, skse_version
+    )):
+        raise VirtualDeploymentError("The staged SKSE layer manifest is missing its source/runtime identity.")
+    if (len(source_manifest_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in source_manifest_sha256)):
+        raise VirtualDeploymentError("The staged SKSE layer has an invalid source-manifest digest.")
+    fingerprint = {
+        "game_path": source_game_path,
+        "game_runtime": runtime,
+        "distribution": distribution,
+        "skse_version": skse_version,
+        "source_manifest_sha256": source_manifest_sha256,
+        "files": verified_files,
+    }
+    fingerprint_bytes = json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if hashlib.sha256(fingerprint_bytes).hexdigest() != layer_id:
+        raise VirtualDeploymentError("The staged SKSE layer content identifier does not match its manifest.")
+
+    return {
+        "payload_path": str(payload), "layer_id": layer_id, "file_count": len(verified_files),
+        "runtime": runtime, "skse_version": skse_version, "distribution": distribution,
+        "loader_sha256": loader["sha256"], "files": verified_files,
+    }
+
+
+def _verify_skse_layer_visible(game_view: Path, layer_info: dict) -> int:
+    for relative, record in layer_info["files"].items():
+        target = game_view.joinpath(*PurePosixPath(relative).parts)
+        if target.is_symlink() or not target.is_file():
+            raise VirtualDeploymentError(f"The merged game view is missing or has an unsafe SKSE file: {relative}.")
+        if target.stat().st_size != record["size"] or _sha256_file(target) != record["sha256"]:
+            raise VirtualDeploymentError(f"The merged game view returned incorrect staged SKSE content: {relative}.")
+    return len(layer_info["files"])
+
+
+def _verify_skse_layer_source_unchanged(layer_info: dict) -> None:
+    current = _load_verified_skse_virtual_layer(layer_info["payload_path"])
+    if current["layer_id"] != layer_info["layer_id"] or current["files"] != layer_info["files"]:
+        raise VirtualDeploymentError("The staged SKSE source layer changed during the virtual-deployment smoke test.")
+
+
+def _skse_layer_summary(layer_info: dict | None) -> dict | None:
+    if not layer_info: return None
+    return {key: layer_info[key] for key in (
+        "layer_id", "file_count", "runtime", "skse_version", "distribution", "payload_path"
+    )}
 
 
 def build_fuse_overlay_command(
@@ -268,12 +404,11 @@ def _wait_for_mount_namespace_exit(
         time.sleep(max(0.01, poll_interval))
 
 
-def _run_namespace_hold_worker(game_path: Path, delay: float) -> dict:
+def _run_namespace_hold_worker(game_path: Path, delay: float, skse_loader_sha256: str) -> dict:
     """Act as a detached game process that continues using the private view."""
     time.sleep(max(0.0, delay))
     expected = {
         "SkyrimSE.exe": b"fixture: untouched game executable",
-        "skse64_loader.exe": b"fixture: SKSE loader layer",
         "d3d11.dll": b"fixture: ENB binary layer",
     }
     for relative, payload in expected.items():
@@ -281,6 +416,8 @@ def _run_namespace_hold_worker(game_path: Path, delay: float) -> dict:
             raise VirtualDeploymentError(
                 f"The surviving namespace process lost its virtual game view for {relative}."
             )
+    if _sha256_file(game_path / "skse64_loader.exe") != skse_loader_sha256:
+        raise VirtualDeploymentError("The surviving namespace process lost the staged SKSE loader content.")
     runtime_dir = _ensure_runtime_directory(game_path)
     (runtime_dir / "after-launcher-exit.ini").write_text(
         "[runtime]\nnamespace_survived_launcher=true\n", encoding="utf-8",
@@ -295,6 +432,7 @@ def _run_session_bind_smoke_worker(
     mount: str,
     ready_path: Path,
     holder_delay: float,
+    skse_loader_sha256: str,
 ) -> dict:
     """Start a namespace child that outlives this short-lived launch helper."""
     result = subprocess.run(
@@ -310,8 +448,8 @@ def _run_session_bind_smoke_worker(
 
     if (game_path / "SkyrimSE.exe").read_bytes() != b"fixture: untouched game executable":
         raise VirtualDeploymentError("The private session did not see the base game executable.")
-    if (game_path / "skse64_loader.exe").read_bytes() != b"fixture: SKSE loader layer":
-        raise VirtualDeploymentError("The private session did not see the SKSE layer.")
+    if _sha256_file(game_path / "skse64_loader.exe") != skse_loader_sha256:
+        raise VirtualDeploymentError("The private session did not see the verified SKSE loader content.")
     if (game_path / "d3d11.dll").read_bytes() != b"fixture: ENB binary layer":
         raise VirtualDeploymentError("The private session did not see the ENB layer.")
 
@@ -321,7 +459,7 @@ def _run_session_bind_smoke_worker(
     )
     holder_command = [
         sys.executable, str(Path(__file__).resolve()),
-        "--_namespace-hold-worker", str(game_path), str(holder_delay),
+        "--_namespace-hold-worker", str(game_path), str(holder_delay), skse_loader_sha256,
     ]
     holder = subprocess.Popen(
         holder_command, stdin=subprocess.DEVNULL,
@@ -344,7 +482,10 @@ def _run_session_bind_smoke_worker(
     }
 
 
-def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path, mount: str, umount: str) -> dict:
+def _run_bind_smoke_worker(
+    game_path: Path, merged_path: Path, upper_path: Path,
+    mount: str, umount: str, skse_loader_sha256: str,
+) -> dict:
     """Check that an inner mount namespace sees the overlay at the original game path."""
     mounted = False
     failure = None
@@ -366,7 +507,6 @@ def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path,
 
         expected = {
             "SkyrimSE.exe": b"fixture: untouched game executable",
-            "skse64_loader.exe": b"fixture: SKSE loader layer",
             "d3d11.dll": b"fixture: ENB binary layer",
             "layer-precedence.txt": b"runtime override",
         }
@@ -374,6 +514,9 @@ def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path,
             if (game_path / relative).read_bytes() != payload:
                 raise VirtualDeploymentError(f"The game-path bind view returned unexpected content for {relative}.")
             checks.append(relative)
+        if _sha256_file(game_path / "skse64_loader.exe") != skse_loader_sha256:
+            raise VirtualDeploymentError("The bound game view returned incorrect SKSE loader content.")
+        checks.append("skse64_loader.exe")
 
         runtime_dir = _ensure_runtime_directory(game_path)
         bound_write = runtime_dir / "bound-view.ini"
@@ -409,10 +552,17 @@ def _run_smoke_worker(
     unshare: str,
     mount: str,
     umount: str,
+    skse_layer_path: str = "",
 ) -> dict:
     fixture = _prepare_smoke_fixture(root)
+    skse_layer_info = _load_verified_skse_virtual_layer(skse_layer_path) if skse_layer_path else None
+    skse_layer = Path(skse_layer_info["payload_path"]) if skse_layer_info else fixture["skse"]
+    skse_loader_sha256 = (
+        skse_layer_info["loader_sha256"] if skse_layer_info
+        else hashlib.sha256(b"fixture: SKSE loader layer").hexdigest()
+    )
     command = build_fuse_overlay_command(
-        fixture["base"], [fixture["skse"], fixture["enb"]],
+        fixture["base"], [skse_layer, fixture["enb"]],
         fixture["upper"], fixture["work"], fixture["mount"],
         fuse_overlayfs=fuse_overlayfs,
     )
@@ -444,7 +594,6 @@ def _run_smoke_worker(
 
         expected = {
             "SkyrimSE.exe": b"fixture: untouched game executable",
-            "skse64_loader.exe": b"fixture: SKSE loader layer",
             "d3d11.dll": b"fixture: ENB binary layer",
             "base-only.txt": b"base-only",
             "layer-precedence.txt": b"enb",
@@ -453,6 +602,12 @@ def _run_smoke_worker(
             if (fixture["mount"] / relative).read_bytes() != payload:
                 raise VirtualDeploymentError(f"Layered view returned unexpected content for {relative}.")
             checks.append(relative)
+        if _sha256_file(fixture["mount"] / "skse64_loader.exe") != skse_loader_sha256:
+            raise VirtualDeploymentError("Layered view returned incorrect SKSE loader content.")
+        checks.append("skse64_loader.exe")
+        if skse_layer_info:
+            visible_count = _verify_skse_layer_visible(fixture["mount"], skse_layer_info)
+            checks.append(f"staged-skse-files-visible-{visible_count}")
 
         runtime_config = fixture["mount"] / "runtime" / "generated.ini"
         runtime_config.parent.mkdir()
@@ -477,6 +632,7 @@ def _run_smoke_worker(
             sys.executable, str(Path(__file__).resolve()),
             "--_bind-smoke-worker", str(fixture["base"]),
             str(fixture["mount"]), str(fixture["upper"]), mount, umount,
+            skse_loader_sha256,
         ]
         bind_result = subprocess.run(
             bind_command, stdin=subprocess.DEVNULL, capture_output=True,
@@ -508,7 +664,7 @@ def _run_smoke_worker(
             sys.executable, str(Path(__file__).resolve()),
             "--_session-bind-smoke-worker", str(fixture["base"]),
             str(fixture["mount"]), str(fixture["upper"]), mount,
-            str(ready_path), "2.0",
+            str(ready_path), "2.0", skse_loader_sha256,
         ]
         session_result = subprocess.run(
             session_command, stdin=subprocess.DEVNULL, capture_output=True,
@@ -608,10 +764,11 @@ def _run_smoke_worker(
             supervisor_script = Path(__file__).with_name("virtual_deployment_session.py").resolve()
             session = create_virtual_session_config(
                 storage, supervisor_game["base"],
-                [supervisor_game["skse"], supervisor_game["enb"]],
+                [skse_layer, supervisor_game["enb"]],
                 [
                     sys.executable, str(supervisor_script),
                     "--_session-test-launcher", str(supervisor_game["base"]), "1.5",
+                skse_loader_sha256,
                 ],
                 install, prefix, backend=backend,
             )
@@ -654,6 +811,13 @@ def _run_smoke_worker(
         except Exception as error:
             failure = (failure + "; " if failure else "") + str(error)
 
+    if failure is None and skse_layer_info:
+        try:
+            _verify_skse_layer_source_unchanged(skse_layer_info)
+            checks.append("staged-skse-source-unchanged")
+        except Exception as error:
+            failure = str(error)
+
     still_mounted = os.path.ismount(fixture["mount"])
     if still_mounted:
         failure = (failure + "; " if failure else "") + "The temporary FUSE mount is still present."
@@ -661,6 +825,7 @@ def _run_smoke_worker(
     return {
         "ok": failure is None, "checks": checks,
         "mounted": mounted, "cleanly_unmounted": not still_mounted,
+        "skse_layer": _skse_layer_summary(skse_layer_info),
         "message": (
             "FUSE overlay and session-owned supervisor passed: layered view, nested game-path bind, launcher-exit survival, persistent upper write and cleanup verified."
             if failure is None else failure
@@ -669,14 +834,24 @@ def _run_smoke_worker(
     }
 
 
-def run_virtual_deployment_smoke_test(timeout: int = 35) -> dict:
-    """Exercise FUSE layering inside a disposable, private user/mount namespace."""
+def run_virtual_deployment_smoke_test(
+    timeout: int = 35,
+    skse_layer_path: Path | str | None = None,
+) -> dict:
+    """Exercise disposable FUSE layering, optionally with a verified staged SKSE payload."""
+    skse_layer_info = None
+    if skse_layer_path is not None:
+        try:
+            skse_layer_info = _load_verified_skse_virtual_layer(skse_layer_path)
+        except Exception as error:
+            return {"ok": False, "message": str(error), "game_files_changed": False, "skse_layer": None}
     backend = inspect_virtual_deployment_backend()
     if not backend.get("available"):
         return {
             "ok": False, "backend": backend,
             "message": backend.get("message", "Virtual deployment prerequisites are unavailable."),
             "game_files_changed": False,
+            "skse_layer": _skse_layer_summary(skse_layer_info),
         }
 
     with tempfile.TemporaryDirectory(prefix="wyrd-virtual-deployment-") as temporary:
@@ -686,6 +861,7 @@ def run_virtual_deployment_smoke_test(timeout: int = 35) -> dict:
             "--_smoke-worker", str(root),
             str(backend["fuse_overlayfs"]), str(backend["fusermount"]),
             str(backend["unshare"]), str(backend["mount"]), str(backend["umount"]),
+            str(skse_layer_info["payload_path"]) if skse_layer_info else "",
         ]
         command = [
             str(backend["unshare"]), "--user", "--map-root-user",
@@ -702,12 +878,14 @@ def run_virtual_deployment_smoke_test(timeout: int = 35) -> dict:
                 "ok": False, "backend": backend,
                 "message": "The isolated FUSE smoke test timed out. Its temporary directory was removed; no game files were touched.",
                 "game_files_changed": False,
+                "skse_layer": _skse_layer_summary(skse_layer_info),
             }
         except OSError as error:
             return {
                 "ok": False, "backend": backend,
                 "message": f"Could not start the isolated FUSE smoke test: {error}",
                 "game_files_changed": False,
+                "skse_layer": _skse_layer_summary(skse_layer_info),
             }
 
         try:
@@ -720,6 +898,7 @@ def run_virtual_deployment_smoke_test(timeout: int = 35) -> dict:
             }
         worker["backend"] = backend
         worker["game_files_changed"] = False
+        worker["skse_layer"] = _skse_layer_summary(skse_layer_info)
         if result.returncode != 0 and worker.get("ok"):
             worker["ok"] = False
             worker["message"] = "The isolated smoke-test worker exited unexpectedly."
@@ -731,10 +910,11 @@ def _main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--probe", action="store_true", help="Inspect Linux/FUSE tools without mounting.")
     group.add_argument("--smoke-test", action="store_true", help="Run a disposable layered FUSE test in a private namespace.")
-    group.add_argument("--_smoke-worker", nargs=6, metavar=("ROOT", "FUSE_OVERLAYFS", "FUSERMOUNT", "UNSHARE", "MOUNT", "UMOUNT"))
-    group.add_argument("--_bind-smoke-worker", nargs=5, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "UMOUNT"))
-    group.add_argument("--_session-bind-smoke-worker", nargs=6, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "READY_PATH", "HOLDER_SECONDS"))
-    group.add_argument("--_namespace-hold-worker", nargs=2, metavar=("GAME_PATH", "SECONDS"))
+    group.add_argument("--_smoke-worker", nargs=7, metavar=("ROOT", "FUSE_OVERLAYFS", "FUSERMOUNT", "UNSHARE", "MOUNT", "UMOUNT", "SKSE_LAYER"))
+    group.add_argument("--_bind-smoke-worker", nargs=6, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "UMOUNT", "SKSE_LOADER_SHA256"))
+    group.add_argument("--_session-bind-smoke-worker", nargs=7, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "READY_PATH", "HOLDER_SECONDS", "SKSE_LOADER_SHA256"))
+    group.add_argument("--_namespace-hold-worker", nargs=3, metavar=("GAME_PATH", "SECONDS", "SKSE_LOADER_SHA256"))
+    parser.add_argument("--skse-layer", help="Verify and include a Wyrd-staged SKSE payload in the isolated smoke test.")
     args = parser.parse_args()
 
     if args._namespace_hold_worker:
@@ -742,6 +922,7 @@ def _main() -> int:
             result = _run_namespace_hold_worker(
                 Path(args._namespace_hold_worker[0]),
                 float(args._namespace_hold_worker[1]),
+                args._namespace_hold_worker[2],
             )
         except Exception as error:
             result = {"ok": False, "message": str(error)}
@@ -757,6 +938,7 @@ def _main() -> int:
                 args._session_bind_smoke_worker[3],
                 Path(args._session_bind_smoke_worker[4]),
                 float(args._session_bind_smoke_worker[5]),
+                args._session_bind_smoke_worker[6],
             )
         except Exception as error:
             result = {"ok": False, "message": str(error)}
@@ -768,7 +950,7 @@ def _main() -> int:
             result = _run_bind_smoke_worker(
                 Path(args._bind_smoke_worker[0]), Path(args._bind_smoke_worker[1]),
                 Path(args._bind_smoke_worker[2]), args._bind_smoke_worker[3],
-                args._bind_smoke_worker[4],
+                args._bind_smoke_worker[4], args._bind_smoke_worker[5],
             )
         except Exception as error:
             result = {"ok": False, "message": str(error)}
@@ -780,13 +962,16 @@ def _main() -> int:
             result = _run_smoke_worker(
                 Path(args._smoke_worker[0]), args._smoke_worker[1], args._smoke_worker[2],
                 args._smoke_worker[3], args._smoke_worker[4], args._smoke_worker[5],
+                args._smoke_worker[6],
             )
         except Exception as error:
             result = {"ok": False, "message": str(error), "game_files_changed": False}
         print(json.dumps(result, sort_keys=True))
         return 0 if result.get("ok") else 1
 
-    result = inspect_virtual_deployment_backend() if args.probe else run_virtual_deployment_smoke_test()
+    result = inspect_virtual_deployment_backend() if args.probe else run_virtual_deployment_smoke_test(
+        skse_layer_path=args.skse_layer,
+    )
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0 if result.get("ok") else 1
 
