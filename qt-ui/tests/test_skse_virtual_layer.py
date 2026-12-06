@@ -74,6 +74,26 @@ class SkseVirtualLayerTests(unittest.TestCase):
     def _stage(self):
         return stage_skse_virtual_layer(self.game)
 
+    def test_not_installed_state_explains_that_wyrd_install_must_precede_staging(self):
+        status = {
+            "ok": False,
+            "state": "not_installed",
+            "runtime": "1.6.1170.0",
+            "distribution": "steam",
+            "skse_version": "2.2.6",
+            "message": "Skyrim 1.6.1170.0 is detected. Official SKSE 2.2.6 is available.",
+        }
+        with patch.object(skse_manager, "inspect_skse_installation", return_value=status):
+            result = self._stage()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["state"], "not_installed")
+        self.assertEqual(result["runtime"], "1.6.1170.0")
+        self.assertEqual(result["available_skse_version"], "2.2.6")
+        self.assertIn("Install the matching SKSE build through Wyrd", result["message"])
+        self.assertFalse(result["game_files_changed"])
+        self.assertFalse((self.data_root / "virtual-deployment").exists())
+
     def test_stages_only_manifest_owned_files_and_verifies_hashes(self):
         before = {
             relative: ((self.game / relative).read_bytes(), (self.game / relative).stat().st_mtime_ns)
