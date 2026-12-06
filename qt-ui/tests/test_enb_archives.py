@@ -159,6 +159,64 @@ class EnbArchiveTests(unittest.TestCase):
                 with self.assertRaises(ArchiveSafetyError):
                     inspect_enb_archive(archive)
 
+    def test_seven_zip_dash_flags_are_not_misread_as_links_or_special_files(self):
+        listing = """\
+Listing archive: package.7z
+--
+Path = package.7z
+Type = 7z
+Physical Size = 100
+----------
+Path = Wrapper
+Folder = +
+Size = 0
+Packed Size = 0
+Attributes = D
+
+Path = Wrapper/d3d11.dll
+Folder = -
+Size = 12
+Packed Size = 12
+Encrypted = -
+Symbolic Link = -
+Hard Link = -
+Reparse Point = -
+Alternate Stream = -
+Mode = -rw-r--r--
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "package.7z"
+            archive.write_bytes(b"fixture")
+            with patch.object(enb_archives, "_seven_zip", return_value="/usr/bin/7z"), patch.object(
+                enb_archives, "_run_listing", return_value=listing,
+            ):
+                result = inspect_enb_archive(archive)
+        self.assertEqual(result["file_count"], 1)
+        self.assertEqual(result["entries"][-1]["path"], "Wrapper/d3d11.dll")
+
+    def test_seven_zip_positive_symbolic_link_flag_is_rejected(self):
+        listing = """\
+Listing archive: package.7z
+--
+Path = package.7z
+Type = 7z
+Physical Size = 100
+----------
+Path = link
+Folder = -
+Size = 4
+Packed Size = 4
+Symbolic Link = target.txt
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "package.7z"
+            archive.write_bytes(b"fixture")
+            with patch.object(enb_archives, "_seven_zip", return_value="/usr/bin/7z"), patch.object(
+                enb_archives, "_run_listing", return_value=listing,
+            ):
+                with self.assertRaisesRegex(ArchiveSafetyError, "Links"):
+                    inspect_enb_archive(archive)
+
     def test_seven_zip_and_rar_require_a_locally_installed_7zip_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
