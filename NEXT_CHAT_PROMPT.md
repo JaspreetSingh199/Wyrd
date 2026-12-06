@@ -2801,3 +2801,10 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Do not interpret a matching SKSE file hash as proof of overlay origin; physical and staged copies are intentionally identical. Use the namespace + mountinfo evidence and the supervisor's lifetime observation.
 - If the MO2/game process is outside the private namespace or the game-path mount is not present there, stop and investigate Proton/wineserver namespace behavior. Do not kill Wine processes, remove physical SKSE, edit the Steam prefix, or force a fallback launch.
 - Keep the virtual option opt-in and fail-closed. Preserve AppID 489830, the selected Proton runtime and existing DLL overrides. No ENB work until the real MO2 → SKSE lifecycle test is verified.
+
+### SKSE physical-removal clarification (2026-12-06)
+
+- User clarified that SKSE had been installed in the physical Skyrim game directory and they have already used Wyrd's SKSE removal workflow. Do not ask them to manually delete files or reinstall SKSE into the physical game directory.
+- Correct next validation premise: verify read-only that the physical game directory no longer contains the SKSE root loader/runtime DLLs, while the Wyrd-managed staged payload remains present and manifest-valid. The known staged payload from the successful host smoke test is under `~/.local/share/wyrd/virtual-deployment/games/a4a5b88847f493924bd35b27/layers/skse-05c1e2d3067d36afc0c54e34/payload` (64 files; source unchanged at the time of the smoke test).
+- Do not assume the physical directory is clean solely from the supervisor's `cleanly_unmounted=true` result. Check the exact `game_path` from the latest virtual session config and report the presence/absence of `skse64_loader.exe`, `skse64_*.dll`, and relevant SKSE files without changing anything.
+- If the physical SKSE root files are absent and the staged layer verifies, proceed with the already-planned MO2 private-mount-namespace observation, then launch SKSE and Skyrim from MO2. Keep the experimental virtual SKSE option opt-in and fail-closed.
