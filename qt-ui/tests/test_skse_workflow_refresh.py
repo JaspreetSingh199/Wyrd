@@ -259,7 +259,64 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         self.assertIn("will not add SKSE back automatically", detail)
         window.skse_prepare_button.setEnabled.assert_called_once_with(True)
         window.skse_prepare_button.setText.assert_called_once_with("Download && Extract SKSE")
-        window.skse_remove_layer_button.setEnabled.assert_called_once_with(False)
+        window.skse_remove_layer_button.setText.assert_called_once_with("Clean MO2 SKSE Entry")
+        window.skse_remove_layer_button.setEnabled.assert_called_once_with(True)
+
+    def test_disabled_cleanup_action_removes_stale_mo2_entry_without_repeating_layer_removal(self):
+        window = self._window()
+        cleanup_result = {
+            "ok": True,
+            "removed_count": 1,
+            "updated_config_count": 1,
+            "backup_paths": ["/tmp/ModOrganizer.ini.wyrd-backup-test"],
+            "message": "Removed one stale SKSE executable entry from one MO2 instance.",
+        }
+        with (
+            patch.object(skse_workflow, "inspect_skse_virtual_layer",
+                         return_value={"state": "disabled", "disabled_by_user": True}),
+            patch.object(
+                skse_workflow.QMessageBox, "question",
+                return_value=skse_workflow.QMessageBox.StandardButton.Yes,
+            ),
+            patch.object(skse_workflow, "remove_skse_virtual_layer") as remove_layer,
+            patch.object(skse_workflow, "cleanup_mo2_skse_executables",
+                         return_value=cleanup_result) as clean_mo2,
+            patch.object(skse_workflow.QMessageBox, "information") as information,
+            patch.object(SkseWorkflowMixin, "_refresh_skse_environment") as refresh,
+        ):
+            SkseWorkflowMixin.remove_skse_layer_from_page(window)
+
+        remove_layer.assert_not_called()
+        clean_mo2.assert_called_once_with(Path("/tmp/Skyrim Special Edition"))
+        information.assert_called_once()
+        self.assertIn("Removed one stale SKSE executable entry", information.call_args.args[2])
+        refresh.assert_called_once_with(window)
+
+    def test_prepared_removal_cleans_virtual_layer_then_mo2_entry(self):
+        window = self._window()
+        order = []
+        layer_result = {"ok": True, "message": "Wyrd SKSE layer removed."}
+        mo2_result = {
+            "ok": True, "removed_count": 1, "updated_config_count": 1,
+            "backup_paths": ["/tmp/backup"], "message": "MO2 entry removed.",
+        }
+        with (
+            patch.object(skse_workflow, "inspect_skse_virtual_layer",
+                         return_value={"state": "prepared", "file_count": 64}),
+            patch.object(
+                skse_workflow.QMessageBox, "question",
+                return_value=skse_workflow.QMessageBox.StandardButton.Yes,
+            ),
+            patch.object(skse_workflow, "remove_skse_virtual_layer",
+                         side_effect=lambda _path: (order.append("layer"), layer_result)[1]),
+            patch.object(skse_workflow, "cleanup_mo2_skse_executables",
+                         side_effect=lambda _path: (order.append("mo2"), mo2_result)[1]),
+            patch.object(skse_workflow.QMessageBox, "information"),
+            patch.object(SkseWorkflowMixin, "_refresh_skse_environment"),
+        ):
+            SkseWorkflowMixin.remove_skse_layer_from_page(window)
+
+        self.assertEqual(order, ["layer", "mo2"])
 
     def test_refresh_prepared_layer_enables_only_verify_and_remove_actions(self):
         window = self._window()
