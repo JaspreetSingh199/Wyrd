@@ -34,6 +34,7 @@ class SksePrepareWorker(QThread):
                 self.game_path,
                 self.archive_path,
                 progress_callback=self.progress.emit,
+                explicit=True,
             )
         except Exception as error:
             result = {
