@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -98,16 +99,15 @@ def create_virtual_session_config(
     expected_executable: str = "SkyrimSE.exe",
     required_overlay_files: Mapping[str, str] | None = None,
 ) -> dict:
-    """Create isolated session directories and a private, validated config file.
+    """Create a fresh, disposable OverlayFS upper/work/mount for one launch.
 
-    The per-game upper layer is persistent. Each launch receives a fresh
-    workdir and mount point; those temporary directories are retained for
-    diagnostics and can be removed after the supervisor has exited.
+    Immutable lower payloads (for example, verified SKSE extraction) live
+    outside this session. Writable and mounted paths are unique to this
+    launch and are removed after all processes leave its private namespace.
     """
     game = _safe_directory(game_path, "Physical Skyrim game directory")
     layers = [_safe_directory(path, "Virtual mod layer") for path in layers_low_to_high]
-    if not layers:
-        raise VirtualDeploymentSessionError("At least one verified virtual mod layer is required.")
+    # An empty layer list is a valid base-only per-launch overlay when SKSE is disabled.
     cwd = _safe_directory(working_directory, "MO2 working directory")
     prefix = _safe_directory(expected_prefix, "Expected Skyrim Steam prefix")
     if not isinstance(expected_executable, str) or not expected_executable or Path(expected_executable).name != expected_executable:
@@ -153,25 +153,38 @@ def create_virtual_session_config(
     root = _safe_directory(root, "Wyrd virtual-deployment storage")
     game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
     game_store = root / "games" / game_key
-    upper = game_store / "upper"
     runs = game_store / "sessions"
-    for directory in (game_store, upper, runs):
+    for directory in (game_store, runs):
         if directory.exists() and directory.is_symlink():
             raise VirtualDeploymentSessionError(f"Virtual-deployment storage contains a symlink: {directory}")
         directory.mkdir(parents=True, exist_ok=True)
         _safe_directory(directory, "Virtual-deployment storage directory")
 
-    session_id = uuid.uuid4().hex
-    session_root = runs / session_id
-    session_root.mkdir(mode=0o700)
-    work = session_root / "work"
-    mount_point = session_root / "mount"
-    work.mkdir()
-    mount_point.mkdir()
-    config_path = session_root / "session.json"
-    ready_path = session_root / "namespace-ready.json"
-    fuse_log = session_root / "fuse-overlayfs.log"
-    lock_path = game_store / "active-session.lock"
+    # Serialise recovery + config creation. The active-session lock is separate
+    # and is acquired by the supervisor before mounting FUSE.
+    prepare_lock_fd = _acquire_session_lock(game_store / "prepare.lock")
+    try:
+        recovery = recover_stale_virtual_deployment_sessions(root, game)
+        if not recovery.get("ok"):
+            raise VirtualDeploymentSessionError(
+                recovery.get("message", "A previous Wyrd virtual-deployment session could not be recovered safely.")
+            )
+
+        session_id = uuid.uuid4().hex
+        session_root = runs / session_id
+        session_root.mkdir(mode=0o700)
+        upper = session_root / "upper"
+        work = session_root / "work"
+        mount_point = session_root / "mount"
+        for directory in (upper, work, mount_point):
+            directory.mkdir(mode=0o700)
+        config_path = session_root / "session.json"
+        ready_path = session_root / "namespace-ready.json"
+        fuse_log = session_root / "fuse-overlayfs.log"
+        fuse_process_path = session_root / "fuse-process.json"
+        lock_path = game_store / "active-session.lock"
+    finally:
+        os.close(prepare_lock_fd)
 
     selected_backend = dict(backend or inspect_virtual_deployment_backend())
     if not selected_backend.get("available", selected_backend.get("ok", False)):
@@ -186,7 +199,9 @@ def create_virtual_session_config(
         fuse_overlayfs=tools["fuse_overlayfs"],
     )
     config = {
-        "schema": 1,
+        "schema": 2,
+        "managed_by": "Wyrd-VirtualDeploymentSession",
+        "session_id": session_id,
         "game_path": str(game),
         "layers_low_to_high": [str(path) for path in layers],
         "upper_dir": str(upper),
@@ -200,11 +215,17 @@ def create_virtual_session_config(
         "tools": tools,
         "ready_path": str(ready_path),
         "fuse_log": str(fuse_log),
+        "fuse_process_path": str(fuse_process_path),
+        "config_path": str(config_path),
         "lock_path": str(lock_path),
         "session_root": str(session_root),
         "overlay_command": overlay_command,
     }
-    _atomic_json(config_path, config)
+    try:
+        _atomic_json(config_path, config)
+    except BaseException:
+        shutil.rmtree(session_root, ignore_errors=True)
+        raise
     return {"config": config, "config_path": config_path, "session_root": session_root}
 
 
@@ -262,7 +283,7 @@ def _load_config(path: Path | str) -> dict:
     if config_path.is_symlink() or not config_path.is_file():
         raise VirtualDeploymentSessionError("Virtual-deployment session config is missing or unsafe.")
     payload = json.loads(config_path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict) or payload.get("schema") != 1:
+    if not isinstance(payload, dict) or payload.get("schema") not in {1, 2}:
         raise VirtualDeploymentSessionError("Virtual-deployment session config has an unsupported schema.")
     return payload
 
@@ -447,8 +468,12 @@ def run_virtual_deployment_session(
             raise VirtualDeploymentSessionError("The FUSE diagnostic log path is a symlink.")
         fuse_log_path.parent.mkdir(parents=True, exist_ok=True)
         with fuse_log_path.open("a", encoding="utf-8") as fuse_log:
+            fuse_worker_command = [
+                sys.executable, str(Path(__file__).resolve()),
+                "--fuse-worker", str(config["config_path"]),
+            ]
             fuse_process = subprocess.Popen(
-                overlay_command, stdin=subprocess.DEVNULL,
+                fuse_worker_command, stdin=subprocess.DEVNULL,
                 stdout=fuse_log, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
@@ -548,8 +573,26 @@ def run_virtual_deployment_session(
                 except subprocess.TimeoutExpired:
                     fuse_process.kill()
                     fuse_process.wait(timeout=3)
-        if os.path.ismount(config.get("mount_point", "")):
+        mount_still_present = os.path.ismount(config.get("mount_point", ""))
+        if mount_still_present:
             failure = (failure + "; " if failure else "") + "The FUSE mount remains present after supervisor cleanup."
+        session_root = Path(config.get("session_root", ""))
+        try:
+            expected_parent = Path(config["lock_path"]).parent / "sessions"
+            safe_session_root = _safe_directory(session_root, "Virtual-deployment session directory")
+            safe_parent = _safe_directory(expected_parent, "Virtual-deployment sessions directory")
+            if (
+                not mount_still_present
+                and namespace_identity is not None
+                and not _live_pids_in_mount_namespace(namespace_identity)
+                and safe_session_root.parent == safe_parent
+                and session_root.name == config.get("session_id")
+                and config.get("managed_by") == "Wyrd-VirtualDeploymentSession"
+            ):
+                shutil.rmtree(safe_session_root)
+                checks.append("session-owned-overlay-directories-removed")
+        except (OSError, RuntimeError, ValueError, VirtualDeploymentSessionError) as error:
+            failure = (failure + "; " if failure else "") + f"Session directory cleanup was deferred: {error}"
         if lock_fd is not None:
             os.close(lock_fd)
 
@@ -613,6 +656,7 @@ def _main() -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--session-worker")
     modes.add_argument("--exec-worker")
+    modes.add_argument("--fuse-worker")
     modes.add_argument("--_session-test-launcher", nargs=3)
     modes.add_argument("--_session-test-holder", nargs=3)
     args = parser.parse_args()
@@ -621,6 +665,8 @@ def _main() -> int:
             return _run_session_worker(args.session_worker)
         if args.exec_worker:
             return _run_exec_worker(args.exec_worker)
+        if args.fuse_worker:
+            return _run_fuse_worker(args.fuse_worker)
         if args._session_test_launcher:
             return _run_session_test_launcher(
                 Path(args._session_test_launcher[0]), float(args._session_test_launcher[1]),
