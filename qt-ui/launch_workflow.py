@@ -19,7 +19,6 @@ from proton_runtime import managed_paths
 from steamcompat import launch_skyrim_via_mo2_in_skyrim_prefix
 from steam_client import activate_steam_client, steam_client_status, verify_skyrim_launch_context
 from steamcompat import launch_skyrim_direct_in_skyrim_prefix
-from virtual_deployment_session import recover_stale_virtual_deployment_sessions
 
 
 class LaunchWorkflowMixin:
