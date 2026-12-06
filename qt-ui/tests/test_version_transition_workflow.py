@@ -117,7 +117,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         window.offer_skse_for_current_runtime.assert_called_once_with("1.6.1170.0")
 
-    def test_yes_opens_existing_skse_tab_without_installing(self):
+    def test_yes_opens_existing_skse_tab_without_preparing(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
             modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
