@@ -13,7 +13,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -195,6 +197,236 @@ def _read_manifest_files(game: Path, manifest: dict) -> dict[str, dict]:
             raise OSError(f"Wyrd-managed SKSE file was changed outside Wyrd: {rel}")
         validated[rel] = dict(info)
     return validated
+
+
+
+def _ensure_virtual_storage_directory(path: Path) -> Path:
+    """Create one Wyrd storage directory while rejecting symlinked components."""
+    absolute = Path(path).expanduser().absolute()
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            raise OSError(f"Wyrd virtual-deployment storage contains a symlink: {current}")
+        if current.exists() and not current.is_dir():
+            raise OSError(f"Wyrd virtual-deployment storage path is not a directory: {current}")
+        if not current.exists():
+            current.mkdir()
+    return absolute.resolve(strict=True)
+
+
+def _verify_staged_skse_layer(layer_dir: Path, expected_files: dict[str, dict], layer_id: str) -> dict:
+    """Verify every staged SKSE file and reject unrecorded/unsafe entries."""
+    manifest_path = layer_dir / "layer.json"
+    if layer_dir.is_symlink() or not layer_dir.is_dir() or manifest_path.is_symlink() or not manifest_path.is_file():
+        raise OSError("Existing SKSE virtual layer is missing its safe layer manifest.")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(payload, dict)
+        or payload.get("managed_by") != "Wyrd-SKSE-VirtualLayer"
+        or payload.get("layer_id") != layer_id
+        or payload.get("files") != expected_files
+    ):
+        raise ValueError("Existing SKSE virtual layer ownership manifest does not match the verified source.")
+    expected_paths = {Path(relative) for relative in expected_files}
+    seen_files = set()
+    for item in layer_dir.rglob("*"):
+        if item.is_symlink():
+            raise OSError(f"Existing SKSE virtual layer contains a symlink: {item}")
+        if item.is_dir():
+            continue
+        if not item.is_file():
+            raise OSError(f"Existing SKSE virtual layer contains a non-regular entry: {item}")
+        relative = item.relative_to(layer_dir)
+        if relative == Path("layer.json"):
+            continue
+        if relative not in expected_paths:
+            raise ValueError(f"Existing SKSE virtual layer contains an unrecorded file: {relative}")
+        record = expected_files[relative.as_posix()]
+        if _sha256(item) != record["sha256"] or item.stat().st_size != record["size"]:
+            raise OSError(f"Existing SKSE virtual layer file failed hash verification: {relative}")
+        seen_files.add(relative)
+    if seen_files != expected_paths:
+        missing = sorted(path.as_posix() for path in expected_paths - seen_files)
+        raise OSError("Existing SKSE virtual layer is incomplete: " + ", ".join(missing[:12]))
+    return payload
+
+
+def _copy_skse_file_verified(source: Path, destination: Path, expected: dict) -> None:
+    """Copy one verified regular file without following links or changing its source."""
+    source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    destination_fd = None
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        source_stat = os.fstat(source_fd)
+        if not stat.S_ISREG(source_stat.st_mode):
+            raise OSError(f"SKSE source is not a regular file: {source}")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        destination_fd = os.open(destination, flags, 0o644)
+        with os.fdopen(source_fd, "rb") as input_stream:
+            source_fd = -1
+            with os.fdopen(destination_fd, "wb") as output_stream:
+                destination_fd = None
+                for chunk in iter(lambda: input_stream.read(1024 * 1024), b""):
+                    output_stream.write(chunk)
+                    digest.update(chunk)
+                    total += len(chunk)
+                output_stream.flush()
+                os.fsync(output_stream.fileno())
+        if digest.hexdigest() != expected["sha256"] or total != int(expected["size"]):
+            raise OSError(f"SKSE source changed while staging; hash or size mismatch: {source}")
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        if source_fd >= 0:
+            os.close(source_fd)
+        if destination_fd is not None:
+            os.close(destination_fd)
+
+
+def stage_skse_virtual_layer(game_path: Path) -> dict:
+    """Stage a hash-verified copy of Wyrd-owned SKSE files outside Skyrim.
+
+    The physical SKSE installation is read-only input. No source files,
+    ownership records, rollback snapshots or game directories are moved,
+    removed, renamed or modified by this operation.
+    """
+    temporary_layer = None
+    try:
+        game = _game_root(game_path)
+        inspection = inspect_skse_installation(game)
+        if not inspection.get("ok") or inspection.get("state") != "installed":
+            return {
+                "ok": False,
+                "message": inspection.get(
+                    "message",
+                    "Only a current, hash-verified Wyrd-managed SKSE installation can be staged.",
+                ),
+                "game_files_changed": False,
+            }
+
+        source_manifest = _load_manifest(game)
+        if not isinstance(source_manifest, dict):
+            raise ValueError("Wyrd's SKSE ownership manifest is missing; no virtual layer was created.")
+        if Path(str(source_manifest.get("game_path", ""))).expanduser().resolve() != game:
+            raise ValueError("Wyrd's SKSE ownership manifest belongs to a different game folder.")
+        owned_files = _read_manifest_files(game, source_manifest)
+        if not owned_files:
+            raise ValueError("Wyrd's SKSE ownership manifest contains no files.")
+        current_runtime = str(inspection.get("runtime") or "")
+        current_distribution = str(inspection.get("distribution") or "")
+        if (
+            not current_runtime
+            or source_manifest.get("game_runtime") != current_runtime
+            or source_manifest.get("distribution") != current_distribution
+            or source_manifest.get("skse_version") != inspection.get("skse_version")
+        ):
+            raise ValueError("SKSE manifest metadata no longer matches the detected Skyrim runtime/store.")
+
+        expected_files = {
+            relative: {
+                "sha256": info["sha256"],
+                "size": int(info.get("size", _target_path(game, relative).stat().st_size)),
+            }
+            for relative, info in sorted(owned_files.items())
+        }
+        source_manifest_path = _manifest_path(game)
+        source_manifest_sha256 = _sha256(source_manifest_path)
+        fingerprint = {
+            "game_path": str(game),
+            "game_runtime": current_runtime,
+            "distribution": current_distribution,
+            "skse_version": str(inspection["skse_version"]),
+            "source_manifest_sha256": source_manifest_sha256,
+            "files": expected_files,
+        }
+        fingerprint_bytes = json.dumps(
+            fingerprint, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        layer_id = hashlib.sha256(fingerprint_bytes).hexdigest()
+        data_root = Path(managed_paths()["root"]).expanduser()
+        root = _ensure_virtual_storage_directory(data_root)
+        virtual_root = _ensure_virtual_storage_directory(root / "virtual-deployment")
+        games_root = _ensure_virtual_storage_directory(virtual_root / "games")
+        game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
+        game_store = _ensure_virtual_storage_directory(games_root / game_key)
+        layers_root = _ensure_virtual_storage_directory(game_store / "layers")
+        if root == game or root in game.parents or game in root.parents:
+            raise OSError("Wyrd virtual-deployment storage overlaps the physical Skyrim game directory.")
+
+        layer_dir = layers_root / f"skse-{layer_id[:24]}"
+        if layer_dir.exists() or layer_dir.is_symlink():
+            _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
+            return {
+                "ok": True,
+                "layer_path": str(layer_dir.resolve(strict=True)),
+                "layer_id": layer_id,
+                "file_count": len(expected_files),
+                "runtime": current_runtime,
+                "distribution": current_distribution,
+                "skse_version": inspection["skse_version"],
+                "already_staged": True,
+                "game_files_changed": False,
+                "message": (
+                    f"Verified SKSE {inspection['skse_version']} virtual layer already exists "
+                    f"({len(expected_files)} files). The physical game installation was left untouched."
+                ),
+            }
+
+        temporary_layer = Path(tempfile.mkdtemp(prefix=".skse-stage-", dir=layers_root))
+        for relative, record in expected_files.items():
+            source = _target_path(game, relative)
+            if source.is_symlink() or not source.is_file():
+                raise OSError(f"Wyrd-managed SKSE source became missing or unsafe: {relative}")
+            destination = temporary_layer / _safe_relative(relative)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            _copy_skse_file_verified(source, destination, record)
+
+        staged_manifest = {
+            "schema": 1,
+            "managed_by": "Wyrd-SKSE-VirtualLayer",
+            "layer_id": layer_id,
+            "source_game_path": str(game),
+            "source_manifest_sha256": source_manifest_sha256,
+            "game_runtime": current_runtime,
+            "distribution": current_distribution,
+            "skse_version": inspection["skse_version"],
+            "created_at": _utc_now(),
+            "files": expected_files,
+        }
+        _write_json_atomic(temporary_layer / "layer.json", staged_manifest)
+        _verify_staged_skse_layer(temporary_layer, expected_files, layer_id)
+        if layer_dir.exists() or layer_dir.is_symlink():
+            raise OSError("The SKSE virtual layer appeared during staging; refusing to overwrite it.")
+        os.replace(temporary_layer, layer_dir)
+        temporary_layer = None
+        _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
+        return {
+            "ok": True,
+            "layer_path": str(layer_dir.resolve(strict=True)),
+            "layer_id": layer_id,
+            "file_count": len(expected_files),
+            "runtime": current_runtime,
+            "distribution": current_distribution,
+            "skse_version": inspection["skse_version"],
+            "already_staged": False,
+            "game_files_changed": False,
+            "message": (
+                f"Staged and verified {len(expected_files)} Wyrd-managed SKSE files "
+                f"for Skyrim {current_runtime}. The original physical SKSE files and recovery snapshots were left untouched."
+            ),
+        }
+    except Exception as error:
+        return {
+            "ok": False,
+            "message": f"Could not stage SKSE for virtual deployment: {error}",
+            "game_files_changed": False,
+        }
+    finally:
+        if temporary_layer is not None and temporary_layer.exists() and not temporary_layer.is_symlink():
+            shutil.rmtree(temporary_layer, ignore_errors=True)
 
 
 def inspect_skse_installation(game_path: Path) -> dict:
