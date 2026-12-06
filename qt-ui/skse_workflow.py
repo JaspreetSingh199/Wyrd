@@ -23,6 +23,10 @@ def _skse_user_guidance(result: dict) -> tuple[str, str]:
             "Open the matching Nexus file page, download the archive, then click Select && Prepare SKSE and choose that archive.",
         )
     guidance = {
+        "disabled": (
+            "SKSE has been removed from Wyrd's virtual deployment.",
+            "Wyrd will not add SKSE back automatically. Use Download && Extract SKSE to explicitly prepare and enable it again.",
+        ),
         "prepared": (
             "SKSE is prepared for virtual launch.",
             "Wyrd stores the verified loader, runtime DLL and base scripts outside Skyrim and exposes them through OverlayFS only for the launch.",
@@ -120,7 +124,7 @@ class SkseWorkflowMixin:
         self.skse_details_label.setText("\\n".join(details))
 
         has_matching_build = version != "No compatible build"
-        can_prepare = state == "not_prepared" and has_matching_build
+        can_prepare = state in {"not_prepared", "disabled"} and has_matching_build
         self.skse_prepare_button.setEnabled(bool(can_prepare))
         if state == "prepared":
             self.skse_prepare_button.setText("SKSE Prepared")
@@ -309,16 +313,17 @@ class SkseWorkflowMixin:
             return
         confirmed = QMessageBox.question(
             self, "Remove prepared SKSE layer",
-            "Remove only the verified SKSE payload stored by Wyrd? Nothing in the physical Skyrim directory "
-            "will be removed or changed. The downloaded archive cache, MO2 files, Steam compatibility prefix "
-            "and saves are retained.\\n\\nClose MO2 and Skyrim before continuing.",
+            "Remove every verified SKSE layer for this Skyrim installation and clear SKSE-owned copies from Wyrd's "
+            "writable OverlayFS upper? Nothing in the physical Skyrim directory will be removed or changed. "
+            "The downloaded archive cache, MO2 files, Steam compatibility prefix and saves are retained.\\n\\n"
+            "SKSE will stay disabled for Wyrd launches until you explicitly prepare it again. Close MO2 and Skyrim before continuing.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if confirmed != QMessageBox.StandardButton.Yes:
             return
-        self.skse_status_label.setText("Removing the verified Wyrd SKSE virtual layer…")
-        self.skse_details_label.setText("The physical Skyrim directory will not be touched.")
+        self.skse_status_label.setText("Removing Wyrd SKSE layers…")
+        self.skse_details_label.setText("Checking for active overlay sessions, then clearing SKSE-owned Wyrd payloads only.")
         self.skse_remove_layer_button.setEnabled(False)
         try:
             result = remove_skse_virtual_layer(Path(game_path))
