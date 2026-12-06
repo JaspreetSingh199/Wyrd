@@ -20,6 +20,12 @@ from steam_mo2_discovery import (
 from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
+from skse_manager import stage_skse_virtual_layer
+from virtual_deployment import inspect_virtual_deployment_backend
+from virtual_deployment_session import (
+    create_virtual_session_config,
+    start_virtual_deployment_session,
+)
 
 
 def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
@@ -240,6 +246,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     *, prefix_path: Path | None = None, install_root: Path | None = None,
     steam_root_path: Path | None = None, xaudio2_compat: bool = False,
     profile_name: str | None = None, home: Path | None = None,
+    use_virtual_skse: bool = False,
 ) -> dict:
     """Launch a verified MO2 Skyrim target using the established Steam-prefix context.
 
@@ -368,6 +375,48 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     if profile_name is not None:
         command.extend(["--profile", profile_name])
     command.extend(["run", "--executable", executable_title])
+    virtual_session = None
+    virtual_layer = None
+    if use_virtual_skse:
+        # This path is deliberately opt-in. Stage only files with a current
+        # Wyrd SKSE ownership record; never adopt unmanaged files or fall back
+        # to a normal launch after the user selected virtual mode.
+        staged = stage_skse_virtual_layer(game)
+        if not staged.get("ok"):
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": staged.get("message", "The Wyrd-managed SKSE layer could not be verified."),
+            }
+        virtual_layer = {
+            "path": Path(staged["layer_path"]),
+            "layer_id": staged["layer_id"],
+            "file_count": int(staged["file_count"]),
+            "runtime": staged["runtime"],
+            "skse_version": staged["skse_version"],
+        }
+        backend = inspect_virtual_deployment_backend()
+        if not backend.get("available"):
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": backend.get("message", "Rootless FUSE virtual deployment is unavailable."),
+            }
+        try:
+            virtual_session = create_virtual_session_config(
+                managed_paths(home)["root"] / "virtual-deployment",
+                game, [virtual_layer["path"]], command,
+                install, prefix, backend=backend,
+            )
+        except Exception as error:
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": f"Could not prepare the isolated SKSE virtual session: {error}",
+            }
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
         diagnostics.parent.mkdir(parents=True, exist_ok=True)
@@ -384,22 +433,61 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 f"arguments: {matches[0].get('arguments', '')}\n"
                 f"audio_mode: {'xaudio2_compat' if xaudio2_compat else 'default'}\n"
                 f"reshade_dxgi_override: {'enabled' if reshade_override else 'disabled'}\n"
+                f"virtual_skse: {'enabled' if use_virtual_skse else 'disabled'}\n"
             )
             log.write("command: " + json.dumps(command) + "\n")
             log.write("SteamAppId: 489830\n")
+            if virtual_session:
+                log.write(
+                    "virtual_skse_layer: "
+                    + json.dumps({
+                        "layer_id": virtual_layer["layer_id"],
+                        "file_count": virtual_layer["file_count"],
+                        "runtime": virtual_layer["runtime"],
+                        "skse_version": virtual_layer["skse_version"],
+                        "path": str(virtual_layer["path"]),
+                    })
+                    + "\n"
+                )
+                log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
             log.flush()
-            process = subprocess.Popen(
-                command, cwd=str(install), env=env,
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            if virtual_session:
+                process = start_virtual_deployment_session(
+                    virtual_session["config_path"], env,
+                    working_directory=install,
+                    stdout=log, stderr=subprocess.STDOUT,
+                )
+            else:
+                process = subprocess.Popen(
+                    command, cwd=str(install), env=env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
             log.write(f"wrapper_pid: {process.pid}\n")
+            log.write(
+                f"wrapper_kind: {'virtual-deployment supervisor' if virtual_session else 'Proton'}\n"
+            )
             log.flush()
-    except OSError as error:
-        return {"ok": False, "message": f"Could not start MO2 through SteamCompat: {error}"}
+    except (OSError, RuntimeError, ValueError) as error:
+        return {
+            "ok": False,
+            "virtual_deployment_requested": bool(use_virtual_skse),
+            "message": (
+                f"Could not start the isolated SKSE virtual session: {error}"
+                if use_virtual_skse else
+                f"Could not start MO2 through SteamCompat: {error}"
+            ),
+        }
     return {
         "ok": True, "pid": process.pid, "prefix": str(prefix.resolve()),
         "instance": instance_name, "profile": profile_name, "launch_token": launch_token,
         "log_path": str(diagnostics),
-        "message": f"Started '{executable_title}' through MO2 instance '{instance_name}' using Skyrim's SteamCompat environment.",
+        "virtual_deployment": bool(virtual_session),
+        "virtual_layer_id": virtual_layer["layer_id"] if virtual_layer else None,
+        "virtual_layer_path": str(virtual_layer["path"]) if virtual_layer else None,
+        "message": (
+            f"Started '{executable_title}' through MO2 with the verified SKSE virtual layer and Skyrim's SteamCompat environment."
+            if virtual_session else
+            f"Started '{executable_title}' through MO2 instance '{instance_name}' using Skyrim's SteamCompat environment."
+        ),
     }
