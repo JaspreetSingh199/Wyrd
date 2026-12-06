@@ -578,6 +578,81 @@ def _run_smoke_worker(
                     mount_process.kill()
                     mount_process.wait(timeout=2)
 
+    # Exercise the production session supervisor itself with disposable files.
+    # The inner launch helper exits quickly; its detached child holds the
+    # private namespace and writes through the original game path afterwards.
+    if failure is None:
+        try:
+            from virtual_deployment_session import (
+                create_virtual_session_config,
+                run_virtual_deployment_session,
+            )
+
+            supervisor_root = root / "session-supervisor-fixture"
+            supervisor_root.mkdir()
+            supervisor_game = _prepare_smoke_fixture(supervisor_root / "fixture")
+            prefix = supervisor_root / "compatdata" / "489830"
+            install = supervisor_root / "mo2-install"
+            prefix.mkdir(parents=True)
+            install.mkdir()
+            storage = supervisor_root / "wyrd-storage"
+            backend = {
+                "available": True,
+                "fuse_overlayfs": fuse_overlayfs,
+                "fusermount": fusermount,
+                "unshare": unshare,
+                "mount": mount,
+                "umount": umount,
+            }
+            supervisor_script = Path(__file__).with_name("virtual_deployment_session.py").resolve()
+            session = create_virtual_session_config(
+                storage, supervisor_game["base"],
+                [supervisor_game["skse"], supervisor_game["enb"]],
+                [
+                    sys.executable, str(supervisor_script),
+                    "--_session-test-launcher", str(supervisor_game["base"]), "1.5",
+                ],
+                install, prefix, backend=backend,
+            )
+            session_config = dict(session["config"])
+            session_config["config_path"] = str(session["config_path"])
+            smoke_environment = os.environ.copy()
+            smoke_environment.update({
+                "SteamAppId": "489830",
+                "SteamGameId": "489830",
+                "STEAM_COMPAT_APP_ID": "489830",
+                "STEAM_COMPAT_DATA_PATH": str(prefix.resolve()),
+                "WYRD_LAUNCHED": "1",
+                "WYRD_LAUNCH_ID": "virtual-session-smoke",
+            })
+            supervisor_report = run_virtual_deployment_session(
+                session_config, environment=smoke_environment,
+            )
+            if not supervisor_report.get("ok"):
+                raise VirtualDeploymentError(
+                    "Session supervisor smoke failed: "
+                    + supervisor_report.get("message", "unknown error")
+                )
+            persisted = (
+                Path(session["config"]["upper_dir"])
+                / "runtime" / "supervisor-after-launcher-exit.ini"
+            )
+            if not persisted.is_file():
+                raise VirtualDeploymentError(
+                    "The detached child could not write to the persistent upper layer after its launcher exited."
+                )
+            if not supervisor_report.get("cleanly_unmounted"):
+                raise VirtualDeploymentError("The session supervisor did not cleanly unmount its FUSE view.")
+            checks.extend([
+                "session-supervisor-mounted-fuse",
+                "session-supervisor-bound-original-game-path",
+                "session-supervisor-waited-after-launcher-exit",
+                "session-supervisor-retained-post-launcher-write",
+                "session-supervisor-cleanly-unmounted",
+            ])
+        except Exception as error:
+            failure = (failure + "; " if failure else "") + str(error)
+
     still_mounted = os.path.ismount(fixture["mount"])
     if still_mounted:
         failure = (failure + "; " if failure else "") + "The temporary FUSE mount is still present."
@@ -586,7 +661,7 @@ def _run_smoke_worker(
         "ok": failure is None, "checks": checks,
         "mounted": mounted, "cleanly_unmounted": not still_mounted,
         "message": (
-            "Isolated FUSE overlay passed: base + SKSE + ENB layers, nested private game-path bind mount, writable upper layer and cleanup verified."
+            "FUSE overlay and session-owned supervisor passed: layered view, nested game-path bind, launcher-exit survival, persistent upper write and cleanup verified."
             if failure is None else failure
         ),
         "log_tail": log_tail,
