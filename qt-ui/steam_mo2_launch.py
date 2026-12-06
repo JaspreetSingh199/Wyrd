@@ -560,11 +560,11 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                         "skse_version": virtual_layer["skse_version"],
                         "path": str(virtual_layer["path"]),
                     })
-                    + "\\n"
+                    + "\n"
                 )
             else:
-                log.write("virtual_skse_layer: disabled by user; creating base-only session overlay\\n")
-            log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\\n")
+                log.write("virtual_skse_layer: disabled by user; creating base-only session overlay\n")
+            log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
             log.flush()
             process = start_virtual_deployment_session(
                 virtual_session["config_path"], env,
