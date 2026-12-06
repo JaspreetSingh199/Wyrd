@@ -24,7 +24,7 @@ class FakeSignal:
             callback(*args)
 
 
-class FakeInstallWorker:
+class FakePrepareWorker:
     instances = []
 
     def __init__(self, game_path, archive_path=None, parent=None):
@@ -95,7 +95,7 @@ class FakeProgressDialog:
 
 class SkseWorkflowRefreshTests(unittest.TestCase):
     def setUp(self):
-        FakeInstallWorker.instances.clear()
+        FakePrepareWorker.instances.clear()
         FakeProgressDialog.instances.clear()
 
     @staticmethod
@@ -107,11 +107,10 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.game_state = {"found": True, "game_dir": "/tmp/Skyrim Special Edition"}
         window.skse_status_label = Mock()
         window.skse_details_label = Mock()
-        window.skse_install_button = Mock()
+        window.skse_prepare_button = Mock()
         window.skse_download_button = Mock()
         window.skse_verify_button = Mock()
-        window.skse_rollback_button = Mock()
-        window.skse_remove_button = Mock()
+        window.skse_remove_layer_button = Mock()
         window.refresh_all = Mock()
         window.refresh_skse_detection = Mock()
         window.refresh_reshade_detection = Mock()
@@ -133,23 +132,23 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
                 skse_workflow, "inspect_skse_virtual_layer",
                 return_value={"runtime": "1.6.1170.0", "requires_archive": False},
             ),
-            patch.object(skse_workflow, "SkseInstallWorker", FakeInstallWorker),
+            patch.object(skse_workflow, "SksePrepareWorker", FakePrepareWorker),
             patch.object(skse_workflow, "QProgressDialog", side_effect=dialog_factory),
         ):
-            window.install_skse_from_page()
+            window.prepare_skse_from_page()
 
     def test_prepare_starts_background_worker_and_shows_live_progress(self):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "information"):
             self._start_install(window)
 
-            worker = FakeInstallWorker.instances[-1]
+            worker = FakePrepareWorker.instances[-1]
             dialog = FakeProgressDialog.instances[-1]
             self.assertTrue(worker.started)
             self.assertEqual(dialog.window_title, "Preparing SKSE")
             self.assertTrue(dialog.shown)
             self.assertFalse(dialog.closed)
-            window.skse_install_button.setEnabled.assert_called_once_with(False)
+            window.skse_prepare_button.setEnabled.assert_called_once_with(False)
             window.refresh_all.assert_not_called()
 
             worker.progress.emit("Extracting SKSE files…")
@@ -172,7 +171,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "warning") as warning:
             self._start_install(window)
-            worker = FakeInstallWorker.instances[-1]
+            worker = FakePrepareWorker.instances[-1]
             dialog = FakeProgressDialog.instances[-1]
             worker.completed.emit({
                 "ok": False,
@@ -209,11 +208,11 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         self.assertIn("Skyrim runtime: 1.6.1170.0", detail)
         self.assertIn("Matching SKSE build: 2.2.6", detail)
         self.assertIn("private OverlayFS mount", detail)
-        window.skse_install_button.setEnabled.assert_called_once_with(True)
-        window.skse_install_button.setText.assert_called_once_with("Download && Extract SKSE")
+        window.skse_prepare_button.setEnabled.assert_called_once_with(True)
+        window.skse_prepare_button.setText.assert_called_once_with("Download && Extract SKSE")
         window.skse_download_button.setEnabled.assert_called_once_with(False)
         window.skse_verify_button.setEnabled.assert_called_once_with(True)
-        window.skse_remove_button.setEnabled.assert_called_once_with(False)
+        window.skse_remove_layer_button.setEnabled.assert_called_once_with(False)
 
     def test_refresh_marks_external_archive_build_for_manual_archive_selection(self):
         window = self._window()
@@ -231,8 +230,8 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         with patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status):
             SkseWorkflowMixin.refresh_skse_detection(window)
 
-        window.skse_install_button.setEnabled.assert_called_once_with(True)
-        window.skse_install_button.setText.assert_called_once_with("Select && Prepare SKSE")
+        window.skse_prepare_button.setEnabled.assert_called_once_with(True)
+        window.skse_prepare_button.setText.assert_called_once_with("Select && Prepare SKSE")
         window.skse_download_button.setEnabled.assert_called_once_with(True)
         self.assertIn("matching SKSE download page", window.skse_download_button.setToolTip.call_args.args[0])
 
@@ -257,10 +256,10 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_status_label.setText.assert_called_once_with(
             "SKSE is prepared for virtual launch."
         )
-        window.skse_install_button.setEnabled.assert_called_once_with(False)
-        window.skse_install_button.setText.assert_called_once_with("SKSE Prepared")
+        window.skse_prepare_button.setEnabled.assert_called_once_with(False)
+        window.skse_prepare_button.setText.assert_called_once_with("SKSE Prepared")
         window.skse_verify_button.setEnabled.assert_called_once_with(True)
-        window.skse_remove_button.setEnabled.assert_called_once_with(True)
+        window.skse_remove_layer_button.setEnabled.assert_called_once_with(True)
 
     def test_refresh_without_detected_game_disables_skse_actions_cleanly(self):
         window = self._window()
@@ -270,10 +269,10 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_status_label.setText.assert_called_once_with(
             "Skyrim installation not detected"
         )
-        window.skse_install_button.setEnabled.assert_called_once_with(False)
+        window.skse_prepare_button.setEnabled.assert_called_once_with(False)
         window.skse_download_button.setEnabled.assert_called_once_with(False)
         window.skse_verify_button.setEnabled.assert_called_once_with(False)
-        window.skse_remove_button.setEnabled.assert_called_once_with(False)
+        window.skse_remove_layer_button.setEnabled.assert_called_once_with(False)
 
     def test_entering_modding_tools_refreshes_the_selected_skse_tab(self):
         window = self._window()
