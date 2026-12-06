@@ -198,6 +198,34 @@ class EnbManagerTests(unittest.TestCase):
         self.assertEqual(active_file.read_bytes(), before)
         self.assertTrue((self.game / "enblocal.ini").is_file())
 
+    def test_failed_update_restores_previous_managed_files_and_active_record(self):
+        first = self._import_setup("Preset", b"previous ini")
+        apply_enb_package(self.game, "setups", first)
+        second_archive = self._archive("Preset-new.zip", {
+            "Preset/enbseries.ini": b"new ini",
+            "Preset/enblocal.ini": b"new local config",
+            "Preset/enbseries/effect.fx": b"new shader",
+        })
+        second = import_enb_archive(
+            self.game, second_archive, "setups", display_name="Preset",
+        )["package_id"]
+        original_copy = enb_manager._copy_to_target
+
+        def fail_during_second_file(source, target, **kwargs):
+            if target.name == "enblocal.ini":
+                raise OSError("injected write failure")
+            return original_copy(source, target, **kwargs)
+
+        with patch.object(enb_manager, "_copy_to_target", side_effect=fail_during_second_file):
+            with self.assertRaisesRegex(EnbManagerError, "rollback was attempted"):
+                apply_enb_package(self.game, "setups", second)
+
+        self.assertEqual((self.game / "enbseries.ini").read_bytes(), b"previous ini")
+        self.assertEqual((self.game / "enblocal.ini").read_bytes(), b"[PROXY]\\n")
+        self.assertEqual((self.game / "enbseries/effect.fx").read_bytes(), b"opaque shader")
+        current = inspect_enb_manager(self.game, "setups")
+        self.assertEqual(current["active_package_id"], first)
+
     def test_active_package_cannot_be_deleted_until_deactivated(self):
         package_id = self._import_setup()
         apply_enb_package(self.game, "setups", package_id)
