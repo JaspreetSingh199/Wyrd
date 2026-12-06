@@ -152,10 +152,13 @@ class SkseWorkflowMixin:
     def _refresh_modding_tools_tab(self, _index: int | None = None) -> None:
         if self.tabs.currentIndex() != 4:
             return
-        if self.modding_tools_tabs.currentIndex() == 0:
+        current = self.modding_tools_tabs.currentIndex()
+        if current == 0:
             self.refresh_skse_detection()
-        else:
+        elif current == 1:
             self.refresh_reshade_detection()
+        elif current == 2:
+            self.refresh_enb_manager_state()
 
     def install_skse_from_page(self) -> None:
         active_worker = getattr(self, "_skse_install_worker", None)
