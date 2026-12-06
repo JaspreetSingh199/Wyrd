@@ -482,10 +482,10 @@ def _run_session_worker(config_path: Path | str) -> int:
     return 0 if report.get("ok") else 1
 
 
-def _run_session_test_launcher(game_path: Path, delay: float) -> int:
+def _run_session_test_launcher(game_path: Path, delay: float, skse_loader_sha256: str) -> int:
     command = [
         sys.executable, str(Path(__file__).resolve()),
-        "--_session-test-holder", str(game_path), str(delay),
+        "--_session-test-holder", str(game_path), str(delay), skse_loader_sha256,
     ]
     subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -494,11 +494,10 @@ def _run_session_test_launcher(game_path: Path, delay: float) -> int:
     return 0
 
 
-def _run_session_test_holder(game_path: Path, delay: float) -> int:
+def _run_session_test_holder(game_path: Path, delay: float, skse_loader_sha256: str) -> int:
     time.sleep(max(0.0, delay))
     expected = {
         "SkyrimSE.exe": b"fixture: untouched game executable",
-        "skse64_loader.exe": b"fixture: SKSE loader layer",
         "d3d11.dll": b"fixture: ENB binary layer",
     }
     for relative, payload in expected.items():
@@ -506,6 +505,8 @@ def _run_session_test_holder(game_path: Path, delay: float) -> int:
             raise VirtualDeploymentSessionError(
                 f"The detached session process lost its virtual game view for {relative}."
             )
+    if hashlib.sha256((game_path / "skse64_loader.exe").read_bytes()).hexdigest() != skse_loader_sha256:
+        raise VirtualDeploymentSessionError("The detached session process lost the verified SKSE loader content.")
     runtime = game_path / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     (runtime / "supervisor-after-launcher-exit.ini").write_text(
@@ -519,8 +520,8 @@ def _main() -> int:
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--session-worker")
     modes.add_argument("--exec-worker")
-    modes.add_argument("--_session-test-launcher", nargs=2)
-    modes.add_argument("--_session-test-holder", nargs=2)
+    modes.add_argument("--_session-test-launcher", nargs=3)
+    modes.add_argument("--_session-test-holder", nargs=3)
     args = parser.parse_args()
     try:
         if args.session_worker:
@@ -530,9 +531,11 @@ def _main() -> int:
         if args._session_test_launcher:
             return _run_session_test_launcher(
                 Path(args._session_test_launcher[0]), float(args._session_test_launcher[1]),
+                args._session_test_launcher[2],
             )
         return _run_session_test_holder(
             Path(args._session_test_holder[0]), float(args._session_test_holder[1]),
+            args._session_test_holder[2],
         )
     except Exception as error:
         print(json.dumps({"ok": False, "message": str(error)}, sort_keys=True))
