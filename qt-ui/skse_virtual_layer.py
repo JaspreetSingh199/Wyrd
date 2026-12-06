@@ -607,26 +607,6 @@ def prepare_skse_virtual_layer(
                 "size": source.stat().st_size,
             }
 
-        # Commit the cache only after the selected/downloaded archive has
-        # passed extraction and payload validation. The previous cached copy
-        # remains available if validation fails.
-        if not archive_is_current:
-            _commit_single_archive_cache(
-                downloads, archive, archive_is_current=False,
-                archive_name=archive_name, archive_hash=archive_hash,
-                build=build, runtime=runtime, distribution=distribution,
-            )
-            temporary_archive = None
-            archive_is_current = True
-        else:
-            # Refresh/migrate metadata only after the cached archive passed the
-            # full archive extraction and payload validation path.
-            _commit_single_archive_cache(
-                downloads, archive, archive_is_current=True,
-                archive_name=archive_name, archive_hash=archive_hash,
-                build=build, runtime=runtime, distribution=distribution,
-            )
-
         fingerprint = {
             "game_path": str(game),
             "game_runtime": runtime,
@@ -653,6 +633,11 @@ def prepare_skse_virtual_layer(
             ):
                 raise OSError("An existing SKSE layer does not match the verified source archive; refusing to reuse it.")
             _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
+            _commit_single_archive_cache(
+                downloads, archive, archive_is_current=archive_is_current,
+                archive_name=archive_name, archive_hash=archive_hash,
+                build=build, runtime=runtime, distribution=distribution,
+            )
             if explicit:
                 marker_path = _removal_marker_path(game_store)
                 if marker_path.is_symlink():
@@ -693,6 +678,14 @@ def prepare_skse_virtual_layer(
         os.replace(temporary_layer, layer_dir)
         temporary_layer = None
         verified = _load_verified_skse_virtual_layer(layer_dir / "payload")
+        _commit_single_archive_cache(
+            downloads, archive, archive_is_current=archive_is_current,
+            archive_name=archive_name, archive_hash=archive_hash,
+            build=build, runtime=runtime, distribution=distribution,
+        )
+        if not archive_is_current:
+            temporary_archive = None
+            archive_is_current = True
         if explicit:
             marker_path = _removal_marker_path(game_store)
             if marker_path.is_symlink():
