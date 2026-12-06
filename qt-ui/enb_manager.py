@@ -27,6 +27,14 @@ MANAGED_PACKAGES = {
 }
 ENB_DLL_ALLOWLIST = {"d3d11.dll", "d3dcompiler_46e.dll"}
 PROTECTED_DLL_NAMES = {"dxgi.dll", "d3dcompiler_47.dll"}
+# Only these known ENBSeries-generated configuration files can be explicitly
+# adopted on first Apply. Other pre-existing game files remain hard conflicts.
+ENB_GENERATED_CONFIG_PATHS = {
+    "enblocal.ini",
+    "enbseries.ini",
+    "enbseries/_locationweather.ini",
+    "enbseries/_weatherlist.ini",
+}
 _SCHEMA = 1
 
 
@@ -118,6 +126,69 @@ def _game_state_root(game: Path, *, create: bool = False) -> Path:
 
 def _active_path(game: Path, kind: str, *, create: bool = False) -> Path:
     return _game_state_root(game, create=create) / f"{_kind(kind)}.json"
+
+
+def _adoption_path(game: Path, kind: str, adoption_id: str, *, create: bool = False) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{32}", str(adoption_id)):
+        raise EnbManagerError("Invalid ENB adoption backup identifier.")
+    root = _game_state_root(game, create=create) / "adoptions" / _kind(kind) / adoption_id
+    return _ensure_no_symlink_path(root, create=create)
+
+
+def _backup_adopted_files(game: Path, kind: str, paths: list[str]) -> tuple[str, Path, dict]:
+    adoption_id = uuid.uuid4().hex
+    root = _adoption_path(game, kind, adoption_id, create=True)
+    files = {}
+    try:
+        for relative in paths:
+            source = _game_target(game, relative)
+            if source.is_symlink() or not source.is_file():
+                raise EnbManagerError(f"ENB-generated config is missing or unsafe: {relative}")
+            destination = root.joinpath(*PurePosixPath(relative).parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            destination_fd = os.open(destination, flags, 0o600)
+            with os.fdopen(source_fd, "rb") as incoming, os.fdopen(destination_fd, "wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+                outgoing.flush()
+                os.fsync(outgoing.fileno())
+            digest = _sha256(destination)
+            if digest != _sha256(source):
+                raise EnbManagerError(f"Could not verify original ENB config backup: {relative}")
+            files[relative] = {"sha256": digest, "size": destination.stat().st_size}
+        _write_json_atomic(root / "adoption.json", {
+            "managed_by": "Wyrd-ENB-Adoption", "schema": _SCHEMA,
+            "kind": kind, "game_path": str(game), "adoption_id": adoption_id,
+            "files": files,
+        })
+        return adoption_id, root, files
+    except BaseException:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+
+
+def _restore_adopted_files(
+    game: Path, kind: str, adoption_id: str, files: dict,
+    *, remove_existing: set[str] | None = None,
+) -> list[str]:
+    root = _adoption_path(game, kind, adoption_id)
+    restored = []
+    remove_existing = remove_existing or set()
+    for relative, info in files.items():
+        backup = root.joinpath(*PurePosixPath(relative).parts)
+        if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
+            raise EnbManagerError(f"Original ENB config backup is missing or changed: {relative}")
+        target = _game_target(game, relative, create_parents=True)
+        if target.exists():
+            if relative not in remove_existing:
+                raise EnbManagerError(f"Refusing to overwrite a file while restoring original ENB config: {relative}")
+            target.unlink()
+        _copy_to_target(backup, target)
+        if _sha256(target) != info["sha256"]:
+            raise EnbManagerError(f"Restored ENB config failed verification: {relative}")
+        restored.append(relative)
+    return restored
 
 
 def _write_json_atomic(path: Path, payload: dict) -> None:
@@ -251,6 +322,26 @@ def _load_active(game: Path, kind: str) -> dict | None:
             )
         files[relative] = {"sha256": info["sha256"], "size": target.stat().st_size}
     record["files"] = files
+    adopted_raw = record.get("adopted_files", {})
+    adoption_id = record.get("adoption_id")
+    if adopted_raw:
+        if kind != "setups" or not isinstance(adopted_raw, dict) or not re.fullmatch(r"[a-f0-9]{32}", str(adoption_id or "")):
+            raise EnbManagerError("The ENB original-config adoption record is invalid.")
+        adoption_root = _adoption_path(game, kind, adoption_id)
+        adopted_files = {}
+        for raw, info in adopted_raw.items():
+            relative = _safe_relative(raw)
+            if relative not in ENB_GENERATED_CONFIG_PATHS or not isinstance(info, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", ""))):
+                raise EnbManagerError(f"Invalid adopted ENB config ownership for {relative}.")
+            backup = adoption_root.joinpath(*PurePosixPath(relative).parts)
+            if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
+                raise EnbManagerError(f"Original ENB config backup is missing or changed: {relative}")
+            adopted_files[relative] = {"sha256": info["sha256"], "size": backup.stat().st_size}
+        record["adopted_files"] = adopted_files
+        record["adoption_id"] = adoption_id
+    else:
+        record["adopted_files"] = {}
+        record["adoption_id"] = None
     return record
 
 
@@ -530,7 +621,10 @@ def _snapshot_active(game: Path, kind: str, active: dict | None) -> tuple[str, P
         raise
 
 
-def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
+def _apply_package(
+    game_path: Path, kind: str, package_id: str | None,
+    *, adopt_generated_files: bool = False,
+) -> dict:
     kind = _kind(kind)
     game = _game_root(game_path)
     package = _load_package(kind, package_id) if package_id else None
@@ -538,26 +632,49 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
     old_files = active["files"] if active else {}
     new_files = package["files"] if package else {}
     package_payload = _package_path(kind, package_id) / "payload" if package_id else None
-    # Validate the complete plan before creating a backup or touching Skyrim.
+    adopted_files = dict(active.get("adopted_files", {})) if active else {}
+    adoption_id = active.get("adoption_id") if active else None
     old_keys = {path.casefold(): path for path in old_files}
     new_keys = {path.casefold(): path for path in new_files}
     if len(old_keys) != len(old_files) or len(new_keys) != len(new_files):
         raise EnbManagerError("ENB ownership contains case-colliding file paths.")
     for relative in old_files:
         _game_target(game, relative)
+    adoption_candidates = []
     for relative in new_files:
         target = _game_target(game, relative)
         owner_path = old_keys.get(relative.casefold())
         if target.exists() and owner_path is None:
-            raise EnbManagerError(
-                f"An unmanaged file already exists at the ENB target: {relative}. It was left untouched."
-            )
+            if kind == "setups" and relative in ENB_GENERATED_CONFIG_PATHS and relative not in adopted_files:
+                adoption_candidates.append(relative)
+            else:
+                raise EnbManagerError(
+                    f"An unmanaged file already exists at the ENB target: {relative}. It was left untouched."
+                )
         if owner_path is not None and owner_path != relative:
             raise EnbManagerError(f"ENB target path casing changed outside Wyrd: {relative}")
-    snapshot_id, backup_root = _snapshot_active(game, kind, active)
+    if adoption_candidates and not adopt_generated_files:
+        raise EnbManagerError(
+            "ENBSeries-generated configuration files need explicit adoption before Apply."
+        )
+    adoption_created = False
+    adoption_root = None
+    if adoption_candidates:
+        adoption_id, adoption_root, newly_adopted = _backup_adopted_files(
+            game, kind, adoption_candidates,
+        )
+        adopted_files.update(newly_adopted)
+        adoption_created = True
+    try:
+        snapshot_id, backup_root = _snapshot_active(game, kind, active)
+    except BaseException:
+        if adoption_created and adoption_root is not None:
+            shutil.rmtree(adoption_root, ignore_errors=True)
+        raise
     active_path = _active_path(game, kind, create=True)
     new_written = []
     removed_old = []
+    restored_originals = []
     created_directories = []
     created_directory_keys = set()
     try:
@@ -584,32 +701,49 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
                     created_directory_keys.add(str(cursor))
             target = _game_target(game, relative, create_parents=True)
             old_info = old_files.get(relative)
-            if target.exists() and old_info is None:
+            if target.exists() and old_info is None and relative not in adoption_candidates:
                 raise EnbManagerError(f"An unmanaged file appeared at the ENB target: {relative}")
             source = package_payload.joinpath(*PurePosixPath(relative).parts)
             if source.is_symlink() or not source.is_file() or _sha256(source) != info["sha256"]:
                 raise EnbManagerError(f"Imported ENB package changed during Apply: {relative}")
+            replace_info = old_info or (adopted_files.get(relative) if relative in adoption_candidates else None)
             _copy_to_target(
                 source, target,
-                replace_hash=old_info["sha256"] if old_info is not None else None,
+                replace_hash=replace_info["sha256"] if replace_info is not None else None,
             )
             new_written.append(relative)
             if _sha256(target) != info["sha256"]:
                 raise EnbManagerError(f"Installed ENB file failed hash verification: {relative}")
-        active_record = {
-            "managed_by": "Wyrd-ENB-Active", "schema": _SCHEMA,
-            "kind": kind, "game_path": str(game),
-            "package_id": package_id, "applied_at": _utc_now(),
-            "snapshot_id": snapshot_id,
-            "files": new_files,
-        }
-        _write_json_atomic(active_path, active_record)
+        if package is None:
+            if adoption_id and adopted_files:
+                restored_originals = _restore_adopted_files(
+                    game, kind, adoption_id, adopted_files,
+                    remove_existing=set(old_files),
+                )
+            active_path.unlink(missing_ok=True)
+        else:
+            active_record = {
+                "managed_by": "Wyrd-ENB-Active", "schema": _SCHEMA,
+                "kind": kind, "game_path": str(game),
+                "package_id": package_id, "applied_at": _utc_now(),
+                "snapshot_id": snapshot_id, "files": new_files,
+                "adoption_id": adoption_id, "adopted_files": adopted_files,
+            }
+            _write_json_atomic(active_path, active_record)
     except BaseException as error:
         rollback_errors = []
         for relative in reversed(new_written):
             try:
                 target = _game_target(game, relative)
                 expected = new_files[relative]["sha256"]
+                if target.is_file() and not target.is_symlink() and _sha256(target) == expected:
+                    target.unlink()
+            except Exception as rollback_error:
+                rollback_errors.append(str(rollback_error))
+        for relative in reversed(restored_originals):
+            try:
+                target = _game_target(game, relative)
+                expected = adopted_files[relative]["sha256"]
                 if target.is_file() and not target.is_symlink() and _sha256(target) == expected:
                     target.unlink()
             except Exception as rollback_error:
@@ -634,6 +768,22 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
                     rollback_errors.append(str(rollback_error))
         else:
             active_path.unlink(missing_ok=True)
+        if adoption_created and adoption_id and adoption_root is not None:
+            for relative, info in adopted_files.items():
+                try:
+                    target = _game_target(game, relative, create_parents=True)
+                    original = adoption_root.joinpath(*PurePosixPath(relative).parts)
+                    if target.exists():
+                        current_hash = _sha256(target) if target.is_file() and not target.is_symlink() else None
+                        if current_hash != info["sha256"]:
+                            target.unlink()
+                        else:
+                            continue
+                    _copy_to_target(original, target)
+                except Exception as rollback_error:
+                    rollback_errors.append(str(rollback_error))
+            if not rollback_errors:
+                shutil.rmtree(adoption_root, ignore_errors=True)
         for directory in reversed(created_directories):
             try:
                 directory.rmdir()
@@ -653,8 +803,14 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
     }
 
 
-def apply_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
-    return _apply_package(game_path, kind, package_id)
+def apply_enb_package(
+    game_path: Path, kind: str, package_id: str,
+    *, adopt_generated_files: bool = False,
+) -> dict:
+    return _apply_package(
+        game_path, kind, package_id,
+        adopt_generated_files=adopt_generated_files,
+    )
 
 
 def deactivate_enb_package(game_path: Path, kind: str) -> dict:
@@ -773,13 +929,22 @@ def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
         try:
             target = _game_target(game, relative)
             current_owner = old_by_fold.get(relative.casefold())
-            if target.exists() and current_owner is None:
+            adoptable = (
+                kind == "setups" and target.exists() and current_owner is None
+                and relative in ENB_GENERATED_CONFIG_PATHS
+                and relative not in active.get("adopted_files", {})
+            )
+            if target.exists() and current_owner is None and not adoptable:
                 conflicts.append(f"{relative} already exists and is not owned by this ENB manager")
             elif current_owner is not None and current_owner != relative:
                 conflicts.append(f"{relative} conflicts with the casing of an active Wyrd-owned path")
             targets.append({
                 "path": relative, "size": info["size"],
-                "action": "replace Wyrd-managed file" if current_owner else "create new file",
+                "action": (
+                    "back up original ENBSeries config and adopt" if adoptable else
+                    "replace Wyrd-managed file" if current_owner else "create new file"
+                ),
+                "adopt_original": adoptable,
             })
         except (OSError, EnbManagerError) as error:
             conflicts.append(f"{relative}: {error}")
@@ -790,7 +955,9 @@ def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
         "ok": not conflicts, "kind": kind, "package_id": package_id,
         "package_name": package.get("name", "ENB package"),
         "active_package_id": active.get("package_id") if active else None,
-        "targets": targets, "conflicts": conflicts,
+        "targets": targets,
+        "adoption_candidates": [item["path"] for item in targets if item.get("adopt_original")],
+        "conflicts": conflicts,
         "message": (
             f"{len(targets)} target operation(s) are ready."
             if not conflicts else
