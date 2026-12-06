@@ -182,6 +182,32 @@ class EnbManagerTests(unittest.TestCase):
         self.assertFalse(plan["ok"])
         self.assertEqual(user_file.read_text(encoding="utf-8"), "user-owned config")
 
+    def test_case_only_windows_target_collision_blocks_apply_on_linux(self):
+        package_id = self._import_setup()
+        existing = self.game / "ENBSERIES.INI"
+        existing.write_text("user-owned case variant", encoding="utf-8")
+
+        plan = preview_enb_apply_plan(self.game, "setups", package_id)
+        with self.assertRaisesRegex(EnbManagerError, "Case-insensitive Windows path collision"):
+            apply_enb_package(self.game, "setups", package_id)
+
+        self.assertFalse(plan["ok"])
+        self.assertEqual(existing.read_text(encoding="utf-8"), "user-owned case variant")
+        self.assertFalse((self.game / "enbseries.ini").exists())
+
+    def test_binary_archive_casing_is_normalised_to_windows_canonical_names(self):
+        archive = self._archive("WrapperVersion.zip", {
+            "WrapperVersion/D3D11.DLL": b"ENB wrapper",
+            "WrapperVersion/D3DCOMPILER_46E.DLL": b"ENB compiler",
+        })
+        imported = import_enb_archive(self.game, archive, "binaries")
+        record = enb_manager._load_package("binaries", imported["package_id"])
+        self.assertEqual(set(record["files"]), {"d3d11.dll", "d3dcompiler_46e.dll"})
+        apply_enb_package(self.game, "binaries", imported["package_id"])
+        self.assertTrue((self.game / "d3d11.dll").is_file())
+        self.assertTrue((self.game / "d3dcompiler_46e.dll").is_file())
+        self.assertFalse((self.game / "D3D11.DLL").exists())
+
     def test_modified_active_file_blocks_update_and_deactivation(self):
         first = self._import_setup()
         apply_enb_package(self.game, "setups", first)
