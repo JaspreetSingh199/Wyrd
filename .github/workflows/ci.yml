@@ -104,7 +104,7 @@ jobs:
               "Protect Manifest": window._downgrader_manifest_button,
               "Restore original manifest": window._downgrader_restore_manifest_button,
               "Restore game backup": window._downgrader_restore_button,
-              "SKSE install": window.skse_install_button,
+              "SKSE install": window.skse_prepare_button,
               "SKSE verify": window.skse_verify_button,
               "SKSE remove": window.skse_remove_button,
               "ENB binaries import": window.enb_binaries_import_button,
