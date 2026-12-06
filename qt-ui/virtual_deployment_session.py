@@ -422,7 +422,7 @@ def run_virtual_deployment_session(
         if namespace_identity is not None:
             _wait_for_mount_namespace_exit(namespace_identity, timeout=None, poll_interval=poll_interval)
     finally:
-        if mounted and fuse_process is not None:
+        if fuse_process is not None and os.path.ismount(config.get("mount_point", "")):
             try:
                 unmount = subprocess.run(
                     [config["tools"]["fusermount"], "-u", str(config["mount_point"])],
