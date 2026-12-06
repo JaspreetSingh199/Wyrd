@@ -4,7 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+
+from enb_archive_browser import EnbArchiveBrowserDialog
 
 from enb_manager import (
     apply_enb_package, deactivate_enb_package, delete_enb_package,
@@ -307,40 +309,32 @@ class EnbWorkflowMixin:
     def _continue_enb_import_preview(
         self, kind: str, archive: Path, preview: dict,
     ) -> None:
-        if kind == "setups" and preview.get("requires_root_selection"):
-            entire_archive_label = "Entire archive (all setup files)"
-            choices = [entire_archive_label, *preview.get("root_options", [])]
-            selected_choice, accepted = QInputDialog.getItem(
-                self,
-                "Choose ENB setup contents",
-                "This archive contains multiple top-level folders or loose files. "
-                "Choose the entire archive to keep all parts of the setup, or choose one folder only:",
-                choices,
-                0,
-                False,
-            )
-            if not accepted:
-                return
-            include_archive_root = selected_choice == entire_archive_label
-            selected_root = None if include_archive_root else selected_choice
-            self._start_enb_background_operation(
-                "Inspecting selected ENB setup contents",
-                lambda progress: run_with_progress(
-                    progress,
-                    "Preparing the selected setup file list…",
-                    lambda: inspect_enb_archive_for_manager(
-                        archive, kind, root_prefix=selected_root,
-                        include_archive_root=include_archive_root,
-                    ),
-                ),
-                on_success=lambda result: self._show_enb_archive_import_confirmation(
-                    kind, archive, result,
-                ),
-                refresh_state=False,
-                lock_buttons=False,
-            )
+        browser = EnbArchiveBrowserDialog(preview, kind, self)
+        if browser.exec() != browser.DialogCode.Accepted:
             return
-        self._show_enb_archive_import_confirmation(kind, archive, preview)
+        selection = browser.selection()
+        selected_paths = selection["selected_paths"]
+        destination_root = selection["destination_root"]
+        if not selected_paths:
+            return
+
+        self._start_enb_background_operation(
+            "Preparing selected ENB archive contents",
+            lambda progress: run_with_progress(
+                progress,
+                "Rechecking selected archive entries and destination paths…",
+                lambda: inspect_enb_archive_for_manager(
+                    archive, kind,
+                    selected_paths=selected_paths,
+                    destination_root=destination_root,
+                ),
+            ),
+            on_success=lambda result: self._show_enb_archive_import_confirmation(
+                kind, archive, result,
+            ),
+            refresh_state=False,
+            lock_buttons=False,
+        )
 
     def _show_enb_archive_import_confirmation(
         self, kind: str, archive: Path, preview: dict,
@@ -365,6 +359,21 @@ class EnbWorkflowMixin:
             ])
             if kind == "setups":
                 lines.append("DLL files are kept separate and must be imported through Manage ENB File.")
+        compression_warnings = preview.get("compression_warnings", [])
+        if compression_warnings:
+            lines.extend([
+                "",
+                f"Compression warning: {len(compression_warnings)} selected file(s) have a high ratio. "
+                "This is not an automatic rejection; hard expanded-size limits and streamed extraction "
+                "checks remain enabled.",
+            ])
+            for warning in compression_warnings[:8]:
+                ratio = warning.get("ratio")
+                ratio_text = f"{ratio:.0f}:1" if ratio is not None else "unknown ratio"
+                lines.append(
+                    f"  • {warning['path']} ({ratio_text}; "
+                    f"{warning['expanded_size'] / (1024 * 1024):.1f} MiB expanded)"
+                )
         lines.extend([
             "",
             "Wyrd will copy the selected opaque files into its ENB library only. "
@@ -383,6 +392,7 @@ class EnbWorkflowMixin:
         operation = lambda progress: import_enb_archive(
             Path(game_path), archive, kind,
             selected_paths=preview["selected_files"],
+            destination_root=preview.get("destination_root"),
             expected_archive_sha256=preview["archive_sha256"],
             progress_callback=progress,
         )
