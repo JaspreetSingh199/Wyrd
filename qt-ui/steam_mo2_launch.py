@@ -114,7 +114,7 @@ def launch_skyrim_direct_in_skyrim_prefix(
             log.write(f"runtime: {proton}\nprefix: {prefix}\nlaunch_id: {launch_token}\n")
             log.write("virtual_skse_layer: none (fresh base-only OverlayFS session)\n")
             log.write("virtual_session_config: " + str(session["session"]["config_path"]) + "\n")
-            log.write("command: " + json.dumps(command) + "\\n")
+            log.write("command: " + json.dumps(command) + "\n")
             log.flush()
             process = start_virtual_deployment_session(
                 session["session"]["config_path"],
