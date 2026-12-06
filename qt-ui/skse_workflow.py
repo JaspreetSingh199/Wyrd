@@ -126,7 +126,7 @@ class SkseWorkflowMixin:
             "Physical Skyrim files, Steam prefix and saves are not modified.",
         ])
         self.skse_status_label.setText(headline)
-        self.skse_details_label.setText("\\n".join(details))
+        self.skse_details_label.setText("\n".join(details))
 
         has_matching_build = version != "No compatible build"
         can_prepare = state in {"not_prepared", "disabled"} and has_matching_build
@@ -167,7 +167,7 @@ class SkseWorkflowMixin:
         if not QDesktopServices.openUrl(QUrl(url)):
             QMessageBox.warning(
                 self, "Could not open SKSE download page",
-                "Wyrd could not open your browser. Open this URL manually:\\n" + url,
+                "Wyrd could not open your browser. Open this URL manually:\n" + url,
             )
 
     def _refresh_modding_tools_tab(self, _index: int | None = None) -> None:
@@ -193,10 +193,10 @@ class SkseWorkflowMixin:
             return
         confirmed = QMessageBox.question(
             self, "Download and prepare SKSE",
-            "SKSE (Skyrim Script Extender) is needed only by mods that depend on it; many mods work without it.\\n\\n"
+            "SKSE (Skyrim Script Extender) is needed only by mods that depend on it; many mods work without it.\n\n"
             "Wyrd will download the build matching this exact Skyrim runtime, test the archive, and extract "
             "the loader, runtime DLL and base scripts into Wyrd-managed storage. Nothing is installed into "
-            "or removed from the physical Skyrim directory.\\n\\n"
+            "or removed from the physical Skyrim directory.\n\n"
             "When you launch the SKSE executable through MO2, Wyrd exposes that payload through a private "
             "OverlayFS mount for the session only. Close MO2 and Skyrim before preparing the layer. "
             "The Steam compatibility prefix and saves are not modified.",
@@ -320,7 +320,7 @@ class SkseWorkflowMixin:
             self, "Remove prepared SKSE layer",
             "Remove every verified SKSE layer for this Skyrim installation and clear SKSE-owned copies from Wyrd's "
             "writable OverlayFS upper? Nothing in the physical Skyrim directory will be removed or changed. "
-            "The downloaded archive cache, MO2 files, Steam compatibility prefix and saves are retained.\\n\\n"
+            "The downloaded archive cache, MO2 files, Steam compatibility prefix and saves are retained.\n\n"
             "SKSE will stay disabled for Wyrd launches until you explicitly prepare it again. Close MO2 and Skyrim before continuing.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
