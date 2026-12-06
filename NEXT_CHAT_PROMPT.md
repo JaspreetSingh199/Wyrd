@@ -2564,3 +2564,17 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Next engineering step only after the disposable smoke test is green on the user's host: integrate a session-owned mount namespace around the existing `steam_mo2_launch.py` launch call, preserving `steamcompat.py` exports, Steam AppID 489830, `STEAM_COMPAT_DATA_PATH`, selected Proton and the existing audio behavior. Do not launch through a generic Proton path.
 - Before SKSE can be virtualised, its currently game-root-installed Wyrd-owned files need a staged, hash-verified source layer in Wyrd storage; do not silently delete/move current SKSE files. ENB package storage is already outside the game directory, but its Apply/deactivate path still physically deploys files and must be adapted separately.
 - No changes to `v1-extension`, no merge/PR unless explicitly requested. Do not touch Skyrim saves, Steam prefix, Steam manifests, MO2, ReShade, DXVK or the existing game directory during this proof-of-concept stage.
+
+### Nested private bind-mount validation (2026-12-06)
+
+- User installed `fuse-overlayfs` on CachyOS. Host probe now confirms `/dev/fuse`, `fusermount3`, `unshare`, unprivileged user/mount namespaces, and `fuse-overlayfs` are available.
+- User's first real-host FUSE smoke passed all seven checks: synthetic Skyrim base visibility, SKSE layer visibility, ENB layer visibility, ENB precedence, writable upper layer, copy-up without source modification, and clean unmount. Reported `game_files_changed=false`.
+- Before launch integration, extend the smoke test to validate the intended safe mount topology:
+  - Outer user/mount namespace owns the FUSE daemon and merged view. Its lowerdir references the untouched physical game path.
+  - A nested private mount namespace inherits the FUSE mount, bind-mounts the merged view over the *same synthetic game path*, and verifies that this namespace sees the modded view at the original path.
+  - This separation is important: the FUSE daemon stays in the parent namespace where the lower game directory remains physically visible, avoiding a self-referential lowerdir when the game path is covered in the child namespace.
+  - The nested child writes a test config through the original game path; the parent verifies it landed in the upper layer and that the physical base is visible/unchanged after the child namespace exits.
+- `virtual_deployment.py` now probes `mount` and `umount` as additional dependencies and the smoke test performs the nested bind-mount experiment. The user has not yet rerun this extended topology test.
+- Do not wire into the real launch flow until the nested bind-mount smoke passes on CachyOS. Then implement a supervisor with the FUSE daemon in the outer private namespace and Proton/MO2 in a nested child namespace. Keep the existing `steamcompat.py` → `steam_mo2_launch.py` route, AppID 489830 environment and XAudio2 handling. No registry or prefix mutation to remap Skyrim paths.
+- The current Wyrd SKSE installer still installs its files into the physical game directory. A later step must stage and hash-verify a source layer in Wyrd storage without silently moving/removing existing live files. Existing on-disk SKSE ownership/rollback logic must remain safe until virtual deployment is fully validated.
+- No real game files, Steam prefix, saves, MO2, ReShade, DXVK or Downgrader were changed. Keep ReShade and Downgrader outside this experiment.
