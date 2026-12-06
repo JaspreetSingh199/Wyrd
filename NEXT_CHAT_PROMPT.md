@@ -3530,3 +3530,10 @@ Keep work on v1-extension-enb. Preserve the existing SteamCompat AppID 489830 co
 - If backup verification or persistence fails, stale-session recovery aborts and retains the complete session directory/upper. A replacement overlay is not created and the settings are not silently discarded.
 - Added regressions for crash recovery restoring an edited `enbseries.ini` into the next session and for fail-closed retention when snapshot persistence fails.
 - Normal clean-exit persistence remains unchanged. Neither path writes runtime settings into the physical Skyrim installation.
+
+
+## ENB crash-recovery allowlist regression expansion
+
+- Expanded the stale-overlay crash recovery regression to modify and recover all four ENB manager-approved config paths, including the nested weather config files.
+- The test also places an unrelated text file in the disposable upper and asserts that only the four allowlisted configs are persisted.
+- It launches a fresh session and verifies that all four recovered settings are present in the newly prepared setup layer.

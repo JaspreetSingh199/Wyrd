@@ -259,7 +259,20 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         )
 
     def test_crashed_session_configs_are_salvaged_before_stale_overlay_is_deleted(self):
-        _binary_id, setup_id = self._import_and_activate_enb(binary=False, setup=True)
+        config_paths = {
+            "enblocal.ini": b"[PROXY]\\nEnableProxyLibrary=true\\n",
+            "enbseries.ini": b"[GLOBAL]\\nRecoveredAfterCrash=true\\n",
+            "enbseries/_locationweather.ini": b"[LOCATION]\\nRecovered=true\\n",
+            "enbseries/_weatherlist.ini": b"[WEATHER]\\nRecovered=true\\n",
+        }
+        _binary_id, setup_id = self._import_and_activate_enb(
+            binary=False,
+            setup=True,
+            setup_files={
+                **config_paths,
+                "enbseries/effect.fx": b"fixture ENB effect",
+            },
+        )
         disabled_skse = {
             "ok": False,
             "state": "disabled",
@@ -268,9 +281,14 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         }
         crashed = self._create(disabled_skse)
         config = crashed["session"]["config"]
-        changed_ini = "[GLOBAL]\\nRecoveredAfterCrash=true\\n".encode("utf-8")
-        upper_file = Path(config["upper_dir"]) / "enbseries.ini"
-        upper_file.write_bytes(changed_ini)
+        for relative, content in config_paths.items():
+            upper_file = Path(config["upper_dir"]).joinpath(*relative.split("/"))
+            upper_file.parent.mkdir(parents=True, exist_ok=True)
+            upper_file.write_bytes(content)
+        # An unrelated file in the upper must never be copied into ENB state.
+        (Path(config["upper_dir"]) / "user-notes.txt").write_text(
+            "not an ENB runtime config", encoding="utf-8",
+        )
 
         recovery = recover_stale_virtual_deployment_sessions(
             self.data / "virtual-deployment", self.game,
@@ -281,20 +299,20 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         self.assertTrue(recovery["recovered"][0]["removed"])
         self.assertFalse(Path(config["session_root"]).exists())
         persisted = load_enb_runtime_config_overrides(self.game, setup_id)
-        self.assertEqual(
-            Path(persisted["sources"]["enbseries.ini"]).read_bytes(),
-            changed_ini,
-        )
+        self.assertEqual(set(persisted["files"]), set(config_paths))
+        for relative, content in config_paths.items():
+            self.assertEqual(Path(persisted["sources"][relative]).read_bytes(), content)
 
         next_session = self._create(disabled_skse)
         setup_layer = next(
             item for item in next_session["enb_layers"]
             if item["layer_type"] == "enb-setups"
         )
-        self.assertEqual(
-            (Path(setup_layer["payload_path"]) / "enbseries.ini").read_bytes(),
-            changed_ini,
-        )
+        for relative, content in config_paths.items():
+            self.assertEqual(
+                setup_layer["payload_path"] and Path(setup_layer["payload_path"]).joinpath(*relative.split("/")).read_bytes(),
+                content,
+            )
 
     def test_crash_recovery_retains_overlay_if_enb_config_backup_fails(self):
         self._import_and_activate_enb(binary=False, setup=True)

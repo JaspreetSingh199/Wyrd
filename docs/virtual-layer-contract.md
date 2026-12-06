@@ -93,3 +93,8 @@ or another recovery attempt. A new overlay is not created over the top of
 unrecovered settings. This applies only to the four ENB-generated config paths
 already allowed by the manager; it does not copy arbitrary upper-layer files
 or write settings into the physical Skyrim directory.
+
+
+Crash-recovery regression coverage explicitly exercises all four allowlisted
+paths, including both nested weather settings, and confirms that unrelated
+upper-layer files are not persisted.
