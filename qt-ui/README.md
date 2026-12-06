@@ -47,7 +47,7 @@ The desktop entry runs the current checkout's `qt-ui/run.sh`. Do not move or del
 6. Confirm the instance has a profile and configured Skyrim/SKSE executable(s).
 7. Use **Launch Modded Skyrim** and choose the configured executable. Wyrd verifies the target and hands off through its SteamCompat integration.
 
-MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself. Keep the MO2 executable entry pointed at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`; the physical loader may be absent because Wyrd supplies it through OverlayFS. Both **Launch Modded Skyrim** and **Open MO2** start MO2 inside the SKSE overlay session automatically. MO2's own Run button, executable dropdown and shortcuts can launch SKSE while that MO2 session remains open. Do not point MO2 at Wyrd's internal payload folder.
+MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself. Keep the MO2 executable entry pointed at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`; the physical loader may be absent because Wyrd supplies it through OverlayFS. Both **Launch Modded Skyrim** and **Open MO2** start MO2 inside the SKSE overlay session automatically while SKSE is prepared. MO2's own Run button, executable dropdown and shortcuts can launch SKSE while that MO2 session remains open. **Remove SKSE** deletes every verified layer for this game and matching SKSE-owned files in Wyrd's writable overlay, then keeps SKSE disabled until you explicitly prepare it again. Wyrd retains the archive cache. When SKSE is disabled, Open MO2 and non-SKSE Skyrim launches use the normal SteamCompat/Proton route. Do not point MO2 at Wyrd's internal payload folder.
 
 ## Normal operation
 
@@ -74,7 +74,7 @@ When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim'
 - Apply and both Restore actions require Steam, MO2 and Skyrim to be closed. The AppID 489830 prefix and saves are not changed.
 - MO2 instance discovery is rebuilt from the live filesystem inventory; no Wyrd registration is required for normal discovery.
 - Removing Wyrd-managed MO2 removes only the verified MO2 program directory. MO2 instances, profiles, mods, downloads, custom storage, Skyrim files, Steam configuration, and saves are not the removal target.
-- SKSE is downloaded and extracted into Wyrd-managed storage. The loader, runtime DLL and base scripts are overlaid only inside the private launch namespace; the physical Skyrim directory, AppID `489830` prefix and saves are not modified by SKSE preparation or virtual deployment.
+- SKSE is downloaded and extracted into Wyrd-managed storage. The loader, runtime DLL and base scripts are overlaid only inside the private launch namespace; the physical Skyrim directory, AppID `489830` prefix and saves are not modified by SKSE preparation, removal or virtual deployment. Removal waits for the overlay session lock, clears all verified layers and SKSE-owned writable-upper copies, and persists a disabled state until an explicit Prepare action.
 - Resetting Wyrd settings resets Wyrd preferences. It does not uninstall MO2 or remove Skyrim/Steam data. First-run setup is deferred until the next application launch.
 
 ## Standalone release
