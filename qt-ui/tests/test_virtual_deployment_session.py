@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import signal
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import virtual_deployment_session
 from virtual_deployment_session import (
     VirtualDeploymentSessionError,
     _acquire_session_lock,
@@ -186,6 +189,93 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
                 self.game,
                 {"skse64_loader.exe": expected},
             )
+
+
+    def test_recovery_stops_the_exact_recorded_orphan_fuse_worker(self):
+        session = self._create_config()
+        config = session["config"]
+        fuse_argv = [str(item) for item in config["overlay_command"]]
+        worker_argv = [
+            sys.executable,
+            str(Path(virtual_deployment_session.__file__).resolve()),
+            "--fuse-worker",
+            str(Path(session["config_path"]).resolve()),
+        ]
+        Path(config["fuse_process_path"]).write_text(json.dumps({
+            "schema": 1,
+            "session_id": config["session_id"],
+            "pid": 7890,
+            "start_time": 12345,
+            "worker_argv": worker_argv,
+            "fuse_argv": fuse_argv,
+        }), encoding="utf-8")
+
+        with (
+            patch.object(virtual_deployment_session, "_proc_snapshot", return_value={
+                "pid": 7890, "state": "S", "start_time": 12345, "argv": fuse_argv,
+            }),
+            patch.object(virtual_deployment_session, "_wait_for_recorded_process_exit", return_value=True),
+            patch.object(virtual_deployment_session.os, "kill") as kill,
+        ):
+            result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
+
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(Path(session["session_root"]).exists())
+        kill.assert_called_once_with(7890, signal.SIGTERM)
+
+    def test_recovery_never_signals_a_reused_fuse_pid(self):
+        session = self._create_config()
+        config = session["config"]
+        fuse_argv = [str(item) for item in config["overlay_command"]]
+        worker_argv = [
+            sys.executable,
+            str(Path(virtual_deployment_session.__file__).resolve()),
+            "--fuse-worker",
+            str(Path(session["config_path"]).resolve()),
+        ]
+        Path(config["fuse_process_path"]).write_text(json.dumps({
+            "schema": 1,
+            "session_id": config["session_id"],
+            "pid": 7891,
+            "start_time": 12345,
+            "worker_argv": worker_argv,
+            "fuse_argv": fuse_argv,
+        }), encoding="utf-8")
+
+        with (
+            patch.object(virtual_deployment_session, "_proc_snapshot", return_value={
+                "pid": 7891, "state": "S", "start_time": 99999, "argv": fuse_argv,
+            }),
+            patch.object(virtual_deployment_session.os, "kill") as kill,
+        ):
+            result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
+
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(Path(session["session_root"]).exists())
+        kill.assert_not_called()
+
+    def test_recovery_refuses_while_a_game_process_owns_the_old_namespace(self):
+        session = self._create_config()
+        Path(session["config"]["ready_path"]).write_text(json.dumps({
+            "namespace_device": 1,
+            "namespace_inode": 2,
+        }), encoding="utf-8")
+
+        with (
+            patch.object(
+                virtual_deployment_session,
+                "_live_pids_in_mount_namespace",
+                return_value=[4567],
+            ),
+            patch.object(virtual_deployment_session.os, "kill") as kill,
+        ):
+            result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
+
+        self.assertFalse(result["ok"])
+        self.assertIn("live MO2/game processes", result["message"])
+        self.assertIn("4567", result["message"])
+        self.assertTrue(Path(session["session_root"]).is_dir())
+        kill.assert_not_called()
 
 
 
