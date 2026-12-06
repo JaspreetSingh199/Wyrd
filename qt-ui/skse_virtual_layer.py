@@ -37,9 +37,13 @@ def _storage_paths(game: Path, *, create: bool) -> tuple[Path, Path]:
     candidate = data_root.resolve(strict=False)
     if candidate == game or candidate in game.parents or game in candidate.parents:
         raise OSError("Wyrd SKSE storage overlaps the physical Skyrim game directory.")
-    if not create and (not data_root.is_dir() or data_root.is_symlink()):
-        raise OSError("Wyrd SKSE storage is missing or unsafe.")
-    root = _ensure_virtual_storage_directory(data_root) if create else data_root.resolve(strict=True)
+    if create:
+        root = _ensure_virtual_storage_directory(data_root)
+    else:
+        try:
+            root = _safe_directory(data_root, "Wyrd storage root")
+        except Exception as error:
+            raise OSError(f"Wyrd SKSE storage is missing or unsafe: {error}") from error
     virtual_root = root / "virtual-deployment"
     games_root = virtual_root / "games"
     game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
@@ -267,6 +271,18 @@ def prepare_skse_virtual_layer(
         ).hexdigest()
         layer_dir = layers_root / f"skse-{layer_id[:24]}"
         if layer_dir.exists() or layer_dir.is_symlink():
+            if layer_dir.is_symlink() or not layer_dir.is_dir():
+                raise OSError("An existing SKSE layer path is unsafe; refusing to overwrite it.")
+            existing_manifest_path = layer_dir / "layer.json"
+            if existing_manifest_path.is_symlink() or not existing_manifest_path.is_file():
+                raise OSError("An existing SKSE layer has no safe archive-provenance manifest.")
+            existing_manifest = json.loads(existing_manifest_path.read_text(encoding="utf-8"))
+            if (
+                existing_manifest.get("archive_name") != archive_name
+                or existing_manifest.get("archive_sha256") != archive_hash
+                or existing_manifest.get("source_manifest_sha256") != archive_hash
+            ):
+                raise OSError("An existing SKSE layer does not match the verified source archive; refusing to reuse it.")
             _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
             return _result_from_layer(layer_dir, game, runtime, distribution, build)
 
