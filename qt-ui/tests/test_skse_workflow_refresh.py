@@ -235,6 +235,32 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_download_button.setEnabled.assert_called_once_with(True)
         self.assertIn("matching SKSE download page", window.skse_download_button.setToolTip.call_args.args[0])
 
+    def test_refresh_removed_layer_offers_explicit_reprepare_and_keeps_remove_disabled(self):
+        window = self._window()
+        status = {
+            "ok": False,
+            "state": "disabled",
+            "disabled_by_user": True,
+            "runtime": "1.6.640.0",
+            "distribution": "steam",
+            "available_skse_version": "2.2.3",
+            "download_url": None,
+            "requires_archive": False,
+            "file_count": 0,
+            "message": "SKSE was explicitly removed.",
+        }
+        with patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status):
+            SkseWorkflowMixin.refresh_skse_detection(window)
+
+        window.skse_status_label.setText.assert_called_once_with(
+            "SKSE has been removed from Wyrd's virtual deployment."
+        )
+        detail = window.skse_details_label.setText.call_args.args[0]
+        self.assertIn("will not add SKSE back automatically", detail)
+        window.skse_prepare_button.setEnabled.assert_called_once_with(True)
+        window.skse_prepare_button.setText.assert_called_once_with("Download && Extract SKSE")
+        window.skse_remove_layer_button.setEnabled.assert_called_once_with(False)
+
     def test_refresh_prepared_layer_enables_only_verify_and_remove_actions(self):
         window = self._window()
         status = {
