@@ -140,15 +140,14 @@ class EnbWorkflowMixin:
         selected = bool(getattr(self, f"{prefix}_combo").currentData())
         getattr(self, f"{prefix}_import_button").setEnabled(game_found)
         getattr(self, f"{prefix}_apply_button").setEnabled(available and selected)
-        getattr(self, f"{prefix}_update_button").setEnabled(available and selected)
         getattr(self, f"{prefix}_delete_button").setEnabled(available and selected)
 
     def _enb_operation_buttons(self) -> tuple[str, ...]:
         return (
             "enb_binaries_import_button", "enb_binaries_apply_button",
-            "enb_binaries_update_button", "enb_binaries_delete_button",
+            "enb_binaries_delete_button",
             "enb_setups_import_button", "enb_setups_apply_button",
-            "enb_setups_update_button", "enb_setups_delete_button",
+            "enb_setups_delete_button",
         )
 
     def _start_enb_background_operation(
@@ -249,7 +248,7 @@ class EnbWorkflowMixin:
             self._enb_inventory_refresh_pending = False
             QTimer.singleShot(0, self.refresh_enb_manager_state)
 
-    def import_enb_archive_from_page(self, kind: str, *, update: bool = False) -> None:
+    def import_enb_archive_from_page(self, kind: str) -> None:
         if kind not in {"binaries", "setups"}:
             return
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -264,37 +263,26 @@ class EnbWorkflowMixin:
         if not archive:
             return
         archive_path = Path(archive)
-        selected_id = getattr(self, f"enb_{kind}_combo").currentData()
-
         def inspect_archive(progress):
             progress("Inspecting archive structure and file safety…")
             preview = inspect_enb_archive_for_manager(archive_path, kind)
-            display_name = None
-            if update and selected_id:
-                inventory = inspect_enb_manager(Path(game_path), kind)
-                display_name = next(
-                    (item["name"] for item in inventory.get("packages", [])
-                     if item.get("package_id") == selected_id),
-                    None,
-                )
             return {
                 "ok": True, "message": "Archive inspection completed.",
-                "preview": preview, "display_name": display_name,
+                "preview": preview,
             }
 
         self._start_enb_background_operation(
             "Inspecting ENB archive",
             inspect_archive,
             on_success=lambda result: self._continue_enb_import_preview(
-                kind, archive_path, update, result["preview"], result.get("display_name"),
+                kind, archive_path, result["preview"],
             ),
             refresh_state=False,
             lock_buttons=False,
         )
 
     def _continue_enb_import_preview(
-        self, kind: str, archive: Path, update: bool, preview: dict,
-        display_name: str | None,
+        self, kind: str, archive: Path, preview: dict,
     ) -> None:
         if kind == "setups" and preview.get("requires_root_selection"):
             entire_archive_label = "Entire archive (all setup files)"
@@ -323,19 +311,16 @@ class EnbWorkflowMixin:
                     ),
                 ),
                 on_success=lambda result: self._show_enb_archive_import_confirmation(
-                    kind, archive, update, result, display_name,
+                    kind, archive, result,
                 ),
                 refresh_state=False,
                 lock_buttons=False,
             )
             return
-        self._show_enb_archive_import_confirmation(
-            kind, archive, update, preview, display_name,
-        )
+        self._show_enb_archive_import_confirmation(kind, archive, preview)
 
     def _show_enb_archive_import_confirmation(
-        self, kind: str, archive: Path, update: bool, preview: dict,
-        display_name: str | None,
+        self, kind: str, archive: Path, preview: dict,
     ) -> None:
         title = "Manage ENB File" if kind == "binaries" else "Manage ENBs"
         lines = [
@@ -373,22 +358,14 @@ class EnbWorkflowMixin:
         if not game_path:
             return
         operation = lambda progress: import_enb_archive(
-            Path(game_path), archive, kind, display_name=display_name,
+            Path(game_path), archive, kind,
             selected_paths=preview["selected_files"],
             expected_archive_sha256=preview["archive_sha256"],
             progress_callback=progress,
         )
-        callback = (
-            (lambda result: self._confirm_and_apply_enb_package(kind, result["package_id"]))
-            if update else None
-        )
         self._start_enb_background_operation(
-            "Importing ENB update" if update else f"Importing {title} archive",
-            operation, on_success=callback,
+            f"Importing {title} archive", operation,
         )
-
-    def _confirm_and_apply_enb_package(self, kind: str, package_id: str) -> None:
-        self._apply_enb_package(kind, package_id=package_id)
 
     def _apply_enb_package(self, kind: str, *, package_id: str | None = None) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
@@ -430,10 +407,19 @@ class EnbWorkflowMixin:
             lines.append(f"  {entry['action']}: {entry['path']}")
         if len(plan["targets"]) > 35:
             lines.append(f"  … and {len(plan['targets']) - 35} more")
+        adoption_candidates = plan.get("adoption_candidates", [])
+        if adoption_candidates:
+            lines.extend([
+                "",
+                "The following existing ENBSeries-generated configuration files will be backed up in Wyrd "
+                "before replacement:",
+                *[f"  • {path}" for path in adoption_candidates],
+                "The original copies will be restored when this ENB setup is deactivated.",
+            ])
         lines.extend([
             "",
             "Close Skyrim and Mod Organizer 2 before applying. Wyrd will not modify the Proton prefix, "
-            "Steam settings, ReShade DLL, saves or MO2 data. Existing unowned files are never overwritten.",
+            "Steam settings, ReShade DLL, saves or MO2 data. All other unowned files remain protected.",
             "A recovery snapshot of the previous Wyrd-managed set will be retained.",
         ])
         answer = QMessageBox.question(
@@ -448,7 +434,10 @@ class EnbWorkflowMixin:
             lambda progress: run_with_progress(
                 progress,
                 "Applying verified ENB files…",
-                lambda: apply_enb_package(game_path, kind, package_id),
+                lambda: apply_enb_package(
+                    game_path, kind, package_id,
+                    adopt_generated_files=bool(plan.get("adoption_candidates")),
+                ),
             ),
         )
 
@@ -457,12 +446,6 @@ class EnbWorkflowMixin:
 
     def apply_enb_setup(self) -> None:
         self._apply_enb_package("setups")
-
-    def update_enb_binaries(self) -> None:
-        self.import_enb_archive_from_page("binaries", update=True)
-
-    def update_enb_setup(self) -> None:
-        self.import_enb_archive_from_page("setups", update=True)
 
     def delete_enb_package_from_page(self, kind: str) -> None:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
