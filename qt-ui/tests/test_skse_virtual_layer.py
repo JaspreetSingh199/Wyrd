@@ -165,7 +165,7 @@ class SkseVirtualLayerTests(unittest.TestCase):
         external = self.root / "external-storage"
         external.mkdir()
         (external / "keep.txt").write_text("do not touch", encoding="utf-8")
-        self.data_root.mkdir()
+        self.data_root.mkdir(exist_ok=True)
         (self.data_root / "virtual-deployment").symlink_to(external, target_is_directory=True)
 
         result = self._stage()
@@ -175,10 +175,15 @@ class SkseVirtualLayerTests(unittest.TestCase):
         self.assertEqual((external / "keep.txt").read_text(encoding="utf-8"), "do not touch")
 
     def test_rejects_storage_path_inside_game_before_creating_anything(self):
-        with patch.object(
-            skse_manager,
-            "managed_paths",
-            return_value={"root": self.game / "wyrd-data"},
+        source_manifest_path = skse_manager._manifest_path(self.game)
+        with (
+            patch.object(
+                skse_manager,
+                "managed_paths",
+                return_value={"root": self.game / "wyrd-data"},
+            ),
+            patch.object(skse_manager, "_load_manifest", return_value=self.manifest),
+            patch.object(skse_manager, "_manifest_path", return_value=source_manifest_path),
         ):
             result = self._stage()
 
