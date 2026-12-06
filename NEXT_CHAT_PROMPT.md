@@ -2545,3 +2545,22 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Sync is deliberately not implemented yet. The profile manifest records file origins to support a later provenance-aware Sync operation. No automatic compatibility interpretation is attempted.
 - User has not tested this profile workflow against the actual NVT archive/game yet. Do not assume NVT components can be combined safely just because the file composition succeeds; the manager only displays file collisions and the chosen winner.
 - No game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK were changed by this implementation. `v1-extension` remains untouched; do not merge or create a PR unless explicitly requested.
+
+### Virtual deployment proof of concept — FUSE overlay (2026-12-06)
+
+- User approved exploring virtual filesystem layering for **SKSE and ENB only**. Keep the Skyrim Downgrader and ReShade out of this experiment; do not virtualise game-version switching or ReShade at this stage.
+- Start with SKSE, then ENB. Preserve MO2's existing Data-directory virtualisation; Wyrd's shared engine is intended for the game-root components managed by Wyrd.
+- Added `qt-ui/virtual_deployment.py` as the first isolated backend milestone:
+  - Uses the external `fuse-overlayfs` executable; does not vendor or install it.
+  - Probes Linux, `fuse-overlayfs`, `fusermount3`/`fusermount`, `unshare`, readable/writable `/dev/fuse`, and unprivileged user + mount namespace support.
+  - Exposes `build_fuse_overlay_command(base_dir, layers_low_to_high, upper_dir, work_dir, mount_point)`. Later layers win file collisions; the builder reverses the caller's low-to-high order into FUSE's highest-priority-first lowerdir ordering.
+  - Refuses symlinks (including parent components), duplicate layers, unsafe ':'/',' mount-option paths, overlapping game/layer/runtime paths, non-empty mount points/work directories, and upper/work directories on different filesystems.
+  - `--smoke-test` creates disposable synthetic game, SKSE and ENB layers inside a private unprivileged user + mount namespace, checks layer precedence and base visibility, writes/edits files through the merged view, verifies writes land in the disposable upper layer, verifies the source layers/base did not change, and unmounts before exiting.
+  - It does **not** mount over Skyrim, launch Proton, change the SKSE installer/ENB manager, or alter any game files/prefix/saves. This is a backend proof, not yet launch integration.
+- CLI after pulling the branch:
+  - `python3 qt-ui/virtual_deployment.py --probe`
+  - `python3 qt-ui/virtual_deployment.py --smoke-test`
+- Added `qt-ui/tests/test_virtual_deployment.py` regression coverage for layer precedence, no-layer/duplicate rejection, symlinked paths, unsafe option separators, non-empty mount/work paths, nested runtime directories, and graceful reporting when host prerequisites are missing.
+- Next engineering step only after the disposable smoke test is green on the user's host: integrate a session-owned mount namespace around the existing `steam_mo2_launch.py` launch call, preserving `steamcompat.py` exports, Steam AppID 489830, `STEAM_COMPAT_DATA_PATH`, selected Proton and the existing audio behavior. Do not launch through a generic Proton path.
+- Before SKSE can be virtualised, its currently game-root-installed Wyrd-owned files need a staged, hash-verified source layer in Wyrd storage; do not silently delete/move current SKSE files. ENB package storage is already outside the game directory, but its Apply/deactivate path still physically deploys files and must be adapted separately.
+- No changes to `v1-extension`, no merge/PR unless explicitly requested. Do not touch Skyrim saves, Steam prefix, Steam manifests, MO2, ReShade, DXVK or the existing game directory during this proof-of-concept stage.
