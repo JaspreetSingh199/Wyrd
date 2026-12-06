@@ -10,9 +10,9 @@ Wyrd is a Qt 6 Linux desktop application for configuring the Skyrim Special Edit
 - Launch Skyrim once through Steam and allow Proton's first-run setup to finish. This creates/initializes the existing Steam AppID `489830` compatibility prefix required by Wyrd.
 - A compatible Proton runtime installed through Steam.
 - Network access for first-run Python dependencies and the official MO2/SKSE downloads.
-- A system 7-Zip command (`7zz` or `7z`) to install SKSE from its official `.7z` archive.
+- A system 7-Zip command (`7zz` or `7z`) to validate and extract SKSE `.7z` archives into Wyrd-managed storage.
 
-Wyrd's SKSE catalogue currently supports Steam Skyrim 1.5.97.0 / SKSE 2.0.20, Steam Skyrim 1.6.640.0 / SKSE 2.2.3, Steam Skyrim 1.6.1170.0 / SKSE 2.2.6, and GOG Skyrim 1.6.1179.0 / SKSE 2.2.6. GOG package selection is implemented but untested; Wyrd's broader discovery and launch workflow remains Steam-based. Steam 1.7.104 / SKSE 2.3.1 is officially published through Nexus rather than the direct 7z endpoint currently supported by the installer, so automatic installation for that build is not enabled.
+Wyrd stores SKSE outside the physical Skyrim directory and exposes it through a private OverlayFS mount for Wyrd-managed launches. Its catalogue includes Steam Skyrim 1.5.97.0 / SKSE 2.0.20, Steam 1.6.640.0 / SKSE 2.2.3, Steam 1.6.1170.0 / SKSE 2.2.6, and GOG 1.6.1179.0 / SKSE 2.2.6. GOG package selection is catalogued but untested; Wyrd's broader discovery and launch workflow remains Steam-based. Steam 1.7.104 / SKSE 2.3.1 is hosted on Nexus, so download its matching archive yourself and select it in Wyrd using **Select && Prepare SKSE**.
 
 See [Dependencies](../docs/DEPENDENCIES.md) for Python and Linux system-library requirements.
 
@@ -47,7 +47,7 @@ The desktop entry runs the current checkout's `qt-ui/run.sh`. Do not move or del
 6. Confirm the instance has a profile and configured Skyrim/SKSE executable(s).
 7. Use **Launch Modded Skyrim** and choose the configured executable. Wyrd verifies the target and hands off through its SteamCompat integration.
 
-MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself.
+MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself. Keep the MO2 executable entry pointed at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`; Wyrd supplies that missing file through OverlayFS when the SKSE launch option is enabled. Do not point MO2 at Wyrd's internal payload folder.
 
 ## Normal operation
 
@@ -74,6 +74,7 @@ When a modded launch is requested, Wyrd ensures Steam is ready, verifies Skyrim'
 - Apply and both Restore actions require Steam, MO2 and Skyrim to be closed. The AppID 489830 prefix and saves are not changed.
 - MO2 instance discovery is rebuilt from the live filesystem inventory; no Wyrd registration is required for normal discovery.
 - Removing Wyrd-managed MO2 removes only the verified MO2 program directory. MO2 instances, profiles, mods, downloads, custom storage, Skyrim files, Steam configuration, and saves are not the removal target.
+- SKSE is downloaded and extracted into Wyrd-managed storage. The loader, runtime DLL and base scripts are overlaid only inside the private launch namespace; the physical Skyrim directory, AppID `489830` prefix and saves are not modified by SKSE preparation or virtual deployment.
 - Resetting Wyrd settings resets Wyrd preferences. It does not uninstall MO2 or remove Skyrim/Steam data. First-run setup is deferred until the next application launch.
 
 ## Standalone release
