@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog, QProgressDialog
+from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog, QProgressDialog, QCheckBox
 
 from process_monitor import _proc_start_time, detect_mo2_processes
 from proton_runtime import managed_paths
@@ -193,14 +193,34 @@ class LaunchWorkflowMixin:
             game_path, prefix, install_root, proton, steam_root,
         ):
             return
-        answer = QMessageBox.question(
-            self, "Confirm Skyrim launch",
-            f"MO2 will launch '{selected}' in instance '{instance_name}' using its virtual filesystem. Continue?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        confirmation = QMessageBox(self)
+        confirmation.setIcon(QMessageBox.Icon.Question)
+        confirmation.setWindowTitle("Confirm Skyrim launch")
+        confirmation.setText(
+            f"MO2 will launch '{selected}' in instance '{instance_name}' using its virtual filesystem. Continue?"
         )
+        confirmation.setInformativeText(
+            "Virtual SKSE is optional and off by default. When enabled, Wyrd verifies its managed SKSE files "
+            "and exposes a separate staged copy only inside this launch's private FUSE namespace. "
+            "The physical SKSE installation and Skyrim's game directory are not replaced."
+        )
+        virtual_skse_checkbox = QCheckBox(
+            "Use Wyrd's staged SKSE virtual layer for this launch (experimental)"
+        )
+        virtual_skse_checkbox.setChecked(False)
+        virtual_skse_checkbox.setToolTip(
+            "Requires a current Wyrd-managed SKSE installation and working rootless FUSE support. "
+            "If verification fails, Wyrd refuses the launch rather than falling back."
+        )
+        confirmation.setCheckBox(virtual_skse_checkbox)
+        confirmation.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        confirmation.setDefaultButton(QMessageBox.StandardButton.No)
+        answer = confirmation.exec()
         if answer != QMessageBox.StandardButton.Yes:
             return
+        use_virtual_skse = virtual_skse_checkbox.isChecked()
 
         if steam_root is None:
             message = "Steam's installation root was not verified; Skyrim launch was refused."
@@ -237,6 +257,7 @@ class LaunchWorkflowMixin:
             "steam_root": Path(steam_root) if steam_root else None,
             "profile_name": profile_name,
             "xaudio2_compat": self.xaudio_override_checkbox.isChecked(),
+            "use_virtual_skse": use_virtual_skse,
             "attempts": 0,
             "ready_streak": 0,
             "last_status": None,
@@ -338,10 +359,16 @@ class LaunchWorkflowMixin:
             steam_root_path=steam_root,
             xaudio2_compat=pending["xaudio2_compat"],
             profile_name=profile_name,
+            use_virtual_skse=bool(pending.get("use_virtual_skse", False)),
         )
         self._log(result.get("message", "Skyrim launch handoff failed."))
         if result.get("ok"):
-            self._update_launch_loader("Launching MO2…", "Proton has been asked to start MO2. Waiting for MO2 or Skyrim to appear.")
+            self._update_launch_loader(
+                "Launching MO2…",
+                "The virtual SKSE supervisor has started; waiting for MO2 or Skyrim to appear."
+                if result.get("virtual_deployment") else
+                "Proton has been asked to start MO2. Waiting for MO2 or Skyrim to appear.",
+            )
             self._start_mo2_launch_wait(pending)
             self.launch_session.wrapper_pid = result.get("pid")
             self.launch_session.wrapper_start_time = _proc_start_time(self.launch_session.wrapper_pid) if self.launch_session.wrapper_pid else None
@@ -357,6 +384,7 @@ class LaunchWorkflowMixin:
             self.launch_session.app_id = "489830"
             self.launch_session.target_binary = Path(selected_target["binary"]).name
             self.launch_session.launch_token = result.get("launch_token")
+            self.launch_session.virtual_deployment = bool(result.get("virtual_deployment"))
             self.launch_session.state = "handoff"
             self.launch_session.poll_count = 0
             if self.launch_session.wrapper_pid:
