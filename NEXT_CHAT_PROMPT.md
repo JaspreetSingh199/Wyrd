@@ -3144,3 +3144,105 @@ Keep all work on `v1-extension-enb`. Never modify `main`, merge, or create a PR 
 - Fast V1 test suite: **293 tests passed**.
 - Qt imports, main-window construction/paint, Python compile, V1 contract tests and shell syntax checks passed.
 - User-host removal test is still required; CI cannot verify this machine's actual mount state or old per-game Wyrd storage.
+
+
+# Per-launch OverlayFS lifecycle and crash recovery (2026-12-06)
+
+The user clarified the desired behaviour after SKSE removal still appeared to leave SKSE available:
+
+> Every Wyrd launch button should create a new overlay; the overlay should close and be removed when that launch exits. If Wyrd/app/supervisor crashes and a later launch is started from Wyrd, detect and recover the abandoned overlay, then build a new one.
+
+The implementation now separates immutable prepared lower payloads from disposable per-launch overlay state.
+
+## Lifecycle model
+
+- Immutable prepared content remains in Wyrd storage:
+  - Archive downloads and verified SKSE extraction/payload remain reusable.
+  - The payload is not an active mount and is never written into the physical Skyrim directory.
+- Every accepted Wyrd-managed launch creates a unique directory:
+  `<Wyrd data>/virtual-deployment/games/<game-key>/sessions/<uuid>/`
+  containing:
+  - `upper/` — fresh writable layer for this launch only.
+  - `work/` — fresh OverlayFS work directory.
+  - `mount/` — fresh FUSE merged view mountpoint.
+  - session config/readiness/FUSE log/process record files.
+- No new launch reuses the old per-game persistent `upper/`. A base-only session with no SKSE lower layer is supported.
+- The supervisor waits for the Proton/MO2 launcher and then for **all live processes in the nested private mount namespace** to exit. It unmounts FUSE, waits for the FUSE worker to exit, then deletes the entire session directory after confirming the mount is gone and the namespace is empty.
+- If teardown cannot be proven safe (mount remains, namespace is still held, ownership/path checks fail), Wyrd leaves the files in place and reports/defer cleanup rather than deleting a live mount's backing storage.
+
+## Crash handling and new-launch recovery
+
+- FUSE is launched through the Wyrd `--fuse-worker` helper. Before `execvpe` replaces the helper with `fuse-overlayfs`, it writes `fuse-process.json` containing session ID, PID, kernel process start time, exact helper argv and exact FUSE argv.
+- Every new session config creation runs `recover_stale_virtual_deployment_sessions()` before making a fresh session directory.
+- Recovery obtains the per-game active-session lock, checks the old `namespace-ready.json`, and refuses a new launch if any live MO2/game process still owns the old private namespace. It never kills Skyrim, SKSE, MO2 or wineserver to force a launch.
+- When the old namespace is no longer live, recovery verifies the FUSE worker record against the session config (exact session ID, exact expected command, PID and start time). It uses Linux pidfd signalling to avoid PID-reuse races. It sends TERM, waits, then KILL only if that same process identity remains. If pidfd support, process identity, command, record or mount state cannot be verified, recovery fails closed and retains the session.
+- Recovery also handles schema-1 Wyrd session configs from earlier builds by deriving the session identity from the already-verified per-game session directory and matching the old direct FUSE command. It does not trust unknown session paths or arbitrary process records.
+- SIGTERM/SIGINT delivered to the supervisor are converted into a cleanup path. A hard supervisor crash is handled by the next Wyrd launch. If the Wyrd UI itself crashes while the detached supervisor is healthy, the supervisor continues hosting the current game view; normal game exit still triggers teardown.
+- If a previous session still has live processes, Wyrd refuses an overlapping launch and asks for that session to close normally. This is deliberate; do not kill live games just to free the mount.
+
+## Wyrd launch-button coverage
+
+All current Wyrd-managed launch buttons now route through a fresh disposable session:
+
+1. **Launch Modded Skyrim** — starts MO2 itself inside a new overlay containing the verified SKSE payload (unless SKSE was explicitly disabled, then a new base-only overlay is used).
+2. **Open MO2 / Open MO2 Mod List** — starts MO2 inside a new SKSE overlay when prepared, or base-only overlay when SKSE is disabled. MO2's own Run button/executable dropdown/shortcuts inherit that exact session.
+3. **Launch Unmodded Skyrim** — changed from invoking the already-running Steam client with `steam -applaunch 489830` to launching `SkyrimSE.exe` directly through the selected Proton build in the existing Steam AppID `489830` compatdata prefix, inside a fresh base-only overlay. It still bypasses MO2 and mods. It checks that Steam is ready, that MO2/Skyrim are not already running, and does not create/reset the prefix.
+
+**Important native Steam distinction:** Steam's own Play button (outside Wyrd) is not intercepted or wrapped by this change. Steam owns its already-running client process and it cannot inherit Wyrd's private mount namespace. The later native Steam Play integration remains a separate task. Do not describe the Wyrd unmodded button as Steam-native after this change.
+
+## Source changes
+
+- `qt-ui/virtual_deployment.py`: base-only overlays with an empty lower-layer list are valid.
+- `qt-ui/virtual_deployment_session.py`:
+  - schema-2 per-launch session config and unique upper/work/mount;
+  - per-game preparation lock held until the session config has been committed;
+  - FUSE helper process record;
+  - safe abandoned-session recovery;
+  - PID/start-time/argv validation and pidfd-based signalling;
+  - SIGTERM/SIGINT cleanup path;
+  - common teardown helper deletes only the matching Wyrd-owned session directory after mount/namespace exit.
+- `qt-ui/steam_mo2_launch.py`:
+  - existing `create_skse_virtual_session()` uses the new session builder;
+  - new `create_base_only_virtual_session()`;
+  - new `launch_skyrim_direct_in_skyrim_prefix()` for the Wyrd unmodded baseline.
+- `qt-ui/mo2_management_workflow.py`: Open MO2 uses SKSE overlay or base-only overlay and starts MO2 inside the supervisor.
+- `qt-ui/launch_workflow.py`: Launch Unmodded Skyrim now calls the new direct SteamCompat adapter rather than `steam -applaunch`.
+- `qt-ui/steamcompat.py`: exports the new direct launch adapter.
+- Root README, Qt README and test README document the lifecycle and native Steam distinction.
+
+## Regression coverage
+
+- `qt-ui/tests/test_virtual_deployment.py`: base-only overlay accepted.
+- `qt-ui/tests/test_virtual_deployment_session.py`:
+  - fresh unique upper/work/mount for every config;
+  - old unstarted session dirs are reaped before next config;
+  - base-only sessions work;
+  - cleanup helper deletes only after mount absent and namespace empty;
+  - cleanup refuses a live namespace or mounted session;
+  - verified orphan FUSE process is recovered;
+  - PID reuse is never signalled;
+  - live game namespace is never killed or reaped.
+- `qt-ui/tests/test_v1_contracts.py`: Wyrd unmodded button uses direct selected-Proton command with AppID 489830 SteamCompat environment in a fresh base-only session; MO2 overlap blocks it.
+- Existing Modded Skyrim/MO2 tests continue to prove that the whole MO2 process runs inside the overlay and child Run actions inherit the same game view.
+
+## CI
+
+- Branch: `v1-extension-enb`.
+- CI head at this checkpoint: `c521ec16b4203748b27cc1851990fb9817a3e946`.
+- GitHub Actions run **47675341748** (#2994): https://github.com/JaspreetSingh199/Wyrd/actions/runs/47675341748
+- Both `tests` and `release-bundle` jobs passed.
+- Fast V1 contract suite: **296 tests passed**.
+- Qt application import and window construction/paint, Python compile checks and shell syntax checks passed.
+
+## User-host acceptance test
+
+1. Pull `v1-extension-enb` with `git pull --ff-only`.
+2. Test **Launch Modded Skyrim** with SKSE prepared. Confirm MO2 opens and its Run button launches SKSE.
+3. Close Skyrim and MO2 normally. The launch log should show `all-session-processes-exited`, `cleanly_unmounted: true`, and `session-owned-overlay-directories-removed`.
+4. Repeat using **Open MO2 / Open MO2 Mod List**, then launch SKSE from MO2 and close normally.
+5. Test **Launch Unmodded Skyrim**. It should start directly through Proton/SteamCompat in a base-only overlay, without MO2 or SKSE.
+6. After each exit, a new Wyrd launch should create a different session UUID and new upper/work/mount paths. It should not reuse prior writable files.
+7. Crash-recovery smoke test only after the normal lifecycle works: close the game normally, force-close the Wyrd UI while the supervisor is active, reopen Wyrd and start a new launch. If the old game namespace is still live, Wyrd must refuse; after the old game exits and supervisor cleans up, the next launch should create a fresh session. Do not kill Skyrim/MO2/wineserver to force this test.
+8. Steam's own Play button remains the later native integration task; do not assume it has the Wyrd overlay.
+
+Keep all changes on `v1-extension-enb`. Never modify `main`, merge, or create a PR unless explicitly requested.
