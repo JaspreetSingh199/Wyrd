@@ -85,8 +85,12 @@ def _normalise_member(raw: str, *, directory: bool) -> str:
     parts = name.split("/")
     if not name or any(part in {"", ".", ".."} for part in parts):
         raise ArchiveSafetyError(f"Archive path traversal or empty path component: {raw!r}")
-    if any(":" in part for part in parts):
-        raise ArchiveSafetyError(f"Colon/alternate-stream paths are not allowed: {raw!r}")
+    if any(any(char in part for char in '<>:"|?*') for part in parts):
+        raise ArchiveSafetyError(f"Windows-invalid or alternate-stream path is not allowed: {raw!r}")
+    if parts[0].startswith("-"):
+        raise ArchiveSafetyError(f"Archive paths beginning with a switch prefix are not allowed: {raw!r}")
+    if len(name.encode("utf-8")) > 1024 or any(len(part.encode("utf-8")) > 240 for part in parts):
+        raise ArchiveSafetyError(f"Archive path exceeds the supported Windows path limits: {raw!r}")
     reserved = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     for part in parts:
         stem = part.split(".", 1)[0].upper()
@@ -346,11 +350,13 @@ def _seven_zip_chunks(tool: str, archive: Path, member: str, expected_size: int,
         except OSError as error:
             raise ArchiveSafetyError(f"Could not start 7-Zip extraction: {error}") from error
         selector = selectors.DefaultSelector()
+        created = False
         try:
             assert process.stdout is not None
             selector.register(process.stdout, selectors.EVENT_READ)
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
             descriptor = os.open(destination, flags, 0o600)
+            created = True
             with os.fdopen(descriptor, "wb") as output:
                 deadline = time.monotonic() + 120
                 while True:
@@ -387,7 +393,8 @@ def _seven_zip_chunks(tool: str, archive: Path, member: str, expected_size: int,
             if process.poll() is None:
                 process.kill()
             process.wait()
-            destination.unlink(missing_ok=True)
+            if created:
+                destination.unlink(missing_ok=True)
             raise
         finally:
             selector.close()
