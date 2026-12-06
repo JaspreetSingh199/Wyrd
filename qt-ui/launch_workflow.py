@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog, QProgressDialog, QCheckBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QInputDialog, QProgressDialog
 
 from process_monitor import _proc_start_time, detect_mo2_processes
 from proton_runtime import managed_paths
@@ -199,25 +199,12 @@ class LaunchWorkflowMixin:
         confirmation.setText(
             f"MO2 will launch '{selected}' in instance '{instance_name}' using its virtual filesystem. Continue?"
         )
-        is_skse_loader_target = (
-            Path(selected_target.get("binary", "")).name.casefold() == "skse64_loader.exe"
-        )
         confirmation.setInformativeText(
-            "The selected MO2 executable will run in Skyrim's existing SteamCompat context. "
-            "When the SKSE loader is selected, Wyrd can download/verify its matching payload and "
-            "expose it through a private OverlayFS mount for this launch only. The physical Skyrim "
-            "directory, Steam prefix and saves are not modified."
+            "Wyrd will prepare the matching SKSE build and start MO2 inside a private OverlayFS session. "
+            "The overlay stays active for the entire MO2 session, so the MO2 Run button, executable "
+            "dropdown and shortcuts can all launch SKSE without an experimental toggle. "
+            "The physical Skyrim directory, Steam prefix and saves are not modified."
         )
-        virtual_skse_checkbox = QCheckBox(
-            "Use downloaded SKSE through OverlayFS for this launch"
-        )
-        virtual_skse_checkbox.setChecked(is_skse_loader_target)
-        virtual_skse_checkbox.setEnabled(is_skse_loader_target)
-        virtual_skse_checkbox.setToolTip(
-            "Enabled automatically for the root-level skse64_loader.exe target. "
-            "Wyrd verifies the downloaded payload and refuses launch if the overlay cannot be prepared."
-        )
-        confirmation.setCheckBox(virtual_skse_checkbox)
         confirmation.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -225,7 +212,6 @@ class LaunchWorkflowMixin:
         answer = confirmation.exec()
         if answer != QMessageBox.StandardButton.Yes:
             return
-        use_virtual_skse = virtual_skse_checkbox.isChecked()
 
         if steam_root is None:
             message = "Steam's installation root was not verified; Skyrim launch was refused."
@@ -262,7 +248,6 @@ class LaunchWorkflowMixin:
             "steam_root": Path(steam_root) if steam_root else None,
             "profile_name": profile_name,
             "xaudio2_compat": self.xaudio_override_checkbox.isChecked(),
-            "use_virtual_skse": use_virtual_skse,
             "attempts": 0,
             "ready_streak": 0,
             "last_status": None,
@@ -364,7 +349,6 @@ class LaunchWorkflowMixin:
             steam_root_path=steam_root,
             xaudio2_compat=pending["xaudio2_compat"],
             profile_name=profile_name,
-            use_virtual_skse=bool(pending.get("use_virtual_skse", False)),
         )
         self._log(result.get("message", "Skyrim launch handoff failed."))
         if result.get("ok"):
