@@ -368,7 +368,9 @@ class EnbWorkflowMixin:
             return
         operation = lambda progress: import_enb_archive(
             Path(game_path), archive, kind, display_name=display_name,
-            selected_paths=preview["selected_files"], progress_callback=progress,
+            selected_paths=preview["selected_files"],
+            expected_archive_sha256=preview["archive_sha256"],
+            progress_callback=progress,
         )
         callback = (
             (lambda result: self._confirm_and_apply_enb_package(kind, result["package_id"]))
