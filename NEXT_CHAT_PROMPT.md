@@ -2511,3 +2511,37 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - GitHub Actions run **47639769939** passed both jobs (tests and release bundle). Fast V1 suite reports **218 tests**.
 - User should pull the latest `v1-extension-enb` and re-import/apply the intended NVT preset folder. Recommended path: `1. Main File (Install)/1. Full Quality`. At Apply, the preview should show `enbseries.ini`, `enblocal.ini`, `enbseries/` and supporting files directly under the Skyrim root, and should NOT show the installer/optional wrapper folders. If those wrapper folders appear, cancel and re-import the correct root.
 - No game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK were changed by this code work. `v1-extension` remains untouched; do not merge or create a PR unless the user explicitly requests it.
+
+
+### ENB source components and composed profiles (2026-12-06)
+
+- User approved the simple component/profile approach and asked to build it:
+  - Imported archive selections become reusable source **Components**.
+  - A saved **Profile** contains one required base component plus optional ordered overlays.
+  - Later overlays win when they provide the same destination path. Every collision is visible in the profile preview, with source components and winning component named.
+  - Profiles are materialised as independent, verified package payloads and are applied through the existing ENB transactional Apply/Deactivate path. Creating a profile changes only Wyrd's library, not Skyrim.
+- Added to `qt-ui/enb_manager.py`:
+  - `preview_enb_profile(game_path, name, base_package_id, overlay_package_ids)`: verifies source components, validates unique IDs and path casing, resolves ordered layers, and reports each collision and winner without writing files.
+  - `create_enb_profile(...)`: copies each resolved winning file into a new self-contained setup package, writes `package_type="profile"`, stores component order, collision history, and per-file provenance (`file_origins`). Original source component packages are never modified.
+  - Imported packages are marked `package_type="component"`; inventory reports package type and profile component metadata.
+  - Deleting a source component referenced by a saved profile is refused until the dependent profile is deleted, retaining provenance for a future Sync feature.
+- Added `qt-ui/enb_profile_dialogs.py`:
+  - Builder dialog: profile name, one base component, checked optional overlays, and Move Up/Move Down ordering.
+  - Composition preview: shows base/overlay order, total resolved files/size, every file collision, and the component that wins each collision. Later overlays win. Creating the profile does not deploy files to Skyrim.
+- Added **Create Profile** to Manage ENBs. Imported setup selections receive their selected folder basename as the component name (e.g. `1. Full Quality`, `Extreme`, `Rain Textures`) rather than all using the archive filename. Inventory labels differentiate `Component` and `Profile`.
+- The selected profile appears in the existing ENB setup package list; Apply uses the existing ownership, original-config adoption, recovery snapshot, destination preview and rollback logic. There is no separate profile deployment mechanism.
+- Added regression coverage:
+  - Compose base + multiple overlays.
+  - Confirm last-overlay-wins and that reordering changes the winner.
+  - Verify all collisions are listed.
+  - Confirm source component payloads remain unchanged.
+  - Verify profile file provenance and inventory type.
+  - Reject duplicate components, nested profiles and case-mismatched destinations.
+  - Block deletion of source components referenced by a saved profile.
+  - Apply/deactivate a composed profile with the existing file ownership transaction.
+  - Builder filtering, overlay ordering and conflict-preview presentation.
+- GitHub Actions run **47641553287** passed both jobs (Qt application checks, compile checks, fast V1 tests and release bundle). Fast V1 suite reports **228 tests**.
+- UI help now explains the component-first workflow. To try NVT: import `1. Main File (Install)/1. Full Quality` as a component; import an optional DOF folder as a separate component; import optional rain textures separately if desired. Then select **Create Profile**, name it, choose Full Quality as base, select optional components and arrange overlay order. Review collisions/winners and create. The profile will appear in the setup list; select it and Apply to see the exact Skyrim destination preview.
+- Sync is deliberately not implemented yet. The profile manifest records file origins to support a later provenance-aware Sync operation. No automatic compatibility interpretation is attempted.
+- User has not tested this profile workflow against the actual NVT archive/game yet. Do not assume NVT components can be combined safely just because the file composition succeeds; the manager only displays file collisions and the chosen winner.
+- No game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK were changed by this implementation. `v1-extension` remains untouched; do not merge or create a PR unless explicitly requested.
