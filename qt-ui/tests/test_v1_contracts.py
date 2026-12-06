@@ -706,6 +706,60 @@ class WyrdV1ContractTests(unittest.TestCase):
             popen.assert_not_called()
 
 
+    def test_virtual_skse_launch_refuses_a_non_skse_executable_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, _binary = self._launch_fixture(home)
+            skyrim_binary = game / "SkyrimSE.exe"
+            skyrim_binary.write_bytes(b"Skyrim fixture")
+            targets = {"ok": True, "targets": [{
+                "title": "Skyrim", "binary": str(skyrim_binary),
+            }]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as prepare,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "Skyrim", skyrim_binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                )
+            self.assertFalse(result["ok"])
+            self.assertIn("requires the MO2 executable entry", result["message"])
+            prepare.assert_not_called()
+            start_session.assert_not_called()
+            popen.assert_not_called()
+
+    def test_normal_launch_refuses_virtual_only_skse_when_overlay_is_not_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
+            binary.unlink()
+            targets = {"ok": True, "targets": [{
+                "title": "SKSE", "binary": str(binary),
+                "requires_virtual_skse": True, "verified": False,
+            }]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as prepare,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "SKSE", binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home, use_virtual_skse=False,
+                )
+            self.assertFalse(result["ok"])
+            self.assertIn("exists only in Wyrd's virtual layer", result["message"])
+            prepare.assert_not_called()
+            popen.assert_not_called()
+
     def test_virtual_skse_launch_refuses_existing_mo2_process_outside_private_namespace(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
