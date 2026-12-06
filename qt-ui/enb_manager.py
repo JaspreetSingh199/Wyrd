@@ -1,0 +1,635 @@
+"""Ownership-aware ENB package storage and reversible game-folder deployment.
+
+ENB archives are supplied by the user. Wyrd stores opaque files and hashes;
+it does not parse INI files, shaders or binary contents. ENB DLL ownership is
+separate from complete setup ownership.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Callable
+
+from enb_archives import inspect_enb_archive, extract_enb_archive
+from proton_runtime import managed_paths
+
+
+MANAGED_PACKAGES = {
+    "binaries": "Wyrd-ENB-Binaries",
+    "setups": "Wyrd-ENB-Setups",
+}
+ENB_DLL_ALLOWLIST = {"d3d11.dll", "d3dcompiler_46e.dll"}
+PROTECTED_DLL_NAMES = {"dxgi.dll", "d3dcompiler_47.dll"}
+_SCHEMA = 1
+
+
+class EnbManagerError(RuntimeError):
+    """An ENB operation stopped because a safety or ownership check failed."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _safe_relative(raw: str) -> str:
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
+        raise EnbManagerError("The ENB package contains an invalid file path.")
+    normalized = raw.replace("\\", "/")
+    parts = normalized.split("/")
+    if (
+        normalized.startswith("/") or re.match(r"^[A-Za-z]:", normalized)
+        or any(part in {"", ".", ".."} for part in parts)
+        or any(":" in part or part.rstrip(" .") != part for part in parts)
+        or any(ord(char) < 32 for char in normalized)
+    ):
+        raise EnbManagerError(f"Unsafe ENB package path: {raw!r}")
+    return PurePosixPath(*parts).as_posix()
+
+
+def _ensure_no_symlink_path(path: Path, *, create: bool = False) -> Path:
+    absolute = Path(path).expanduser().absolute()
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            raise EnbManagerError(f"Wyrd's ENB storage contains a symlink: {current}")
+        if current.exists() and not current.is_dir():
+            raise EnbManagerError(f"Wyrd's ENB storage path is not a directory: {current}")
+        if create and not current.exists():
+            current.mkdir()
+    return absolute
+
+
+def _enb_root(*, create: bool = False) -> Path:
+    app_root = Path(managed_paths()["root"]).expanduser()
+    _ensure_no_symlink_path(app_root, create=create)
+    root = app_root / "enb"
+    _ensure_no_symlink_path(root, create=create)
+    return root
+
+
+def _game_root(game_path: Path) -> Path:
+    game = Path(game_path).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise EnbManagerError("The detected Skyrim folder is missing or is a symlink.")
+    resolved = game.resolve(strict=True)
+    executable = resolved / "SkyrimSE.exe"
+    if executable.is_symlink() or not executable.is_file():
+        raise EnbManagerError("SkyrimSE.exe is missing or unsafe; ENB deployment is disabled.")
+    return resolved
+
+
+def _game_key(game: Path) -> str:
+    return hashlib.sha256(str(game.resolve()).encode("utf-8")).hexdigest()[:24]
+
+
+def _kind(kind: str) -> str:
+    if kind not in MANAGED_PACKAGES:
+        raise EnbManagerError("Unknown ENB manager type.")
+    return kind
+
+
+def _packages_root(kind: str, *, create: bool = False) -> Path:
+    kind = _kind(kind)
+    root = _enb_root(create=create) / kind / "packages"
+    return _ensure_no_symlink_path(root, create=create)
+
+
+def _game_state_root(game: Path, *, create: bool = False) -> Path:
+    root = _enb_root(create=create) / "games" / _game_key(game)
+    return _ensure_no_symlink_path(root, create=create)
+
+
+def _active_path(game: Path, kind: str, *, create: bool = False) -> Path:
+    return _game_state_root(game, create=create) / f"{_kind(kind)}.json"
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    if path.is_symlink():
+        raise EnbManagerError(f"Refusing to replace a symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _package_path(kind: str, package_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{32}", str(package_id)):
+        raise EnbManagerError("Invalid ENB package identifier.")
+    return _packages_root(kind) / package_id
+
+
+def _load_package(kind: str, package_id: str, *, verify: bool = True) -> dict:
+    root = _package_path(kind, package_id)
+    if root.is_symlink() or not root.is_dir():
+        raise EnbManagerError("The selected ENB package is missing or unsafe.")
+    record_path = root / "package.json"
+    if record_path.is_symlink() or not record_path.is_file():
+        raise EnbManagerError("The ENB package ownership record is missing or unsafe.")
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise EnbManagerError(f"Could not read the ENB package record: {error}") from error
+    if (
+        not isinstance(record, dict)
+        or record.get("managed_by") != MANAGED_PACKAGES[kind]
+        or record.get("schema") != _SCHEMA
+        or record.get("package_id") != package_id
+        or not isinstance(record.get("files"), dict)
+        or not record["files"]
+    ):
+        raise EnbManagerError("The ENB package ownership record is invalid.")
+    validated = {}
+    payload = root / "payload"
+    if payload.is_symlink() or not payload.is_dir():
+        raise EnbManagerError("The ENB package payload is missing or unsafe.")
+    for raw, info in record["files"].items():
+        relative = _safe_relative(raw)
+        if (
+            not isinstance(info, dict)
+            or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")))
+            or not isinstance(info.get("size"), int)
+            or info["size"] < 0
+        ):
+            raise EnbManagerError(f"Invalid ownership record for {relative}.")
+        if kind == "binaries":
+            if "/" in relative or relative.casefold() not in ENB_DLL_ALLOWLIST:
+                raise EnbManagerError(f"Unexpected ENB binary target: {relative}")
+        elif relative.casefold().endswith(".dll"):
+            raise EnbManagerError("Complete ENB setup packages may not own DLL files.")
+        target = payload.joinpath(*PurePosixPath(relative).parts)
+        if target.is_symlink() or not target.is_file():
+            raise EnbManagerError(f"An ENB package file is missing or unsafe: {relative}")
+        if verify and (_sha256(target) != info["sha256"] or target.stat().st_size != info["size"]):
+            raise EnbManagerError(f"An imported ENB package file was changed: {relative}")
+        validated[relative] = dict(info)
+    record["files"] = validated
+    return record
+
+
+def _load_active(game: Path, kind: str) -> dict | None:
+    path = _active_path(game, kind)
+    if path.is_symlink():
+        raise EnbManagerError("Wyrd's ENB active-state record is a symlink.")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise EnbManagerError("Wyrd's ENB active-state record is not a regular file.")
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise EnbManagerError(f"Could not read Wyrd's ENB active-state record: {error}") from error
+    if (
+        not isinstance(record, dict)
+        or record.get("managed_by") != "Wyrd-ENB-Active"
+        or record.get("schema") != _SCHEMA
+        or record.get("kind") != kind
+        or record.get("game_path") != str(game)
+        or not isinstance(record.get("files"), dict)
+    ):
+        raise EnbManagerError("Wyrd's ENB active-state record is invalid; no files were changed.")
+    files = {}
+    for raw, info in record["files"].items():
+        relative = _safe_relative(raw)
+        if (
+            not isinstance(info, dict)
+            or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")))
+        ):
+            raise EnbManagerError(f"Invalid active ENB ownership record for {relative}.")
+        target = _game_target(game, relative)
+        if target.is_symlink() or not target.is_file() or _sha256(target) != info["sha256"]:
+            raise EnbManagerError(
+                f"Wyrd-managed ENB file is missing or changed outside Wyrd: {relative}"
+            )
+        files[relative] = {"sha256": info["sha256"], "size": target.stat().st_size}
+    record["files"] = files
+    return record
+
+
+def _game_target(game: Path, relative: str, *, create_parents: bool = False) -> Path:
+    relative = _safe_relative(relative)
+    target = game
+    parts = PurePosixPath(relative).parts
+    for index, part in enumerate(parts):
+        target = target / part
+        final = index == len(parts) - 1
+        if target.is_symlink():
+            raise EnbManagerError(f"Skyrim target contains a symlink; refusing: {target}")
+        if target.exists() and not final and not target.is_dir():
+            raise EnbManagerError(f"Skyrim target parent is not a directory: {target}")
+        if create_parents and not final and not target.exists():
+            target.mkdir()
+    try:
+        target.resolve(strict=False).relative_to(game.resolve(strict=True))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise EnbManagerError(f"ENB target escapes the Skyrim folder: {relative}") from error
+    return target
+
+
+def inspect_enb_manager(game_path: Path, kind: str) -> dict:
+    """Read-only inventory of one ENB manager and its active package."""
+    kind = _kind(kind)
+    try:
+        game = _game_root(game_path)
+        root = _packages_root(kind)
+        packages = []
+        if root.exists():
+            for entry in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                try:
+                    record = _load_package(kind, entry.name)
+                    packages.append({
+                        "package_id": record["package_id"],
+                        "name": record.get("name", "Unnamed ENB package"),
+                        "created_at": record.get("created_at", ""),
+                        "file_count": len(record["files"]),
+                        "total_size": sum(item["size"] for item in record["files"].values()),
+                        "state": "verified",
+                    })
+                except (EnbManagerError, OSError, ValueError) as error:
+                    packages.append({
+                        "package_id": entry.name, "name": entry.name,
+                        "file_count": 0, "total_size": 0,
+                        "state": "needs_attention", "message": str(error),
+                    })
+        active = _load_active(game, kind)
+        return {
+            "ok": True, "kind": kind, "packages": packages,
+            "active_package_id": active.get("package_id") if active else None,
+            "active_file_count": len(active["files"]) if active else 0,
+            "message": (
+                f"{len(packages)} verified package(s); "
+                f"{len(active['files']) if active else 0} active file(s)."
+            ),
+        }
+    except Exception as error:
+        return {"ok": False, "kind": kind, "packages": [], "active_package_id": None,
+                "active_file_count": 0, "message": f"ENB inventory stopped safely: {error}"}
+
+
+def import_enb_archive(
+    game_path: Path,
+    archive_path: Path,
+    kind: str,
+    *,
+    display_name: str | None = None,
+    selected_paths: list[str] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict:
+    """Import a user-selected archive into Wyrd's local package library only."""
+    kind = _kind(kind)
+    game = _game_root(game_path)
+    archive = Path(archive_path).expanduser()
+    inspection = inspect_enb_archive(archive)
+    files = [entry for entry in inspection["entries"] if not entry["directory"]]
+    ignored_dlls = []
+    if kind == "binaries":
+        if selected_paths is None:
+            selected = [
+                item for item in files
+                if PurePosixPath(item["path"]).name.casefold() in ENB_DLL_ALLOWLIST
+            ]
+        else:
+            requested = set(selected_paths)
+            selected = [item for item in files if item["path"] in requested]
+            if {item["path"] for item in selected} != requested:
+                raise EnbManagerError("One or more selected DLL entries are missing from the archive.")
+        if not selected:
+            raise EnbManagerError(
+                "No supported ENB DLLs were found. Manage ENB File accepts d3d11.dll and "
+                "d3dcompiler_46e.dll; ReShade's dxgi.dll is kept separate."
+            )
+        targets = [PurePosixPath(item["path"]).name for item in selected]
+        if any(name.casefold() not in ENB_DLL_ALLOWLIST for name in targets):
+            raise EnbManagerError("Only the ENB d3d11.dll and d3dcompiler_46e.dll are accepted here.")
+        if len({name.casefold() for name in targets}) != len(targets):
+            raise EnbManagerError("The archive contains duplicate ENB DLL basenames.")
+    else:
+        if selected_paths is None:
+            selected = [item for item in files if not item["path"].casefold().endswith(".dll")]
+            ignored_dlls = [item["path"] for item in files if item["path"].casefold().endswith(".dll")]
+        else:
+            requested = set(selected_paths)
+            selected = [item for item in files if item["path"] in requested]
+            if {item["path"] for item in selected} != requested:
+                raise EnbManagerError("One or more selected setup entries are missing from the archive.")
+            if any(item["path"].casefold().endswith(".dll") for item in selected):
+                raise EnbManagerError("ENB DLLs must be imported through Manage ENB File.")
+        if not selected:
+            raise EnbManagerError("The archive contains no non-DLL files for a complete ENB setup.")
+        # Strip a single common wrapper directory only when every selected file
+        # is inside it. The final target list is shown before Apply.
+        first_components = {PurePosixPath(item["path"]).parts[0] for item in selected}
+        strip_root = None
+        if len(first_components) == 1 and all(len(PurePosixPath(item["path"]).parts) > 1 for item in selected):
+            strip_root = next(iter(first_components))
+        targets = [
+            PurePosixPath(item["path"]).relative_to(strip_root).as_posix()
+            if strip_root else item["path"]
+            for item in selected
+        ]
+        if any(not target or target == "." for target in targets):
+            raise EnbManagerError("The selected ENB setup folder does not contain installable files.")
+        if len({target.casefold() for target in targets}) != len(targets):
+            raise EnbManagerError("The selected ENB setup contains duplicate target paths.")
+
+    package_id = uuid.uuid4().hex
+    package_root = _packages_root(kind, create=True)
+    temporary_root = package_root / f".{package_id}.importing"
+    final_root = package_root / package_id
+    if temporary_root.exists() or temporary_root.is_symlink() or final_root.exists():
+        raise EnbManagerError("A package staging path already exists.")
+    temporary_root.mkdir(mode=0o700)
+    payload = temporary_root / "payload"
+    try:
+        extraction = extract_enb_archive(
+            archive, payload, [item["path"] for item in selected],
+            progress_callback=progress_callback,
+        )
+        for entry, target_relative in zip(selected, targets):
+            source = payload.joinpath(*PurePosixPath(entry["path"]).parts)
+            target = payload.joinpath(*PurePosixPath(target_relative).parts)
+            if source != target:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.exists() or target.is_symlink():
+                    raise EnbManagerError(f"Two archive entries map to the same target: {target_relative}")
+                os.replace(source, target)
+        # Remove only empty source directories left after a wrapper-root strip.
+        if kind == "setups":
+            for directory, subdirs, filenames in os.walk(payload, topdown=False, followlinks=False):
+                current = Path(directory)
+                if current != payload and not subdirs and not filenames:
+                    current.rmdir()
+        file_records = {}
+        for target_relative in targets:
+            target = payload.joinpath(*PurePosixPath(target_relative).parts)
+            if target.is_symlink() or not target.is_file():
+                raise EnbManagerError(f"An imported package file is missing or unsafe: {target_relative}")
+            file_records[target_relative] = {
+                "sha256": _sha256(target), "size": target.stat().st_size,
+            }
+        name = (display_name or archive.stem).strip()[:100] or "ENB package"
+        record = {
+            "managed_by": MANAGED_PACKAGES[kind], "schema": _SCHEMA,
+            "package_id": package_id, "kind": kind, "name": name,
+            "created_at": _utc_now(), "archive_name": archive.name,
+            "archive_sha256": _sha256(archive), "files": file_records,
+            "ignored_dlls": ignored_dlls,
+        }
+        _write_json_atomic(temporary_root / "package.json", record)
+        os.replace(temporary_root, final_root)
+    except BaseException:
+        shutil.rmtree(temporary_root, ignore_errors=True)
+        raise
+    return {
+        "ok": True, "package_id": package_id, "name": name, "kind": kind,
+        "file_count": len(file_records), "total_size": sum(item["size"] for item in file_records.values()),
+        "ignored_dlls": ignored_dlls,
+        "message": (
+            f"Imported {len(file_records)} file(s) into the Wyrd {kind} library."
+            + (f" {len(ignored_dlls)} DLL file(s) were excluded; import those through Manage ENB File." if ignored_dlls else "")
+        ),
+    }
+
+
+def _copy_to_target(source: Path, target: Path) -> None:
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.wyrdtmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        with source.open("rb") as incoming, os.fdopen(descriptor, "wb") as outgoing:
+            shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+            outgoing.flush()
+            os.fsync(outgoing.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _snapshot_active(game: Path, kind: str, active: dict | None) -> tuple[str, Path]:
+    state = _game_state_root(game, create=True)
+    snapshot_id = uuid.uuid4().hex
+    backup_root = state / "backups" / kind / snapshot_id
+    _ensure_no_symlink_path(backup_root, create=True)
+    previous_files = {}
+    try:
+        if active:
+            for relative, info in active["files"].items():
+                source = _game_target(game, relative)
+                destination = backup_root.joinpath(*PurePosixPath(relative).parts)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, destination, follow_symlinks=False)
+                if _sha256(destination) != info["sha256"]:
+                    raise EnbManagerError(f"Could not verify backup of active ENB file: {relative}")
+                previous_files[relative] = dict(info)
+        _write_json_atomic(backup_root / "previous.json", {
+            "managed_by": "Wyrd-ENB-Snapshot", "schema": _SCHEMA,
+            "kind": kind, "game_path": str(game), "snapshot_id": snapshot_id,
+            "previous_active": active, "files": previous_files,
+        })
+        return snapshot_id, backup_root
+    except BaseException:
+        shutil.rmtree(backup_root, ignore_errors=True)
+        raise
+
+
+def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
+    kind = _kind(kind)
+    game = _game_root(game_path)
+    package = _load_package(kind, package_id) if package_id else None
+    active = _load_active(game, kind)
+    old_files = active["files"] if active else {}
+    new_files = package["files"] if package else {}
+    package_payload = _package_path(kind, package_id) / "payload" if package_id else None
+    # Validate the complete plan before creating a backup or touching Skyrim.
+    old_keys = {path.casefold(): path for path in old_files}
+    new_keys = {path.casefold(): path for path in new_files}
+    if len(old_keys) != len(old_files) or len(new_keys) != len(new_files):
+        raise EnbManagerError("ENB ownership contains case-colliding file paths.")
+    for relative in old_files:
+        _game_target(game, relative)
+    for relative in new_files:
+        target = _game_target(game, relative)
+        owner_path = old_keys.get(relative.casefold())
+        if target.exists() and owner_path is None:
+            raise EnbManagerError(
+                f"An unmanaged file already exists at the ENB target: {relative}. It was left untouched."
+            )
+        if owner_path is not None and owner_path != relative:
+            raise EnbManagerError(f"ENB target path casing changed outside Wyrd: {relative}")
+    snapshot_id, backup_root = _snapshot_active(game, kind, active)
+    active_path = _active_path(game, kind, create=True)
+    new_written = []
+    removed_old = []
+    created_directories = []
+    try:
+        # Remove files belonging only to the old package. Their exact contents
+        # are already in the recovery snapshot and their hashes were checked.
+        for relative, info in old_files.items():
+            if relative.casefold() in new_keys:
+                continue
+            target = _game_target(game, relative)
+            if _sha256(target) != info["sha256"]:
+                raise EnbManagerError(f"An active ENB file changed before replacement: {relative}")
+            target.unlink()
+            removed_old.append(relative)
+        for relative, info in new_files.items():
+            target = _game_target(game, relative, create_parents=True)
+            parent = target.parent
+            cursor = game
+            for part in PurePosixPath(relative).parts[:-1]:
+                cursor = cursor / part
+                if cursor.is_dir() and not cursor.is_symlink():
+                    continue
+                if not cursor.exists():
+                    created_directories.append(cursor)
+            if target.exists() and relative not in old_files:
+                raise EnbManagerError(f"An unmanaged file appeared at the ENB target: {relative}")
+            source = package_payload.joinpath(*PurePosixPath(relative).parts)
+            if source.is_symlink() or not source.is_file() or _sha256(source) != info["sha256"]:
+                raise EnbManagerError(f"Imported ENB package changed during Apply: {relative}")
+            _copy_to_target(source, target)
+            if _sha256(target) != info["sha256"]:
+                raise EnbManagerError(f"Installed ENB file failed hash verification: {relative}")
+            new_written.append(relative)
+        active_record = {
+            "managed_by": "Wyrd-ENB-Active", "schema": _SCHEMA,
+            "kind": kind, "game_path": str(game),
+            "package_id": package_id, "applied_at": _utc_now(),
+            "snapshot_id": snapshot_id,
+            "files": new_files,
+        }
+        _write_json_atomic(active_path, active_record)
+    except BaseException as error:
+        rollback_errors = []
+        for relative in reversed(new_written):
+            try:
+                target = _game_target(game, relative)
+                expected = new_files[relative]["sha256"]
+                if target.is_file() and not target.is_symlink() and _sha256(target) == expected:
+                    target.unlink()
+            except Exception as rollback_error:
+                rollback_errors.append(str(rollback_error))
+        if active:
+            for relative, info in old_files.items():
+                try:
+                    backup = backup_root.joinpath(*PurePosixPath(relative).parts)
+                    target = _game_target(game, relative, create_parents=True)
+                    if backup.is_file() and _sha256(backup) == info["sha256"]:
+                        _copy_to_target(backup, target)
+                except Exception as rollback_error:
+                    rollback_errors.append(str(rollback_error))
+        else:
+            active_path.unlink(missing_ok=True)
+        for directory in reversed(created_directories):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+        detail = f"Apply failed and rollback was attempted: {error}"
+        if rollback_errors:
+            detail += " Rollback needs attention: " + "; ".join(rollback_errors[:4])
+        raise EnbManagerError(detail) from error
+    return {
+        "ok": True, "kind": kind, "package_id": package_id,
+        "file_count": len(new_files), "snapshot_id": snapshot_id,
+        "message": (
+            f"Applied {package.get('name', 'ENB package') if package else 'no package'} "
+            f"({len(new_files)} file(s)). A recovery snapshot was retained."
+        ),
+    }
+
+
+def apply_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
+    return _apply_package(game_path, kind, package_id)
+
+
+def deactivate_enb_package(game_path: Path, kind: str) -> dict:
+    active = inspect_enb_manager(game_path, kind)
+    if not active.get("ok"):
+        raise EnbManagerError(active.get("message", "Could not inspect active ENB state."))
+    if not active.get("active_package_id"):
+        return {"ok": True, "message": "No Wyrd-managed ENB package is active."}
+    return _apply_package(game_path, kind, None)
+
+
+def delete_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
+    kind = _kind(kind)
+    game = _game_root(game_path)
+    record = _load_package(kind, package_id)
+    active = _load_active(game, kind)
+    if active and active.get("package_id") == package_id:
+        raise EnbManagerError("This ENB package is active. Deactivate it before deleting the saved package.")
+    root = _package_path(kind, package_id)
+    # _load_package verifies every payload hash before this ownership-scoped deletion.
+    shutil.rmtree(root)
+    return {"ok": True, "message": f"Deleted {record.get('name', 'ENB package')} from the Wyrd library."}
+
+
+def inspect_enb_archive_for_manager(archive_path: Path, kind: str) -> dict:
+    """Return an import preview without extracting or changing any files."""
+    kind = _kind(kind)
+    inspection = inspect_enb_archive(Path(archive_path))
+    files = [item for item in inspection["entries"] if not item["directory"]]
+    if kind == "binaries":
+        selected = [
+            item for item in files
+            if PurePosixPath(item["path"]).name.casefold() in ENB_DLL_ALLOWLIST
+        ]
+        skipped = [item["path"] for item in files if item not in selected]
+        if not selected:
+            raise EnbManagerError(
+                "No supported ENB DLLs were found. Expected d3d11.dll and/or d3dcompiler_46e.dll."
+            )
+        destinations = [PurePosixPath(item["path"]).name for item in selected]
+    else:
+        selected = [item for item in files if not item["path"].casefold().endswith(".dll")]
+        skipped = [item["path"] for item in files if item["path"].casefold().endswith(".dll")]
+        if not selected:
+            raise EnbManagerError("The archive contains no non-DLL files for a complete ENB setup.")
+        components = {PurePosixPath(item["path"]).parts[0] for item in selected}
+        strip_root = (
+            next(iter(components))
+            if len(components) == 1 and all(len(PurePosixPath(item["path"]).parts) > 1 for item in selected)
+            else None
+        )
+        destinations = [
+            PurePosixPath(item["path"]).relative_to(strip_root).as_posix()
+            if strip_root else item["path"]
+            for item in selected
+        ]
+    return {
+        **inspection, "kind": kind,
+        "selected_files": [item["path"] for item in selected],
+        "destinations": destinations,
+        "ignored_files": skipped,
+        "selected_count": len(selected),
+        "selected_size": sum(item["size"] for item in selected),
+    }
