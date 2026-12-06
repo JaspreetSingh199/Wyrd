@@ -49,20 +49,20 @@ Examples of protected Wyrd invariants include:
 
 When adding a feature or fixing a regression, update the relevant test files and this document if the test process, a protected invariant, or the required validation changes. Also update NEXT_CHAT_PROMPT.md with the new regression coverage, exact test names, CI run and commit. Keep the handoff concise and current.
 
-- Skyrim version transition / SKSE handoff: `test_version_transition_workflow.py` covers the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping, the optional SKSE-menu prompt after a successful depot download, menu-only Yes/No behavior (no installation from the prompt), and Launch environment refresh after Apply and Restore. The download prompt is target-aware; the SKSE page itself continues to inspect the currently installed runtime until the selected target is applied.
+- Skyrim version transition / SKSE handoff: `test_version_transition_workflow.py` covers the exact Steam 1.6.1170.0 → SKSE 2.2.6 mapping, the optional SKSE-menu prompt after a successful depot download, menu-only Yes/No behavior (no preparation from the prompt), and environment refresh after Apply and Restore. The download prompt is target-aware; the SKSE page inspects the currently installed runtime until the selected target is applied.
 
 - SKSE restore handoff regressions in `test_version_transition_workflow.py`: a successful restore must offer the SKSE page even when runtime/store inspection finds no catalogue match or temporarily cannot detect the game; Yes must navigate and refresh the SKSE page, while No must not navigate.
-- SKSE file-presence regressions in `test_skse_manager_detection.py`: root loader/runtime DLL files must be reported as unmanaged SKSE even when the store or exact runtime is not catalogued. Detection remains read-only and never adopts or modifies unowned files.
 
-- SKSE install refresh regression in `test_skse_workflow_refresh.py`: after a Wyrd SKSE install attempt, refresh both the full environment/MO2 launch inventory and the SKSE status card. The refresh reads MO2 `customExecutables`; it does not create or modify those entries.
 
-- SKSE full-refresh regression in `test_skse_workflow_refresh.py`: the Wyrd install-completion and explicit Refresh & Verify paths refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
+- SKSE preparation refresh regression in `test_skse_workflow_refresh.py`: after a Wyrd SKSE preparation attempt, refresh both the full environment/MO2 launch inventory and the SKSE status card. The refresh reads MO2 `customExecutables`; it does not create or modify those entries.
+
+- SKSE full-refresh regression in `test_skse_workflow_refresh.py`: Wyrd preparation completion and explicit Refresh & Verify refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
 
 - Manifest protection recovery regressions in `test_depotdownloader_manifest_workflow.py`: an active record must be fully reverified before “already protected” is reported; stale protection may only be repaired from a verified original backup; an invalid/missing backup or pending Steam update work must stop without writing a new manifest patch.
 
-- Bidirectional Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: Steam 1.5.97.0 → 1.6.1170.0 is supported, and Wyrd-managed SKSE cleanup is performed only after the original full-game/Creation Club stage snapshot passes. The transaction then verifies the post-cleanup game-tree digest immediately before the directory swap. Unexpected game changes before cleanup still block Apply.
+- Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: the full live game/Creation Club snapshot must still match immediately before the directory swap. The Version Manager no longer performs a separate physical SKSE cleanup step; the original game folder is retained as a full backup.
 
-- SKSE install responsiveness regressions in `test_skse_workflow_refresh.py` and `test_skse_workers.py`: the Install SKSE action starts a `QThread`, shows a non-cancellable indeterminate progress dialog, forwards stage updates, closes the dialog only on completion, refreshes Skyrim/MO2/SKSE detection, and releases the worker only after its `finished` signal. The manager reports download percentage when the server provides a content length, plus archive check, extraction, validation, recovery-copy, file-install and record-save stages.
+- SKSE preparation responsiveness regressions in `test_skse_workflow_refresh.py` and `test_skse_workers.py`: Download && Extract SKSE starts a `QThread`, shows a non-cancellable indeterminate progress dialog, forwards download/archive/extraction updates, closes the dialog only on completion, refreshes Skyrim/MO2/SKSE detection, and releases the worker only after its `finished` signal. The archive utility reports download percentage when the server provides a content length, followed by archive integrity, extraction, runtime-file validation, payload hashing and virtual-layer creation.
 
 
 ## ReShade repair regressions
