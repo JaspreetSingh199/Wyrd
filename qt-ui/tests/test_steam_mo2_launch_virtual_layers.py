@@ -17,7 +17,11 @@ import steam_mo2_launch
 from enb_manager import apply_enb_package, import_enb_archive
 from enb_virtual_layer import load_enb_runtime_config_overrides
 from steam_mo2_launch import create_skse_virtual_session
-from virtual_deployment_session import _cleanup_completed_session_directory
+import virtual_deployment_session
+from virtual_deployment_session import (
+    _cleanup_completed_session_directory,
+    recover_stale_virtual_deployment_sessions,
+)
 
 
 class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
@@ -253,6 +257,73 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             first["layer_stack"]["layers"][-1]["layer_id"],
             second["layer_stack"]["layers"][-1]["layer_id"],
         )
+
+    def test_crashed_session_configs_are_salvaged_before_stale_overlay_is_deleted(self):
+        _binary_id, setup_id = self._import_and_activate_enb(binary=False, setup=True)
+        disabled_skse = {
+            "ok": False,
+            "state": "disabled",
+            "disabled_by_user": True,
+            "message": "SKSE was explicitly removed.",
+        }
+        crashed = self._create(disabled_skse)
+        config = crashed["session"]["config"]
+        changed_ini = "[GLOBAL]\\nRecoveredAfterCrash=true\\n".encode("utf-8")
+        upper_file = Path(config["upper_dir"]) / "enbseries.ini"
+        upper_file.write_bytes(changed_ini)
+
+        recovery = recover_stale_virtual_deployment_sessions(
+            self.data / "virtual-deployment", self.game,
+        )
+
+        self.assertTrue(recovery["ok"], recovery)
+        self.assertEqual(len(recovery["recovered"]), 1)
+        self.assertTrue(recovery["recovered"][0]["removed"])
+        self.assertFalse(Path(config["session_root"]).exists())
+        persisted = load_enb_runtime_config_overrides(self.game, setup_id)
+        self.assertEqual(
+            Path(persisted["sources"]["enbseries.ini"]).read_bytes(),
+            changed_ini,
+        )
+
+        next_session = self._create(disabled_skse)
+        setup_layer = next(
+            item for item in next_session["enb_layers"]
+            if item["layer_type"] == "enb-setups"
+        )
+        self.assertEqual(
+            (Path(setup_layer["payload_path"]) / "enbseries.ini").read_bytes(),
+            changed_ini,
+        )
+
+    def test_crash_recovery_retains_overlay_if_enb_config_backup_fails(self):
+        self._import_and_activate_enb(binary=False, setup=True)
+        disabled_skse = {
+            "ok": False,
+            "state": "disabled",
+            "disabled_by_user": True,
+            "message": "SKSE was explicitly removed.",
+        }
+        crashed = self._create(disabled_skse)
+        config = crashed["session"]["config"]
+        (Path(config["upper_dir"]) / "enbseries.ini").write_text(
+            "[GLOBAL]\\nDoNotLoseMe=true\\n", encoding="utf-8",
+        )
+
+        with patch.object(
+            virtual_deployment_session,
+            "_persist_session_enb_runtime_configs",
+            side_effect=virtual_deployment_session.VirtualDeploymentSessionError(
+                "simulated ENB snapshot failure"
+            ),
+        ):
+            recovery = recover_stale_virtual_deployment_sessions(
+                self.data / "virtual-deployment", self.game,
+            )
+
+        self.assertFalse(recovery["ok"])
+        self.assertTrue(Path(config["session_root"]).is_dir())
+        self.assertIn("simulated ENB snapshot failure", recovery["message"])
 
     def test_neither_layer_enabled_keeps_existing_base_only_fallback(self):
         result = self._create({

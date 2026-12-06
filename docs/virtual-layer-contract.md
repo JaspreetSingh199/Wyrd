@@ -75,3 +75,21 @@ Apply/Deactivate UI still uses the old physical deployment lifecycle; moving
 that lifecycle to virtual-only activation is a separate migration and must
 preserve the current ownership, adoption, backup, and rollback guarantees.
 Smart archive detection/variant selection is also still separate work.
+
+
+## Crash recovery for ENB runtime configuration
+
+A game, MO2, or Wyrd crash can bypass normal session shutdown. Before a new
+launch reaps an abandoned session, recovery first proves that no process still
+uses the recorded mount namespace, stops only the matching Wyrd FUSE worker,
+and confirms that the session overlay is unmounted. It then runs the same
+package-scoped, allowlisted ENB runtime-config snapshot routine used by normal
+cleanup. Only after the snapshot succeeds may the disposable session directory
+be deleted and recreated.
+
+If snapshot validation or persistence fails, recovery fails closed and retains
+the complete old session directory (including its upper layer) for diagnosis
+or another recovery attempt. A new overlay is not created over the top of
+unrecovered settings. This applies only to the four ENB-generated config paths
+already allowed by the manager; it does not copy arbitrary upper-layer files
+or write settings into the physical Skyrim directory.

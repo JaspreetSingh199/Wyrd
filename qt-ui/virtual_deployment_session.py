@@ -603,6 +603,13 @@ def _recover_one_session(session_root: Path, game: Path, runs_root: Path) -> dic
     if mount_point.exists() and os.path.ismount(mount_point):
         raise VirtualDeploymentSessionError("A stale overlay is still mounted; session files were retained.")
 
+    # The game or Wyrd may have crashed before normal session cleanup. Once
+    # every recorded namespace user is gone and the FUSE mount is unmounted,
+    # salvage ENB's explicitly allowlisted runtime config files from the
+    # disposable upper before deleting it. Any verification/writeback failure
+    # deliberately aborts recovery and retains the entire old session.
+    _persist_session_enb_runtime_configs(config)
+
     shutil.rmtree(safe_root)
     return {"session_id": safe_root.name, "removed": True, "reason": "stale-session-recovered"}
 

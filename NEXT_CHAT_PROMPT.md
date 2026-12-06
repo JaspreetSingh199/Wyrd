@@ -3520,3 +3520,13 @@ Keep work on v1-extension-enb. Never modify main, merge, or create a PR unless e
 - Existing ENB Apply/Deactivate remains the older physical deployment lifecycle. The launch path composes the active package into the virtual view; migration of Apply/Deactivate to virtual-only activation remains separate work.
 
 Keep work on v1-extension-enb. Preserve the existing SteamCompat AppID 489830 context, MO2 route, SKSE semantics, ReShade, audio, downgrader, prefix and saves. Never write runtime config back into the physical Skyrim directory from the virtual-session cleanup path.
+
+
+# ENB crash-safe runtime configuration recovery (2026-12-07)
+
+- Added crash recovery for ENB runtime settings on `v1-extension-enb`.
+- When a game, MO2, or Wyrd exits abnormally, the next Wyrd launch first checks that no processes remain in the old mount namespace, stops only the recorded matching FUSE worker, and confirms the old overlay is unmounted.
+- Before deleting the stale session directory, recovery now runs the existing package-scoped ENB runtime-config persistence routine against the old session upper. It saves only the four manager-allowlisted generated config paths to Wyrd-managed storage.
+- If backup verification or persistence fails, stale-session recovery aborts and retains the complete session directory/upper. A replacement overlay is not created and the settings are not silently discarded.
+- Added regressions for crash recovery restoring an edited `enbseries.ini` into the next session and for fail-closed retention when snapshot persistence fails.
+- Normal clean-exit persistence remains unchanged. Neither path writes runtime settings into the physical Skyrim installation.
