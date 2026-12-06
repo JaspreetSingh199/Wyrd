@@ -23,6 +23,7 @@ class EnbWorkflowMixin:
         if not game_path:
             self._enb_inventory_refresh_pending = False
             self._enb_active_package_ids = {"binaries": None, "setups": None}
+            self._enb_manager_available = {"binaries": False, "setups": False}
             for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
                 combo = getattr(self, f"{prefix}_combo", None)
                 status = getattr(self, f"{prefix}_status", None)
@@ -45,6 +46,7 @@ class EnbWorkflowMixin:
             self._enb_inventory_refresh_pending = True
             return
 
+        self._enb_manager_available = {"binaries": False, "setups": False}
         for prefix in ("enb_binaries", "enb_setups"):
             getattr(self, f"{prefix}_status").setText("Checking Wyrd-managed ENB files…")
             self._set_enb_controls_enabled(prefix, False)
@@ -93,6 +95,7 @@ class EnbWorkflowMixin:
             inventory = result.get(kind, {})
             if not inventory.get("ok"):
                 self._enb_active_package_ids[kind] = None
+                self._enb_manager_available[kind] = False
                 status.setText(inventory.get("message", "ENB inventory failed safely."))
                 combo.blockSignals(False)
                 self._set_enb_controls_enabled(prefix, False)
@@ -100,6 +103,7 @@ class EnbWorkflowMixin:
             active_id = inventory.get("active_package_id")
             self._enb_active_package_ids[kind] = active_id
             valid = [item for item in inventory.get("packages", []) if item.get("state") == "verified"]
+            self._enb_manager_available[kind] = bool(valid)
             invalid_count = len(inventory.get("packages", [])) - len(valid)
             for item in valid:
                 suffix = "  ·  Active" if item["package_id"] == active_id else ""
@@ -136,11 +140,30 @@ class EnbWorkflowMixin:
             QTimer.singleShot(0, self.refresh_enb_manager_state)
 
     def _set_enb_controls_enabled(self, prefix: str, available: bool) -> None:
+        kind = prefix.removeprefix("enb_")
         game_found = bool(self.game_state.get("found") and self.game_state.get("game_dir"))
-        selected = bool(getattr(self, f"{prefix}_combo").currentData())
-        getattr(self, f"{prefix}_import_button").setEnabled(game_found)
-        getattr(self, f"{prefix}_apply_button").setEnabled(available and selected)
-        getattr(self, f"{prefix}_delete_button").setEnabled(available and selected)
+        selected_id = getattr(self, f"{prefix}_combo").currentData()
+        selected = bool(selected_id)
+        active_id = getattr(self, "_enb_active_package_ids", {}).get(kind)
+        operation_worker = getattr(self, "_enb_operation_worker", None)
+        busy = bool(operation_worker is not None and operation_worker.isRunning())
+        available = bool(available and getattr(self, "_enb_manager_available", {}).get(kind, False))
+        getattr(self, f"{prefix}_import_button").setEnabled(game_found and not busy)
+        apply_button = getattr(self, f"{prefix}_apply_button")
+        already_active = selected and selected_id == active_id
+        apply_button.setEnabled(available and selected and not already_active and not busy)
+        apply_button.setToolTip(
+            "This package is already applied."
+            if already_active else "Apply the selected ENB package."
+        )
+        getattr(self, f"{prefix}_delete_button").setEnabled(available and selected and not busy)
+
+    def _on_enb_package_selection_changed(self, kind: str) -> None:
+        if kind not in {"binaries", "setups"}:
+            return
+        prefix = f"enb_{kind}"
+        available = getattr(self, "_enb_manager_available", {}).get(kind, False)
+        self._set_enb_controls_enabled(prefix, available)
 
     def _enb_operation_buttons(self) -> tuple[str, ...]:
         return (
