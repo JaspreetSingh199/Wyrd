@@ -984,7 +984,8 @@ class MainWindowPagesMixin:
         self.skse_download_button = QPushButton("Get SKSE from Nexus")
         self.skse_download_button.setObjectName("secondaryAction")
         self.skse_download_button.setToolTip(
-            "Open the official SKSE team's Nexus page for the matching Steam build. Download and install it manually."
+            "Open the matching official SKSE download page. Download the archive there, "
+            "then select it in Wyrd so it can be verified and extracted into the virtual layer."
         )
         self.skse_download_button.clicked.connect(self.open_skse_download_page)
         self.skse_download_button.setEnabled(False)
