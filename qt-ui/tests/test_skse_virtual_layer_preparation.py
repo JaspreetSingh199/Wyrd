@@ -220,6 +220,26 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
         self._assert_physical_game_unchanged()
 
+    def test_legacy_official_archive_is_migrated_into_the_single_cache_slot(self):
+        game_key = hashlib.sha256(str(self.game.resolve()).encode("utf-8")).hexdigest()[:24]
+        downloads = (
+            self.data_root / "virtual-deployment" / "games" / game_key / "downloads"
+        )
+        downloads.mkdir(parents=True)
+        legacy_archive = downloads / "skse64_2_02_06.7z"
+        legacy_archive.write_bytes(b"legacy official archive fixture")
+
+        result = prepare_skse_virtual_layer(self.game)
+
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["archive_cache_reused"])
+        cache = Path(result["archive_cache_path"])
+        self.assertEqual(cache.read_bytes(), b"legacy official archive fixture")
+        self.assertFalse(legacy_archive.exists())
+        self.assertEqual(list(downloads.glob("*.7z")), [cache])
+        self.assertEqual(len(self.download_calls), 0)
+        self._assert_physical_game_unchanged()
+
     def test_corrupt_single_archive_cache_is_replaced_by_a_fresh_verified_download(self):
         first = prepare_skse_virtual_layer(self.game)
         self.assertTrue(first["ok"], first)
