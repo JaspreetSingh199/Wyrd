@@ -1,6 +1,8 @@
 """Regression tests for the isolated FUSE virtual-deployment prototype."""
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,7 @@ from virtual_deployment import (
     _ensure_runtime_directory,
     _live_pids_in_mount_namespace,
     _mount_namespace_identity,
+    _load_verified_skse_virtual_layer,
 )
 
 
@@ -149,6 +152,92 @@ class VirtualDeploymentTests(unittest.TestCase):
         proc_root = self.root / "empty-proc"
         proc_root.mkdir()
         self.assertIsNone(_mount_namespace_identity(99999, proc_root))
+
+
+    def _staged_skse_layer(self) -> Path:
+        layer_root = self.root / "staged-skse" / "skse-test-layer"
+        payload = layer_root / "payload"
+        (payload / "Data" / "Scripts").mkdir(parents=True)
+        files = {
+            "skse64_loader.exe": b"staged SKSE loader bytes",
+            "skse64_1_6_1170.dll": b"staged SKSE runtime dll",
+            "Data/Scripts/actor.pex": b"staged SKSE script",
+        }
+        records = {}
+        for relative, content in files.items():
+            target = payload.joinpath(*relative.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+            records[relative] = {"sha256": hashlib.sha256(content).hexdigest(), "size": len(content)}
+        fingerprint = {
+            "game_path": str(self.root / "fixture-skyrim"),
+            "game_runtime": "1.6.1170.0",
+            "distribution": "steam",
+            "skse_version": "2.2.6",
+            "source_manifest_sha256": "b" * 64,
+            "files": records,
+        }
+        layer_id = hashlib.sha256(json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        (layer_root / "layer.json").write_text(json.dumps({
+            "schema": 1, "managed_by": "Wyrd-SKSE-VirtualLayer", "layer_id": layer_id,
+            "source_game_path": fingerprint["game_path"],
+            "source_manifest_sha256": fingerprint["source_manifest_sha256"],
+            "game_runtime": fingerprint["game_runtime"], "distribution": fingerprint["distribution"],
+            "skse_version": fingerprint["skse_version"], "files": records,
+        }), encoding="utf-8")
+        return payload
+
+    def test_loads_staged_skse_layer_only_after_manifest_hash_and_inventory_verification(self):
+        payload = self._staged_skse_layer()
+        result = _load_verified_skse_virtual_layer(payload)
+        self.assertEqual(result["payload_path"], str(payload.resolve()))
+        self.assertEqual(result["file_count"], 3)
+        self.assertEqual(result["runtime"], "1.6.1170.0")
+        self.assertEqual(result["skse_version"], "2.2.6")
+        self.assertEqual(result["loader_sha256"], hashlib.sha256(b"staged SKSE loader bytes").hexdigest())
+
+    def test_refuses_tampered_staged_skse_file(self):
+        payload = self._staged_skse_layer()
+        (payload / "skse64_loader.exe").write_bytes(b"changed loader")
+        with self.assertRaisesRegex(VirtualDeploymentError, "hash/size verification"):
+            _load_verified_skse_virtual_layer(payload)
+
+    def test_refuses_unrecorded_files_in_staged_skse_payload(self):
+        payload = self._staged_skse_layer()
+        (payload / "unmanaged.dll").write_bytes(b"not in manifest")
+        with self.assertRaisesRegex(VirtualDeploymentError, "inventory does not match"):
+            _load_verified_skse_virtual_layer(payload)
+
+    def test_refuses_symlinked_files_in_staged_skse_payload(self):
+        payload = self._staged_skse_layer()
+        target = payload / "skse64_loader.exe"
+        external = self.root / "outside-loader.exe"
+        external.write_bytes(target.read_bytes())
+        target.unlink()
+        target.symlink_to(external)
+        with self.assertRaisesRegex(VirtualDeploymentError, "symlink"):
+            _load_verified_skse_virtual_layer(payload)
+
+    def test_real_skse_smoke_option_validates_layer_even_when_fuse_is_unavailable(self):
+        payload = self._staged_skse_layer()
+        with patch.object(virtual_deployment, "inspect_virtual_deployment_backend",
+                          return_value={"ok": False, "available": False, "message": "Missing FUSE test tools."}):
+            result = run_virtual_deployment_smoke_test(skse_layer_path=payload)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["game_files_changed"])
+        self.assertEqual(result["skse_layer"]["file_count"], 3)
+        self.assertEqual(result["message"], "Missing FUSE test tools.")
+
+    def test_real_skse_smoke_refuses_invalid_layer_before_host_probe(self):
+        payload = self._staged_skse_layer()
+        (payload / "skse64_loader.exe").write_bytes(b"tampered")
+        with patch.object(virtual_deployment, "inspect_virtual_deployment_backend") as probe:
+            result = run_virtual_deployment_smoke_test(skse_layer_path=payload)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["game_files_changed"])
+        self.assertIsNone(result["skse_layer"])
+        self.assertIn("hash/size verification", result["message"])
+        probe.assert_not_called()
 
     def test_smoke_test_reports_missing_backend_without_touching_game_files(self):
         with patch.object(
