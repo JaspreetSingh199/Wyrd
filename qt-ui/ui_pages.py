@@ -1314,6 +1314,9 @@ class MainWindowPagesMixin:
         self.enb_binaries_combo.setObjectName("runtimePicker")
         self.enb_binaries_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         style_combo_popup(self.enb_binaries_combo)
+        self.enb_binaries_combo.currentIndexChanged.connect(
+            lambda _index: self._on_enb_package_selection_changed("binaries")
+        )
         enb_binaries_panel.layout().addWidget(self.enb_binaries_combo)
         enb_binary_actions = QHBoxLayout()
         self.enb_binaries_import_button = QPushButton("Import Archive")
@@ -1350,6 +1353,9 @@ class MainWindowPagesMixin:
         self.enb_setups_combo.setObjectName("runtimePicker")
         self.enb_setups_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         style_combo_popup(self.enb_setups_combo)
+        self.enb_setups_combo.currentIndexChanged.connect(
+            lambda _index: self._on_enb_package_selection_changed("setups")
+        )
         enb_setups_panel.layout().addWidget(self.enb_setups_combo)
         enb_setup_actions = QHBoxLayout()
         self.enb_setups_import_button = QPushButton("Import Archive")
