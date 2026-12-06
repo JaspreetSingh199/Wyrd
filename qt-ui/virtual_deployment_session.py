@@ -403,8 +403,13 @@ def run_virtual_deployment_session(
         if namespace_identity is None:
             raise VirtualDeploymentSessionError("Timed out waiting for the private game namespace to bind Skyrim.")
         actual_identity = _mount_namespace_identity(child_process.pid)
-        if actual_identity != namespace_identity:
+        if actual_identity is not None and actual_identity != namespace_identity:
             raise VirtualDeploymentSessionError("The Proton child did not retain the verified private mount namespace.")
+        if actual_identity is None and child_process.poll() is None:
+            raise VirtualDeploymentSessionError("The live Proton child mount namespace could not be verified.")
+        # The launcher can exit immediately after spawning MO2/Wine. In that
+        # case its PID may already be gone, but the ready record still names
+        # the namespace retained by those detached child processes.
         if outer_namespace == namespace_identity:
             raise VirtualDeploymentSessionError("The game path bind mount was not isolated in a private child namespace.")
         checks.append("private-game-path-bound")
