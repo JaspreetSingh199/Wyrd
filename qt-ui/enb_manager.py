@@ -359,11 +359,23 @@ def _load_active(game: Path, kind: str) -> dict | None:
         ):
             raise EnbManagerError(f"Invalid active ENB ownership record for {relative}.")
         target = _game_target(game, relative)
-        if target.is_symlink() or not target.is_file() or _sha256(target) != info["sha256"]:
+        if target.is_symlink() or not target.is_file():
+            raise EnbManagerError(
+                f"Wyrd-managed ENB file is missing or unsafe: {relative}"
+            )
+        current_hash = _sha256(target)
+        runtime_mutable = (
+            kind == "setups"
+            and relative.casefold() in {item.casefold() for item in ENB_GENERATED_CONFIG_PATHS}
+        )
+        if current_hash != info["sha256"] and not runtime_mutable:
             raise EnbManagerError(
                 f"Wyrd-managed ENB file is missing or changed outside Wyrd: {relative}"
             )
-        files[relative] = {"sha256": info["sha256"], "size": target.stat().st_size}
+        # ENBSeries legitimately rewrites these four config files while
+        # initialising and running. Re-baseline their current hash for the
+        # next Wyrd transaction; all other assets remain strictly immutable.
+        files[relative] = {"sha256": current_hash, "size": target.stat().st_size}
     record["files"] = files
     adopted_raw = record.get("adopted_files", {})
     adoption_id = record.get("adoption_id")
