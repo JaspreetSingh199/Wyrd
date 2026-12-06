@@ -572,6 +572,7 @@ def prepare_skse_virtual_layer(
                 if legacy is not None:
                     archive = legacy
                     archive_hash = _sha256(archive)
+                    archive_was_reused = True
                     _notify_progress(progress_callback, "Migrating the existing SKSE archive into the single-slot cache…")
                 elif archive_url:
                     temporary_archive = downloads / f".skse-download-{uuid.uuid4().hex}.part"
