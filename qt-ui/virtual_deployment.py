@@ -204,6 +204,19 @@ def _prepare_smoke_fixture(root: Path) -> dict[str, Path]:
     return directories
 
 
+def _write_runtime_file_through_game_path(game_path: Path, upper_path: Path) -> None:
+    """Write a test file when the runtime directory may already exist in the overlay."""
+    runtime_dir = game_path / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    destination = runtime_dir / "bound-view.ini"
+    destination.write_text("[runtime]\nbind_view=true\n", encoding="utf-8")
+    upper_copy = upper_path / "runtime" / "bound-view.ini"
+    if upper_copy.read_text(encoding="utf-8") != destination.read_text(encoding="utf-8"):
+        raise VirtualDeploymentError(
+            "Writes through the original game path did not reach the FUSE upper layer."
+        )
+
+
 def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path, mount: str, umount: str) -> dict:
     """Check that an inner mount namespace sees the overlay at the original game path."""
     mounted = False
@@ -235,11 +248,7 @@ def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path,
                 raise VirtualDeploymentError(f"The game-path bind view returned unexpected content for {relative}.")
             checks.append(relative)
 
-        bound_write = game_path / "runtime" / "bound-view.ini"
-        bound_write.parent.mkdir()
-        bound_write.write_text("[runtime]\nbind_view=true\n", encoding="utf-8")
-        if (upper_path / "runtime" / "bound-view.ini").read_text(encoding="utf-8") != bound_write.read_text(encoding="utf-8"):
-            raise VirtualDeploymentError("Writes through the original game path did not reach the FUSE upper layer.")
+        _write_runtime_file_through_game_path(game_path, upper_path)
         checks.append("original-game-path-write-to-upper")
     except Exception as error:
         failure = str(error)
