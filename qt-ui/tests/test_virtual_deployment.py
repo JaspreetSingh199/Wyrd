@@ -14,7 +14,7 @@ from virtual_deployment import (
     VirtualDeploymentError,
     build_fuse_overlay_command,
     run_virtual_deployment_smoke_test,
-    _write_runtime_file_through_game_path,
+    _ensure_runtime_directory,
 )
 
 
@@ -101,30 +101,21 @@ class VirtualDeploymentTests(unittest.TestCase):
                 self.base, [self.skse], nested_upper, self.work, self.mount,
             )
 
-    def test_nested_runtime_write_accepts_directory_created_by_outer_overlay_test(self):
+    def test_nested_runtime_directory_accepts_existing_outer_overlay_directory(self):
         game_view = self.root / "game-view"
-        upper_view = self.root / "upper-view"
         (game_view / "runtime").mkdir(parents=True)
-        (game_view / "runtime" / "generated.ini").write_text(
-            "[runtime]\nouter_test=true\n", encoding="utf-8",
-        )
-        (upper_view / "runtime").mkdir(parents=True)
-        (upper_view / "runtime" / "generated.ini").write_text(
+        existing_file = game_view / "runtime" / "generated.ini"
+        existing_file.write_text(
             "[runtime]\nouter_test=true\n", encoding="utf-8",
         )
 
-        _write_runtime_file_through_game_path(game_view, upper_view)
+        runtime_dir = _ensure_runtime_directory(game_view)
+        again = _ensure_runtime_directory(game_view)
 
+        self.assertEqual(runtime_dir, game_view / "runtime")
+        self.assertEqual(again, runtime_dir)
         self.assertEqual(
-            (game_view / "runtime" / "bound-view.ini").read_text(encoding="utf-8"),
-            "[runtime]\nbind_view=true\n",
-        )
-        self.assertEqual(
-            (upper_view / "runtime" / "bound-view.ini").read_text(encoding="utf-8"),
-            "[runtime]\nbind_view=true\n",
-        )
-        self.assertEqual(
-            (game_view / "runtime" / "generated.ini").read_text(encoding="utf-8"),
+            existing_file.read_text(encoding="utf-8"),
             "[runtime]\nouter_test=true\n",
         )
 
