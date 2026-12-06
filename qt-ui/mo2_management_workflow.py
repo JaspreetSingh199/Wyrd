@@ -532,9 +532,9 @@ class Mo2ManagementWorkflowMixin:
                         "skse_version": virtual["layer"]["skse_version"],
                         "path": str(virtual["layer"]["path"]),
                     })
-                    + "\\n"
+                    + "\n"
                 )
-                log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\\n")
+                log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\n")
                 log.flush()
                 process = start_virtual_deployment_session(
                     virtual["session"]["config_path"],
@@ -543,8 +543,8 @@ class Mo2ManagementWorkflowMixin:
                     stdout=log,
                     stderr=subprocess.STDOUT,
                 )
-                log.write(f"wrapper_pid: {process.pid}\\n")
-                log.write("wrapper_kind: virtual-deployment supervisor\\n")
+                log.write(f"wrapper_pid: {process.pid}\n")
+                log.write("wrapper_kind: virtual-deployment supervisor\n")
                 log.flush()
             self._mo2_session_prefix = prefix
             self._mo2_session_seen = False
