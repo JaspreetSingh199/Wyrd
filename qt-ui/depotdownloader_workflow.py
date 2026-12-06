@@ -1787,7 +1787,6 @@ class DepotDownloaderWorkflowMixin:
             self.offer_skse_for_current_runtime()
         else:
             QMessageBox.critical(self, "Skyrim version switch failed safely", result.get("message", "Apply failed."))
-        if result.get("ok"):
         self._refresh_downgrader_backups()
         self._update_downgrader_controls()
 
