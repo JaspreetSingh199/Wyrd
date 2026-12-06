@@ -52,6 +52,28 @@ class EnbManagerTests(unittest.TestCase):
         self.assertEqual(result["ignored_dlls"], [f"{name}/d3d11.dll"])
         return result["package_id"]
 
+    def test_archive_change_after_preview_blocks_import(self):
+        archive = self._archive("Preset.zip", {
+            "Preset/enbseries.ini": b"approved content",
+            "Preset/enbseries/effect.fx": b"approved shader",
+        })
+        preview = inspect_enb_archive_for_manager(archive, "setups")
+        archive.unlink()
+        archive = self._archive("Preset.zip", {
+            "Preset/enbseries.ini": b"replaced after preview",
+            "Preset/enbseries/effect.fx": b"replacement shader",
+        })
+
+        with self.assertRaisesRegex(EnbManagerError, "changed after preview"):
+            import_enb_archive(
+                self.game, archive, "setups",
+                selected_paths=preview["selected_files"],
+                expected_archive_sha256=preview["archive_sha256"],
+            )
+
+        package_root = self.data / "enb" / "setups" / "packages"
+        self.assertFalse(package_root.exists() and any(package_root.iterdir()))
+
     def test_complete_setup_imports_opaque_files_and_excludes_dlls(self):
         package_id = self._import_setup()
         record = enb_manager._load_package("setups", package_id)
