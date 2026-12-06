@@ -564,6 +564,90 @@ class LaunchLoaderWorkflowTests(unittest.TestCase):
 
 
 class WyrdV1ContractTests(unittest.TestCase):
+    def test_unmodded_wyrd_button_uses_fresh_base_only_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root = home / ".local/share/Steam"
+            game = steam_root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"Skyrim fixture")
+            prefix = steam_compat_prefix(steam_root)
+            prefix.mkdir(parents=True)
+            proton = home / "Proton Experimental"
+            proton.mkdir()
+            config = home / "session.json"
+            data_root = home / "wyrd-data"
+
+            session = {
+                "session": {"config_path": config},
+                "backend": {"available": True},
+                "layer": None,
+            }
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "_steam_root_for_game", return_value=steam_root),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "managed_paths", return_value={"root": data_root}),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "detect_skyrim_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "create_base_only_virtual_session", return_value=session) as create_base,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                start_session.return_value.pid = 27182
+                result = steam_mo2_launch.launch_skyrim_direct_in_skyrim_prefix(
+                    proton, game, home=home,
+                )
+
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(result["virtual_deployment"])
+            self.assertEqual(result["pid"], 27182)
+            create_base.assert_called_once()
+            base_args = create_base.call_args.args
+            self.assertEqual(base_args[0], game.resolve())
+            self.assertEqual(base_args[1], home)
+            self.assertEqual(base_args[2], [
+                str(proton / "proton"), "run", str(game / "SkyrimSE.exe"),
+            ])
+            self.assertEqual(base_args[3], game.resolve())
+            self.assertEqual(base_args[4], prefix)
+            start_args = start_session.call_args
+            self.assertEqual(start_args.args[0], config)
+            self.assertEqual(start_args.args[1]["SteamAppId"], "489830")
+            self.assertEqual(start_args.args[1]["SteamGameId"], "489830")
+            self.assertEqual(start_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
+            self.assertEqual(start_args.args[1]["STEAM_COMPAT_DATA_PATH"], str(prefix.resolve()))
+            self.assertEqual(start_args.kwargs["working_directory"], game.resolve())
+            popen.assert_not_called()
+
+    def test_unmodded_wyrd_button_refuses_to_overlap_open_mo2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root = home / ".local/share/Steam"
+            game = steam_root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"Skyrim fixture")
+            prefix = steam_compat_prefix(steam_root)
+            prefix.mkdir(parents=True)
+            proton = home / "Proton Experimental"
+            proton.mkdir()
+
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "_steam_root_for_game", return_value=steam_root),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": [{"pid": 1234}]}),
+                patch.object(steam_mo2_launch, "create_base_only_virtual_session") as create_base,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+            ):
+                result = steam_mo2_launch.launch_skyrim_direct_in_skyrim_prefix(
+                    proton, game, home=home,
+                )
+
+            self.assertFalse(result["ok"])
+            self.assertIn("Close MO2 normally", result["message"])
+            create_base.assert_not_called()
+            start_session.assert_not_called()
+
     def _launch_fixture(self, home: Path):
         steam_root = home / ".local/share/Steam"
         game = steam_root / "steamapps/common/Skyrim Special Edition"
