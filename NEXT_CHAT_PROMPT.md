@@ -3315,3 +3315,30 @@ The user confirmed the final remaining SKSE issue: after the virtual SKSE payloa
 - User-host acceptance remains required: close MO2 and Skyrim, open Modding Tools → SKSE, click **Clean MO2 SKSE Entry** (because the Wyrd layer is already disabled), and confirm the stale SKSE entry disappears from MO2's executable dropdown. Confirm unrelated MO2 executables remain, then test that Run no longer launches the missing loader. The cleanup creates an exact `ModOrganizer.ini.wyrd-backup-*` backup beside each changed configuration.
 - Inspect the created `ModOrganizer.ini.wyrd-backup-*` file only if rollback is needed. Do not delete it automatically.
 - Keep all work on `v1-extension-enb`. Never modify `main`; do not merge or create a PR unless explicitly requested.
+
+
+# SKSE single-slot archive cache (2026-12-06)
+
+The user prefers keeping only one SKSE archive because the package is small. Implemented on `v1-extension-enb`.
+
+## Behaviour
+
+- Each detected Skyrim installation has one Wyrd archive cache slot: `virtual-deployment/games/<game-key>/downloads/skse-current.7z`, with adjacent `skse-current.json` build/hash metadata.
+- The cache is reused only when distribution, exact Skyrim runtime, SKSE version, expected archive identity (when catalogued), and SHA-256 all match.
+- Official versioned archives left by the previous implementation are migrated into the single slot after the archive passes extraction/payload verification; other known legacy official archive filenames are removed.
+- User-selected archives are copied to a Wyrd-owned staging file. The source file selected by the user is never moved or modified.
+- The one-slot cache is committed only after the extracted payload has been copied into a new layer and the layer's full file inventory/hash verification passes. A failed extraction or payload stage keeps the previous archive cache intact.
+- Preparing a manually supplied build (e.g. one without a direct SKSE archive URL) stores the selected archive in the same slot and allows explicit re-preparation to reuse it.
+- Removing SKSE still removes the extracted virtual layer(s), but intentionally retains the single cached archive for a later explicit Prepare.
+- Unknown files in the downloads directory are not deleted; cleanup targets only the specific legacy archive filenames Wyrd used to create.
+
+## Regression coverage
+
+- `qt-ui/tests/test_skse_virtual_layer_preparation.py` now verifies single-slot creation, archive metadata/hash, reuse after Remove SKSE, corrupt-cache redownload, previous-cache retention when a selected archive fails extraction, manual archive caching/reuse for a no-URL build, and migration from the old versioned official archive filename.
+- `qt-ui/README.md` and `qt-ui/tests/README.md` describe the single-slot cache contract.
+
+## Validation
+
+- CI for this change is pending. Check the latest push run for `v1-extension-enb`; do not ask the user to pull until both `tests` and `release-bundle` pass.
+- User-host validation: prepare the current SKSE build, confirm only `skse-current.7z` remains as an SKSE archive in that game's Wyrd `downloads` directory, remove SKSE and confirm the archive remains, then explicitly re-prepare and confirm no second download occurs.
+- Keep all work on `v1-extension-enb`. Do not modify `main`, merge, or create a PR unless explicitly requested.
