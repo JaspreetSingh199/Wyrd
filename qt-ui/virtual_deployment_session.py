@@ -463,7 +463,7 @@ def _find_orphan_fuse_processes(config: Mapping) -> list[dict]:
         if not entry.name.isdigit() or entry.is_symlink():
             continue
         snapshot = _proc_snapshot(int(entry.name))
-        if snapshot and snapshot["state"] not in {"Z", "X"} and tuple(snapshot["argv"]) in {
+        if snapshot and not snapshot.get("unreadable") and snapshot.get("state") not in {"Z", "X"} and tuple(snapshot["argv"]) in {
             tuple(expected_fuse), tuple(expected_worker)
         }:
             found.append({
