@@ -1,6 +1,7 @@
 """Regression tests for the session-owned virtual-deployment supervisor."""
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import tempfile
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from virtual_deployment_session import (
     VirtualDeploymentSessionError,
     _acquire_session_lock,
+    _verify_required_overlay_files,
     build_session_supervisor_command,
     create_virtual_session_config,
     start_virtual_deployment_session,
@@ -93,6 +95,69 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
         self.assertTrue(Path(first["config_path"]).is_file())
         self.assertEqual(first["config"]["game_path"], str(self.game.resolve()))
         self.assertEqual(first["config"]["expected_prefix"], str(self.prefix.resolve()))
+
+    def test_session_config_pins_required_overlay_file_hashes(self):
+        expected = {"skse64_loader.exe": "a" * 64, "skse64_1_6_640.dll": "b" * 64}
+        session = create_virtual_session_config(
+            self.storage, self.game, [self.layer],
+            [sys.executable, "-c", "pass"],
+            self.install, self.prefix,
+            backend=self.backend,
+            required_overlay_files=expected,
+        )
+
+        self.assertEqual(session["config"]["required_overlay_files"], expected)
+
+    def test_session_config_rejects_unsafe_required_overlay_paths(self):
+        with self.assertRaisesRegex(VirtualDeploymentSessionError, "Unsafe required virtual-overlay path"):
+            create_virtual_session_config(
+                self.storage, self.game, [self.layer],
+                [sys.executable, "-c", "pass"],
+                self.install, self.prefix,
+                backend=self.backend,
+                required_overlay_files={"../outside.exe": "a" * 64},
+            )
+
+    def test_private_game_view_must_expose_every_required_skse_file(self):
+        loader = self.game / "skse64_loader.exe"
+        loader.write_bytes(b"verified loader")
+        runtime = self.game / "skse64_1_6_640.dll"
+        runtime.write_bytes(b"verified runtime")
+        expected = {
+            "skse64_loader.exe": hashlib.sha256(loader.read_bytes()).hexdigest(),
+            "skse64_1_6_640.dll": hashlib.sha256(runtime.read_bytes()).hexdigest(),
+        }
+
+        verified = _verify_required_overlay_files(self.game, expected)
+
+        self.assertEqual(verified, expected)
+
+    def test_private_game_view_refuses_a_missing_skse_loader(self):
+        with self.assertRaisesRegex(VirtualDeploymentSessionError, "does not expose the required file"):
+            _verify_required_overlay_files(
+                self.game,
+                {"skse64_loader.exe": "a" * 64},
+            )
+
+    def test_private_game_view_refuses_skse_hash_mismatch(self):
+        loader = self.game / "skse64_loader.exe"
+        loader.write_bytes(b"unexpected loader")
+        with self.assertRaisesRegex(VirtualDeploymentSessionError, "unexpected contents"):
+            _verify_required_overlay_files(
+                self.game,
+                {"skse64_loader.exe": "a" * 64},
+            )
+
+    def test_private_game_view_refuses_symlinked_skse_file(self):
+        outside = self.root / "outside-loader.exe"
+        outside.write_bytes(b"verified loader")
+        (self.game / "skse64_loader.exe").symlink_to(outside)
+        expected = hashlib.sha256(outside.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(VirtualDeploymentSessionError, "does not expose the required file"):
+            _verify_required_overlay_files(
+                self.game,
+                {"skse64_loader.exe": expected},
+            )
 
     def test_requires_a_verified_mod_layer(self):
         with self.assertRaisesRegex(VirtualDeploymentSessionError, "At least one"):
