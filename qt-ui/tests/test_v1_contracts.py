@@ -816,6 +816,7 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertEqual(start_session.call_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
             self.assertIn("base-only OverlayFS session", result["message"])
             create_virtual.assert_called_once()
+            create_base.assert_called_once()
             start_session.assert_called_once()
             popen.assert_not_called()
 
@@ -836,6 +837,11 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value={
                     "disabled": True, "message": "SKSE was explicitly removed.",
                 }) as create_virtual,
+                patch.object(steam_mo2_launch, "create_base_only_virtual_session", return_value={
+                    "session": {"config_path": home / "session.json"},
+                    "backend": {"available": True},
+                    "layer": None,
+                }) as create_base,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
