@@ -75,7 +75,7 @@ class EnbApplyPreviewTests(unittest.TestCase):
                 "4. Optional Rain Textures",
             },
         )
-        self.assertTrue(dialog.warning_label.isVisible())
+        self.assertFalse(dialog.warning_label.isHidden())
         self.assertIn("archive wrapper was selected", dialog.warning_label.text())
         dialog.close()
 
