@@ -43,7 +43,7 @@ class LaunchWorkflowMixin:
             self, "Launch Unmodded Skyrim",
             "This launches Skyrim directly without MO2 or mods, using the selected Proton runtime "
             "and Skyrim's existing Steam AppID 489830 prefix. Wyrd creates a fresh base-only OverlayFS "
-            "session and removes it after Skyrim exits. Physical game files, prefix and saves are not changed.\\n\\nContinue?",
+            "session and removes it after Skyrim exits. Physical game files, prefix and saves are not changed.\n\nContinue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -58,7 +58,7 @@ class LaunchWorkflowMixin:
             )
             QMessageBox.information(
                 self, "Steam needs to finish starting",
-                (detail or "Steam is opening.") + "\\n\\nWait for the Steam Library to finish loading, then retry the unmodded launch.",
+                (detail or "Steam is opening.") + "\n\nWait for the Steam Library to finish loading, then retry the unmodded launch.",
             )
             self._log("Unmodded Skyrim launch deferred until Steam is ready: " + str(detail))
             return
