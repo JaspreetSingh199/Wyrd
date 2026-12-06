@@ -55,6 +55,10 @@ class EnbArchiveBrowserTests(unittest.TestCase):
             "nvt/1. main file (install)/1. full quality"
         ]
         folder.setCheckState(0, Qt.CheckState.Checked)
+        nested_folder = browser._items_by_path[
+            "nvt/1. main file (install)/1. full quality/enbseries"
+        ]
+        self.assertEqual(nested_folder.checkState(0), Qt.CheckState.Checked)
 
         selection = browser.selection()
         self.assertEqual(
