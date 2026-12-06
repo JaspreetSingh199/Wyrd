@@ -259,7 +259,17 @@ def _game_target(game: Path, relative: str, *, create_parents: bool = False) -> 
     target = game
     parts = PurePosixPath(relative).parts
     for index, part in enumerate(parts):
-        target = target / part
+        parent = target
+        if parent.is_dir():
+            try:
+                for candidate in parent.iterdir():
+                    if candidate.name.casefold() == part.casefold() and candidate.name != part:
+                        raise EnbManagerError(
+                            f"Case-insensitive Windows path collision at {candidate.name!r} for {part!r}."
+                        )
+            except OSError as error:
+                raise EnbManagerError(f"Could not inspect ENB destination parent: {parent}: {error}") from error
+        target = parent / part
         final = index == len(parts) - 1
         if target.is_symlink():
             raise EnbManagerError(f"Skyrim target contains a symlink; refusing: {target}")
@@ -350,7 +360,7 @@ def import_enb_archive(
             )
         selected_names = {item["path"] for item in selected}
         ignored_dlls = [item["path"] for item in files if item["path"] not in selected_names]
-        targets = [PurePosixPath(item["path"]).name for item in selected]
+        targets = [PurePosixPath(item["path"]).name.casefold() for item in selected]
         if any(name.casefold() not in ENB_DLL_ALLOWLIST for name in targets):
             raise EnbManagerError("Only the ENB d3d11.dll and d3dcompiler_46e.dll are accepted here.")
         if len({name.casefold() for name in targets}) != len(targets):
@@ -677,7 +687,7 @@ def inspect_enb_archive_for_manager(
             raise EnbManagerError(
                 "No supported ENB DLLs were found. Expected d3d11.dll and/or d3dcompiler_46e.dll."
             )
-        destinations = [PurePosixPath(item["path"]).name for item in selected]
+        destinations = [PurePosixPath(item["path"]).name.casefold() for item in selected]
     else:
         setup_files = [item for item in files if not item["path"].casefold().endswith(".dll")]
         skipped = [item["path"] for item in files if item["path"].casefold().endswith(".dll")]
