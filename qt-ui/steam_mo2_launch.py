@@ -21,6 +21,7 @@ from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_manager import stage_skse_virtual_layer
+from process_monitor import detect_mo2_processes
 from virtual_deployment import inspect_virtual_deployment_backend
 from virtual_deployment_session import (
     create_virtual_session_config,
@@ -378,6 +379,27 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     virtual_session = None
     virtual_layer = None
     if use_virtual_skse:
+        # A pre-existing MO2 process cannot be moved into this launch's
+        # private mount namespace. Refuse rather than accidentally forwarding
+        # the launch request to a GUI that cannot see the virtual game view.
+        mo2_scan = detect_mo2_processes(prefix)
+        if not mo2_scan.get("ok"):
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": mo2_scan.get("message", "Could not verify whether MO2 is already running."),
+            }
+        if mo2_scan.get("processes"):
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": (
+                    "Close the existing MO2 window for Skyrim's AppID 489830 prefix before using virtual SKSE. "
+                    "A running MO2 process cannot be moved into the private mount namespace."
+                ),
+            }
         # This path is deliberately opt-in. Stage only files with a current
         # Wyrd SKSE ownership record; never adopt unmanaged files or fall back
         # to a normal launch after the user selected virtual mode.
