@@ -124,6 +124,25 @@ jobs:
           assert controls["ENB setups apply"].text() == "Apply"
           assert not hasattr(window, "enb_binaries_update_button")
           assert not hasattr(window, "enb_setups_update_button")
+
+          # An already-active package cannot be applied again; changing the
+          # selection to another imported package enables Apply immediately.
+          for prefix, kind in (("enb_binaries", "binaries"), ("enb_setups", "setups")):
+              combo = getattr(window, f"{prefix}_combo")
+              active_id = "a" * 32
+              other_id = "b" * 32
+              combo.addItem("Active package", active_id)
+              combo.addItem("Other package", other_id)
+              window._enb_active_package_ids[kind] = active_id
+              window._enb_manager_available[kind] = True
+              window._set_enb_controls_enabled(prefix, True)
+              apply_button = getattr(window, f"{prefix}_apply_button")
+              assert not apply_button.isEnabled(), f"{kind} active package should not be applicable"
+              combo.setCurrentIndex(1)
+              assert apply_button.isEnabled(), f"{kind} inactive package should be applicable"
+              combo.setCurrentIndex(0)
+              assert not apply_button.isEnabled(), f"{kind} active package should be disabled again"
+
           assert window._downgrader_stage_button.isHidden()
 
           # Confirm the instance list remains backed by the current MO2 widget.
