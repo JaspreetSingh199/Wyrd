@@ -776,6 +776,77 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertEqual(create_virtual.call_args.args[2][-2:], ["--executable", "Skyrim"])
             start_session.assert_called_once()
 
+    def test_explicitly_removed_skse_allows_a_normal_skyrim_launch_without_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, _loader = self._launch_fixture(home)
+            binary = game / "SkyrimSE.exe"
+            targets = {"ok": True, "targets": [{
+                "title": "Skyrim", "binary": str(binary),
+            }]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "native_compiler_verified", return_value=False),
+                patch.object(steam_mo2_launch, "reshade_launch_override", return_value=None),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value={
+                    "disabled": True, "message": "SKSE was explicitly removed.",
+                }) as create_virtual,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                popen.return_value.pid = 31415
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "Skyrim", binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home,
+                )
+
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(result["virtual_deployment"])
+            self.assertTrue(result["skse_disabled"])
+            self.assertEqual(result["pid"], 31415)
+            self.assertEqual(popen.call_args.args[0][-2:], ["--executable", "Skyrim"])
+            self.assertEqual(popen.call_args.kwargs["env"]["STEAM_COMPAT_APP_ID"], "489830")
+            self.assertIn("without SKSE", result["message"])
+            create_virtual.assert_called_once()
+            start_session.assert_not_called()
+
+    def test_explicitly_removed_skse_refuses_the_skse_executable_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
+            binary.unlink()
+            targets = {"ok": True, "targets": [{
+                "title": "SKSE", "binary": str(binary),
+                "requires_virtual_skse": True, "verified": False,
+            }]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value={
+                    "disabled": True, "message": "SKSE was explicitly removed.",
+                }) as create_virtual,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "SKSE", binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home,
+                )
+
+            self.assertFalse(result["ok"])
+            self.assertIn("explicitly removed", result["message"])
+            self.assertIn("select SkyrimSE.exe", result["message"])
+            create_virtual.assert_called_once()
+            start_session.assert_not_called()
+            popen.assert_not_called()
+
     def test_virtual_skse_launch_refuses_existing_mo2_process_outside_private_namespace(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
