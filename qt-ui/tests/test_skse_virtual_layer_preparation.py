@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from skse_virtual_layer import (
     prepare_skse_virtual_layer,
     remove_skse_virtual_layer,
 )
+from virtual_deployment_session import _acquire_session_lock
 
 
 class SkseVirtualLayerPreparationTests(unittest.TestCase):
@@ -145,19 +147,78 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertIn("does not match the verified source archive", retry["message"])
         self._assert_physical_game_unchanged()
 
-    def test_remove_clears_only_verified_virtual_layer(self):
-        prepared = prepare_skse_virtual_layer(self.game)
-        self.assertTrue(prepared["ok"], prepared)
-        payload = Path(prepared["layer_path"])
-        layer_dir = payload.parent
-        downloads = layer_dir.parent.parent / "downloads"
+    def test_remove_clears_all_verified_layers_and_skse_owned_upper_files(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        first_layer_dir = Path(first["layer_path"]).parent
+        downloads = first_layer_dir.parent.parent / "downloads"
+
+        # A second archive-backed payload for the same runtime can coexist
+        # with an older verified layer. Removal must not delete just the first
+        # item returned by inspect_skse_virtual_layer().
+        self.payload["Data/Scripts/actor.pex"] = b"second archive's verified script"
+        second = prepare_skse_virtual_layer(
+            self.game,
+            archive_path=downloads / "skse64_2_02_06.7z",
+        )
+        self.assertTrue(second["ok"], second)
+        second_layer_dir = Path(second["layer_path"]).parent
+        self.assertNotEqual(first_layer_dir, second_layer_dir)
+
+        game_store = second_layer_dir.parent.parent
+        upper = game_store / "upper"
+        (upper / "Data/Scripts").mkdir(parents=True)
+        (upper / "skse64_loader.exe").write_bytes(b"copied-up loader")
+        (upper / "Data/Scripts/actor.pex").write_bytes(b"copied-up script")
+        (upper / "user-owned-overlay.txt").write_text("preserve me", encoding="utf-8")
+        (upper / "Data/Scripts/user-script.pex").write_text("preserve me", encoding="utf-8")
 
         removed = remove_skse_virtual_layer(self.game)
 
         self.assertTrue(removed["ok"], removed)
         self.assertFalse(removed["game_files_changed"])
-        self.assertFalse(layer_dir.exists())
+        self.assertEqual(removed["removed_layer_count"], 2)
+        self.assertEqual(removed["removed_upper_file_count"], 2)
+        self.assertFalse(first_layer_dir.exists())
+        self.assertFalse(second_layer_dir.exists())
+        self.assertFalse((upper / "skse64_loader.exe").exists())
+        self.assertFalse((upper / "Data/Scripts/actor.pex").exists())
+        self.assertEqual((upper / "user-owned-overlay.txt").read_text(), "preserve me")
+        self.assertEqual((upper / "Data/Scripts/user-script.pex").read_text(), "preserve me")
         self.assertTrue(downloads.is_dir())
+        status = inspect_skse_virtual_layer(self.game)
+        self.assertEqual(status["state"], "disabled")
+        self.assertTrue(status["disabled_by_user"])
+
+        # Launch-time preparation cannot silently recreate a deliberately
+        # removed SKSE layer from the retained archive cache.
+        download_count = len(self.download_calls)
+        automatic = prepare_skse_virtual_layer(self.game)
+        self.assertFalse(automatic["ok"])
+        self.assertEqual(automatic["state"], "disabled")
+        self.assertEqual(len(self.download_calls), download_count)
+
+        # The Modding Tools Prepare action is explicit and clears the opt-out.
+        reenabled = prepare_skse_virtual_layer(self.game, explicit=True)
+        self.assertTrue(reenabled["ok"], reenabled)
+        self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
+        self._assert_physical_game_unchanged()
+
+    def test_remove_refuses_while_virtual_session_lock_is_held(self):
+        prepared = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(prepared["ok"], prepared)
+        layer_dir = Path(prepared["layer_path"]).parent
+        game_store = layer_dir.parent.parent
+        lock_fd = _acquire_session_lock(game_store / "active-session.lock")
+        try:
+            removed = remove_skse_virtual_layer(self.game)
+        finally:
+            os.close(lock_fd)
+
+        self.assertFalse(removed["ok"])
+        self.assertIn("virtual game session is still active", removed["message"])
+        self.assertTrue(layer_dir.is_dir())
+        self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
         self._assert_physical_game_unchanged()
 
     def test_archive_extraction_failure_does_not_change_game_directory(self):
