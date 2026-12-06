@@ -333,6 +333,7 @@ def import_enb_archive(
     *,
     display_name: str | None = None,
     selected_paths: list[str] | None = None,
+    expected_archive_sha256: str | None = None,
     progress_callback: Callable[[str], None] | None = None,
 ) -> dict:
     """Import a user-selected archive into Wyrd's local package library only."""
@@ -340,6 +341,11 @@ def import_enb_archive(
     game = _game_root(game_path)
     archive = Path(archive_path).expanduser()
     inspection = inspect_enb_archive(archive)
+    archive_sha256 = _sha256(Path(inspection["archive_path"]))
+    if expected_archive_sha256 is not None and archive_sha256 != expected_archive_sha256:
+        raise EnbManagerError(
+            "The selected archive changed after preview. Inspect it again before importing."
+        )
     files = [entry for entry in inspection["entries"] if not entry["directory"]]
     ignored_dlls = []
     if kind == "binaries":
@@ -428,6 +434,10 @@ def import_enb_archive(
             except OSError:
                 # Retain any directory that still contains a staged file.
                 pass
+        if _sha256(archive) != archive_sha256:
+            raise EnbManagerError(
+                "The selected archive changed while it was being imported. The staged package was discarded."
+            )
         file_records = {}
         for target_relative in targets:
             target = payload.joinpath(*PurePosixPath(target_relative).parts)
@@ -441,7 +451,7 @@ def import_enb_archive(
             "managed_by": MANAGED_PACKAGES[kind], "schema": _SCHEMA,
             "package_id": package_id, "kind": kind, "name": name,
             "created_at": _utc_now(), "archive_name": archive.name,
-            "archive_sha256": _sha256(archive), "files": file_records,
+            "archive_sha256": archive_sha256, "files": file_records,
             "ignored_dlls": ignored_dlls,
         }
         _write_json_atomic(temporary_root / "package.json", record)
@@ -675,6 +685,7 @@ def inspect_enb_archive_for_manager(
     """Return an import preview without extracting or changing any files."""
     kind = _kind(kind)
     inspection = inspect_enb_archive(Path(archive_path))
+    inspection["archive_sha256"] = _sha256(Path(inspection["archive_path"]))
     files = [item for item in inspection["entries"] if not item["directory"]]
     if kind == "binaries":
         selected = [
