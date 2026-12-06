@@ -1382,8 +1382,10 @@ class MainWindowPagesMixin:
         enb_safety_panel = panel(
             "FILE & ARCHIVE SAFETY",
             "ZIP uses Python's built-in archive reader. 7z and RAR require a local 7-Zip executable. "
-            "Wyrd rejects unsafe paths, links, special entries, encrypted entries and excessive expansion. "
-            "Imports are staged inside Wyrd first. Apply checks ownership and collisions and retains recovery copies. "
+            "Browse archive folders and select the exact files to import. High compression ratios are warnings, "
+            "not automatic rejections; per-file and total expanded-size caps, safe paths, link/special-entry checks, "
+            "and streamed extraction limits remain enforced. Imports are staged inside Wyrd first. "
+            "Apply checks ownership and collisions and retains recovery copies. "
             "Only four known ENBSeries-generated configuration paths can be explicitly adopted after their originals "
             "are backed up; other pre-existing game files remain protected. ENB configuration and shader contents "
             "are not parsed or rewritten."
