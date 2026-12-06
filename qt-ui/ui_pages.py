@@ -1007,7 +1007,7 @@ class MainWindowPagesMixin:
         self.skse_remove_layer_button.setToolTip(
             "Remove only the verified SKSE layer stored by Wyrd. Physical Skyrim files, MO2 and the Steam prefix are left untouched."
         )
-        self.skse_remove_layer_button.clicked.connect(self.remove_skse_from_page)
+        self.skse_remove_layer_button.clicked.connect(self.remove_skse_layer_from_page)
         self.skse_remove_layer_button.setEnabled(False)
         skse_actions.addWidget(self.skse_remove_layer_button)
         skse_actions.addStretch(1)
