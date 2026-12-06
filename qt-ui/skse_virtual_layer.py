@@ -453,15 +453,36 @@ def _commit_single_archive_cache(
     if metadata_path.exists() and not metadata_path.is_file():
         raise OSError("The SKSE archive metadata path is not a regular file.")
 
+    source = Path(archive)
     if not archive_is_current:
-        source = Path(archive)
         if source.is_symlink() or not source.is_file():
             raise OSError("The verified SKSE archive staging file is missing or unsafe.")
         try:
             source.resolve(strict=True).relative_to(downloads.resolve(strict=True))
         except (OSError, ValueError, RuntimeError) as error:
             raise OSError("The SKSE archive staging file is outside Wyrd's game-specific cache.") from error
-        os.replace(source, cache_path)
+        if source == cache_path:
+            raise OSError("The new SKSE archive staging path unexpectedly matches the active cache path.")
+
+    archive_backup = None
+    metadata_backup = None
+    if not archive_is_current and cache_path.exists():
+        archive_backup = downloads / f".skse-current.{uuid.uuid4().hex}.previous"
+    if metadata_path.exists():
+        metadata_backup = downloads / f".skse-current-metadata.{uuid.uuid4().hex}.previous"
+
+    # Move old cache state aside so a failed archive/metadata replacement can
+    # restore the exact previous files. The backups are removed only after the
+    # new archive and metadata are both committed and legacy cleanup succeeds.
+    try:
+        if archive_backup is not None:
+            os.replace(cache_path, archive_backup)
+        if metadata_backup is not None:
+            os.replace(metadata_path, metadata_backup)
+    except Exception:
+        if archive_backup is not None and archive_backup.exists() and not cache_path.exists():
+            os.replace(archive_backup, cache_path)
+        raise
 
     metadata = {
         "schema": 1,
@@ -472,21 +493,62 @@ def _commit_single_archive_cache(
         "archive_name": archive_name,
         "archive_sha256": archive_hash,
     }
-    _write_json_atomic(metadata_path, metadata)
+    try:
+        if not archive_is_current:
+            os.replace(source, cache_path)
+        _write_json_atomic(metadata_path, metadata)
 
-    # Remove only legacy archive names that this branch previously created.
-    # Unknown files and symlinks are deliberately left untouched.
-    legacy_names = {
-        item.get("archive_name")
-        for item in SKSE_BUILDS.values()
-        if isinstance(item.get("archive_name"), str) and item.get("archive_name")
-    }
-    for legacy_name in legacy_names:
-        legacy = downloads / legacy_name
-        if legacy == cache_path or legacy.is_symlink() or not legacy.exists():
-            continue
-        if legacy.is_file():
-            legacy.unlink()
+        # Remove only legacy archive names that this branch previously created.
+        # Unknown files and symlinks are deliberately left untouched.
+        legacy_names = {
+            item.get("archive_name")
+            for item in SKSE_BUILDS.values()
+            if isinstance(item.get("archive_name"), str) and item.get("archive_name")
+        }
+        for legacy_name in legacy_names:
+            legacy = downloads / legacy_name
+            if legacy == cache_path or legacy.is_symlink() or not legacy.exists():
+                continue
+            if legacy.is_file():
+                legacy.unlink()
+    except Exception:
+        rollback_errors = []
+        if not archive_is_current and cache_path.exists():
+            try:
+                if not source.exists():
+                    os.replace(cache_path, source)
+                else:
+                    cache_path.unlink()
+            except OSError as error:
+                rollback_errors.append(f"Could not return the new archive to staging: {error}")
+        if archive_backup is not None and archive_backup.exists():
+            try:
+                if cache_path.exists():
+                    cache_path.unlink()
+                os.replace(archive_backup, cache_path)
+            except OSError as error:
+                rollback_errors.append(f"Could not restore the previous archive cache: {error}")
+        if metadata_path.exists():
+            try:
+                metadata_path.unlink()
+            except OSError as error:
+                rollback_errors.append(f"Could not remove the incomplete archive metadata: {error}")
+        if metadata_backup is not None and metadata_backup.exists():
+            try:
+                os.replace(metadata_backup, metadata_path)
+            except OSError as error:
+                rollback_errors.append(f"Could not restore the previous archive metadata: {error}")
+        if rollback_errors:
+            raise OSError(
+                "SKSE archive cache update failed and rollback needs attention: "
+                + "; ".join(rollback_errors)
+            )
+        raise
+
+    if archive_backup is not None:
+        archive_backup.unlink(missing_ok=True)
+    if metadata_backup is not None:
+        metadata_backup.unlink(missing_ok=True)
     return cache_path
 
 
