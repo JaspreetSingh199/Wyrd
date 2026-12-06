@@ -15,6 +15,7 @@ from virtual_deployment_session import (
     VirtualDeploymentSessionError,
     _acquire_session_lock,
     _verify_required_overlay_files,
+    recover_stale_virtual_deployment_sessions,
     build_session_supervisor_command,
     create_virtual_session_config,
     start_virtual_deployment_session,
@@ -81,20 +82,37 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(VirtualDeploymentSessionError, "verified AppID 489830 prefix"):
             validate_launch_environment(invalid, self.prefix)
 
-    def test_creates_persistent_upper_and_unique_session_runtime_directories(self):
+    def test_each_launch_gets_a_fresh_disposable_upper_work_and_mount(self):
         first = self._create_config()
         second = self._create_config()
 
-        self.assertEqual(
-            first["config"]["upper_dir"],
-            second["config"]["upper_dir"],
-        )
+        self.assertNotEqual(first["config"]["upper_dir"], second["config"]["upper_dir"])
         self.assertNotEqual(first["config"]["work_dir"], second["config"]["work_dir"])
         self.assertNotEqual(first["config"]["mount_point"], second["config"]["mount_point"])
-        self.assertTrue(Path(first["config"]["upper_dir"]).is_dir())
-        self.assertTrue(Path(first["config_path"]).is_file())
-        self.assertEqual(first["config"]["game_path"], str(self.game.resolve()))
-        self.assertEqual(first["config"]["expected_prefix"], str(self.prefix.resolve()))
+        for session in (first, second):
+            session_root = Path(session["session_root"])
+            self.assertTrue(Path(session["config"]["upper_dir"]).is_dir())
+            self.assertTrue(Path(session["config"]["work_dir"]).is_dir())
+            self.assertTrue(Path(session["config"]["mount_point"]).is_dir())
+            self.assertEqual(Path(session["config"]["upper_dir"]).parent, session_root)
+            self.assertEqual(Path(session["config"]["work_dir"]).parent, session_root)
+            self.assertEqual(Path(session["config"]["mount_point"]).parent, session_root)
+            self.assertTrue(Path(session["config_path"]).is_file())
+            self.assertEqual(session["config"]["game_path"], str(self.game.resolve()))
+            self.assertEqual(session["config"]["expected_prefix"], str(self.prefix.resolve()))
+            self.assertEqual(session["config"]["managed_by"], "Wyrd-VirtualDeploymentSession")
+
+    def test_base_only_launch_still_gets_a_fresh_overlay_without_skse_layers(self):
+        session = create_virtual_session_config(
+            self.storage, self.game, [],
+            [sys.executable, "-c", "pass"],
+            self.install, self.prefix, backend=self.backend,
+        )
+
+        self.assertEqual(session["config"]["layers_low_to_high"], [])
+        self.assertEqual(session["config"]["required_overlay_files"], {})
+        self.assertIn(f"lowerdir={self.game}", session["config"]["overlay_command"][3])
+        self.assertTrue(Path(session["config"]["upper_dir"]).is_dir())
 
     def test_session_config_pins_required_overlay_file_hashes(self):
         expected = {"skse64_loader.exe": "a" * 64, "skse64_1_6_640.dll": "b" * 64}
@@ -189,6 +207,45 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
         )
         self.assertEqual(command[-2], "--session-worker")
         self.assertEqual(command[-1], str(session["config_path"].resolve()))
+
+    def test_new_launch_recovers_abandoned_session_directories(self):
+        first = self._create_config()
+        first_root = Path(first["session_root"])
+        second = self._create_config()
+
+        self.assertFalse(first_root.exists())
+        self.assertTrue(Path(second["session_root"]).is_dir())
+        self.assertNotEqual(first["config"]["session_id"], second["config"]["session_id"])
+
+    def test_recovery_refuses_to_overlap_a_live_supervisor_lock(self):
+        session = self._create_config()
+        descriptor = _acquire_session_lock(Path(session["config"]["lock_path"]))
+        try:
+            result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
+        finally:
+            os.close(descriptor)
+
+        self.assertFalse(result["ok"])
+        self.assertIn("still active", result["message"])
+        self.assertTrue(Path(session["session_root"]).is_dir())
+
+    def test_recovery_refuses_to_kill_a_live_game_namespace(self):
+        session = self._create_config()
+        ready = Path(session["config"]["ready_path"])
+        ready.write_text(
+            '{"namespace_device": 1, "namespace_inode": 2}',
+            encoding="utf-8",
+        )
+        with patch(
+            "virtual_deployment_session._live_pids_in_mount_namespace",
+            return_value=[4567],
+        ):
+            result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
+
+        self.assertFalse(result["ok"])
+        self.assertIn("live MO2/game processes", result["message"])
+        self.assertIn("4567", result["message"])
+        self.assertTrue(Path(session["session_root"]).is_dir())
 
     def test_lock_prevents_overlapping_virtual_sessions_for_same_game(self):
         session = self._create_config()
