@@ -258,28 +258,12 @@ def create_skse_virtual_session(
     prefix = Path(expected_prefix).expanduser().resolve(strict=True)
     staged = prepare_skse_virtual_layer(game)
     if staged.get("state") == "disabled" or staged.get("disabled_by_user"):
-        backend = inspect_virtual_deployment_backend()
-        if not backend.get("available"):
-            raise RuntimeError(backend.get("message", "Rootless FUSE virtual deployment is unavailable."))
-        session = create_virtual_session_config(
-            managed_paths(home)["root"] / "virtual-deployment",
-            game,
-            [],
-            command,
-            working_directory,
-            prefix,
-            backend=backend,
-            required_overlay_files={},
-        )
         return {
             "disabled": True,
             "message": staged.get(
                 "message",
-                "SKSE was explicitly removed. This launch will use a disposable base-only overlay.",
+                "SKSE was explicitly removed. Use a base-only overlay for non-SKSE launches.",
             ),
-            "session": session,
-            "backend": backend,
-            "layer": None,
         }
     if not staged.get("ok"):
         raise RuntimeError(staged.get(
@@ -330,6 +314,36 @@ def create_skse_virtual_session(
             "loader_sha256": layer_info["loader_sha256"],
             "required_file_count": len(required_overlay_files),
         },
+    }
+
+
+def create_base_only_virtual_session(
+    game_path: Path,
+    home: Path,
+    command: list[str],
+    working_directory: Path,
+    expected_prefix: Path,
+) -> dict:
+    """Create a fresh base-only OverlayFS session with no SKSE lower layer."""
+    game = Path(game_path).expanduser().resolve(strict=True)
+    prefix = Path(expected_prefix).expanduser().resolve(strict=True)
+    backend = inspect_virtual_deployment_backend()
+    if not backend.get("available"):
+        raise RuntimeError(backend.get("message", "Rootless FUSE virtual deployment is unavailable."))
+    session = create_virtual_session_config(
+        managed_paths(home)["root"] / "virtual-deployment",
+        game,
+        [],
+        command,
+        working_directory,
+        prefix,
+        backend=backend,
+        required_overlay_files={},
+    )
+    return {
+        "session": session,
+        "backend": backend,
+        "layer": None,
     }
 
 
@@ -526,6 +540,17 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 "Use Download && Extract SKSE in Modding Tools to re-enable SKSE, or select SkyrimSE.exe to launch without SKSE."
             ),
         }
+    if skse_disabled:
+        try:
+            virtual_result = create_base_only_virtual_session(
+                game, home, command, install, prefix,
+            )
+        except Exception as error:
+            return {
+                "ok": False,
+                "game_files_changed": False,
+                "message": f"Could not create the fresh base-only OverlayFS session: {error}",
+            }
     virtual_session = virtual_result.get("session")
     virtual_layer = virtual_result.get("layer")
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
