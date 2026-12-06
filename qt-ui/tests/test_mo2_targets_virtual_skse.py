@@ -43,7 +43,7 @@ class VirtualSkseTargetTests(unittest.TestCase):
             "ok": True,
             "skyrim_instances": [{
                 "name": "Portable",
-                "game_path": r"Z:\",
+                "game_path": "Z:",
                 "executables": [
                     {"title": "SKSE", "binary": r"Z:\skse64_loader.exe"},
                     {"title": "Skyrim", "binary": r"Z:\SkyrimSE.exe"},
@@ -69,13 +69,14 @@ class VirtualSkseTargetTests(unittest.TestCase):
     def test_missing_loader_outside_game_root_is_never_virtualized(self):
         outside = self.root / "outside"
         outside.mkdir()
+        (self.game / "linked-outside").symlink_to(outside, target_is_directory=True)
         inventory = {
             "ok": True,
             "skyrim_instances": [{
                 "name": "Portable",
-                "game_path": r"Z:\",
+                "game_path": "Z:",
                 "executables": [
-                    {"title": "Fake SKSE", "binary": str(outside / "skse64_loader.exe")},
+                    {"title": "Fake SKSE", "binary": r"Z:\linked-outside\skse64_loader.exe"},
                 ],
             }],
         }
