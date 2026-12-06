@@ -211,6 +211,135 @@ def _ensure_runtime_directory(game_path: Path) -> Path:
     return runtime_dir
 
 
+
+def _mount_namespace_identity(pid: int | str, proc_root: Path = Path("/proc")) -> tuple[int, int] | None:
+    """Return the device/inode identity of a process's mount namespace."""
+    try:
+        info = os.stat(Path(proc_root) / str(pid) / "ns/mnt")
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _live_pids_in_mount_namespace(
+    namespace_identity: tuple[int, int],
+    proc_root: Path = Path("/proc"),
+) -> list[int]:
+    """List non-zombie processes that still hold one exact mount namespace."""
+    found = []
+    try:
+        entries = list(Path(proc_root).iterdir())
+    except OSError:
+        return found
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            namespace_info = os.stat(entry / "ns/mnt")
+            if (namespace_info.st_dev, namespace_info.st_ino) != namespace_identity:
+                continue
+            stat_text = (entry / "stat").read_text(encoding="utf-8")
+            fields = stat_text[stat_text.rfind(")") + 2:].split()
+            state = fields[0] if fields else ""
+            if state not in {"Z", "X"}:
+                found.append(int(entry.name))
+        except (OSError, ValueError, IndexError):
+            continue
+    return sorted(found)
+
+
+def _wait_for_mount_namespace_exit(
+    namespace_identity: tuple[int, int],
+    timeout: float,
+    proc_root: Path = Path("/proc"),
+    poll_interval: float = 0.05,
+) -> bool:
+    """Wait until no live process retains the recorded mount namespace."""
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        if not _live_pids_in_mount_namespace(namespace_identity, proc_root):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(max(0.01, poll_interval))
+
+
+def _run_namespace_hold_worker(game_path: Path, delay: float) -> dict:
+    """Act as a detached game process that continues using the private view."""
+    time.sleep(max(0.0, delay))
+    expected = {
+        "SkyrimSE.exe": b"fixture: untouched game executable",
+        "skse64_loader.exe": b"fixture: SKSE loader layer",
+        "d3d11.dll": b"fixture: ENB binary layer",
+    }
+    for relative, payload in expected.items():
+        if (game_path / relative).read_bytes() != payload:
+            raise VirtualDeploymentError(
+                f"The surviving namespace process lost its virtual game view for {relative}."
+            )
+    runtime_dir = _ensure_runtime_directory(game_path)
+    (runtime_dir / "after-launcher-exit.ini").write_text(
+        "[runtime]\nnamespace_survived_launcher=true\n", encoding="utf-8",
+    )
+    return {"ok": True}
+
+
+def _run_session_bind_smoke_worker(
+    game_path: Path,
+    merged_path: Path,
+    upper_path: Path,
+    mount: str,
+    ready_path: Path,
+    holder_delay: float,
+) -> dict:
+    """Start a namespace child that outlives this short-lived launch helper."""
+    result = subprocess.run(
+        [mount, "--bind", str(merged_path), str(game_path)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        timeout=5, check=False,
+    )
+    if result.returncode != 0 or not os.path.ismount(game_path):
+        detail = (result.stderr or result.stdout or "bind mount failed").strip()
+        raise VirtualDeploymentError(
+            "Could not prepare the private session game path: " + detail[-600:]
+        )
+
+    if (game_path / "SkyrimSE.exe").read_bytes() != b"fixture: untouched game executable":
+        raise VirtualDeploymentError("The private session did not see the base game executable.")
+    if (game_path / "skse64_loader.exe").read_bytes() != b"fixture: SKSE loader layer":
+        raise VirtualDeploymentError("The private session did not see the SKSE layer.")
+    if (game_path / "d3d11.dll").read_bytes() != b"fixture: ENB binary layer":
+        raise VirtualDeploymentError("The private session did not see the ENB layer.")
+
+    runtime_dir = _ensure_runtime_directory(game_path)
+    (runtime_dir / "launcher-helper.ini").write_text(
+        "[runtime]\nlauncher_helper=true\n", encoding="utf-8",
+    )
+    holder_command = [
+        sys.executable, str(Path(__file__).resolve()),
+        "--_namespace-hold-worker", str(game_path), str(holder_delay),
+    ]
+    holder = subprocess.Popen(
+        holder_command, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    namespace_identity = _mount_namespace_identity(os.getpid())
+    if namespace_identity is None:
+        holder.terminate()
+        raise VirtualDeploymentError("Could not identify the private session mount namespace.")
+    ready_path.write_text(json.dumps({
+        "namespace_device": namespace_identity[0],
+        "namespace_inode": namespace_identity[1],
+        "holder_pid": holder.pid,
+    }), encoding="utf-8")
+    return {
+        "ok": True,
+        "holder_pid": holder.pid,
+        "namespace_identity": list(namespace_identity),
+    }
+
+
 def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path, mount: str, umount: str) -> dict:
     """Check that an inner mount namespace sees the overlay at the original game path."""
     mounted = False
@@ -363,7 +492,63 @@ def _run_smoke_worker(
             raise VirtualDeploymentError("The SKSE source layer changed during the nested bind-mount test.")
         if (fixture["enb"] / "layer-precedence.txt").read_text(encoding="utf-8") != "enb":
             raise VirtualDeploymentError("The ENB source layer changed during the nested bind-mount test.")
+
         checks.append("physical-game-path-restored")
+
+        # The launch helper exits while a detached child still uses the
+        # private game path. The parent must retain the FUSE mount until the
+        # final process releases that mount namespace.
+        ready_path = root / "namespace-session.json"
+        session_command = [
+            unshare, "--mount", "--fork", "--propagation", "private", "--",
+            sys.executable, str(Path(__file__).resolve()),
+            "--_session-bind-smoke-worker", str(fixture["base"]),
+            str(fixture["mount"]), str(fixture["upper"]), mount,
+            str(ready_path), "2.0",
+        ]
+        session_result = subprocess.run(
+            session_command, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, timeout=12, check=False,
+        )
+        try:
+            session_report = json.loads(session_result.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            detail = (session_result.stderr or session_result.stdout or "Session worker returned no report.").strip()
+            raise VirtualDeploymentError("Mount-namespace lifetime test failed: " + detail[-1000:])
+        if session_result.returncode != 0 or not session_report.get("ok"):
+            raise VirtualDeploymentError(
+                "Mount-namespace lifetime test failed: "
+                + session_report.get("message", "unknown error")
+            )
+
+        namespace_identity = tuple(session_report["namespace_identity"])
+        holder_pid = int(session_report["holder_pid"])
+        live_namespace_pids = _live_pids_in_mount_namespace(namespace_identity)
+        if holder_pid not in live_namespace_pids:
+            raise VirtualDeploymentError(
+                "The detached session process did not retain its private mount namespace after the launch helper exited."
+            )
+        if not os.path.ismount(fixture["mount"]):
+            raise VirtualDeploymentError("The FUSE mount did not remain available while the session process was alive.")
+        checks.append("session-namespace-outlives-launch-helper")
+
+        if not _wait_for_mount_namespace_exit(namespace_identity, timeout=8):
+            remaining = _live_pids_in_mount_namespace(namespace_identity)
+            raise VirtualDeploymentError(
+                "The private session mount namespace did not close after its last child exited: "
+                + ", ".join(str(pid) for pid in remaining[:12])
+            )
+        after_exit = fixture["upper"] / "runtime" / "after-launcher-exit.ini"
+        if not after_exit.is_file():
+            raise VirtualDeploymentError(
+                "The surviving session process could not write through the original game path after its launcher exited."
+            )
+        if (fixture["base"] / "layer-precedence.txt").read_text(encoding="utf-8") != "base":
+            raise VirtualDeploymentError("The session lifetime test modified the physical game base.")
+        checks.extend([
+            "session-process-writes-after-launcher-exit",
+            "session-namespace-released-after-last-process",
+        ])
     except Exception as error:
         failure = str(error)
     finally:
@@ -468,7 +653,35 @@ def _main() -> int:
     group.add_argument("--smoke-test", action="store_true", help="Run a disposable layered FUSE test in a private namespace.")
     group.add_argument("--_smoke-worker", nargs=6, metavar=("ROOT", "FUSE_OVERLAYFS", "FUSERMOUNT", "UNSHARE", "MOUNT", "UMOUNT"))
     group.add_argument("--_bind-smoke-worker", nargs=5, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "UMOUNT"))
+    group.add_argument("--_session-bind-smoke-worker", nargs=6, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "READY_PATH", "HOLDER_SECONDS"))
+    group.add_argument("--_namespace-hold-worker", nargs=2, metavar=("GAME_PATH", "SECONDS"))
     args = parser.parse_args()
+
+    if args._namespace_hold_worker:
+        try:
+            result = _run_namespace_hold_worker(
+                Path(args._namespace_hold_worker[0]),
+                float(args._namespace_hold_worker[1]),
+            )
+        except Exception as error:
+            result = {"ok": False, "message": str(error)}
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result.get("ok") else 1
+
+    if args._session_bind_smoke_worker:
+        try:
+            result = _run_session_bind_smoke_worker(
+                Path(args._session_bind_smoke_worker[0]),
+                Path(args._session_bind_smoke_worker[1]),
+                Path(args._session_bind_smoke_worker[2]),
+                args._session_bind_smoke_worker[3],
+                Path(args._session_bind_smoke_worker[4]),
+                float(args._session_bind_smoke_worker[5]),
+            )
+        except Exception as error:
+            result = {"ok": False, "message": str(error)}
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result.get("ok") else 1
 
     if args._bind_smoke_worker:
         try:
