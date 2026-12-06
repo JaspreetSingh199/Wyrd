@@ -8,7 +8,7 @@ from PySide6.QtCore import QThread, Signal
 from skse_virtual_layer import prepare_skse_virtual_layer
 
 
-class SkseInstallWorker(QThread):
+class SksePrepareWorker(QThread):
     """Run download, archive validation and extraction away from the Qt GUI thread.
 
     The historical class name is retained for compatibility with the UI and
