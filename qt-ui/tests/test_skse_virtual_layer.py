@@ -48,8 +48,6 @@ class SkseVirtualLayerTests(unittest.TestCase):
             "files": self.file_records,
             "rollback": {"snapshot": "fixture-backup"},
         }
-        state_root = skse_manager._state_root(self.game, create=True)
-        skse_manager._write_json_atomic(state_root / "manifest.json", self.manifest)
         self.storage_patch = patch.object(
             skse_manager,
             "managed_paths",
@@ -57,6 +55,8 @@ class SkseVirtualLayerTests(unittest.TestCase):
         )
         self.storage_patch.start()
         self.addCleanup(self.storage_patch.stop)
+        state_root = skse_manager._state_root(self.game, create=True)
+        skse_manager._write_json_atomic(state_root / "manifest.json", self.manifest)
         self.status = {
             "ok": True,
             "state": "installed",
