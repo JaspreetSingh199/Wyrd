@@ -1,6 +1,7 @@
 """MO2 installation, inspection, launch and reset UI workflows."""
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 import uuid
@@ -522,7 +523,7 @@ class Mo2ManagementWorkflowMixin:
                 )
                 log.write(
                     "virtual_skse_layer: "
-                    + __import__("json").dumps({
+                    + json.dumps({
                         "layer_id": virtual["layer"]["layer_id"],
                         "file_count": virtual["layer"]["file_count"],
                         "required_file_count": virtual["layer"]["required_file_count"],
