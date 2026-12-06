@@ -220,6 +220,32 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
         self._assert_physical_game_unchanged()
 
+    def test_prepared_layer_migrates_its_matching_legacy_archive_without_reextracting(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        cache = Path(first["archive_cache_path"])
+        downloads = cache.parent
+        legacy_current = downloads / "skse64_2_02_06.7z"
+        legacy_old = downloads / "skse64_2_02_03.7z"
+        archive_bytes = cache.read_bytes()
+        cache.rename(legacy_current)
+        cache.with_name("skse-current.json").unlink()
+        legacy_old.write_bytes(b"older version archive fixture")
+        download_count = len(self.download_calls)
+
+        second = prepare_skse_virtual_layer(self.game)
+
+        self.assertTrue(second["ok"], second)
+        self.assertTrue(second["already_prepared"])
+        self.assertEqual(len(self.download_calls), download_count)
+        self.assertEqual(cache.read_bytes(), archive_bytes)
+        self.assertFalse(legacy_current.exists())
+        self.assertFalse(legacy_old.exists())
+        self.assertEqual(list(downloads.glob("*.7z")), [cache])
+        metadata = json.loads(cache.with_name("skse-current.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["archive_sha256"], hashlib.sha256(archive_bytes).hexdigest())
+        self._assert_physical_game_unchanged()
+
     def test_legacy_official_archive_is_migrated_into_the_single_cache_slot(self):
         game_key = hashlib.sha256(str(self.game.resolve()).encode("utf-8")).hexdigest()[:24]
         downloads = (
