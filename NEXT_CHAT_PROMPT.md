@@ -3073,3 +3073,64 @@ The user clarified that the old experimental SKSE checkbox was the thing they ha
 
 - Once the MO2 Run route succeeds, move to Steam-native Play integration using the same verified archive layer and session supervision. That native Steam entry point is not implemented in this change.
 - Keep changes on `v1-extension-enb`. Never modify `main`, merge or create a PR unless explicitly requested.
+
+
+# Fix SKSE removal semantics and persistent overlay leftovers (2026-12-06)
+
+The user reported: **"It runs fine. But removing layer does not remove skse."**
+
+## Root cause found
+
+The previous `remove_skse_virtual_layer()` removed only the one current-runtime layer returned by `inspect_skse_virtual_layer()`. Multiple archive-backed SKSE layer directories could coexist for the same game (for example, different selected archive contents for the same runtime). The inspector returned only the first matching layer, so other usable layers remained and were still eligible for automatic launch preparation.
+
+The virtual deployment also keeps a persistent per-game `upper/` directory. Removing lower SKSE payload directories did not remove SKSE files copied up into that writable layer.
+
+Finally, the previous launch adapter always called `prepare_skse_virtual_layer()`; deleting the layer was not a durable opt-out because a later Wyrd launch could automatically prepare it again from the retained archive cache.
+
+## Implementation changes
+
+- `qt-ui/skse_virtual_layer.py`:
+  - Removal now scans the per-game Wyrd layer store and verifies **every** SKSE layer matching the exact game path, ownership marker, content ID and full file inventory before deleting any of them.
+  - Removal acquires the same `active-session.lock` flock held by the virtual deployment supervisor. It also retains the read-only MO2/Skyrim quiescence check. If a session is still active, removal refuses and tells the user to close MO2 and Skyrim normally.
+  - Builds a cleanup list from the manifests of the verified SKSE layers and removes only those exact paths, plus matching `.wh.<name>` fuse-overlayfs whiteouts, from Wyrd's persistent per-game `upper/`. It preserves unrelated upper files/directories, archive downloads, physical Skyrim files, the AppID 489830 prefix and saves.
+  - Writes `skse-disabled.json` in the per-game Wyrd store after successful cleanup. The marker is bound to the exact game path and says the user explicitly removed SKSE.
+  - `inspect_skse_virtual_layer()` returns `state="disabled"` when that marker is valid.
+  - `prepare_skse_virtual_layer(..., explicit=False)` refuses to auto-recreate a removed layer. An explicit Prepare action passes `explicit=True`, which re-enables SKSE and clears the removal marker only after a verified layer is ready.
+- `qt-ui/skse_workers.py`: manual Modding Tools Prepare now calls `prepare_skse_virtual_layer(..., explicit=True)`.
+- `qt-ui/skse_workflow.py`: a disabled layer is shown as removed, the Prepare button remains available for explicit re-enable, Remove is disabled, and the details state that SKSE will not be mounted/recreated automatically.
+- `qt-ui/steam_mo2_launch.py`:
+  - Shared `create_skse_virtual_session()` reports the explicit-disabled state instead of auto-restoring it.
+  - If disabled and Wyrd's selected executable is SKSE, launch is refused with instructions to explicitly prepare SKSE or select `SkyrimSE.exe`.
+  - If disabled and Wyrd's selected executable is `SkyrimSE.exe`, Wyrd starts MO2 normally through the existing Proton/SteamCompat command without an SKSE overlay.
+- `qt-ui/mo2_management_workflow.py`: Open MO2 / Open MO2 Mod List remains usable after removal. It starts MO2 normally through Proton/SteamCompat without the SKSE overlay; MO2 can still be used for non-SKSE mods.
+- The archive cache is intentionally retained. It cannot be loaded by itself; a valid layer and an enabled state are required before Wyrd exposes SKSE.
+
+## Regression coverage
+
+- `qt-ui/tests/test_skse_virtual_layer_preparation.py`:
+  - Creates two separately verified SKSE layers for the same game/runtime and verifies removal deletes both.
+  - Verifies matching SKSE files in the Wyrd-owned persistent upper are removed while unrelated upper files and the downloaded archive cache remain.
+  - Verifies removal writes a disabled state; ordinary launch-time preparation cannot restore it; explicit preparation re-enables it.
+  - Verifies removal refuses while the virtual session flock is held and leaves the layer intact.
+  - Verifies the physical Skyrim directory is unchanged.
+- `qt-ui/tests/test_skse_workers.py`: manual Prepare sends the explicit re-enable flag.
+- `qt-ui/tests/test_skse_workflow_refresh.py`: disabled status offers Prepare and does not offer Remove.
+- `qt-ui/tests/test_v1_contracts.py`: disabled state allows normal Skyrim launch without overlay, but blocks an SKSE target rather than silently restoring it.
+- `qt-ui/tests/test_mo2_open_virtual_skse.py`: Open MO2 starts through normal Proton/SteamCompat after explicit SKSE removal.
+- README, Qt README and tests README now describe removal and re-enable behaviour.
+
+## CI / next host test
+
+The first CI run after the functional implementation passed **293 tests**, including compile, Qt rendering, V1 contract and shell checks. Subsequent changes were limited to status-panel copy/formatting and documentation; check the latest GitHub Actions run on the new head before asking the user to pull.
+
+User-host acceptance:
+1. Pull `v1-extension-enb` with `git pull --ff-only`.
+2. Close MO2 and Skyrim normally.
+3. In Modding Tools → SKSE, click **Remove Virtual Layer** (or the existing Remove action) and confirm.
+4. The panel should report that SKSE has been removed from Wyrd's virtual deployment; Prepare is available and Remove is disabled.
+5. Open MO2 through Wyrd. It should now open through normal Proton/SteamCompat without an OverlayFS supervisor. Do not run the missing SKSE entry while disabled; select `SkyrimSE.exe` to test a no-SKSE run.
+6. From Wyrd's Launch Modded Skyrim flow, selecting `SkyrimSE.exe` should start without the overlay. Selecting `SKSE` should be blocked with an explicit re-enable message.
+7. Use **Download && Extract SKSE** to deliberately re-enable it. Then MO2's Run button should again inherit the verified SKSE overlay session.
+8. If the in-game version watermark still reports SKSE after the no-SKSE test, capture the current launch log and verify whether a physical loader/runtime file remains in the game root; Wyrd intentionally does not delete physical game files in this removal operation.
+
+Keep all work on `v1-extension-enb`. Never modify `main`, merge, or create a PR unless explicitly requested.
