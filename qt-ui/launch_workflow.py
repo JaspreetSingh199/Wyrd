@@ -354,9 +354,7 @@ class LaunchWorkflowMixin:
         if result.get("ok"):
             self._update_launch_loader(
                 "Launching MO2…",
-                "The virtual SKSE supervisor has started; waiting for MO2 or Skyrim to appear."
-                if result.get("virtual_deployment") else
-                "Proton has been asked to start MO2. Waiting for MO2 or Skyrim to appear.",
+                "The SKSE OverlayFS supervisor has started; MO2 and its Run button now share the mounted game view.",
             )
             self._start_mo2_launch_wait(pending)
             self.launch_session.wrapper_pid = result.get("pid")
