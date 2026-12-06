@@ -2706,3 +2706,22 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Do not integrate the supervisor into the actual SteamCompat launch adapter until this actual host staging result is inspected. Next engineering step after staging is verified: compose the SKSE layer with the session supervisor while preserving the existing steamcompat.py → steam_mo2_launch.py launch path, exact Proton selection, AppID 489830 env and XAudio2/ReShade overrides. Keep ENB second; Downgrader and ReShade remain excluded.
 - No Skyrim files, Steam AppID 489830 prefix, saves, MO2, ReShade, DXVK or Downgrader were changed by the staging implementation/tests. v1-extension and main remain untouched; no merge/PR unless the user explicitly asks.
 - Retain all local untracked files, MO2 crash dumps, experiments and __pycache__ directories. Use git pull --ff-only; never run git clean.
+
+### SKSE virtual staging first real-host attempt (2026-12-06)
+
+- User ran stage_skse_virtual_layer against /home/jaspreets/.local/share/Steam/steamapps/common/Skyrim Special Edition.
+- Actual result:
+  - ok=false
+  - message: "Skyrim 1.6.1170.0 is detected. Official SKSE 2.2.6 is available."
+  - game_files_changed=false
+- Inspection source confirms this is state not_installed, not a FUSE/staging-copy failure:
+  - inspect_skse_installation() reads the Wyrd SKSE ownership manifest; if absent, checks for unmanaged root skse64_loader.exe / skse64_*.dll.
+  - No unmanaged root SKSE files were found either; with Steam runtime 1.6.1170.0 catalogued, it returns not_installed and says official SKSE 2.2.6 is available.
+  - A current Wyrd-owned manifest is required because staging only copies hash-verified Wyrd-owned files; it must not automatically adopt an unknown/unmanaged SKSE install.
+- The Steam 1.6.1170.0 catalog entry maps to SKSE 2.2.6 from official archived SKSE package skse64_2_02_06.7z; catalog currently marks tested=false. Entry defaults installable to true, so the existing Wyrd SKSE tab should offer Install SKSE. It installs physical files, stores hashes and rollback metadata, and only then can stage_skse_virtual_layer() copy those verified files.
+- User's next action: use the existing Wyrd SKSE tab's Install SKSE action (it will request confirmation and create a Wyrd ownership record). Read/verify the dialog and ensure its status becomes installed; do not manually copy/adopt root files. The 1.6.1170 / 2.2.6 catalog row is untested by Wyrd, so call that out and let the user decide whether to proceed with that install. Do not silently run install_skse on the user's actual game folder.
+- Improved stage failure diagnostics: non-installed/unsupported/unmanaged states now return explicit state, runtime, distribution, available_skse_version, unmanaged_files, and a state-specific next step instead of echoing only the inspection message. not_installed response instructs the user to install the matching SKSE build through Wyrd first.
+- Added a regression test that not_installed is reported explicitly and no virtual-deployment storage is created.
+- CI run 47650696589 passed both tests and release-bundle; Fast V1 suite: 262 tests, all passing.
+- Latest commits for this diagnostic update: eb245a78f17ad999f9a079978e76694df1b7a90c (source) and b5edacb6d3a5923277980b70e480ce5f420f7934 (regression test). This note is after those; docs update follows.
+- No SKSE files were installed or staged on the user host. No game files, Steam prefix, saves, MO2 files, or recovery data were changed by the staging attempt. No virtual launch integration yet.
