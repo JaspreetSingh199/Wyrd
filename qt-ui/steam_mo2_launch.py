@@ -110,10 +110,10 @@ def launch_skyrim_direct_in_skyrim_prefix(
         diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
         diagnostics.parent.mkdir(parents=True, exist_ok=True)
         with diagnostics.open("a", encoding="utf-8") as log:
-            log.write("\\n=== Wyrd unmodded Skyrim launch (SteamCompat AppID 489830) ===\\n")
-            log.write(f"runtime: {proton}\\nprefix: {prefix}\\nlaunch_id: {launch_token}\\n")
-            log.write("virtual_skse_layer: none (fresh base-only OverlayFS session)\\n")
-            log.write("virtual_session_config: " + str(session["session"]["config_path"]) + "\\n")
+            log.write("\n=== Wyrd unmodded Skyrim launch (SteamCompat AppID 489830) ===\n")
+            log.write(f"runtime: {proton}\nprefix: {prefix}\nlaunch_id: {launch_token}\n")
+            log.write("virtual_skse_layer: none (fresh base-only OverlayFS session)\n")
+            log.write("virtual_session_config: " + str(session["session"]["config_path"]) + "\n")
             log.write("command: " + json.dumps(command) + "\\n")
             log.flush()
             process = start_virtual_deployment_session(
@@ -123,8 +123,8 @@ def launch_skyrim_direct_in_skyrim_prefix(
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
-            log.write(f"wrapper_pid: {process.pid}\\n")
-            log.write("wrapper_kind: virtual-deployment supervisor (base-only)\\n")
+            log.write(f"wrapper_pid: {process.pid}\n")
+            log.write("wrapper_kind: virtual-deployment supervisor (base-only)\n")
             log.flush()
         return {
             "ok": True,
