@@ -847,12 +847,11 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
                 patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
-                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer", return_value={
-                    "ok": True, "layer_path": str(home / "layer" / "payload"), "layer_id": "a" * 64,
-                    "file_count": 64, "runtime": "1.6.1170.0", "skse_version": "2.2.6",
-                }),
-                patch.object(steam_mo2_launch, "inspect_virtual_deployment_backend",
-                             return_value={"available": False, "message": "FUSE is unavailable."}),
+                patch.object(
+                    steam_mo2_launch,
+                    "create_skse_virtual_session",
+                    side_effect=RuntimeError("FUSE is unavailable."),
+                ) as create_virtual,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
@@ -863,6 +862,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 )
             self.assertFalse(result["ok"])
             self.assertIn("FUSE is unavailable", result["message"])
+            create_virtual.assert_called_once()
             start_session.assert_not_called()
             popen.assert_not_called()
 
