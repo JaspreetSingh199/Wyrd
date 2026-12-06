@@ -407,10 +407,18 @@ def import_enb_archive(
                 os.replace(source, target)
         # Remove only empty source directories left after a wrapper-root strip.
         if kind == "setups":
-            for directory, subdirs, filenames in os.walk(payload, topdown=False, followlinks=False):
+            # os.walk snapshots the subdir list before descendants are removed.
+            # Attempt rmdir bottom-up for every directory instead of relying
+            # on that stale list to decide whether the parent became empty.
+            for directory, _subdirs, _filenames in os.walk(payload, topdown=False, followlinks=False):
                 current = Path(directory)
-                if current != payload and not subdirs and not filenames:
+                if current == payload:
+                    continue
+                try:
                     current.rmdir()
+                except OSError:
+                    # Retain any directory that still contains a staged file.
+                    pass
         file_records = {}
         for target_relative in targets:
             target = payload.joinpath(*PurePosixPath(target_relative).parts)
