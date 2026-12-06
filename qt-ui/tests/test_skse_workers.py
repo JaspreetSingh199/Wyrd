@@ -20,13 +20,13 @@ class SkseInstallWorkerTests(unittest.TestCase):
         def install(_game_path, _archive_path, *, progress_callback):
             progress_callback("Downloading official SKSE archive…")
             progress_callback("Extracting SKSE files…")
-            return {"ok": True, "message": "Installed."}
+            return {"ok": True, "message": "Prepared."}
 
         worker = SkseInstallWorker(Path("/tmp/Skyrim Special Edition"))
         worker.progress.connect(progress_messages.append)
         worker.completed.connect(results.append)
 
-        with patch.object(skse_workers, "install_skse", side_effect=install):
+        with patch.object(skse_workers, "prepare_skse_virtual_layer", side_effect=install):
             worker.run()
 
         self.assertEqual(
@@ -41,7 +41,7 @@ class SkseInstallWorkerTests(unittest.TestCase):
         worker.completed.connect(results.append)
 
         with patch.object(
-            skse_workers, "install_skse",
+            skse_workers, "prepare_skse_virtual_layer",
             side_effect=RuntimeError("worker failure fixture"),
         ):
             worker.run()
