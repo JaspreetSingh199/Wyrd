@@ -71,7 +71,7 @@ class SkseWorkflowMixin:
             self.skse_prepare_button.setText("Download && Extract SKSE")
             self.skse_download_button.setEnabled(False)
             self.skse_verify_button.setEnabled(False)
-            self.skse_remove_button.setEnabled(False)
+            self.skse_remove_layer_button.setEnabled(False)
             return
 
         try:
@@ -137,7 +137,7 @@ class SkseWorkflowMixin:
                 "then use Select && Prepare SKSE to verify and extract it into Wyrd storage."
             )
         self.skse_verify_button.setEnabled(True)
-        self.skse_remove_button.setEnabled(
+        self.skse_remove_layer_button.setEnabled(
             state == "prepared" and bool(result.get("file_count"))
         )
 
@@ -225,7 +225,7 @@ class SkseWorkflowMixin:
             self.skse_prepare_button,
             self.skse_download_button,
             self.skse_verify_button,
-            self.skse_remove_button,
+            self.skse_remove_layer_button,
         ):
             button.setEnabled(False)
 
@@ -319,7 +319,7 @@ class SkseWorkflowMixin:
             return
         self.skse_status_label.setText("Removing the verified Wyrd SKSE virtual layer…")
         self.skse_details_label.setText("The physical Skyrim directory will not be touched.")
-        self.skse_remove_button.setEnabled(False)
+        self.skse_remove_layer_button.setEnabled(False)
         try:
             result = remove_skse_virtual_layer(Path(game_path))
         except Exception as error:
