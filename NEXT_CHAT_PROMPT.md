@@ -2725,3 +2725,18 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - CI run 47650696589 passed both tests and release-bundle; Fast V1 suite: 262 tests, all passing.
 - Latest commits for this diagnostic update: eb245a78f17ad999f9a079978e76694df1b7a90c (source) and b5edacb6d3a5923277980b70e480ce5f420f7934 (regression test). This note is after those; docs update follows.
 - No SKSE files were installed or staged on the user host. No game files, Steam prefix, saves, MO2 files, or recovery data were changed by the staging attempt. No virtual launch integration yet.
+
+
+### SKSE real-host staging success (2026-12-06)
+
+- Follow-up to the initial not-installed result: the user installed/verified SKSE through Wyrd and then successfully staged the actual Wyrd-owned SKSE 2.2.6 payload for Skyrim 1.6.1170.0.
+- Actual payload path: /home/jaspreets/.local/share/wyrd/virtual-deployment/games/a4a5b88847f493924bd35b27/layers/skse-05c1e2d3067d36afc0c54e34/payload
+- layer_id: 05c1e2d3067d36afc0c54e341de121d0906353a6510864d5c873cf77d9d602bc
+- 64 files, Steam distribution, runtime 1.6.1170.0, SKSE 2.2.6. First staging returned already_staged=false; the repeat returned already_staged=true with the same layer ID and file count. Both reported game_files_changed=false.
+- This supersedes the earlier note saying staging was still awaiting Wyrd installation. The initial attempt failed before installation; the later two attempts succeeded.
+- The disposable smoke accepts an optional staged SKSE payload path. It validates adjacent layer.json, layer identity, every file hash and size, loader/runtime DLL presence, rejects symlinks and unrecorded files, mounts the actual payload as a lower layer, validates every staged file through the merged game path, checks session-supervisor lifetime, then re-verifies the source inventory.
+- Run from the repository root after pulling:
+  python3 qt-ui/virtual_deployment.py --smoke-test --skse-layer "/home/jaspreets/.local/share/wyrd/virtual-deployment/games/a4a5b88847f493924bd35b27/layers/skse-05c1e2d3067d36afc0c54e34/payload"
+- Expected: ok=true, game_files_changed=false, cleanly_unmounted=true, skse_layer reports 64 files / SKSE 2.2.6 / runtime 1.6.1170.0, with checks staged-skse-files-visible-64 and staged-skse-source-unchanged.
+- This remains a synthetic game fixture. It does not launch Skyrim, replace physical SKSE files, edit Steam AppID 489830 prefix, touch saves, or modify the real SteamCompat launch path.
+- Branch remains v1-extension-enb; v1-extension and main remain untouched. No merge/PR.
