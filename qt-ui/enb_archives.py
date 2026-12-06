@@ -250,11 +250,37 @@ def _inspect_seven_zip(archive: Path) -> list[dict]:
         raw_path = fields.get("Path")
         if not raw_path:
             continue
-        if "Size" not in fields and fields.get("Folder") not in {"+", "-"}:
+
+        # The 7z container format does not consistently emit the "Folder"
+        # property used by ZIP/RAR listings. Native 7z listings identify
+        # directories through Attributes = D (and may include a Unix mode
+        # token such as drwxr-xr-x in the same value).
+        attributes = fields.get("Attributes", "")
+        attribute_tokens = attributes.split()
+        attribute_mode = next(
+            (
+                token for token in attribute_tokens
+                if len(token) >= 10
+                and token[0] in "-dlbcp"
+                and re.fullmatch(r"[rwxStT-]{9}", token[1:10])
+            ),
+            "",
+        )
+        mode = fields.get("Mode", "") or attribute_mode
+        directory = (
+            fields.get("Folder") == "+"
+            or "D" in attribute_tokens
+            or mode.startswith("d")
+            or raw_path.endswith(("/", "\\\\"))
+        )
+        if (
+            "Size" not in fields
+            and fields.get("Folder") not in {"+", "-"}
+            and not directory
+            and not mode
+        ):
             continue
-        directory = fields.get("Folder") == "+"
         encrypted = fields.get("Encrypted") == "+"
-        mode = fields.get("Mode", "")
         symbolic = (
             _listing_flag_is_set(fields, "Symbolic Link")
             or _listing_flag_is_set(fields, "Hard Link")
