@@ -15,6 +15,8 @@ from virtual_deployment import (
     build_fuse_overlay_command,
     run_virtual_deployment_smoke_test,
     _ensure_runtime_directory,
+    _live_pids_in_mount_namespace,
+    _mount_namespace_identity,
 )
 
 
@@ -118,6 +120,35 @@ class VirtualDeploymentTests(unittest.TestCase):
             existing_file.read_text(encoding="utf-8"),
             "[runtime]\nouter_test=true\n",
         )
+
+    def test_mount_namespace_scanner_matches_namespace_and_ignores_zombies(self):
+        proc_root = self.root / "proc"
+        proc_root.mkdir()
+        namespace_a = self.root / "mnt-namespace-a"
+        namespace_b = self.root / "mnt-namespace-b"
+        namespace_a.write_text("a", encoding="utf-8")
+        namespace_b.write_text("b", encoding="utf-8")
+
+        for pid, namespace, state in (
+            (101, namespace_a, "S"),
+            (102, namespace_a, "Z"),
+            (103, namespace_b, "S"),
+        ):
+            process = proc_root / str(pid)
+            (process / "ns").mkdir(parents=True)
+            (process / "ns/mnt").symlink_to(namespace)
+            (process / "stat").write_text(
+                f"{pid} (python3) {state} 1 0 0 0 0 0", encoding="utf-8",
+            )
+
+        identity = _mount_namespace_identity(101, proc_root)
+        self.assertIsNotNone(identity)
+        self.assertEqual(_live_pids_in_mount_namespace(identity, proc_root), [101])
+
+    def test_mount_namespace_identity_returns_none_for_missing_process(self):
+        proc_root = self.root / "empty-proc"
+        proc_root.mkdir()
+        self.assertIsNone(_mount_namespace_identity(99999, proc_root))
 
     def test_smoke_test_reports_missing_backend_without_touching_game_files(self):
         with patch.object(
