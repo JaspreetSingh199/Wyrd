@@ -1009,20 +1009,21 @@ class MainWindowPagesMixin:
         )
         self.skse_remove_layer_button.clicked.connect(self.remove_skse_layer_from_page)
         self.skse_remove_layer_button.setEnabled(False)
-        remove_skse_column = QWidget()
-        remove_skse_column_layout = QVBoxLayout(remove_skse_column)
-        remove_skse_column_layout.setContentsMargins(0, 0, 0, 0)
-        remove_skse_column_layout.setSpacing(3)
-        remove_skse_column_layout.addWidget(self.skse_remove_layer_button)
+        skse_actions.addWidget(self.skse_remove_layer_button)
+        skse_actions.addStretch(1)
+
+        skse_controls_layout = QVBoxLayout()
+        skse_controls_layout.setContentsMargins(0, 0, 0, 0)
+        skse_controls_layout.setSpacing(7)
+        skse_controls_layout.addLayout(skse_actions)
         self.skse_remove_hint = QLabel(
-            "If MO2's executable selector is blank after removal, select any other executable in MO2."
+            "MO2 may show a blank executable selector after SKSE is removed. "
+            "Select any other executable in MO2 to restore it."
         )
         self.skse_remove_hint.setObjectName("muted")
         self.skse_remove_hint.setWordWrap(True)
-        remove_skse_column_layout.addWidget(self.skse_remove_hint)
-        skse_actions.addWidget(remove_skse_column)
-        skse_actions.addStretch(1)
-        skse_runtime_panel.layout().addLayout(skse_actions)
+        skse_controls_layout.addWidget(self.skse_remove_hint)
+        skse_runtime_panel.layout().addLayout(skse_controls_layout)
         skse_layout.addWidget(skse_runtime_panel)
 
         skse_safety_panel = panel(
