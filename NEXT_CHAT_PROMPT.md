@@ -2772,3 +2772,21 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 
 
 - Additional fail-closed guard: virtual SKSE launch refuses if MO2 is already running in the AppID 489830 prefix or if the MO2 process scan is unavailable. A pre-existing MO2 process cannot be moved into the supervisor's private mount namespace, and forwarding to it would bypass the virtual view.
+
+### Virtual SKSE launch runtime validation checkpoint (2026-12-06)
+
+- The user shared the first host launch log for the opt-in virtual SKSE path. It records:
+  - `virtual_skse: enabled`, the expected 64-file SKSE 2.2.6 / Skyrim 1.6.1170.0 layer, and `wrapper_kind: virtual-deployment supervisor`.
+  - ProtonFixes setup and `ntsync: up and running`.
+  - Supervisor result: `ok=true`, `exit_code=0`, `fuse-overlay-mounted`, `private-game-path-bound`, `proton-command-exited`, `all-session-processes-exited`, and `cleanly_unmounted=true`.
+- This proves the supervisor completed and cleaned up correctly. It does **not** independently prove that MO2 stayed open in the child mount namespace or that Skyrim/SKSE launched while the overlay was still mounted. At log capture, all processes in the private namespace had exited.
+- Source review confirms `run_virtual_deployment_session()` waits for the Proton command to exit and then waits until every live process in the child mount namespace exits before unmounting. This is the intended lifetime behavior.
+- The launch adapter currently refuses a pre-existing MO2 process but does not explicitly inspect for a lingering Wine/wineserver process tied to AppID 489830. A live namespace inspection should distinguish a MO2/Wine process inside the private namespace from a same-prefix process outside it; do not assume either outcome.
+- Next host test (read-only observation; no manual file changes):
+  1. Close MO2 completely. Do not kill wineserver or any other process as part of this check.
+  2. In Wyrd, launch the verified SKSE target with the experimental virtual SKSE checkbox explicitly enabled.
+  3. Once MO2 is visibly open, leave it open and run a read-only /proc diagnostic using the latest `virtual_session_config` path in `~/.local/share/wyrd/logs/skyrim-launch.log`. Read `namespace-ready.json` and list PIDs whose `/proc/<pid>/ns/mnt` identity matches the private namespace; also list same-prefix Wine/MO2 processes and compare their namespace identity.
+  4. Confirm the supervisor is still alive and the MO2 GUI PID is in the private namespace. Then launch SKSE from MO2 and repeat the observation while Skyrim is running; expect `skse64_loader.exe` and/or `SkyrimSE.exe` in that same private namespace.
+  5. Close Skyrim and MO2 normally. Only then expect the supervisor to report `all-session-processes-exited` and `cleanly_unmounted=true`.
+- If MO2 appears outside the private namespace, or the supervisor exits while MO2 remains open, stop the runtime test and investigate Proton/wineserver namespace reuse before changing launch behavior. Do not kill Wine processes or modify the Steam prefix to force the test.
+- Preserve AppID 489830, the selected Proton runtime, existing XAudio2/ReShade/compiler overrides, physical Skyrim files, recovery snapshots, Steam prefix and saves. Keep the virtual SKSE option opt-in and fail-closed. Do not start ENB integration yet.
