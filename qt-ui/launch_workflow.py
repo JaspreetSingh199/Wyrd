@@ -199,18 +199,23 @@ class LaunchWorkflowMixin:
         confirmation.setText(
             f"MO2 will launch '{selected}' in instance '{instance_name}' using its virtual filesystem. Continue?"
         )
+        is_skse_loader_target = (
+            Path(selected_target.get("binary", "")).name.casefold() == "skse64_loader.exe"
+        )
         confirmation.setInformativeText(
-            "Virtual SKSE is optional and off by default. When enabled, Wyrd verifies its managed SKSE files "
-            "and exposes a separate staged copy only inside this launch's private FUSE namespace. "
-            "The physical SKSE installation and Skyrim's game directory are not replaced."
+            "The selected MO2 executable will run in Skyrim's existing SteamCompat context. "
+            "When the SKSE loader is selected, Wyrd can download/verify its matching payload and "
+            "expose it through a private OverlayFS mount for this launch only. The physical Skyrim "
+            "directory, Steam prefix and saves are not modified."
         )
         virtual_skse_checkbox = QCheckBox(
-            "Use Wyrd's staged SKSE virtual layer for this launch (experimental)"
+            "Use downloaded SKSE through OverlayFS for this launch"
         )
-        virtual_skse_checkbox.setChecked(False)
+        virtual_skse_checkbox.setChecked(is_skse_loader_target)
+        virtual_skse_checkbox.setEnabled(is_skse_loader_target)
         virtual_skse_checkbox.setToolTip(
-            "Requires a current Wyrd-managed SKSE installation and working rootless FUSE support. "
-            "If verification fails, Wyrd refuses the launch rather than falling back."
+            "Enabled automatically for the root-level skse64_loader.exe target. "
+            "Wyrd verifies the downloaded payload and refuses launch if the overlay cannot be prepared."
         )
         confirmation.setCheckBox(virtual_skse_checkbox)
         confirmation.setStandardButtons(
