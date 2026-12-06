@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDialog
 
 from enb_manager import (
     apply_enb_package, deactivate_enb_package, delete_enb_package,
@@ -165,6 +165,21 @@ class EnbWorkflowMixin:
             return
         try:
             preview = inspect_enb_archive_for_manager(Path(archive), kind)
+            if kind == "setups" and preview.get("requires_root_selection"):
+                selected_root, accepted = QInputDialog.getItem(
+                    self,
+                    "Choose ENB setup folder",
+                    "This archive contains more than one top-level folder. "
+                    "Choose the folder that represents the complete ENB setup:",
+                    preview.get("root_options", []),
+                    0,
+                    False,
+                )
+                if not accepted:
+                    return
+                preview = inspect_enb_archive_for_manager(
+                    Path(archive), kind, root_prefix=selected_root,
+                )
         except Exception as error:
             QMessageBox.warning(self, "ENB archive rejected", str(error))
             return
