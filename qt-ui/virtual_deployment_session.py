@@ -377,13 +377,19 @@ def _terminate_recorded_fuse_process(record: Mapping, config: Mapping) -> bool:
     # process unless both its kernel start time and complete argv still match.
     if current["start_time"] != start_time or current["argv"] not in expected_argv:
         return True
-    os.kill(pid, signal.SIGTERM)
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
     if _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=2.0):
         return True
     current = _proc_snapshot(pid)
     if current is None or current["start_time"] != start_time or current["argv"] not in expected_argv:
         return True
-    os.kill(pid, signal.SIGKILL)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return True
     return _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=3.0)
 
 
@@ -862,10 +868,17 @@ def run_virtual_deployment_session(
             expected_parent = Path(config["lock_path"]).parent / "sessions"
             safe_session_root = _safe_directory(session_root, "Virtual-deployment session directory")
             safe_parent = _safe_directory(expected_parent, "Virtual-deployment sessions directory")
+            namespace_quiescent = (
+                not _live_pids_in_mount_namespace(namespace_identity)
+                if namespace_identity is not None
+                else (
+                    child_process is None
+                    or child_process.poll() is not None
+                ) and not Path(config.get("ready_path", "")).exists()
+            )
             if (
                 not mount_still_present
-                and namespace_identity is not None
-                and not _live_pids_in_mount_namespace(namespace_identity)
+                and namespace_quiescent
                 and safe_session_root.parent == safe_parent
                 and session_root.name == config.get("session_id")
                 and config.get("managed_by") == "Wyrd-VirtualDeploymentSession"
