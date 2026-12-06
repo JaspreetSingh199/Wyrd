@@ -111,6 +111,7 @@ jobs:
               "ENB binaries apply": window.enb_binaries_apply_button,
               "ENB binaries delete": window.enb_binaries_delete_button,
               "ENB setups import": window.enb_setups_import_button,
+              "ENB setups profile": window.enb_setups_profile_button,
               "ENB setups apply": window.enb_setups_apply_button,
               "ENB setups delete": window.enb_setups_delete_button,
           }
@@ -122,6 +123,7 @@ jobs:
           assert controls["SKSE verify"].text() == "Refresh && Verify"
           assert controls["ENB binaries import"].text() == "Import Archive"
           assert controls["ENB setups apply"].text() == "Apply"
+          assert controls["ENB setups profile"].text() == "Create Profile"
           assert not hasattr(window, "enb_binaries_update_button")
           assert not hasattr(window, "enb_setups_update_button")
 
