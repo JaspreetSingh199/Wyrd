@@ -309,6 +309,53 @@ def _write_namespace_ready(
     })
 
 
+def _verify_required_overlay_files(game: Path, required_files: Mapping[str, str]) -> dict[str, str]:
+    """Verify each expected SKSE file is visible at the bound game path."""
+    if not isinstance(required_files, Mapping):
+        raise VirtualDeploymentSessionError("The required virtual-overlay file inventory is invalid.")
+    verified = {}
+    for relative, expected_sha256 in sorted(required_files.items()):
+        if not isinstance(relative, str) or not relative:
+            raise VirtualDeploymentSessionError("A required virtual-overlay file path is invalid.")
+        relative_path = PurePosixPath(relative)
+        if (
+            relative_path.is_absolute()
+            or relative_path.as_posix() != relative
+            or "\\" in relative
+            or ":" in relative
+            or any(part in {"", ".", ".."} for part in relative_path.parts)
+        ):
+            raise VirtualDeploymentSessionError(f"Unsafe required virtual-overlay path: {relative!r}.")
+        if (
+            not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in expected_sha256)
+        ):
+            raise VirtualDeploymentSessionError(f"Invalid expected SHA-256 for virtual-overlay file: {relative}.")
+        target = game.joinpath(*relative_path.parts)
+        if target.is_symlink() or not target.is_file():
+            raise VirtualDeploymentSessionError(
+                f"The private Skyrim overlay does not expose the required file to MO2: {relative}."
+            )
+        try:
+            target.resolve(strict=True).relative_to(game.resolve(strict=True))
+        except (OSError, RuntimeError, ValueError) as error:
+            raise VirtualDeploymentSessionError(
+                f"The required virtual-overlay file resolves outside Skyrim: {relative}."
+            ) from error
+        digest = hashlib.sha256()
+        with target.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        actual_sha256 = digest.hexdigest()
+        if actual_sha256 != expected_sha256:
+            raise VirtualDeploymentSessionError(
+                f"The private Skyrim overlay exposes unexpected contents for {relative}."
+            )
+        verified[relative] = actual_sha256
+    return verified
+
+
 def _run_exec_worker(config_path: Path | str) -> int:
     """Bind the merged game view at its original path, then exec Proton in-place."""
     config = _load_config(config_path)
@@ -334,28 +381,7 @@ def _run_exec_worker(config_path: Path | str) -> int:
     # before starting Proton/MO2. This catches a mounted overlay whose SKSE
     # loader/runtime payload is not visible at the path MO2 resolves via Z:.
     required_files = config.get("required_overlay_files", {})
-    if not isinstance(required_files, dict):
-        raise VirtualDeploymentSessionError("The required virtual-overlay file inventory is invalid.")
-    verified_overlay_files = {}
-    for relative, expected_sha256 in sorted(required_files.items()):
-        relative_path = PurePosixPath(relative)
-        target = game.joinpath(*relative_path.parts)
-        if target.is_symlink() or not target.is_file():
-            raise VirtualDeploymentSessionError(
-                f"The private Skyrim overlay does not expose the required file to MO2: {relative}."
-            )
-        try:
-            target.resolve(strict=True).relative_to(game)
-        except (OSError, RuntimeError, ValueError) as error:
-            raise VirtualDeploymentSessionError(
-                f"The required virtual-overlay file resolves outside Skyrim: {relative}."
-            ) from error
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        if digest != expected_sha256:
-            raise VirtualDeploymentSessionError(
-                f"The private Skyrim overlay exposes unexpected contents for {relative}."
-            )
-        verified_overlay_files[relative] = digest
+    verified_overlay_files = _verify_required_overlay_files(game, required_files)
 
     identity = _mount_namespace_identity(os.getpid())
     if identity is None:
