@@ -12,6 +12,7 @@ from skse_virtual_layer import (
     remove_skse_virtual_layer,
 )
 from skse_workers import SksePrepareWorker
+from mo2_skse_executable_cleanup import cleanup_mo2_skse_executables
 
 
 def _skse_user_guidance(result: dict) -> tuple[str, str]:
@@ -146,9 +147,22 @@ class SkseWorkflowMixin:
                 "then use Select && Prepare SKSE to verify and extract it into Wyrd storage."
             )
         self.skse_verify_button.setEnabled(True)
-        self.skse_remove_layer_button.setEnabled(
-            state == "prepared" and bool(result.get("file_count"))
-        )
+        if state == "disabled":
+            self.skse_remove_layer_button.setText("Clean MO2 SKSE Entry")
+            self.skse_remove_layer_button.setToolTip(
+                "Remove only MO2 custom executable entries whose resolved binary is an SKSE loader in this exact Skyrim installation. "
+                "Wyrd creates a byte-for-byte ModOrganizer.ini backup first. MO2 and Skyrim must be closed."
+            )
+            self.skse_remove_layer_button.setEnabled(True)
+        else:
+            self.skse_remove_layer_button.setText("Remove SKSE")
+            self.skse_remove_layer_button.setToolTip(
+                "Remove Wyrd's verified SKSE virtual layer and matching stale MO2 executable entries. "
+                "The affected MO2 configuration is backed up; unrelated entries and physical Skyrim files are preserved."
+            )
+            self.skse_remove_layer_button.setEnabled(
+                state == "prepared" and bool(result.get("file_count"))
+            )
 
     def open_skse_download_page(self) -> None:
         """Open the official download page for the detected SKSE build."""
@@ -311,34 +325,101 @@ class SkseWorkflowMixin:
         )
 
     def remove_skse_layer_from_page(self) -> None:
-        """Clear only the verified Wyrd virtual payload; never edit Skyrim."""
+        """Remove the Wyrd SKSE layer and its stale MO2 executable registration."""
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
-            QMessageBox.warning(self, "Remove SKSE layer", "Skyrim was not detected. Refresh the environment first.")
+            QMessageBox.warning(self, "Remove SKSE", "Skyrim was not detected. Refresh the environment first.")
             return
+
+        try:
+            status = inspect_skse_virtual_layer(Path(game_path))
+        except Exception as error:
+            QMessageBox.warning(
+                self, "SKSE inspection failed",
+                f"Wyrd could not verify the current SKSE state safely: {error}",
+            )
+            return
+        already_disabled = bool(status.get("disabled_by_user")) or status.get("state") == "disabled"
+
+        if already_disabled:
+            title = "Clean MO2 SKSE Entry"
+            prompt = (
+                "SKSE is already removed from Wyrd's virtual deployment. Remove any remaining MO2 custom executable "
+                "entries whose resolved binary points to skse64_loader.exe or skse_loader.exe in this exact Skyrim "
+                "installation? Wyrd will back up each affected ModOrganizer.ini before editing it. "
+                "Unrelated executables, profiles, mods, downloads, the physical Skyrim directory, Steam prefix and saves "
+                "will be preserved.\n\nClose MO2 and Skyrim before continuing."
+            )
+        else:
+            title = "Remove SKSE"
+            prompt = (
+                "Remove every verified Wyrd SKSE virtual layer and clear its Wyrd-owned overlay copies. "
+                "Also remove matching SKSE custom executable entries from MO2, but only when their resolved binary "
+                "points into this exact Skyrim installation. Wyrd will create byte-for-byte backups of affected "
+                "ModOrganizer.ini files first. Unrelated executables, profiles, mods, downloads, the physical Skyrim "
+                "directory, Steam prefix and saves will be preserved.\n\nClose MO2 and Skyrim before continuing."
+            )
         confirmed = QMessageBox.question(
-            self, "Remove prepared SKSE layer",
-            "Remove every verified SKSE layer for this Skyrim installation and clear SKSE-owned copies from Wyrd's "
-            "writable OverlayFS upper? Nothing in the physical Skyrim directory will be removed or changed. "
-            "The downloaded archive cache, MO2 files, Steam compatibility prefix and saves are retained.\n\n"
-            "SKSE will stay disabled for Wyrd launches until you explicitly prepare it again. Close MO2 and Skyrim before continuing.",
+            self, title, prompt,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if confirmed != QMessageBox.StandardButton.Yes:
             return
-        self.skse_status_label.setText("Removing Wyrd SKSE layers…")
-        self.skse_details_label.setText("Checking for active overlay sessions, then clearing SKSE-owned Wyrd payloads only.")
+
+        self.skse_status_label.setText("Cleaning SKSE…")
+        self.skse_details_label.setText(
+            "Checking that MO2 and Skyrim are closed, then removing only verified Wyrd SKSE data and matching MO2 entries."
+        )
         self.skse_remove_layer_button.setEnabled(False)
-        try:
-            result = remove_skse_virtual_layer(Path(game_path))
-        except Exception as error:
-            result = {
-                "ok": False, "game_files_changed": False,
-                "message": f"SKSE virtual-layer removal stopped safely: {error}",
+
+        if already_disabled:
+            layer_result = {
+                "ok": True,
+                "state": "disabled",
+                "message": "SKSE was already disabled in Wyrd's virtual deployment.",
             }
-        if result.get("ok"):
-            QMessageBox.information(self, "SKSE layer removed", result.get("message", "The virtual layer was removed."))
         else:
-            QMessageBox.warning(self, "SKSE removal blocked", result.get("message", "The virtual layer was not removed."))
-        self.refresh_skse_detection()
+            try:
+                layer_result = remove_skse_virtual_layer(Path(game_path))
+            except Exception as error:
+                layer_result = {
+                    "ok": False, "game_files_changed": False,
+                    "message": f"SKSE virtual-layer removal stopped safely: {error}",
+                }
+            if not layer_result.get("ok"):
+                QMessageBox.warning(
+                    self, "SKSE removal blocked",
+                    layer_result.get("message", "The virtual layer was not removed."),
+                )
+                self.refresh_skse_detection()
+                return
+
+        try:
+            mo2_result = cleanup_mo2_skse_executables(Path(game_path))
+        except Exception as error:
+            mo2_result = {
+                "ok": False, "removed_count": 0, "updated_config_count": 0,
+                "backup_paths": [],
+                "message": f"MO2 SKSE executable cleanup stopped safely: {error}",
+            }
+
+        if mo2_result.get("ok"):
+            layer_message = layer_result.get("message", "Wyrd SKSE is disabled.")
+            mo2_message = mo2_result.get(
+                "message", "MO2 executable cleanup completed."
+            )
+            QMessageBox.information(
+                self, "SKSE cleanup complete",
+                layer_message + "\n\n" + mo2_message,
+            )
+        else:
+            QMessageBox.warning(
+                self, "SKSE partially removed",
+                layer_result.get("message", "Wyrd SKSE is disabled.")
+                + "\n\nThe Wyrd virtual layer is disabled, but MO2's stale executable entry could not be cleaned:\n"
+                + mo2_result.get("message", "Unknown MO2 cleanup error.")
+                + "\n\nNo MO2 configuration was overwritten unless a verified backup was created.",
+            )
+        self._refresh_skse_environment()
+
