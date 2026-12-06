@@ -59,19 +59,32 @@ def inspect_skyrim_launch_targets(prefix_root: Path, game_path: Path, instance_n
         for entry in instance.get("executables", []):
             title = entry.get("title", "").strip()
             binary = _resolve_windows_path(entry.get("binary", ""), prefix_root, game_path)
-            if not title or not binary or not binary.is_file():
+            if not title or not binary or binary.is_symlink():
                 continue
             # Z: and other Proton drive mappings can resolve outside the
             # detected Steam library. Never launch a same-named executable
             # from a stale or unrelated game directory.
             try:
-                binary.resolve(strict=True).relative_to(game_root)
+                resolved_binary = binary.resolve(strict=False)
+                resolved_binary.relative_to(game_root)
             except (OSError, ValueError, RuntimeError):
                 warnings.append(
                     f"{instance['name']}: executable '{title}' resolves outside the detected Skyrim directory."
                 )
                 continue
             name = binary.name.casefold()
+            # A configured SKSE loader may intentionally be absent from the
+            # physical game directory: Wyrd supplies it through a verified
+            # per-launch OverlayFS layer. Only this exact root-level path is
+            # advertised as a virtual-only target; no other missing binary is
+            # accepted.
+            virtual_skse = (
+                name == "skse64_loader.exe"
+                and resolved_binary.parent == game_root
+                and not binary.exists()
+            )
+            if not binary.is_file() and not virtual_skse:
+                continue
             # The configured title is user-editable metadata. Never treat a
             # title containing "SKSE" as proof that the binary is SKSE.
             is_skse = name in {"skse64_loader.exe", "skse_loader.exe"}
@@ -80,11 +93,12 @@ def inspect_skyrim_launch_targets(prefix_root: Path, game_path: Path, instance_n
                 continue
             targets.append({
                 "title": title,
-                "binary": str(binary),
+                "binary": str(resolved_binary),
                 "arguments": entry.get("arguments", ""),
-                "working_directory": entry.get("working_directory") or str(binary.parent),
+                "working_directory": entry.get("working_directory") or str(game_root),
                 "source": "MO2 custom executable",
-                "verified": True,
+                "verified": not virtual_skse,
+                "requires_virtual_skse": virtual_skse,
             })
 
     unique = {}
