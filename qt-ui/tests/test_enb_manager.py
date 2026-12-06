@@ -221,12 +221,7 @@ class EnbManagerTests(unittest.TestCase):
         preview = inspect_enb_archive_for_manager(archive, "setups")
         self.assertEqual(len(preview["compression_warnings"]), 1)
         self.assertEqual(preview["compression_warnings"][0]["path"], "Preset/enbseries.ini")
-        self.assertGreater(
-            preview["compression_warnings"][0]["ratio"],
-            enb_manager.inspect_enb_archive.__globals__["__builtins__"].get("COMPRESSION_RATIO_WARNING_THRESHOLD", 300)
-            if isinstance(enb_manager.inspect_enb_archive.__globals__["__builtins__"], dict)
-            else 300,
-        )
+        self.assertGreater(preview["compression_warnings"][0]["ratio"], 300)
 
     def test_invalid_setup_root_selection_is_refused(self):
         archive = self._archive("Multi.zip", {
