@@ -1294,7 +1294,8 @@ class MainWindowPagesMixin:
         enb_layout.addWidget(enb_heading)
         enb_intro = QLabel(
             "Manage user-supplied ENB archives locally. Wyrd does not download, host or bundle ENB files. "
-            "Import stores an opaque package; Apply is a separate, confirmed operation."
+            "Import stores an opaque package; Apply is a separate, confirmed operation. "
+            "This manager does not configure Proton DLL overrides or guarantee ENB/DXVK/ReShade chaining."
         )
         enb_intro.setObjectName("muted")
         enb_intro.setWordWrap(True)
@@ -1387,7 +1388,9 @@ class MainWindowPagesMixin:
             "ZIP uses Python's built-in archive reader. 7z and RAR require a local 7-Zip executable. "
             "Wyrd rejects unsafe paths, links, special entries, encrypted entries and excessive expansion. "
             "Imports are staged inside Wyrd first. Apply checks ownership and collisions, keeps recovery copies, "
-            "and never overwrites files it does not own. ENB configuration and shader contents are not parsed or rewritten."
+            "and never overwrites files it does not own. ENB configuration and shader contents are not parsed or rewritten. "
+            "ENB EULA restrictions around automated extraction and processing remain a release-review item; "
+            "a user-supplied archive does not automatically grant permission. ENB/DXVK/ReShade launch chaining is unproven and disabled."
         )
         enb_layout.addWidget(enb_safety_panel)
         enb_layout.addStretch(1)
