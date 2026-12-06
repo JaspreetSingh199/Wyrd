@@ -535,8 +535,8 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 working_directory=install,
                 stdout=log, stderr=subprocess.STDOUT,
             )
-            log.write(f"wrapper_pid: {process.pid}\\n")
-            log.write("wrapper_kind: virtual-deployment supervisor\\n")
+            log.write(f"wrapper_pid: {process.pid}\n")
+            log.write("wrapper_kind: virtual-deployment supervisor\n")
             log.flush()
     except (OSError, RuntimeError, ValueError) as error:
         return {
