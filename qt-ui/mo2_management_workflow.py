@@ -521,30 +521,41 @@ class Mo2ManagementWorkflowMixin:
                 virtual = create_skse_virtual_session(
                     game_path, Path.home(), command, executable.parent, prefix,
                 )
-                log.write(
-                    "virtual_skse_layer: "
-                    + json.dumps({
-                        "layer_id": virtual["layer"]["layer_id"],
-                        "file_count": virtual["layer"]["file_count"],
-                        "required_file_count": virtual["layer"]["required_file_count"],
-                        "loader_sha256": virtual["layer"]["loader_sha256"],
-                        "runtime": virtual["layer"]["runtime"],
-                        "skse_version": virtual["layer"]["skse_version"],
-                        "path": str(virtual["layer"]["path"]),
-                    })
-                    + "\n"
-                )
-                log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\n")
-                log.flush()
-                process = start_virtual_deployment_session(
-                    virtual["session"]["config_path"],
-                    env,
-                    working_directory=executable.parent,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                )
-                log.write(f"wrapper_pid: {process.pid}\n")
-                log.write("wrapper_kind: virtual-deployment supervisor\n")
+                skse_disabled = bool(virtual.get("disabled"))
+                if skse_disabled:
+                    log.write("virtual_skse: disabled by user\\n")
+                    process = subprocess.Popen(
+                        command, cwd=str(executable.parent), env=env,
+                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+                    wrapper_kind = "Proton (SKSE explicitly disabled)"
+                else:
+                    log.write(
+                        "virtual_skse_layer: "
+                        + json.dumps({
+                            "layer_id": virtual["layer"]["layer_id"],
+                            "file_count": virtual["layer"]["file_count"],
+                            "required_file_count": virtual["layer"]["required_file_count"],
+                            "loader_sha256": virtual["layer"]["loader_sha256"],
+                            "runtime": virtual["layer"]["runtime"],
+                            "skse_version": virtual["layer"]["skse_version"],
+                            "path": str(virtual["layer"]["path"]),
+                        })
+                        + "\\n"
+                    )
+                    log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\\n")
+                    log.flush()
+                    process = start_virtual_deployment_session(
+                        virtual["session"]["config_path"],
+                        env,
+                        working_directory=executable.parent,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                    )
+                    wrapper_kind = "virtual-deployment supervisor"
+                log.write(f"wrapper_pid: {process.pid}\\n")
+                log.write(f"wrapper_kind: {wrapper_kind}\\n")
                 log.flush()
             self._mo2_session_prefix = prefix
             self._mo2_session_seen = False
@@ -560,11 +571,17 @@ class Mo2ManagementWorkflowMixin:
             self._show_launch_loader(
                 "Opening MO2…",
                 (
-                    "Opening MO2's Instance Manager inside the SKSE OverlayFS session. Select Portable and click Next."
+                    ("Opening MO2's Instance Manager through Proton without SKSE. Select Portable and click Next."
+                     if skse_disabled else
+                     "Opening MO2's Instance Manager inside the SKSE OverlayFS session. Select Portable and click Next.")
                     if open_instance_picker and instance_name is not None
-                    else "Opening MO2's native Instance Manager inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear."
+                    else ("Opening MO2's native Instance Manager through Proton without SKSE. Waiting for Mod Organizer to appear."
+                          if skse_disabled else
+                          "Opening MO2's native Instance Manager inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear.")
                     if open_instance_picker
-                    else f"Starting MO2 instance '{instance_name}' inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear."
+                    else (f"Starting MO2 instance '{instance_name}' through Proton without SKSE. Waiting for Mod Organizer to appear."
+                          if skse_disabled else
+                          f"Starting MO2 instance '{instance_name}' inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear.")
                 ),
             )
             self._mo2_session_timer.start()
