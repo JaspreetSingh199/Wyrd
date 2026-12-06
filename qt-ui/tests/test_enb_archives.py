@@ -1,0 +1,163 @@
+"""Regression tests for safe, user-supplied ENB archive handling."""
+from __future__ import annotations
+
+import os
+import stat
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from enb_archives import ArchiveSafetyError, extract_enb_archive, inspect_enb_archive
+
+
+class EnbArchiveTests(unittest.TestCase):
+    def _zip(self, root: Path, name: str, entries: dict[str, bytes]) -> Path:
+        path = root / name
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for member, data in entries.items():
+                archive.writestr(member, data)
+        return path
+
+    def test_inspects_zip_and_reports_regular_file_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "enb.zip", {
+                "WrapperVersion/d3d11.dll": b"binary",
+                "enbseries.ini": b"[GLOBAL]\n",
+                "enbseries/effect.fx": b"opaque shader bytes",
+            })
+
+            result = inspect_enb_archive(archive)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["archive_format"], "ZIP")
+        self.assertEqual(result["file_count"], 3)
+        self.assertEqual(
+            {entry["path"] for entry in result["entries"] if not entry["directory"]},
+            {"WrapperVersion/d3d11.dll", "enbseries.ini", "enbseries/effect.fx"},
+        )
+
+    def test_extracts_only_selected_entries_into_new_staging_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "enb.zip", {
+                "d3d11.dll": b"d3d11",
+                "enbseries.ini": b"config",
+            })
+            destination = root / "staging"
+            result = extract_enb_archive(
+                archive, destination, ["d3d11.dll"],
+            )
+
+            self.assertTrue(result["ok"])
+            self.assertEqual((destination / "d3d11.dll").read_bytes(), b"d3d11")
+            self.assertFalse((destination / "enbseries.ini").exists())
+            self.assertEqual(result["file_count"], 1)
+
+    def test_rejects_zip_slip_absolute_and_drive_qualified_paths(self):
+        for member in ("../outside.txt", "/absolute.txt", "C:/outside.txt", "folder/../../outside.txt"):
+            with self.subTest(member=member), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                archive = self._zip(root, "bad.zip", {member: b"unsafe"})
+                with self.assertRaises(ArchiveSafetyError):
+                    inspect_enb_archive(archive)
+                self.assertFalse((root.parent / "outside.txt").exists())
+
+    def test_rejects_duplicate_and_case_colliding_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "duplicate.zip"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("enbseries.ini", b"one")
+                package.writestr("ENBSERIES.INI", b"two")
+            with self.assertRaisesRegex(ArchiveSafetyError, "Duplicate or case-colliding"):
+                inspect_enb_archive(archive)
+
+    def test_rejects_symbolic_links_and_special_unix_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "symlink.zip"
+            info = zipfile.ZipInfo("link-to-outside")
+            info.create_system = 3
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr(info, "target")
+            with self.assertRaises(ArchiveSafetyError):
+                inspect_enb_archive(archive)
+
+    def test_rejects_encrypted_zip_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "plain.zip", {"file.bin": b"bytes"})
+            data = bytearray(archive.read_bytes())
+            # The general-purpose bit flag is at local-header bytes 6-7.
+            local = data.find(b"PK\x03\x04")
+            central = data.find(b"PK\x01\x02")
+            self.assertGreaterEqual(local, 0)
+            self.assertGreaterEqual(central, 0)
+            data[local + 6] |= 0x01
+            data[central + 8] |= 0x01
+            archive.write_bytes(data)
+            with self.assertRaisesRegex(ArchiveSafetyError, "encrypted"):
+                inspect_enb_archive(archive)
+
+    def test_rejects_high_compression_ratio_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "bomb.zip", {"repeated.txt": b"A" * (2 * 1024 * 1024)})
+            with self.assertRaisesRegex(ArchiveSafetyError, "compression ratio"):
+                inspect_enb_archive(archive)
+
+    def test_rejects_existing_or_symlink_staging_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "valid.zip", {"file.txt": b"ok"})
+            existing = root / "existing"
+            existing.mkdir()
+            with self.assertRaisesRegex(ArchiveSafetyError, "already exists"):
+                extract_enb_archive(archive, existing)
+            target = root / "target"
+            target.mkdir()
+            link = root / "link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(ArchiveSafetyError):
+                extract_enb_archive(archive, link / "stage")
+            self.assertEqual(list(target.iterdir()), [])
+
+    def test_crc_or_extraction_failure_cleans_only_its_staging_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "damaged.zip", {"file.txt": b"original contents"})
+            data = bytearray(archive.read_bytes())
+            payload = data.find(b"original contents")
+            self.assertGreaterEqual(payload, 0)
+            data[payload] ^= 0x01
+            archive.write_bytes(data)
+            destination = root / "stage"
+            outside = root / "keep.txt"
+            outside.write_text("keep", encoding="utf-8")
+            with self.assertRaises(Exception):
+                extract_enb_archive(archive, destination)
+            self.assertFalse(destination.exists())
+            self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+
+    def test_rejects_archive_symlink_and_unsupported_extension(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            actual = self._zip(root, "archive.zip", {"file.txt": b"ok"})
+            link = root / "linked.zip"
+            link.symlink_to(actual)
+            with self.assertRaises(ArchiveSafetyError):
+                inspect_enb_archive(link)
+            renamed = root / "archive.tar"
+            renamed.write_bytes(actual.read_bytes())
+            with self.assertRaisesRegex(ArchiveSafetyError, "Supported ENB archives"):
+                inspect_enb_archive(renamed)
+
+
+if __name__ == "__main__":
+    unittest.main()
