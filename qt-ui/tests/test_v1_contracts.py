@@ -638,14 +638,12 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertEqual(popen.call_count, 1)
 
 
-    def test_virtual_skse_launch_uses_supervisor_and_preserves_steamcompat_environment(self):
+    def test_modded_launch_automatically_mounts_skse_for_mo2_run_button(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
             staged_payload = home / "staged-skse" / "payload"
             staged_payload.mkdir(parents=True)
-            # SKSE was removed from the physical game folder. MO2 still has
-            # its root-level loader entry, which Wyrd supplies in OverlayFS.
             binary.unlink()
             targets = {"ok": True, "targets": [{
                 "title": "SKSE", "binary": str(binary),
@@ -653,6 +651,20 @@ class WyrdV1ContractTests(unittest.TestCase):
             }]}
             backend = {"available": True, "message": "available"}
             session_config = {"config_path": home / "virtual-session" / "session.json"}
+            virtual_layer = {
+                "path": staged_payload,
+                "layer_id": "c" * 64,
+                "file_count": 64,
+                "runtime": "1.6.640.0",
+                "skse_version": "2.2.3",
+                "loader_sha256": "d" * 64,
+                "required_file_count": 64,
+            }
+            virtual_result = {
+                "session": session_config,
+                "backend": backend,
+                "layer": virtual_layer,
+            }
             with (
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
@@ -660,12 +672,10 @@ class WyrdV1ContractTests(unittest.TestCase):
                              return_value={"PATH": "/usr/bin", "WINEDLLOVERRIDES": "d3dcompiler_47=n,b"}),
                 patch.object(steam_mo2_launch, "native_compiler_verified", return_value=False),
                 patch.object(steam_mo2_launch, "reshade_launch_override", return_value=None),
-                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer", return_value={
-                    "ok": True, "layer_path": str(staged_payload), "layer_id": "c" * 64,
-                    "file_count": 64, "runtime": "1.6.1170.0", "skse_version": "2.2.6",
-                }) as stage,
-                patch.object(steam_mo2_launch, "inspect_virtual_deployment_backend", return_value=backend),
-                patch.object(steam_mo2_launch, "create_virtual_session_config", return_value=session_config) as create_session,
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={
+                    "ok": True, "processes": [],
+                }),
+                patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value=virtual_result) as create_virtual,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
@@ -674,25 +684,23 @@ class WyrdV1ContractTests(unittest.TestCase):
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
                     steam_root_path=steam_root, home=home,
-                    xaudio2_compat=True, use_virtual_skse=True,
+                    xaudio2_compat=True,
                 )
 
             self.assertTrue(result["ok"], result)
             self.assertTrue(result["virtual_deployment"])
             self.assertEqual(result["pid"], 9876)
             self.assertEqual(result["virtual_layer_id"], "c" * 64)
-            stage.assert_called_once_with(game)
-            create_kwargs = create_session.call_args.kwargs
-            self.assertEqual(create_session.call_args.args[1], game)
-            self.assertEqual(create_session.call_args.args[2], [staged_payload])
-            command = create_session.call_args.args[3]
+            create_virtual.assert_called_once()
+            create_args = create_virtual.call_args.args
+            self.assertEqual(create_args[0], game)
+            command = create_args[2]
             self.assertEqual(command, [
                 str(proton / "proton"), "run", str(install / "ModOrganizer.exe"),
                 "--logs", "run", "--executable", "SKSE",
             ])
-            self.assertEqual(create_session.call_args.args[4], install)
-            self.assertEqual(create_session.call_args.args[5], prefix)
-            self.assertEqual(create_kwargs["backend"], backend)
+            self.assertEqual(create_args[3], install)
+            self.assertEqual(create_args[4], prefix)
             start_args = start_session.call_args
             self.assertEqual(start_args.args[0], session_config["config_path"])
             self.assertEqual(start_args.args[1]["SteamAppId"], "489830")
@@ -700,13 +708,11 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertEqual(start_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
             self.assertEqual(start_args.args[1]["STEAM_COMPAT_DATA_PATH"], str(prefix.resolve()))
             self.assertIn("xaudio2_7=n,b", start_args.args[1]["WINEDLLOVERRIDES"])
-            self.assertIn("d3dcompiler_47=n,b", start_args.args[1]["WINEDLLOVERRIDES"])
             self.assertEqual(start_args.kwargs["working_directory"], install)
             self.assertIs(start_args.kwargs["stderr"], steam_mo2_launch.subprocess.STDOUT)
             popen.assert_not_called()
 
-
-    def test_virtual_skse_launch_refuses_a_non_skse_executable_target(self):
+    def test_skse_overlay_is_automatic_even_when_wyrd_starts_skyrim_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             steam_root, game, prefix, install, proton, _binary = self._launch_fixture(home)
@@ -715,50 +721,42 @@ class WyrdV1ContractTests(unittest.TestCase):
             targets = {"ok": True, "targets": [{
                 "title": "Skyrim", "binary": str(skyrim_binary),
             }]}
+            virtual_layer = {
+                "path": home / "layer" / "payload",
+                "layer_id": "a" * 64,
+                "file_count": 64,
+                "runtime": "1.6.640.0",
+                "skse_version": "2.2.3",
+                "loader_sha256": "b" * 64,
+                "required_file_count": 64,
+            }
+            virtual_result = {
+                "session": {"config_path": home / "session.json"},
+                "backend": {"available": True},
+                "layer": virtual_layer,
+            }
             with (
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
                 patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
-                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as prepare,
+                patch.object(steam_mo2_launch, "native_compiler_verified", return_value=False),
+                patch.object(steam_mo2_launch, "reshade_launch_override", return_value=None),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value=virtual_result) as create_virtual,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
-                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
+                start_session.return_value.pid = 4321
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "Skyrim", skyrim_binary,
                     prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                    steam_root_path=steam_root, home=home,
                 )
-            self.assertFalse(result["ok"])
-            self.assertIn("requires the MO2 executable entry", result["message"])
-            prepare.assert_not_called()
-            start_session.assert_not_called()
-            popen.assert_not_called()
 
-    def test_normal_launch_refuses_virtual_only_skse_when_overlay_is_not_enabled(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
-            binary.unlink()
-            targets = {"ok": True, "targets": [{
-                "title": "SKSE", "binary": str(binary),
-                "requires_virtual_skse": True, "verified": False,
-            }]}
-            with (
-                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
-                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
-                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
-                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as prepare,
-                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
-            ):
-                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
-                    proton, game, "Portable", "SKSE", binary,
-                    prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=False,
-                )
-            self.assertFalse(result["ok"])
-            self.assertIn("exists only in Wyrd's virtual layer", result["message"])
-            prepare.assert_not_called()
-            popen.assert_not_called()
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(result["virtual_deployment"])
+            create_virtual.assert_called_once()
+            self.assertEqual(create_virtual.call_args.args[2][-1], "SkyrimSE.exe")
+            start_session.assert_called_once()
 
     def test_virtual_skse_launch_refuses_existing_mo2_process_outside_private_namespace(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -779,7 +777,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                    steam_root_path=steam_root, home=home,
                 )
             self.assertFalse(result["ok"])
             self.assertIn("Close the existing MO2 window", result["message"])
@@ -806,7 +804,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                    steam_root_path=steam_root, home=home,
                 )
             self.assertFalse(result["ok"])
             self.assertIn("MO2 process scan is unavailable", result["message"])
@@ -832,7 +830,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                    steam_root_path=steam_root, home=home,
                 )
             self.assertFalse(result["ok"])
             self.assertIn("Wyrd-managed", result["message"])
@@ -861,7 +859,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
-                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                    steam_root_path=steam_root, home=home,
                 )
             self.assertFalse(result["ok"])
             self.assertIn("FUSE is unavailable", result["message"])
