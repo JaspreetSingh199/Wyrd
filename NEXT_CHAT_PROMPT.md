@@ -2668,3 +2668,41 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Do not wire the supervisor into the Skyrim launch adapter until the user-host session-supervisor smoke passes. After it passes, stage a hash-verified copy of the current Wyrd-managed SKSE installation into Wyrd storage without deleting/moving the existing physical SKSE files; then integrate conditionally through the existing SteamCompat adapter. ENB is second. Keep Downgrader and ReShade out of this experiment.
 - User had untracked local files from experiments, MO2 crash dumps and Python __pycache__ directories. Do not delete, clean, or overwrite them. Use only git pull --ff-only; do not run git clean.
 - v1-extension and main remain untouched. No merge or PR unless the user explicitly asks.
+
+### Verified SKSE virtual-layer staging (2026-12-06)
+
+- User pulled the session supervisor and ran the newest real-host python3 qt-ui/virtual_deployment.py --smoke-test on CachyOS.
+- The full result passed and included all of:
+  - session-namespace-outlives-launch-helper
+  - session-process-writes-after-launcher-exit
+  - session-namespace-released-after-last-process
+  - session-supervisor-mounted-fuse
+  - session-supervisor-bound-original-game-path
+  - session-supervisor-waited-after-launcher-exit
+  - session-supervisor-retained-post-launcher-write
+  - session-supervisor-cleanly-unmounted
+  - cleanly_unmounted=true, game_files_changed=false, ok=true.
+- Added stage_skse_virtual_layer(game_path) to qt-ui/skse_manager.py:
+  - Requires the current SKSE install status to be exactly installed.
+  - Re-reads the Wyrd SKSE ownership manifest and validates all owned physical game files by their recorded SHA-256 before staging.
+  - Confirms manifest game path, runtime, distribution and SKSE version still match the detected environment.
+  - Copies only the paths approved by SKSE's existing _safe_relative allowlist (loader, SKSE runtime DLLs, compiled base scripts); no unmanaged/third-party SKSE plugins are included.
+  - Uses no-follow source/destination opens, regular-file checks, streamed hash/size verification and a temporary layer directory.
+  - Produces a content-addressed layer under <Wyrd data>/virtual-deployment/games/<game-key>/layers/skse-<layer-id>/payload.
+  - Keeps layer.json beside payload, not inside it, so metadata will not appear in Skyrim's game root when the payload is used as a FUSE lower layer.
+  - Verifies every staged file and rejects missing, corrupted, extra or symlinked entries when a layer already exists.
+  - Repeated staging of unchanged source files reuses the same verified content-addressed layer.
+  - The Wyrd data root is checked for symlinked components and for overlap with the physical game folder before any storage directory is created.
+  - Returns the exact layer_path to pass into create_virtual_session_config's layers_low_to_high.
+  - It never uninstalls, renames, moves, rewrites or deletes the existing physical SKSE files, SKSE ownership manifest or recovery snapshots.
+- Added qt-ui/tests/test_skse_virtual_layer.py covering staged file/hash integrity, unchanged source bytes and mtimes, idempotent reuse, tampered source refusal, missing ownership record, runtime/store mismatch, corrupted staged payload refusal, symlinked storage refusal, game/storage overlap refusal before directory creation, and rejection of unrecorded files.
+- One review correction: metadata originally sat at the layer root and would have appeared in the merged Skyrim directory. The payload was separated into a payload/ subdirectory; only that path is returned as the FUSE layer.
+- CI run 47650239433 passed both tests and release-bundle. Fast V1 suite: 261 tests, all passing.
+- Latest code/test commits in this staging milestone: e69b029d185cbaed8ce28178d7a167220f8f8560 (payload separation) and 15d2ef7ed7a9770e1a0b8a65265966f970644bd3 (isolated regression fixtures). Latest source safety guard is 1bf5c5ede1ce042c0937a7152ca8497835a91f49.
+- The real-host supervisor smoke is confirmed by the user. The actual physical SKSE staging operation has not yet been run against the user's Skyrim installation. After pulling the latest branch, run this read-copy-only staging call from the Wyrd repository root:
+  - python3 -c 'import sys,json; from pathlib import Path; sys.path.insert(0,"qt-ui"); from skse_manager import stage_skse_virtual_layer; print(json.dumps(stage_skse_virtual_layer(Path("/home/jaspreets/.local/share/Steam/steamapps/common/Skyrim Special Edition")), indent=2))'
+  - Expected: ok=true, game_files_changed=false, and layer_path ending in /payload; repeat invocation should return already_staged=true.
+  - Inspect returned file_count and SKSE version. The physical game folder and its Wyrd SKSE files must remain unchanged.
+- Do not integrate the supervisor into the actual SteamCompat launch adapter until this actual host staging result is inspected. Next engineering step after staging is verified: compose the SKSE layer with the session supervisor while preserving the existing steamcompat.py → steam_mo2_launch.py launch path, exact Proton selection, AppID 489830 env and XAudio2/ReShade overrides. Keep ENB second; Downgrader and ReShade remain excluded.
+- No Skyrim files, Steam AppID 489830 prefix, saves, MO2, ReShade, DXVK or Downgrader were changed by the staging implementation/tests. v1-extension and main remain untouched; no merge/PR unless the user explicitly asks.
+- Retain all local untracked files, MO2 crash dumps, experiments and __pycache__ directories. Use git pull --ff-only; never run git clean.
