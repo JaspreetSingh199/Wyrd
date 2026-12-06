@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -314,6 +315,169 @@ def inspect_skse_virtual_layer(game_path: Path) -> dict:
         }
 
 
+
+
+_SINGLE_ARCHIVE_NAME = "skse-current.7z"
+_SINGLE_ARCHIVE_METADATA = "skse-current.json"
+
+
+def _copy_archive_to_staging(source: Path, destination: Path, maximum: int) -> str:
+    """Copy a user-selected archive into Wyrd staging without following links."""
+    source = Path(source).expanduser()
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("Selected SKSE archive is missing, unsafe, or not a regular file.")
+    source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    destination_fd = None
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        metadata = os.fstat(source_fd)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("Selected SKSE archive is not a regular file.")
+        if metadata.st_size > maximum:
+            raise ValueError("Selected SKSE archive exceeds the 200 MiB safety limit.")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        destination_fd = os.open(destination, flags, 0o600)
+        with os.fdopen(source_fd, "rb") as input_stream:
+            source_fd = -1
+            with os.fdopen(destination_fd, "wb") as output_stream:
+                destination_fd = None
+                for chunk in iter(lambda: input_stream.read(1024 * 1024), b""):
+                    total += len(chunk)
+                    if total > maximum:
+                        raise ValueError("Selected SKSE archive exceeds the 200 MiB safety limit.")
+                    output_stream.write(chunk)
+                    digest.update(chunk)
+                output_stream.flush()
+                os.fsync(output_stream.fileno())
+        if total < 1024:
+            raise ValueError("Selected SKSE archive is unexpectedly small.")
+        return digest.hexdigest()
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        if source_fd >= 0:
+            os.close(source_fd)
+        if destination_fd is not None:
+            os.close(destination_fd)
+
+
+def _read_single_archive_cache(
+    downloads: Path, build: dict, runtime: str, distribution: str
+) -> dict | None:
+    """Return the one cached archive only when its build identity and hash match."""
+    archive = downloads / _SINGLE_ARCHIVE_NAME
+    metadata_path = downloads / _SINGLE_ARCHIVE_METADATA
+    if archive.is_symlink() or metadata_path.is_symlink():
+        raise OSError("The SKSE single-archive cache contains a symlink; refusing to use it.")
+    if not archive.exists() or not metadata_path.exists():
+        return None
+    if not archive.is_file() or not metadata_path.is_file():
+        raise OSError("The SKSE single-archive cache contains an unexpected file type.")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(metadata, dict) or metadata.get("schema") != 1:
+        return None
+    if (
+        metadata.get("managed_by") != "Wyrd-SKSE-ArchiveCache"
+        or metadata.get("distribution") != distribution
+        or metadata.get("runtime") != runtime
+        or metadata.get("skse_version") != str(build.get("skse_version"))
+        or metadata.get("archive_name") != build.get("archive_name")
+    ):
+        return None
+    expected_hash = metadata.get("archive_sha256")
+    if (
+        not isinstance(expected_hash, str)
+        or len(expected_hash) != 64
+        or any(character not in "0123456789abcdef" for character in expected_hash)
+    ):
+        return None
+    actual_hash = _sha256(archive)
+    if actual_hash != expected_hash:
+        return None
+    return {
+        "path": archive,
+        "archive_name": metadata["archive_name"],
+        "archive_sha256": actual_hash,
+    }
+
+
+def _legacy_single_archive_candidate(downloads: Path, archive_name: str) -> Path | None:
+    """Find a safe legacy filename from pre-single-slot Wyrd SKSE caches."""
+    if not archive_name or Path(archive_name).name != archive_name:
+        return None
+    candidate = downloads / archive_name
+    if candidate.is_symlink():
+        raise OSError(f"Legacy SKSE archive cache is a symlink: {candidate.name}.")
+    if not candidate.exists():
+        return None
+    if not candidate.is_file():
+        raise OSError(f"Legacy SKSE archive cache is not a regular file: {candidate.name}.")
+    return candidate
+
+
+def _commit_single_archive_cache(
+    downloads: Path,
+    archive: Path,
+    *,
+    archive_is_current: bool,
+    archive_name: str,
+    archive_hash: str,
+    build: dict,
+    runtime: str,
+    distribution: str,
+) -> Path:
+    """Atomically retain exactly one Wyrd-owned SKSE archive for this game."""
+    cache_path = downloads / _SINGLE_ARCHIVE_NAME
+    metadata_path = downloads / _SINGLE_ARCHIVE_METADATA
+    if cache_path.is_symlink() or metadata_path.is_symlink():
+        raise OSError("The SKSE single-archive cache path is a symlink; refusing to replace it.")
+    if cache_path.exists() and not cache_path.is_file():
+        raise OSError("The SKSE single-archive cache path is not a regular file.")
+    if metadata_path.exists() and not metadata_path.is_file():
+        raise OSError("The SKSE archive metadata path is not a regular file.")
+
+    if not archive_is_current:
+        source = Path(archive)
+        if source.is_symlink() or not source.is_file():
+            raise OSError("The verified SKSE archive staging file is missing or unsafe.")
+        try:
+            source.resolve(strict=True).relative_to(downloads.resolve(strict=True))
+        except (OSError, ValueError, RuntimeError) as error:
+            raise OSError("The SKSE archive staging file is outside Wyrd's game-specific cache.") from error
+        os.replace(source, cache_path)
+
+    metadata = {
+        "schema": 1,
+        "managed_by": "Wyrd-SKSE-ArchiveCache",
+        "distribution": distribution,
+        "runtime": runtime,
+        "skse_version": str(build["skse_version"]),
+        "archive_name": archive_name,
+        "archive_sha256": archive_hash,
+    }
+    _write_json_atomic(metadata_path, metadata)
+
+    # Remove only legacy archive names that this branch previously created.
+    # Unknown files and symlinks are deliberately left untouched.
+    legacy_names = {
+        item.get("archive_name")
+        for item in SKSE_BUILDS.values()
+        if isinstance(item.get("archive_name"), str) and item.get("archive_name")
+    }
+    for legacy_name in legacy_names:
+        legacy = downloads / legacy_name
+        if legacy == cache_path or legacy.is_symlink() or not legacy.exists():
+            continue
+        if legacy.is_file():
+            legacy.unlink()
+    return cache_path
+
+
 def prepare_skse_virtual_layer(
     game_path: Path,
     archive_path: Path | None = None,
@@ -321,9 +485,10 @@ def prepare_skse_virtual_layer(
     *,
     explicit: bool = False,
 ) -> dict:
-    """Download/extract official SKSE into Wyrd storage and verify its full layer."""
+    """Prepare verified SKSE using one reusable archive cache per Skyrim install."""
     extract_root: Path | None = None
     temporary_layer: Path | None = None
+    temporary_archive: Path | None = None
     try:
         _notify_progress(progress_callback, "Checking Skyrim runtime and store…")
         game = _game_root(game_path)
@@ -379,25 +544,46 @@ def prepare_skse_virtual_layer(
             _ensure_virtual_storage_directory(directory)
 
         supplied_archive = Path(archive_path).expanduser() if archive_path is not None else None
+        archive_is_current = False
+        archive_was_reused = False
+
         if supplied_archive is not None:
             if supplied_archive.is_symlink() or not supplied_archive.is_file():
                 raise ValueError("Selected SKSE archive is missing, unsafe, or not a regular file.")
-            if supplied_archive.stat().st_size > 200 * 1024 * 1024:
-                raise ValueError("Selected SKSE archive exceeds the 200 MiB safety limit.")
-            archive = supplied_archive.resolve(strict=True)
-            archive_name = archive.name
-            _notify_progress(progress_callback, "Verifying the selected official SKSE archive…")
-            archive_hash = _sha256(archive)
+            archive_name = supplied_archive.name
+            temporary_archive = downloads / f".skse-import-{uuid.uuid4().hex}.part"
+            _notify_progress(progress_callback, "Copying the selected archive into Wyrd's single-slot cache staging…")
+            archive_hash = _copy_archive_to_staging(
+                supplied_archive, temporary_archive, 200 * 1024 * 1024,
+            )
+            archive = temporary_archive
         else:
             archive_name = build.get("archive_name")
             archive_url = build.get("archive_url")
             if not archive_name or not archive_url:
                 raise ValueError("This SKSE build has no direct official archive URL; select its downloaded archive.")
-            archive = downloads / archive_name
-            archive_hash = _download_archive(
-                archive_url, archive, int(build.get("archive_max_bytes", 5 * 1024 * 1024)),
-                progress_callback=progress_callback,
-            )
+
+            cached = _read_single_archive_cache(downloads, build, runtime, distribution)
+            if cached is not None:
+                archive = cached["path"]
+                archive_name = cached["archive_name"]
+                archive_hash = cached["archive_sha256"]
+                archive_is_current = True
+                archive_was_reused = True
+                _notify_progress(progress_callback, "Reusing the verified cached SKSE archive…")
+            else:
+                legacy = _legacy_single_archive_candidate(downloads, archive_name)
+                if legacy is not None:
+                    archive = legacy
+                    archive_hash = _sha256(archive)
+                    _notify_progress(progress_callback, "Migrating the existing SKSE archive into the single-slot cache…")
+                else:
+                    temporary_archive = downloads / f".skse-download-{uuid.uuid4().hex}.part"
+                    archive = temporary_archive
+                    archive_hash = _download_archive(
+                        archive_url, archive, int(build.get("archive_max_bytes", 5 * 1024 * 1024)),
+                        progress_callback=progress_callback,
+                    )
 
         extracted_payload, extract_root = _extract_payload(
             archive, build, work_root, progress_callback=progress_callback,
@@ -412,6 +598,26 @@ def prepare_skse_virtual_layer(
                 "sha256": _sha256(source),
                 "size": source.stat().st_size,
             }
+
+        # Commit the cache only after the selected/downloaded archive has
+        # passed extraction and payload validation. The previous cached copy
+        # remains available if validation fails.
+        if not archive_is_current:
+            _commit_single_archive_cache(
+                downloads, archive, archive_is_current=False,
+                archive_name=archive_name, archive_hash=archive_hash,
+                build=build, runtime=runtime, distribution=distribution,
+            )
+            temporary_archive = None
+            archive_is_current = True
+        else:
+            # Refresh/migrate metadata only after the cached archive passed the
+            # full archive extraction and payload validation path.
+            _commit_single_archive_cache(
+                downloads, archive, archive_is_current=True,
+                archive_name=archive_name, archive_hash=archive_hash,
+                build=build, runtime=runtime, distribution=distribution,
+            )
 
         fingerprint = {
             "game_path": str(game),
@@ -444,7 +650,10 @@ def prepare_skse_virtual_layer(
                 if marker_path.is_symlink():
                     raise OSError("The SKSE removal marker is a symlink; refusing to clear it.")
                 marker_path.unlink(missing_ok=True)
-            return _result_from_layer(layer_dir, game, runtime, distribution, build)
+            result = _result_from_layer(layer_dir, game, runtime, distribution, build)
+            result["archive_cache_reused"] = archive_was_reused
+            result["archive_cache_path"] = str(downloads / _SINGLE_ARCHIVE_NAME)
+            return result
 
         temporary_layer = Path(tempfile.mkdtemp(prefix=".skse-layer-", dir=layers_root))
         payload_root = temporary_layer / "payload"
@@ -481,6 +690,7 @@ def prepare_skse_virtual_layer(
             if marker_path.is_symlink():
                 raise OSError("The SKSE removal marker is a symlink; refusing to clear it.")
             marker_path.unlink(missing_ok=True)
+        source_description = "Reused the cached" if archive_was_reused else "Prepared from the verified"
         return {
             "ok": True, "state": "prepared",
             "layer_path": str((layer_dir / "payload").resolve(strict=True)),
@@ -489,9 +699,12 @@ def prepare_skse_virtual_layer(
             "runtime": runtime, "distribution": distribution,
             "skse_version": build["skse_version"],
             "already_prepared": False, "game_files_changed": False,
+            "archive_cache_reused": archive_was_reused,
+            "archive_cache_path": str(downloads / _SINGLE_ARCHIVE_NAME),
             "message": (
-                f"Downloaded, extracted and verified SKSE {build['skse_version']} "
-                f"for Skyrim {runtime} ({verified['file_count']} files). "
+                f"{source_description} SKSE {build['skse_version']} archive for Skyrim {runtime}; "
+                f"verified and staged {verified['file_count']} files. "
+                "Wyrd keeps one archive per Skyrim installation and replaces it only after a new archive passes validation. "
                 "Nothing was written to the physical Skyrim directory."
             ),
         }
@@ -506,6 +719,8 @@ def prepare_skse_virtual_layer(
             shutil.rmtree(extract_root, ignore_errors=True)
         if temporary_layer is not None and temporary_layer.exists() and not temporary_layer.is_symlink():
             shutil.rmtree(temporary_layer, ignore_errors=True)
+        if temporary_archive is not None and temporary_archive.exists() and not temporary_archive.is_symlink():
+            temporary_archive.unlink(missing_ok=True)
 
 
 def remove_skse_virtual_layer(game_path: Path) -> dict:
