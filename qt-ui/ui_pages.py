@@ -1328,11 +1328,6 @@ class MainWindowPagesMixin:
         self.enb_binaries_apply_button.clicked.connect(self.apply_enb_binaries)
         self.enb_binaries_apply_button.setEnabled(False)
         enb_binary_actions.addWidget(self.enb_binaries_apply_button)
-        self.enb_binaries_update_button = QPushButton("Update")
-        self.enb_binaries_update_button.setObjectName("secondaryAction")
-        self.enb_binaries_update_button.clicked.connect(self.update_enb_binaries)
-        self.enb_binaries_update_button.setEnabled(False)
-        enb_binary_actions.addWidget(self.enb_binaries_update_button)
         self.enb_binaries_delete_button = QPushButton("Delete")
         self.enb_binaries_delete_button.setObjectName("dangerAction")
         self.enb_binaries_delete_button.clicked.connect(self.delete_enb_binaries)
@@ -1369,11 +1364,6 @@ class MainWindowPagesMixin:
         self.enb_setups_apply_button.clicked.connect(self.apply_enb_setup)
         self.enb_setups_apply_button.setEnabled(False)
         enb_setup_actions.addWidget(self.enb_setups_apply_button)
-        self.enb_setups_update_button = QPushButton("Update")
-        self.enb_setups_update_button.setObjectName("secondaryAction")
-        self.enb_setups_update_button.clicked.connect(self.update_enb_setup)
-        self.enb_setups_update_button.setEnabled(False)
-        enb_setup_actions.addWidget(self.enb_setups_update_button)
         self.enb_setups_delete_button = QPushButton("Delete")
         self.enb_setups_delete_button.setObjectName("dangerAction")
         self.enb_setups_delete_button.clicked.connect(self.delete_enb_setup)
@@ -1387,10 +1377,10 @@ class MainWindowPagesMixin:
             "FILE & ARCHIVE SAFETY",
             "ZIP uses Python's built-in archive reader. 7z and RAR require a local 7-Zip executable. "
             "Wyrd rejects unsafe paths, links, special entries, encrypted entries and excessive expansion. "
-            "Imports are staged inside Wyrd first. Apply checks ownership and collisions, keeps recovery copies, "
-            "and never overwrites files it does not own. ENB configuration and shader contents are not parsed or rewritten. "
-            "ENB EULA restrictions around automated extraction and processing remain a release-review item; "
-            "a user-supplied archive does not automatically grant permission. ENB/DXVK/ReShade launch chaining is unproven and disabled."
+            "Imports are staged inside Wyrd first. Apply checks ownership and collisions and retains recovery copies. "
+            "Only four known ENBSeries-generated configuration paths can be explicitly adopted after their originals "
+            "are backed up; other pre-existing game files remain protected. ENB configuration and shader contents "
+            "are not parsed or rewritten."
         )
         enb_layout.addWidget(enb_safety_panel)
         enb_layout.addStretch(1)
