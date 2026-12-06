@@ -117,7 +117,13 @@ def create_virtual_session_config(
     if not args or not args[0] or any("\x00" in item for item in args):
         raise VirtualDeploymentSessionError("The Proton launch command is empty or contains an invalid argument.")
     executable = Path(args[0]).expanduser()
-    if executable.is_symlink() or not executable.is_file() or not os.access(executable, os.X_OK):
+    try:
+        resolved_executable = executable.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise VirtualDeploymentSessionError(
+            f"The selected Proton launcher cannot be resolved safely: {error}"
+        ) from error
+    if not resolved_executable.is_file() or not os.access(resolved_executable, os.X_OK):
         raise VirtualDeploymentSessionError("The selected Proton launcher is missing, unsafe, or not executable.")
 
     root = Path(storage_root).expanduser()
