@@ -135,16 +135,49 @@ def _adoption_path(game: Path, kind: str, adoption_id: str, *, create: bool = Fa
     return _ensure_no_symlink_path(root, create=create)
 
 
-def _backup_adopted_files(game: Path, kind: str, paths: list[str]) -> tuple[str, Path, dict]:
-    adoption_id = uuid.uuid4().hex
+def _backup_adopted_files(
+    game: Path, kind: str, paths: list[str], *, adoption_id: str | None = None,
+) -> tuple[str, Path, dict]:
+    adoption_id = adoption_id or uuid.uuid4().hex
     root = _adoption_path(game, kind, adoption_id, create=True)
-    files = {}
+    manifest_path = root / "adoption.json"
+    manifest_files = {}
+    if manifest_path.exists():
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise EnbManagerError("The original ENB config backup manifest is unsafe.")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise EnbManagerError(f"Could not read the original ENB config backup manifest: {error}") from error
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("managed_by") != "Wyrd-ENB-Adoption"
+            or manifest.get("schema") != _SCHEMA
+            or manifest.get("kind") != kind
+            or manifest.get("game_path") != str(game)
+            or manifest.get("adoption_id") != adoption_id
+            or not isinstance(manifest.get("files"), dict)
+        ):
+            raise EnbManagerError("The original ENB config backup manifest is invalid.")
+        manifest_files = dict(manifest["files"])
+    requested_files = {}
+    created_paths = []
     try:
         for relative in paths:
             source = _game_target(game, relative)
             if source.is_symlink() or not source.is_file():
                 raise EnbManagerError(f"ENB-generated config is missing or unsafe: {relative}")
             destination = root.joinpath(*PurePosixPath(relative).parts)
+            existing = manifest_files.get(relative)
+            if existing:
+                if destination.is_symlink() or not destination.is_file() or _sha256(destination) != existing.get("sha256"):
+                    raise EnbManagerError(f"Saved original ENB config backup is missing or changed: {relative}")
+                requested_files[relative] = {
+                    "sha256": existing["sha256"], "size": destination.stat().st_size,
+                }
+                continue
+            if destination.exists() or destination.is_symlink():
+                raise EnbManagerError(f"An unrecorded file already exists in the ENB adoption backup: {relative}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -156,15 +189,23 @@ def _backup_adopted_files(game: Path, kind: str, paths: list[str]) -> tuple[str,
             digest = _sha256(destination)
             if digest != _sha256(source):
                 raise EnbManagerError(f"Could not verify original ENB config backup: {relative}")
-            files[relative] = {"sha256": digest, "size": destination.stat().st_size}
-        _write_json_atomic(root / "adoption.json", {
+            info = {"sha256": digest, "size": destination.stat().st_size}
+            manifest_files[relative] = info
+            requested_files[relative] = info
+            created_paths.append(relative)
+        _write_json_atomic(manifest_path, {
             "managed_by": "Wyrd-ENB-Adoption", "schema": _SCHEMA,
             "kind": kind, "game_path": str(game), "adoption_id": adoption_id,
-            "files": files,
+            "files": manifest_files,
         })
-        return adoption_id, root, files
+        return adoption_id, root, requested_files
     except BaseException:
-        shutil.rmtree(root, ignore_errors=True)
+        # Keep any already-recorded historical adoption intact. Newly copied
+        # files may be reused on a later attempt only when the manifest write
+        # completed; an interrupted copy is cleaned here.
+        for relative in created_paths:
+            if relative not in manifest_files:
+                root.joinpath(*PurePosixPath(relative).parts).unlink(missing_ok=True)
         raise
 
 
@@ -662,12 +703,13 @@ def _apply_package(
         )
     adoption_created = False
     adoption_root = None
+    newly_adopted = {}
     if adoption_candidates:
+        adoption_created = adoption_id is None
         adoption_id, adoption_root, newly_adopted = _backup_adopted_files(
-            game, kind, adoption_candidates,
+            game, kind, adoption_candidates, adoption_id=adoption_id,
         )
         adopted_files.update(newly_adopted)
-        adoption_created = True
     try:
         snapshot_id, backup_root = _snapshot_active(game, kind, active)
     except BaseException:
@@ -771,8 +813,8 @@ def _apply_package(
                     rollback_errors.append(str(rollback_error))
         else:
             active_path.unlink(missing_ok=True)
-        if adoption_created and adoption_id and adoption_root is not None:
-            for relative, info in adopted_files.items():
+        if newly_adopted and adoption_id and adoption_root is not None:
+            for relative, info in newly_adopted.items():
                 try:
                     target = _game_target(game, relative, create_parents=True)
                     original = adoption_root.joinpath(*PurePosixPath(relative).parts)
@@ -789,7 +831,7 @@ def _apply_package(
                     _copy_to_target(original, target)
                 except Exception as rollback_error:
                     rollback_errors.append(str(rollback_error))
-            if not rollback_errors:
+            if adoption_created and not rollback_errors:
                 shutil.rmtree(adoption_root, ignore_errors=True)
         for directory in reversed(created_directories):
             try:
