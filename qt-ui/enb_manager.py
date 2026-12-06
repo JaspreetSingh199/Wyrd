@@ -181,9 +181,12 @@ def _restore_adopted_files(
             raise EnbManagerError(f"Original ENB config backup is missing or changed: {relative}")
         target = _game_target(game, relative, create_parents=True)
         if target.exists():
-            if relative not in remove_existing:
-                raise EnbManagerError(f"Refusing to overwrite a file while restoring original ENB config: {relative}")
-            target.unlink()
+            if target.is_file() and not target.is_symlink() and _sha256(target) == info["sha256"]:
+                restored.append(relative)
+                continue
+            raise EnbManagerError(
+                f"Refusing to overwrite a changed or recreated file while restoring original ENB config: {relative}"
+            )
         _copy_to_target(backup, target)
         if _sha256(target) != info["sha256"]:
             raise EnbManagerError(f"Restored ENB config failed verification: {relative}")
@@ -775,10 +778,14 @@ def _apply_package(
                     original = adoption_root.joinpath(*PurePosixPath(relative).parts)
                     if target.exists():
                         current_hash = _sha256(target) if target.is_file() and not target.is_symlink() else None
-                        if current_hash != info["sha256"]:
-                            target.unlink()
-                        else:
+                        if current_hash == info["sha256"]:
                             continue
+                        expected_new = new_files.get(relative, {}).get("sha256")
+                        if current_hash != expected_new:
+                            raise EnbManagerError(
+                                f"Refusing to overwrite a changed file while restoring adoption rollback: {relative}"
+                            )
+                        target.unlink()
                     _copy_to_target(original, target)
                 except Exception as rollback_error:
                     rollback_errors.append(str(rollback_error))
