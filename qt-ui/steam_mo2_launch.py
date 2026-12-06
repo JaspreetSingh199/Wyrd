@@ -21,12 +21,131 @@ from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_virtual_layer import prepare_skse_virtual_layer
-from process_monitor import detect_mo2_processes
+from process_monitor import detect_mo2_processes, detect_skyrim_processes
 from virtual_deployment import inspect_virtual_deployment_backend, _load_verified_skse_virtual_layer
 from virtual_deployment_session import (
     create_virtual_session_config,
     start_virtual_deployment_session,
 )
+
+
+def launch_skyrim_direct_in_skyrim_prefix(
+    proton_path: Path,
+    game_path: Path,
+    *,
+    home: Path | None = None,
+    steam_root_path: Path | None = None,
+) -> dict:
+    """Launch unmodded Skyrim in a fresh base-only OverlayFS session.
+
+    This is Wyrd's unmodded baseline button. It bypasses MO2, but retains the
+    selected Proton build and Skyrim's existing Steam AppID 489830 prefix.
+    Steam's own Play button is a separate native entry point and is not wrapped
+    by this Wyrd-managed namespace.
+    """
+    home = (home or Path.home()).expanduser()
+    proton = Path(proton_path).expanduser()
+    try:
+        game = Path(game_path).expanduser().resolve(strict=True)
+        executable = game / "SkyrimSE.exe"
+        if executable.is_symlink() or not executable.is_file():
+            return {"ok": False, "message": "SkyrimSE.exe is missing or unsafe; the direct launch was refused."}
+        validation = inspect_proton_build(proton)
+        if not validation.get("ok"):
+            return {"ok": False, "message": validation.get("message", "Selected Proton build is invalid.")}
+        steam_root = (
+            Path(steam_root_path).expanduser().resolve(strict=True)
+            if steam_root_path is not None
+            else _steam_root_for_game(game, home).resolve(strict=True)
+        )
+        if not steam_root.is_dir():
+            return {"ok": False, "message": "The associated Steam installation is missing or unsafe."}
+        prefix = steam_compat_prefix(steam_root)
+        if prefix.is_symlink() or not prefix.is_dir():
+            return {
+                "ok": False,
+                "message": (
+                    "Skyrim's existing AppID 489830 compatibility prefix is missing or unsafe. "
+                    "Wyrd will not create or reset it for a direct launch."
+                ),
+            }
+
+        mo2_scan = detect_mo2_processes(prefix)
+        if not mo2_scan.get("ok"):
+            return {
+                "ok": False,
+                "message": mo2_scan.get("message", "Could not verify MO2 process state."),
+            }
+        if mo2_scan.get("processes"):
+            return {
+                "ok": False,
+                "message": "Close MO2 normally before starting the unmodded Skyrim session.",
+            }
+        game_scan = detect_skyrim_processes(prefix)
+        if not game_scan.get("ok"):
+            return {
+                "ok": False,
+                "message": game_scan.get("message", "Could not verify Skyrim process state."),
+            }
+        if game_scan.get("processes"):
+            return {
+                "ok": False,
+                "message": "Skyrim is already running in AppID 489830; close it normally before starting another session.",
+            }
+
+        env = _runtime_environment(proton, steam_root, prefix)
+        launch_token = uuid.uuid4().hex
+        env.update({
+            "SteamAppId": APP_ID,
+            "SteamGameId": APP_ID,
+            "STEAM_COMPAT_APP_ID": APP_ID,
+            "STEAM_COMPAT_DATA_PATH": str(prefix.resolve()),
+            "WYRD_LAUNCHED": "1",
+            "WYRD_LAUNCH_ID": launch_token,
+        })
+        command = [str(proton / "proton"), "run", str(executable)]
+        session = create_base_only_virtual_session(
+            game, home, command, game, prefix,
+        )
+        diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
+        diagnostics.parent.mkdir(parents=True, exist_ok=True)
+        with diagnostics.open("a", encoding="utf-8") as log:
+            log.write("\\n=== Wyrd unmodded Skyrim launch (SteamCompat AppID 489830) ===\\n")
+            log.write(f"runtime: {proton}\\nprefix: {prefix}\\nlaunch_id: {launch_token}\\n")
+            log.write("virtual_skse_layer: none (fresh base-only OverlayFS session)\\n")
+            log.write("virtual_session_config: " + str(session["session"]["config_path"]) + "\\n")
+            log.write("command: " + json.dumps(command) + "\\n")
+            log.flush()
+            process = start_virtual_deployment_session(
+                session["session"]["config_path"],
+                env,
+                working_directory=game,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            log.write(f"wrapper_pid: {process.pid}\\n")
+            log.write("wrapper_kind: virtual-deployment supervisor (base-only)\\n")
+            log.flush()
+        return {
+            "ok": True,
+            "pid": process.pid,
+            "prefix": str(prefix.resolve()),
+            "launch_token": launch_token,
+            "log_path": str(diagnostics),
+            "virtual_deployment": True,
+            "virtual_layer_id": None,
+            "message": (
+                "Started unmodded Skyrim through the selected Proton build in a fresh base-only "
+                "OverlayFS session. The temporary overlay will be removed after Skyrim and its "
+                "child processes exit."
+            ),
+        }
+    except Exception as error:
+        return {
+            "ok": False,
+            "game_files_changed": False,
+            "message": f"Could not start unmodded Skyrim in a fresh OverlayFS session: {error}",
+        }
 
 
 def launch_external_mo2_in_skyrim_prefix(proton_path: Path, game_path: Path,
