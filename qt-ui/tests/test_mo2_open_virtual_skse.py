@@ -176,26 +176,31 @@ class Mo2OpenVirtualSkseTests(unittest.TestCase):
                 }),
                 patch.object(mo2_management_workflow, "managed_paths", return_value={"root": data_root}),
                 patch.object(mo2_management_workflow, "create_skse_virtual_session", return_value={
-                    "disabled": True, "message": "SKSE was explicitly removed.",
+                    "disabled": True,
+                    "message": "SKSE was explicitly removed.",
+                    "session": {"config_path": root / "sessions/base-only/session.json"},
+                    "backend": {"available": True},
+                    "layer": None,
                 }) as create_virtual,
                 patch.object(mo2_management_workflow.subprocess, "Popen") as popen,
                 patch.object(mo2_management_workflow, "start_virtual_deployment_session") as start_session,
             ):
-                popen.return_value.pid = 13579
+                start_session.return_value.pid = 13579
                 window.launch_mo2_gui("Global")
 
             create_virtual.assert_called_once()
             self.assertEqual(
-                popen.call_args.args[0],
-                [str(proton / "proton"), "run", str(executable), "--instance", "Global"],
+                start_session.call_args.args[0],
+                root / "sessions/base-only/session.json",
             )
-            self.assertEqual(popen.call_args.kwargs["env"]["STEAM_COMPAT_APP_ID"], "489830")
+            self.assertEqual(start_session.call_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
             self.assertEqual(window._mo2_session_wrapper_pid, 13579)
             self.assertTrue(window._mo2_session_timer.started)
-            start_session.assert_not_called()
+            popen.assert_not_called()
+            start_session.assert_called_once()
             log_text = (data_root / "logs/skyrim-launch.log").read_text()
-            self.assertIn("virtual_skse: disabled by user", log_text)
-            self.assertIn("Proton (SKSE explicitly disabled)", log_text)
+            self.assertIn("virtual_skse: disabled by user; creating base-only session overlay", log_text)
+            self.assertIn("virtual-deployment supervisor", log_text)
 
     def test_open_mo2_refuses_existing_gui_outside_private_overlay(self):
         with tempfile.TemporaryDirectory() as tmp:
