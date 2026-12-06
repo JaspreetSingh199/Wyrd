@@ -183,6 +183,96 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.refresh_all.assert_called_once_with()
         window.refresh_skse_detection.assert_called_once_with()
 
+    def test_refresh_populates_initial_panel_and_enables_matching_build_actions(self):
+        window = self._window()
+        status = {
+            "ok": False,
+            "state": "not_prepared",
+            "runtime": "1.6.1170.0",
+            "distribution": "steam",
+            "available_skse_version": "2.2.6",
+            "download_url": None,
+            "requires_archive": False,
+            "file_count": 0,
+            "message": "Skyrim 1.6.1170.0 is detected. SKSE 2.2.6 has not been prepared.",
+        }
+        with patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status) as inspect:
+            SkseWorkflowMixin.refresh_skse_detection(window)
+
+        inspect.assert_called_once_with(Path("/tmp/Skyrim Special Edition"))
+        window.skse_status_label.setText.assert_called_once_with(
+            "SKSE has not been prepared for this Skyrim version."
+        )
+        detail = window.skse_details_label.setText.call_args.args[0]
+        self.assertIn("Skyrim runtime: 1.6.1170.0", detail)
+        self.assertIn("Matching SKSE build: 2.2.6", detail)
+        self.assertIn("private OverlayFS mount", detail)
+        window.skse_install_button.setEnabled.assert_called_once_with(True)
+        window.skse_install_button.setText.assert_called_once_with("Download && Extract SKSE")
+        window.skse_download_button.setEnabled.assert_called_once_with(False)
+        window.skse_verify_button.setEnabled.assert_called_once_with(True)
+        window.skse_remove_button.setEnabled.assert_called_once_with(False)
+
+    def test_refresh_marks_external_archive_build_for_manual_archive_selection(self):
+        window = self._window()
+        status = {
+            "ok": False,
+            "state": "not_prepared",
+            "runtime": "1.7.104.0",
+            "distribution": "steam",
+            "available_skse_version": "2.3.1",
+            "download_url": "https://www.nexusmods.com/skyrimspecialedition/mods/30379?tab=files",
+            "requires_archive": True,
+            "file_count": 0,
+            "message": "Select the matching archive from the official Nexus file page.",
+        }
+        with patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status):
+            SkseWorkflowMixin.refresh_skse_detection(window)
+
+        window.skse_install_button.setEnabled.assert_called_once_with(True)
+        window.skse_install_button.setText.assert_called_once_with("Select && Prepare SKSE")
+        window.skse_download_button.setEnabled.assert_called_once_with(True)
+        self.assertIn("matching SKSE download page", window.skse_download_button.setToolTip.call_args.args[0])
+
+    def test_refresh_prepared_layer_enables_only_verify_and_remove_actions(self):
+        window = self._window()
+        status = {
+            "ok": True,
+            "state": "prepared",
+            "runtime": "1.6.1170.0",
+            "distribution": "steam",
+            "available_skse_version": "2.2.6",
+            "skse_version": "2.2.6",
+            "download_url": None,
+            "requires_archive": False,
+            "file_count": 64,
+            "layer_id": "a" * 64,
+            "message": "Verified SKSE 2.2.6 is ready.",
+        }
+        with patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status):
+            SkseWorkflowMixin.refresh_skse_detection(window)
+
+        window.skse_status_label.setText.assert_called_once_with(
+            "SKSE is prepared for virtual launch."
+        )
+        window.skse_install_button.setEnabled.assert_called_once_with(False)
+        window.skse_install_button.setText.assert_called_once_with("SKSE Prepared")
+        window.skse_verify_button.setEnabled.assert_called_once_with(True)
+        window.skse_remove_button.setEnabled.assert_called_once_with(True)
+
+    def test_refresh_without_detected_game_disables_skse_actions_cleanly(self):
+        window = self._window()
+        window.game_state = {"found": False}
+        SkseWorkflowMixin.refresh_skse_detection(window)
+
+        window.skse_status_label.setText.assert_called_once_with(
+            "Skyrim installation not detected"
+        )
+        window.skse_install_button.setEnabled.assert_called_once_with(False)
+        window.skse_download_button.setEnabled.assert_called_once_with(False)
+        window.skse_verify_button.setEnabled.assert_called_once_with(False)
+        window.skse_remove_button.setEnabled.assert_called_once_with(False)
+
     def test_verify_action_refreshes_environment_and_skse_status(self):
         window = self._window()
         window.skse_status_label.text = Mock(return_value="SKSE detected.")
