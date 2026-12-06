@@ -3009,3 +3009,67 @@ The user shared a screenshot showing Skyrim's main menu and the physical Skyrim 
 3. If that correlation confirms this was Wyrd's virtual launch, mark Steam 1.6.640.0 / SKSE 2.2.3 Release 6 as the first successful host runtime test.
 4. Then begin planning the user's explicitly requested Steam-native Play integration using this exact same archive-backed SKSE layer and OverlayFS session mechanism. Keep the current verified MO2 launch route working; do not regress or bypass SteamCompat/AppID 489830 context.
 5. Keep all changes on `v1-extension-enb`; never modify `main`, do not merge, and do not create a PR unless the user explicitly requests it.
+
+
+# Automatic SKSE OverlayFS for Wyrd and MO2 launch buttons (2026-12-06)
+
+The user clarified that the old experimental SKSE checkbox was the thing they had been using in **Launch Modded Skyrim** to make SKSE launch. Their requested change:
+- remove that experimental check/toggle entirely;
+- automatically deploy the verified SKSE layer;
+- bring the same support to MO2's own Run button/executable dropdown/shortcuts and Wyrd's Open MO2 buttons.
+
+## New design and implementation
+
+**MO2 itself must run inside the private OverlayFS session.** Merely mounting the game view around an already running MO2 process would not work because an existing process cannot be moved into a different mount namespace. Once MO2 is started inside Wyrd's supervisor, every child process it launches (Run button, executable dropdown and shortcuts) inherits the same private game-path bind mount.
+
+- `qt-ui/launch_workflow.py`: removed the experimental SKSE checkbox and `use_virtual_skse` pending field/adapter argument. The confirmation copy now explains that the SKSE layer is prepared automatically and that the overlay stays active for the entire MO2 session.
+- `qt-ui/steam_mo2_launch.py`: added shared helper `create_skse_virtual_session(game_path, home, command, working_directory, expected_prefix)`. It prepares the exact-runtime archive-backed SKSE payload, validates the layer manifest/content ID, verifies its game-directory identity, loads the full file inventory and creates a private session config with required file hashes.
+- `launch_skyrim_via_mo2_in_skyrim_prefix()` now automatically prepares the SKSE overlay for every Wyrd-managed Modded Skyrim launch, regardless of whether the initial MO2 target selected in Wyrd is `skse64_loader.exe` or `SkyrimSE.exe`. It refuses an already-open MO2 process, verifies the existing AppID 489830 prefix and starts MO2 itself as the supervisor's Proton command. No normal Proton fallback remains.
+- `qt-ui/mo2_management_workflow.py`: Wyrd's Open MO2 / Open MO2 Mod List route now performs the same MO2-process scan, prepares the same verified SKSE layer, and starts MO2 (Instance Manager or chosen instance) through `start_virtual_deployment_session()`. It no longer starts MO2 with a separate direct Proton `Popen`. Therefore MO2 Run, executable dropdown and shortcuts inherit the same overlay session.
+- Existing MO2 windows are not injected or moved. User must close MO2 normally, then open it via Wyrd. Wyrd refuses a new overlay session if the existing AppID 489830 MO2 process scan reports a live MO2 process or cannot verify the process state.
+- The selected Proton runtime, SteamAppId/SteamGameId/STEAM_COMPAT_APP_ID `489830`, `STEAM_COMPAT_DATA_PATH`, XAudio2 and other verified DLL overrides remain in the session environment. No prefix reset or save migration is used.
+
+## MO2 file visibility preflight
+
+- `qt-ui/virtual_deployment_session.py` now accepts `required_overlay_files` (relative path → SHA-256) in its session config.
+- After FUSE mounts and the child namespace bind-mounts the merged game view over the canonical Skyrim path, but **before** Proton/MO2 starts, `_verify_required_overlay_files()` checks every staged SKSE file at that exact bound game path.
+- It rejects invalid/escaping paths, symlinks, missing/non-regular files and SHA-256 mismatches.
+- The child namespace reports the verified file inventory in `namespace-ready.json`; the supervisor checks it matches the expected session inventory and adds the check `skse-loader-and-runtime-visible-in-private-game-namespace`.
+- This specifically catches the MO2 screenshot's `ERROR_FILE_NOT_FOUND` on the Z: game-root `skse64_loader.exe` before MO2 opens. The exact SKSE loader/runtime must be visible through the same game path MO2 resolves.
+
+## Regression coverage
+
+- `qt-ui/tests/test_virtual_deployment_session.py`: pins expected per-file hashes into session config; rejects unsafe relative paths, missing SKSE loader, symlinked files and hash mismatch; accepts the correct visible loader/runtime files.
+- `qt-ui/tests/test_v1_contracts.py`:
+  - `test_modded_launch_automatically_mounts_skse_for_mo2_run_button`: verifies MO2 itself is the supervisor command and SteamCompat env is retained.
+  - `test_skse_overlay_is_automatic_even_when_wyrd_starts_skyrim_executable`: verifies overlay is automatic even when Wyrd's initial executable choice is Skyrim rather than SKSE.
+  - verifies an already running MO2 process or failed process scan blocks a new private session.
+  - verifies layer preparation/FUSE failures stop launch rather than falling back.
+- New `qt-ui/tests/test_mo2_open_virtual_skse.py`:
+  - `test_open_mo2_starts_gui_inside_virtual_skse_session`: the Open MO2 GUI command is the command run inside the supervisor; validates SteamCompat values, layer log record and MO2 session monitoring.
+  - `test_open_mo2_refuses_existing_gui_outside_private_overlay`: refuses to open a second MO2 instance when one is already running outside the namespace.
+- `qt-ui/tests/README.md`, root README and Qt README now describe automatic OverlayFS inheritance for the MO2 Run button and shortcuts.
+
+## CI validation
+
+- Latest CI head: `9f0130abd5dc418842caf0ed1954e32f05de6941`
+- GitHub Actions run **47667691050** (#2928): https://github.com/JaspreetSingh199/Wyrd/actions/runs/47667691050
+- Both jobs passed: release bundle and tests.
+- Fast V1 suite: **288 tests passed**.
+- Qt application import and main window construction/paint passed.
+- Python compile checks and shell syntax checks passed.
+- Test-only corrections were needed on first attempt (MO2 test fixture, expected binary-vs-title assertion and message-box mock); final CI is green.
+
+## User-host acceptance test still required
+
+1. Pull `v1-extension-enb` with `git pull --ff-only`.
+2. Close MO2 and Skyrim normally before starting a new session.
+3. Test Wyrd's **Open MO2 / Open MO2 Mod List** first. Wait for the MO2 window. In MO2, select the existing **SKSE** executable and press **Run**. It should now resolve the root-level `skse64_loader.exe` from the private overlay.
+4. Also test Wyrd's **Launch Modded Skyrim** route. The experimental checkbox is gone; choose SKSE in Wyrd's target picker. The matching virtual layer is automatic.
+5. If MO2 still says `ERROR_FILE_NOT_FOUND`, capture the latest `~/.local/share/wyrd/logs/skyrim-launch.log`. Look for `virtual_skse_layer`, `virtual_session_config`, `skse-loader-and-runtime-visible-in-private-game-namespace` and the supervisor error. The new preflight should now fail before opening MO2 if any SKSE payload file is missing from the namespace.
+6. The user previously showed an in-game watermark `1.6.640.0 (SKSE64 2.2.3 rel 6)`; that demonstrates SKSE can load in-game in a prior session, but the MO2 Run visibility issue shown afterward remains the current acceptance test. Do not claim that the newly automatic MO2-session flow is user-host verified until this test passes.
+
+## Follow-up
+
+- Once the MO2 Run route succeeds, move to Steam-native Play integration using the same verified archive layer and session supervision. That native Steam entry point is not implemented in this change.
+- Keep changes on `v1-extension-enb`. Never modify `main`, merge or create a PR unless explicitly requested.
