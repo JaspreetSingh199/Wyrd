@@ -72,30 +72,91 @@ def _skse_user_guidance(result: dict) -> tuple[str, str]:
 
 class SkseWorkflowMixin:
     def refresh_skse_detection(self) -> None:
-        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        """Inspect the detected runtime and update every SKSE action consistently."""
+        game_path = (
+            self.game_state.get("game_dir")
+            if self.game_state.get("found") else None
+        )
         if not game_path:
             self.skse_status_label.setText("Skyrim installation not detected")
-            self.skse_details_label.setText("Refresh the Skyrim environment before checking SKSE.")
-            self.skse_install_button.setEnabled(
-            state == "not_prepared" and bool(version != "No compatible build")
+            self.skse_details_label.setText(
+                "Refresh the Skyrim environment before checking or preparing SKSE."
+            )
+            self.skse_install_button.setEnabled(False)
+            self.skse_install_button.setText("Download && Extract SKSE")
+            self.skse_download_button.setEnabled(False)
+            self.skse_verify_button.setEnabled(False)
+            self.skse_rollback_button.setEnabled(False)
+            self.skse_remove_button.setEnabled(False)
+            return
+
+        try:
+            result = inspect_skse_virtual_layer(Path(game_path))
+        except Exception as error:
+            result = {
+                "ok": False,
+                "state": "error",
+                "runtime": self.game_state.get("runtime_version"),
+                "distribution": None,
+                "available_skse_version": None,
+                "download_url": None,
+                "file_count": 0,
+                "message": f"SKSE inspection failed safely: {error}",
+            }
+
+        state = result.get("state", "error")
+        headline, next_step = _skse_user_guidance(result)
+        runtime = result.get("runtime") or "Unknown"
+        version = (
+            result.get("available_skse_version")
+            or result.get("skse_version")
+            or "No compatible build"
         )
+        distribution = result.get("distribution") or "Unidentified store"
+        details = [
+            next_step,
+            "",
+            f"Store: {distribution.upper() if distribution != 'Unidentified store' else distribution}",
+            f"Skyrim runtime: {runtime}",
+            f"Matching SKSE build: {version}",
+        ]
+        technical_message = result.get("message")
+        if technical_message:
+            details.extend(["", "Technical detail: " + technical_message])
+        if result.get("layer_id"):
+            details.append(f"Virtual layer ID: {result['layer_id']}")
+        if result.get("file_count"):
+            details.append(f"Verified payload files: {result['file_count']}")
+        details.extend([
+            "",
+            "Deployment: private OverlayFS mount for this launch only.",
+            "Physical Skyrim files, Steam prefix and saves are not modified.",
+        ])
+        self.skse_status_label.setText(headline)
+        self.skse_details_label.setText("\\n".join(details))
+
+        has_matching_build = version != "No compatible build"
+        can_prepare = state == "not_prepared" and has_matching_build
+        self.skse_install_button.setEnabled(bool(can_prepare))
         if state == "prepared":
             self.skse_install_button.setText("SKSE Prepared")
         elif result.get("requires_archive"):
             self.skse_install_button.setText("Select && Prepare SKSE")
-        elif state == "not_prepared":
-            self.skse_install_button.setText("Download && Extract SKSE")
         else:
-            self.skse_install_button.setText("SKSE Unavailable")
+            self.skse_install_button.setText("Download && Extract SKSE")
+
         download_url = result.get("download_url")
         self.skse_download_button.setEnabled(bool(download_url))
         if download_url:
             self.skse_download_button.setToolTip(
-                "Open the official SKSE archive or official provider page for this exact runtime."
+                "Open the matching SKSE download page. Download the archive there, "
+                "then use Select && Prepare SKSE to verify and extract it into Wyrd storage."
             )
         self.skse_verify_button.setEnabled(True)
         self.skse_rollback_button.setEnabled(False)
-        self.skse_remove_button.setEnabled(state == "prepared" and bool(result.get("file_count")))
+        self.skse_remove_button.setEnabled(
+            state == "prepared" and bool(result.get("file_count"))
+        )
 
     def open_skse_download_page(self) -> None:
         """Open the official download page for the detected SKSE build."""
@@ -103,7 +164,7 @@ class SkseWorkflowMixin:
         if not game_path:
             QMessageBox.warning(self, "SKSE download", "Skyrim was not detected. Refresh the environment first.")
             return
-        result = inspect_skse_installation(Path(game_path))
+        result = inspect_skse_virtual_layer(Path(game_path))
         url = result.get("download_url")
         if not url:
             QMessageBox.information(
