@@ -19,6 +19,7 @@ from proton_runtime import managed_paths
 from steamcompat import launch_skyrim_via_mo2_in_skyrim_prefix
 from steam_client import activate_steam_client, steam_client_status, verify_skyrim_launch_context
 from steamcompat import launch_skyrim_direct_in_skyrim_prefix
+from skse_virtual_layer import inspect_skse_virtual_layer
 
 
 class LaunchWorkflowMixin:
@@ -186,7 +187,26 @@ class LaunchWorkflowMixin:
             )
             self._log(target_state.get("message", "No valid targets found."))
             return
-        targets = target_state["targets"]
+        targets = list(target_state["targets"])
+        # A deliberate Remove SKSE action must also remove its stale MO2
+        # executable entry from Wyrd's own launch picker. The underlying MO2
+        # configuration is user-owned and stays untouched; only the Wyrd UI
+        # option is hidden until SKSE is explicitly prepared again.
+        skse_status = inspect_skse_virtual_layer(game_path)
+        if skse_status.get("disabled_by_user"):
+            skse_names = {"skse64_loader.exe", "skse_loader.exe"}
+            targets = [
+                target for target in targets
+                if Path(target.get("binary", "")).name.casefold() not in skse_names
+            ]
+            if not targets:
+                message = (
+                    "SKSE was explicitly removed, so Wyrd has hidden its configured SKSE executable. "
+                    "Prepare SKSE again to restore that option, or add/select a non-SKSE Skyrim executable in MO2."
+                )
+                QMessageBox.warning(self, "No available Skyrim executable", message)
+                self._log(message)
+                return
         title_counts = {}
         for target in targets:
             title_counts[target["title"]] = title_counts.get(target["title"], 0) + 1
