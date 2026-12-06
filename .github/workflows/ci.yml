@@ -1,4 +1,5 @@
 name: Wyrd tests and release bundle (including MO2 environments)
+# ENB UI contract: import, apply and delete; preset changes use separate package imports.
 
 on:
   push:
