@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import os
 import re
+import selectors
 import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
@@ -184,24 +186,34 @@ def _inspect_zip(archive: Path) -> list[dict]:
 
 
 def _run_listing(command: list[str]) -> str:
-    try:
-        process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-    except OSError as error:
-        raise ArchiveSafetyError(f"Could not start the local 7-Zip tool: {error}") from error
-    try:
-        output, error_output = process.communicate(timeout=90)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.communicate()
-        raise ArchiveSafetyError("Archive inspection timed out; no files were extracted.")
-    if process.returncode != 0:
-        detail = error_output.decode("utf-8", errors="replace").strip()[-800:]
-        raise ArchiveSafetyError(f"7-Zip could not inspect this archive. {detail}")
-    if len(output) > MAX_LISTING_BYTES:
-        raise ArchiveSafetyError("Archive listing is too large to inspect safely.")
-    return output.decode("utf-8-sig", errors="strict")
+    # Spool listing output to disk so a malicious archive cannot make
+    # communicate() allocate an unbounded amount of memory before the limit
+    # is checked.
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as error_output:
+        try:
+            process = subprocess.Popen(
+                command, stdout=output, stderr=error_output,
+            )
+        except OSError as error:
+            raise ArchiveSafetyError(f"Could not start the local 7-Zip tool: {error}") from error
+        try:
+            process.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise ArchiveSafetyError("Archive inspection timed out; no files were extracted.")
+        listing_size = output.tell()
+        if listing_size > MAX_LISTING_BYTES:
+            raise ArchiveSafetyError("Archive listing is too large to inspect safely.")
+        error_output.seek(max(0, error_output.tell() - 800))
+        detail = error_output.read(800).decode("utf-8", errors="replace").strip()
+        if process.returncode != 0:
+            raise ArchiveSafetyError(f"7-Zip could not inspect this archive. {detail}")
+        output.seek(0)
+        try:
+            return output.read(MAX_LISTING_BYTES + 1).decode("utf-8-sig", errors="strict")
+        except UnicodeDecodeError as error:
+            raise ArchiveSafetyError("7-Zip returned an invalid UTF-8 archive listing.") from error
 
 
 def _inspect_seven_zip(archive: Path) -> list[dict]:
@@ -325,41 +337,62 @@ def _zip_chunks(package: zipfile.ZipFile, info: zipfile.ZipInfo):
 
 def _seven_zip_chunks(tool: str, archive: Path, member: str, expected_size: int, destination: Path) -> int:
     command = [tool, "e", "-so", "-spd", str(archive), member]
-    try:
-        process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.TemporaryFile(),
-        )
-    except OSError as error:
-        raise ArchiveSafetyError(f"Could not start 7-Zip extraction: {error}") from error
     written = 0
-    try:
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(destination, flags, 0o600)
-        with os.fdopen(descriptor, "wb") as output:
+    with tempfile.TemporaryFile() as error_output:
+        try:
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=error_output,
+            )
+        except OSError as error:
+            raise ArchiveSafetyError(f"Could not start 7-Zip extraction: {error}") from error
+        selector = selectors.DefaultSelector()
+        try:
             assert process.stdout is not None
-            while True:
-                chunk = process.stdout.read(_CHUNK_SIZE)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > MAX_FILE_BYTES or written > expected_size:
-                    process.kill()
-                    raise ArchiveSafetyError(f"Extracted content exceeded its declared size: {member}")
-                output.write(chunk)
-            output.flush()
-            os.fsync(output.fileno())
-        return_code = process.wait(timeout=120)
-        if return_code != 0:
-            raise ArchiveSafetyError(f"7-Zip reported an extraction or CRC error for {member}.")
-        if written != expected_size:
-            raise ArchiveSafetyError(f"Extracted size did not match the listing: {member}")
-        return written
-    except BaseException:
-        if process.poll() is None:
-            process.kill()
-        process.wait()
-        destination.unlink(missing_ok=True)
-        raise
+            selector.register(process.stdout, selectors.EVENT_READ)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(destination, flags, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                deadline = time.monotonic() + 120
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ArchiveSafetyError(f"7-Zip extraction timed out: {member}")
+                    events = selector.select(min(remaining, 0.5))
+                    if not events:
+                        continue
+                    chunk = os.read(process.stdout.fileno(), _CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > MAX_FILE_BYTES or written > expected_size:
+                        raise ArchiveSafetyError(f"Extracted content exceeded its declared size: {member}")
+                    output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            remaining = max(1.0, deadline - time.monotonic())
+            try:
+                return_code = process.wait(timeout=remaining)
+            except subprocess.TimeoutExpired as error:
+                raise ArchiveSafetyError(f"7-Zip extraction timed out: {member}") from error
+            if return_code != 0:
+                error_output.seek(max(0, error_output.tell() - 800))
+                detail = error_output.read(800).decode("utf-8", errors="replace").strip()
+                raise ArchiveSafetyError(
+                    f"7-Zip reported an extraction or CRC error for {member}. {detail}"
+                )
+            if written != expected_size:
+                raise ArchiveSafetyError(f"Extracted size did not match the listing: {member}")
+            return written
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            destination.unlink(missing_ok=True)
+            raise
+        finally:
+            selector.close()
+            if process.stdout is not None:
+                process.stdout.close()
 
 
 def extract_enb_archive(
