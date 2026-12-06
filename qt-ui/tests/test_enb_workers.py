@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import enb_workers
-from enb_workers import EnbOperationWorker
+from enb_workers import EnbOperationWorker, run_with_progress
 
 
 class EnbOperationWorkerTests(unittest.TestCase):
@@ -29,6 +29,14 @@ class EnbOperationWorkerTests(unittest.TestCase):
 
         self.assertEqual(progress, ["Inspecting archive…", "Staging selected files…"])
         self.assertEqual(results, [{"ok": True, "message": "Imported."}])
+
+    def test_progress_reporter_return_value_does_not_short_circuit_operation(self):
+        result = run_with_progress(
+            lambda _message: True,
+            "Applying verified ENB files…",
+            lambda: {"ok": True, "message": "Applied."},
+        )
+        self.assertEqual(result, {"ok": True, "message": "Applied."})
 
     def test_worker_turns_exceptions_into_safe_result(self):
         results = []
