@@ -635,6 +635,165 @@ def import_enb_archive(
     }
 
 
+def preview_enb_profile(
+    game_path: Path, name: str, base_package_id: str,
+    overlay_package_ids: list[str] | None = None,
+) -> dict:
+    """Resolve a base component plus ordered overlays without writing files.
+
+    Components are imported setup packages. Later overlays win path conflicts;
+    every conflict and its winning component is returned for explicit review.
+    """
+    _game_root(game_path)
+    profile_name = str(name or "").strip()
+    if not profile_name or len(profile_name) > 100:
+        raise EnbManagerError("Profile names must contain between 1 and 100 characters.")
+    overlays = list(overlay_package_ids or [])
+    component_ids = [base_package_id, *overlays]
+    if not base_package_id or len(set(component_ids)) != len(component_ids):
+        raise EnbManagerError("Choose one base component and do not add the same component twice.")
+    components = []
+    entries_by_path: dict[str, list[dict]] = {}
+    casing_by_key: dict[str, str] = {}
+    for order, package_id in enumerate(component_ids):
+        record = _load_package("setups", package_id)
+        if record.get("package_type") == "profile" or record.get("profile"):
+            raise EnbManagerError("Saved profiles cannot be used as source components. Choose imported components.")
+        components.append({
+            "package_id": package_id,
+            "name": record.get("name", "Unnamed component"),
+            "role": "base" if order == 0 else "overlay",
+            "order": order,
+            "file_count": len(record["files"]),
+            "total_size": sum(info["size"] for info in record["files"].values()),
+        })
+        for relative, info in record["files"].items():
+            key = relative.casefold()
+            previous = casing_by_key.setdefault(key, relative)
+            if previous != relative:
+                raise EnbManagerError(
+                    f"Components use different path casing for the same destination: {previous} vs {relative}."
+                )
+            entries_by_path.setdefault(relative, []).append({
+                "package_id": package_id,
+                "component_name": record.get("name", "Unnamed component"),
+                "order": order,
+                "sha256": info["sha256"],
+                "size": info["size"],
+            })
+    conflicts = []
+    resolved = {}
+    for relative, sources in sorted(entries_by_path.items(), key=lambda item: item[0].casefold()):
+        winner = sources[-1]
+        resolved[relative] = {
+            "package_id": winner["package_id"],
+            "component_name": winner["component_name"],
+            "sha256": winner["sha256"],
+            "size": winner["size"],
+        }
+        if len(sources) > 1:
+            conflicts.append({
+                "path": relative,
+                "sources": [
+                    {"package_id": item["package_id"], "component_name": item["component_name"]}
+                    for item in sources
+                ],
+                "winner_package_id": winner["package_id"],
+                "winner_component_name": winner["component_name"],
+                "resolution": "later overlay wins",
+            })
+    return {
+        "ok": True,
+        "name": profile_name,
+        "base_package_id": base_package_id,
+        "overlay_package_ids": overlays,
+        "components": components,
+        "conflicts": conflicts,
+        "resolved_files": resolved,
+        "file_count": len(resolved),
+        "total_size": sum(item["size"] for item in resolved.values()),
+        "message": (
+            f"Profile contains {len(components)} component(s), {len(resolved)} resolved file(s), "
+            f"and {len(conflicts)} file conflict(s)."
+        ),
+    }
+
+
+def create_enb_profile(
+    game_path: Path, name: str, base_package_id: str,
+    overlay_package_ids: list[str] | None = None,
+) -> dict:
+    """Materialise a reproducible profile package from imported components."""
+    game = _game_root(game_path)
+    plan = preview_enb_profile(game, name, base_package_id, overlay_package_ids)
+    package_id = uuid.uuid4().hex
+    package_root = _packages_root("setups", create=True)
+    temporary_root = package_root / f".{package_id}.profile"
+    final_root = package_root / package_id
+    if temporary_root.exists() or temporary_root.is_symlink() or final_root.exists():
+        raise EnbManagerError("A profile staging path already exists.")
+    temporary_root.mkdir(mode=0o700)
+    payload = temporary_root / "payload"
+    payload.mkdir(mode=0o700)
+    file_records = {}
+    file_origins = {}
+    try:
+        for relative, info in plan["resolved_files"].items():
+            source_root = _package_path("setups", info["package_id"]) / "payload"
+            source = source_root.joinpath(*PurePosixPath(relative).parts)
+            if source.is_symlink() or not source.is_file() or _sha256(source) != info["sha256"]:
+                raise EnbManagerError(
+                    f"Source component changed while creating the profile: {relative}"
+                )
+            destination = payload.joinpath(*PurePosixPath(relative).parts)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            destination_fd = os.open(destination, flags, 0o600)
+            with os.fdopen(source_fd, "rb") as incoming, os.fdopen(destination_fd, "wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+                outgoing.flush()
+                os.fsync(outgoing.fileno())
+            digest = _sha256(destination)
+            if digest != info["sha256"]:
+                raise EnbManagerError(f"Profile staging failed hash verification: {relative}")
+            file_records[relative] = {"sha256": digest, "size": destination.stat().st_size}
+            file_origins[relative] = {
+                "package_id": info["package_id"],
+                "component_name": info["component_name"],
+                "source_path": relative,
+            }
+        profile_data = {
+            "schema": 1,
+            "components": plan["components"],
+            "conflicts": plan["conflicts"],
+            "file_origins": file_origins,
+            "resolution": "base then ordered overlays; later overlay wins",
+        }
+        record = {
+            "managed_by": MANAGED_PACKAGES["setups"], "schema": _SCHEMA,
+            "package_id": package_id, "kind": "setups",
+            "package_type": "profile", "name": plan["name"],
+            "created_at": _utc_now(), "files": file_records,
+            "ignored_dlls": [], "profile": profile_data,
+        }
+        _write_json_atomic(temporary_root / "package.json", record)
+        os.replace(temporary_root, final_root)
+    except BaseException:
+        shutil.rmtree(temporary_root, ignore_errors=True)
+        raise
+    return {
+        "ok": True, "package_id": package_id, "name": plan["name"],
+        "kind": "setups", "package_type": "profile",
+        "file_count": len(file_records), "total_size": plan["total_size"],
+        "conflict_count": len(plan["conflicts"]),
+        "message": (
+            f"Created profile {plan['name']} from {len(plan['components'])} component(s), "
+            f"resolving {len(plan['conflicts'])} file conflict(s)."
+        ),
+    }
+
+
 def _copy_to_target(
     source: Path, target: Path, *, replace_hash: str | None = None,
 ) -> None:
