@@ -12,7 +12,11 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import skse_virtual_layer
-from skse_virtual_layer import (\n    inspect_skse_virtual_layer,\n    prepare_skse_virtual_layer,\n    remove_skse_virtual_layer,\n)
+from skse_virtual_layer import (
+    inspect_skse_virtual_layer,
+    prepare_skse_virtual_layer,
+    remove_skse_virtual_layer,
+)
 
 
 class SkseVirtualLayerPreparationTests(unittest.TestCase):
