@@ -718,7 +718,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         return {
             "ok": False,
             "game_files_changed": False,
-            "message": f"Could not prepare the verified SKSE OverlayFS session: {error}",
+            "message": f"Could not prepare the verified SKSE/ENB OverlayFS session: {error}",
         }
     skse_disabled = bool(virtual_result.get("disabled"))
     if skse_disabled and is_skse_loader_target:
@@ -808,7 +808,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
             "ok": False,
             "virtual_deployment_requested": True,
             "message": (
-                f"Could not start the isolated SKSE virtual session: {error}"
+                f"Could not start the isolated modded virtual session: {error}"
             ),
         }
     return {
