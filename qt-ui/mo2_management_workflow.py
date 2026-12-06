@@ -560,11 +560,11 @@ class Mo2ManagementWorkflowMixin:
             self._show_launch_loader(
                 "Opening MO2…",
                 (
-                    "Opening MO2's Instance Manager through Proton. Select Portable and click Next."
+                    "Opening MO2's Instance Manager inside the SKSE OverlayFS session. Select Portable and click Next."
                     if open_instance_picker and instance_name is not None
-                    else "Opening MO2's native Instance Manager through Proton. Waiting for Mod Organizer to appear."
+                    else "Opening MO2's native Instance Manager inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear."
                     if open_instance_picker
-                    else f"Starting MO2 instance '{instance_name}' through Proton. Waiting for Mod Organizer to appear."
+                    else f"Starting MO2 instance '{instance_name}' inside the SKSE OverlayFS session. Waiting for Mod Organizer to appear."
                 ),
             )
             self._mo2_session_timer.start()
