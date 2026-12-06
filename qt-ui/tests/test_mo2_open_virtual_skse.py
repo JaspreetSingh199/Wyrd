@@ -126,6 +126,77 @@ class Mo2OpenVirtualSkseTests(unittest.TestCase):
             # Skyrim view and can resolve the root-level SKSE loader.
             self.assertIn("virtual_skse_layer:", (data_root / "logs/skyrim-launch.log").read_text())
 
+    def test_open_mo2_starts_normally_when_skse_was_explicitly_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game = root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"game")
+            prefix = root / "steamapps/compatdata/489830"
+            prefix.mkdir(parents=True)
+            proton = root / "Proton"
+            proton.mkdir()
+            (proton / "proton").write_text("#!/bin/sh\\n", encoding="utf-8")
+            install = prefix / "pfx/drive_c/Modding/MO2"
+            install.mkdir(parents=True)
+            executable = install / "ModOrganizer.exe"
+            executable.write_bytes(b"MO2")
+            steam_root = root / "Steam"
+            steam_root.mkdir()
+            data_root = root / "wyrd-data"
+
+            class Window(Mo2ManagementWorkflowMixin):
+                pass
+
+            window = Window()
+            window.instance_state = {
+                "installation": {
+                    "installed": True,
+                    "executable": str(executable),
+                    "install": str(install),
+                },
+                "skyrim_instances": [{"name": "Global", "is_portable": False}],
+            }
+            window.mo2_state = {"installed": True, "executable": str(executable)}
+            window.game_state = {"found": True, "game_dir": str(game)}
+            window.proton_combo = SimpleNamespace(currentData=lambda: str(proton))
+            window._mo2_session_timer = _Timer()
+            window._launch_progress_dialog = None
+            window._show_launch_loader = Mock()
+            window._update_launch_loader = Mock()
+            window._log = Mock()
+            window.progress_label = SimpleNamespace(setText=Mock())
+
+            with (
+                patch.object(mo2_management_workflow, "_steam_prefix_for_game_path", return_value=prefix),
+                patch.object(mo2_management_workflow, "_steam_root_for_game", return_value=steam_root),
+                patch.object(mo2_management_workflow, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(mo2_management_workflow, "detect_mo2_processes", return_value={
+                    "ok": True, "processes": [],
+                }),
+                patch.object(mo2_management_workflow, "managed_paths", return_value={"root": data_root}),
+                patch.object(mo2_management_workflow, "create_skse_virtual_session", return_value={
+                    "disabled": True, "message": "SKSE was explicitly removed.",
+                }) as create_virtual,
+                patch.object(mo2_management_workflow.subprocess, "Popen") as popen,
+                patch.object(mo2_management_workflow, "start_virtual_deployment_session") as start_session,
+            ):
+                popen.return_value.pid = 13579
+                window.launch_mo2_gui("Global")
+
+            create_virtual.assert_called_once()
+            self.assertEqual(
+                popen.call_args.args[0],
+                [str(proton / "proton"), "run", str(executable), "--instance", "Global"],
+            )
+            self.assertEqual(popen.call_args.kwargs["env"]["STEAM_COMPAT_APP_ID"], "489830")
+            self.assertEqual(window._mo2_session_wrapper_pid, 13579)
+            self.assertTrue(window._mo2_session_timer.started)
+            start_session.assert_not_called()
+            log_text = (data_root / "logs/skyrim-launch.log").read_text()
+            self.assertIn("virtual_skse: disabled by user", log_text)
+            self.assertIn("Proton (SKSE explicitly disabled)", log_text)
+
     def test_open_mo2_refuses_existing_gui_outside_private_overlay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
