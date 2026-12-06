@@ -66,7 +66,14 @@ def _copy_package_file(source: Path, destination: Path, expected: dict, relative
             os.close(destination_fd)
 
 
-def _prepare_package_layer(game: Path, kind: str, package_id: str, layers_root: Path) -> dict:
+def _prepare_package_layer(
+    game: Path,
+    kind: str,
+    package_id: str,
+    layers_root: Path,
+    *,
+    runtime_config_overrides: dict[str, dict] | None = None,
+) -> dict:
     try:
         record = enb_manager._load_package(kind, package_id, verify=True)
         package_root = enb_manager._package_path(kind, package_id)
@@ -77,6 +84,31 @@ def _prepare_package_layer(game: Path, kind: str, package_id: str, layers_root: 
     files = dict(record["files"])
     if not files:
         raise EnbVirtualLayerError("The selected ENB package contains no files.")
+    runtime_config_overrides = dict(runtime_config_overrides or {})
+    if runtime_config_overrides and kind != "setups":
+        raise EnbVirtualLayerError("Runtime configuration snapshots are valid only for ENB setup packages.")
+    mutable_paths = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+    for relative, info in runtime_config_overrides.items():
+        if relative not in files or relative.casefold() not in mutable_paths:
+            raise EnbVirtualLayerError(
+                f"Refusing to snapshot an unowned or non-runtime ENB configuration path: {relative}"
+            )
+        if (
+            not isinstance(info, dict)
+            or not isinstance(info.get("sha256"), str)
+            or len(info["sha256"]) != 64
+            or any(character not in "0123456789abcdef" for character in info["sha256"])
+            or not isinstance(info.get("size"), int)
+            or isinstance(info.get("size"), bool)
+            or info["size"] < 0
+        ):
+            raise EnbVirtualLayerError(f"Invalid active runtime configuration record: {relative}")
+        current = enb_manager._game_target(game, relative)
+        if current.is_symlink() or not current.is_file():
+            raise EnbVirtualLayerError(f"Active ENB runtime configuration is missing or unsafe: {relative}")
+        if current.stat().st_size != info["size"] or enb_manager._sha256(current) != info["sha256"]:
+            raise EnbVirtualLayerError(f"Active ENB runtime configuration changed during launch preparation: {relative}")
+        files[relative] = dict(info)
     archive_sha256 = record.get("archive_sha256")
     if archive_sha256 is not None and (
         not isinstance(archive_sha256, str)
@@ -118,7 +150,10 @@ def _prepare_package_layer(game: Path, kind: str, package_id: str, layers_root: 
     try:
         source_payload = package_root / "payload"
         for relative, info in sorted(files.items()):
-            source = source_payload.joinpath(*PurePosixPath(relative).parts)
+            if relative in runtime_config_overrides:
+                source = enb_manager._game_target(game, relative)
+            else:
+                source = source_payload.joinpath(*PurePosixPath(relative).parts)
             destination = payload.joinpath(*PurePosixPath(relative).parts)
             _copy_package_file(source, destination, info, relative)
 
@@ -149,6 +184,7 @@ def prepare_enb_virtual_layers(
     *,
     binary_package_id: str | None = None,
     setup_package_id: str | None = None,
+    runtime_config_overrides: dict[str, dict] | None = None,
 ) -> dict:
     """Prepare selected imported ENB packages as ordered, verified lower layers.
 
@@ -167,7 +203,12 @@ def prepare_enb_virtual_layers(
     if binary_package_id:
         prepared.append(_prepare_package_layer(game, "binaries", binary_package_id, layers_root))
     if setup_package_id:
-        prepared.append(_prepare_package_layer(game, "setups", setup_package_id, layers_root))
+        prepared.append(_prepare_package_layer(
+            game, "setups", setup_package_id, layers_root,
+            runtime_config_overrides=runtime_config_overrides,
+        ))
+    elif runtime_config_overrides:
+        raise EnbVirtualLayerError("Runtime configuration snapshots require an active ENB setup package.")
 
     try:
         stack = verify_virtual_layer_stack(

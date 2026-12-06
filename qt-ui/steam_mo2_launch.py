@@ -21,6 +21,9 @@ from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_virtual_layer import prepare_skse_virtual_layer
+import enb_manager
+from enb_virtual_layer import prepare_enb_virtual_layers
+from virtual_layer_contract import verify_virtual_layer_stack, VirtualLayerContractError
 from process_monitor import detect_mo2_processes, detect_skyrim_processes
 from virtual_deployment import inspect_virtual_deployment_backend, _load_verified_skse_virtual_layer
 from virtual_deployment_session import (
@@ -368,71 +371,139 @@ def create_skse_virtual_session(
     working_directory: Path,
     expected_prefix: Path,
 ) -> dict:
-    """Prepare SKSE and start-ready OverlayFS config around the whole MO2 process.
+    """Build one verified OverlayFS session from the enabled SKSE and ENB layers.
 
-    MO2 itself is launched inside this session. Its Run button, executable
-    dropdown and shortcuts then inherit the same private game-path bind mount.
+    SKSE keeps its existing preparation and manifest format. ENB uses the
+    existing package manager's active selections; its archive importer and
+    package hashes remain the source of truth. ENB's four runtime-mutable
+    configuration files are snapshotted from the verified active game files
+    so a launch does not silently revert user/ENB-generated settings.
     """
     game = Path(game_path).expanduser().resolve(strict=True)
     prefix = Path(expected_prefix).expanduser().resolve(strict=True)
+
+    # Resolve the current SKSE state first. An explicit user removal is a
+    # supported disabled state; any other preparation/verification failure
+    # remains fatal and never silently falls back to an incomplete mod stack.
     staged = prepare_skse_virtual_layer(game)
-    if staged.get("state") == "disabled" or staged.get("disabled_by_user"):
+    skse_disabled = bool(
+        staged.get("state") == "disabled" or staged.get("disabled_by_user")
+    )
+    skse_payload = None
+    layer_info = None
+    if not skse_disabled:
+        if not staged.get("ok"):
+            raise RuntimeError(staged.get(
+                "message", "The exact-runtime SKSE virtual layer could not be prepared."
+            ))
+        skse_payload = Path(staged["layer_path"]).expanduser().resolve(strict=True)
+        layer_info = _load_verified_skse_virtual_layer(skse_payload)
+        manifest_path = skse_payload.parent / "layer.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if Path(manifest.get("source_game_path", "")).resolve(strict=True) != game:
+            raise RuntimeError("The SKSE payload belongs to a different Skyrim game directory.")
+        if (
+            layer_info.get("layer_id") != staged.get("layer_id")
+            or layer_info.get("file_count") != int(staged.get("file_count", -1))
+            or layer_info.get("runtime") != staged.get("runtime")
+            or layer_info.get("skse_version") != staged.get("skse_version")
+        ):
+            raise RuntimeError("The SKSE layer identity changed between preparation and launch verification.")
+
+    # The ENB manager's active records are the user's explicit enable/disable
+    # choices. Inventory verifies every active on-disk file before any layer
+    # is prepared; saved but inactive packages are never injected.
+    binary_state = enb_manager.inspect_enb_manager(game, "binaries")
+    if not binary_state.get("ok"):
+        raise RuntimeError(
+            binary_state.get("message", "Could not verify active ENB binary state.")
+        )
+    setup_state = enb_manager.inspect_enb_manager(game, "setups")
+    if not setup_state.get("ok"):
+        raise RuntimeError(
+            setup_state.get("message", "Could not verify active ENB setup state.")
+        )
+
+    binary_package_id = binary_state.get("active_package_id")
+    setup_package_id = setup_state.get("active_package_id")
+    runtime_config_overrides = {}
+    if setup_package_id:
+        active_setup = enb_manager._load_active(game, "setups")
+        if not active_setup or active_setup.get("package_id") != setup_package_id:
+            raise RuntimeError("The active ENB setup changed while its launch layer was being prepared.")
+        mutable_paths = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+        runtime_config_overrides = {
+            relative: dict(info)
+            for relative, info in active_setup["files"].items()
+            if relative.casefold() in mutable_paths
+        }
+
+    enb_result = {"layers": [], "payload_paths": []}
+    if binary_package_id or setup_package_id:
+        enb_result = prepare_enb_virtual_layers(
+            game,
+            binary_package_id=binary_package_id,
+            setup_package_id=setup_package_id,
+            runtime_config_overrides=runtime_config_overrides,
+        )
+
+    layer_payloads = []
+    if skse_payload is not None:
+        layer_payloads.append(skse_payload)
+    layer_payloads.extend(enb_result.get("payload_paths", []))
+    try:
+        stack = verify_virtual_layer_stack(
+            layer_payloads,
+            expected_game_path=game,
+        )
+    except VirtualLayerContractError as error:
+        raise RuntimeError(f"The combined SKSE/ENB virtual layer stack was refused: {error}") from error
+
+    # If the user explicitly disabled SKSE and no ENB package is active,
+    # retain the existing caller-owned base-only fallback. Otherwise one
+    # session owns the complete (possibly ENB-only) lower-layer stack.
+    if skse_disabled and not layer_payloads:
         return {
             "disabled": True,
+            "skse_disabled": True,
             "message": staged.get(
                 "message",
                 "SKSE was explicitly removed. Use a base-only overlay for non-SKSE launches.",
             ),
+            "enb_layers": [],
+            "layer_stack": stack,
         }
-    if not staged.get("ok"):
-        raise RuntimeError(staged.get(
-            "message", "The exact-runtime SKSE virtual layer could not be prepared."
-        ))
-
-    payload = Path(staged["layer_path"]).expanduser().resolve(strict=True)
-    layer_info = _load_verified_skse_virtual_layer(payload)
-    manifest_path = payload.parent / "layer.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if Path(manifest.get("source_game_path", "")).resolve(strict=True) != game:
-        raise RuntimeError("The SKSE payload belongs to a different Skyrim game directory.")
-    if (
-        layer_info.get("layer_id") != staged.get("layer_id")
-        or layer_info.get("file_count") != int(staged.get("file_count", -1))
-        or layer_info.get("runtime") != staged.get("runtime")
-        or layer_info.get("skse_version") != staged.get("skse_version")
-    ):
-        raise RuntimeError("The SKSE layer identity changed between preparation and launch verification.")
 
     backend = inspect_virtual_deployment_backend()
     if not backend.get("available"):
         raise RuntimeError(backend.get("message", "Rootless FUSE virtual deployment is unavailable."))
 
-    required_overlay_files = {
-        relative: record["sha256"]
-        for relative, record in layer_info["files"].items()
-    }
     session = create_virtual_session_config(
         managed_paths(home)["root"] / "virtual-deployment",
         game,
-        [payload],
+        stack["payload_paths"],
         command,
         working_directory,
         prefix,
         backend=backend,
-        required_overlay_files=required_overlay_files,
+        required_overlay_files=stack["required_overlay_files"],
     )
     return {
+        "disabled": skse_disabled,
+        "skse_disabled": skse_disabled,
         "session": session,
         "backend": backend,
-        "layer": {
-            "path": payload,
+        "layer": ({
+            "path": skse_payload,
             "layer_id": layer_info["layer_id"],
             "file_count": layer_info["file_count"],
             "runtime": layer_info["runtime"],
             "skse_version": layer_info["skse_version"],
             "loader_sha256": layer_info["loader_sha256"],
-            "required_file_count": len(required_overlay_files),
-        },
+            "required_file_count": len(layer_info["files"]),
+        } if layer_info else None),
+        "enb_layers": enb_result.get("layers", []),
+        "layer_stack": stack,
     }
 
 
@@ -659,7 +730,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 "Use Download && Extract SKSE in Modding Tools to re-enable SKSE, or select SkyrimSE.exe to launch without SKSE."
             ),
         }
-    if skse_disabled:
+    if skse_disabled and not virtual_result.get("session"):
         try:
             virtual_result = create_base_only_virtual_session(
                 game, home, command, install, prefix,
@@ -707,7 +778,20 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                     + "\n"
                 )
             else:
-                log.write("virtual_skse_layer: disabled by user; creating base-only session overlay\n")
+                log.write("virtual_skse_layer: disabled by user\n")
+            enb_log = [
+                {
+                    "layer_type": item.get("layer_type"),
+                    "layer_id": item.get("layer_id"),
+                    "file_count": item.get("file_count"),
+                    "path": item.get("payload_path"),
+                }
+                for item in virtual_result.get("enb_layers", [])
+            ]
+            log.write("virtual_enb_layers: " + json.dumps(enb_log) + "\n")
+            log.write("virtual_layer_order: " + json.dumps(
+                virtual_result.get("layer_stack", {}).get("layer_types", [])
+            ) + "\n")
             log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
             log.flush()
             process = start_virtual_deployment_session(
@@ -735,13 +819,21 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         "skse_disabled": skse_disabled,
         "virtual_layer_id": virtual_layer["layer_id"] if virtual_layer else None,
         "virtual_layer_path": str(virtual_layer["path"]) if virtual_layer else None,
+        "virtual_enb_layer_ids": [
+            item["layer_id"] for item in virtual_result.get("enb_layers", [])
+        ],
+        "virtual_layer_order": virtual_result.get("layer_stack", {}).get("layer_types", []),
         "message": (
+            (
+                f"Started '{executable_title}' through MO2 with ENB virtual layers; SKSE is explicitly disabled. "
+                "The per-launch overlay will be deleted after MO2 and its child processes exit."
+            ) if skse_disabled and virtual_result.get("enb_layers") else
             (
                 f"Started '{executable_title}' through MO2 in a fresh base-only OverlayFS session because SKSE was explicitly removed. "
                 "The temporary overlay will be deleted after MO2 and its child processes exit."
             ) if skse_disabled else
             (
-                f"Started '{executable_title}' through MO2 with the verified SKSE OverlayFS session. "
+                f"Started '{executable_title}' through MO2 with the verified SKSE and any active ENB virtual layers. "
                 "The per-launch overlay will be deleted after MO2 and its child processes exit."
             )
         ),
