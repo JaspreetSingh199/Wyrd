@@ -2455,3 +2455,14 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - CI run **47627738553** passed both jobs (tests and release bundle). Fast V1 suite reports **204 tests**.
 - User should pull the latest branch before another test. The expected flow is: existing ENB setup remains listed, inventory no longer fails on ENB-written INI changes, switching/deactivating still snapshots current runtime state and restores the pre-Wyrd adopted originals. Do not ask the user to delete the config files or reset ENB.
 - No game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK were changed by this code fix. `v1-extension` remains untouched; no merge or PR unless explicitly requested.
+
+
+### ENB active-package Apply button state (2026-12-06)
+
+- User requested that **Apply be greyed out when the selected package is already applied**.
+- Implemented on `v1-extension-enb`: track whether each manager inventory is currently valid, compare the selected package ID with the active package ID, and disable Apply when they match. The Apply button tooltip says the package is already applied.
+- Both ENB package combo boxes are connected to a selection-change handler. Selecting another verified package enables Apply immediately; selecting the active package again disables it. The same behavior applies independently to Manage ENB File and Manage ENBs.
+- Apply also remains disabled when inventory is unavailable or an ENB operation is running. Delete remains available for an active package (its existing delete flow deactivates it safely first).
+- Qt CI smoke test now exercises active → inactive → active selection for both managers and asserts the Apply button state.
+- GitHub Actions run **47628806372** passed both jobs (Qt/application checks, compile, all fast V1 tests and release bundle).
+- Latest UI implementation commit before this handoff note: `d789d76833330e727797f55bf3275d1219f00bd0`. Verify the latest branch head and CI after this handoff-only commit. No changes to game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK. `v1-extension` remains untouched; do not merge unless explicitly asked.
