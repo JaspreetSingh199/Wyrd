@@ -220,6 +220,45 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
         self._assert_physical_game_unchanged()
 
+    def test_user_selected_active_layer_still_collapses_old_official_archives_to_one_verified_slot(self):
+        game_key = hashlib.sha256(str(self.game.resolve()).encode("utf-8")).hexdigest()[:24]
+        downloads = (
+            self.data_root / "virtual-deployment" / "games" / game_key / "downloads"
+        )
+        downloads.mkdir(parents=True)
+        older = downloads / "skse64_2_02_03.7z"
+        newer = downloads / "skse64_2_02_06.7z"
+        older.write_bytes(b"older known archive")
+        newer.write_bytes(b"newer known archive")
+        os.utime(older, (100, 100))
+        os.utime(newer, (200, 200))
+        manual_build = {
+            "distribution": "steam", "skse_version": "2.3.1",
+            "archive_name": None, "archive_url": None,
+            "runtime_dll": "skse64_1_6_1170.dll",
+        }
+        existing = {
+            "archive_name": "user-selected-nexus-file.7z",
+            "archive_sha256": "a" * 64,
+        }
+
+        with patch.object(
+            skse_virtual_layer, "_extract_payload", side_effect=self._extract,
+        ):
+            consolidated = skse_virtual_layer._consolidate_existing_layer_archive_cache(
+                downloads, existing, manual_build, "1.6.1170.0", "steam",
+            )
+
+        self.assertTrue(consolidated)
+        cache = downloads / "skse-current.7z"
+        self.assertEqual(cache.read_bytes(), b"newer known archive")
+        self.assertFalse(older.exists())
+        self.assertFalse(newer.exists())
+        self.assertEqual(list(downloads.glob("*.7z")), [cache])
+        metadata = json.loads((downloads / "skse-current.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["archive_name"], "skse64_2_02_06.7z")
+        self.assertEqual(metadata["runtime"], "1.6.1170.0")
+
     def test_prepared_layer_migrates_its_matching_legacy_archive_without_reextracting(self):
         first = prepare_skse_virtual_layer(self.game)
         self.assertTrue(first["ok"], first)
