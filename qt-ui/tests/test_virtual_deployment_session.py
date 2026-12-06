@@ -84,23 +84,33 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
 
     def test_each_launch_gets_a_fresh_disposable_upper_work_and_mount(self):
         first = self._create_config()
+        first_root = Path(first["session_root"])
+        first_upper = Path(first["config"]["upper_dir"])
+        first_work = Path(first["config"]["work_dir"])
+        first_mount = Path(first["config"]["mount_point"])
+        self.assertTrue(first_upper.is_dir())
+        self.assertTrue(first_work.is_dir())
+        self.assertTrue(first_mount.is_dir())
+
+        # A later launch reaps a configured-but-never-started session before
+        # making a fresh set of writable/mount paths.
         second = self._create_config()
 
         self.assertNotEqual(first["config"]["upper_dir"], second["config"]["upper_dir"])
         self.assertNotEqual(first["config"]["work_dir"], second["config"]["work_dir"])
         self.assertNotEqual(first["config"]["mount_point"], second["config"]["mount_point"])
-        for session in (first, second):
-            session_root = Path(session["session_root"])
-            self.assertTrue(Path(session["config"]["upper_dir"]).is_dir())
-            self.assertTrue(Path(session["config"]["work_dir"]).is_dir())
-            self.assertTrue(Path(session["config"]["mount_point"]).is_dir())
-            self.assertEqual(Path(session["config"]["upper_dir"]).parent, session_root)
-            self.assertEqual(Path(session["config"]["work_dir"]).parent, session_root)
-            self.assertEqual(Path(session["config"]["mount_point"]).parent, session_root)
-            self.assertTrue(Path(session["config_path"]).is_file())
-            self.assertEqual(session["config"]["game_path"], str(self.game.resolve()))
-            self.assertEqual(session["config"]["expected_prefix"], str(self.prefix.resolve()))
-            self.assertEqual(session["config"]["managed_by"], "Wyrd-VirtualDeploymentSession")
+        self.assertFalse(first_root.exists())
+        session_root = Path(second["session_root"])
+        self.assertTrue(Path(second["config"]["upper_dir"]).is_dir())
+        self.assertTrue(Path(second["config"]["work_dir"]).is_dir())
+        self.assertTrue(Path(second["config"]["mount_point"]).is_dir())
+        self.assertEqual(Path(second["config"]["upper_dir"]).parent, session_root)
+        self.assertEqual(Path(second["config"]["work_dir"]).parent, session_root)
+        self.assertEqual(Path(second["config"]["mount_point"]).parent, session_root)
+        self.assertTrue(Path(second["config_path"]).is_file())
+        self.assertEqual(second["config"]["game_path"], str(self.game.resolve()))
+        self.assertEqual(second["config"]["expected_prefix"], str(self.prefix.resolve()))
+        self.assertEqual(second["config"]["managed_by"], "Wyrd-VirtualDeploymentSession")
 
     def test_base_only_launch_still_gets_a_fresh_overlay_without_skse_layers(self):
         session = create_virtual_session_config(
