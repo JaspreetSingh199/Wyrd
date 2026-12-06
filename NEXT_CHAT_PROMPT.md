@@ -2621,3 +2621,50 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - After the user-host lifecycle test passes, integrate a session-owned supervisor around the existing steamcompat.py → steam_mo2_launch.py entry point. Preserve the selected Proton runtime, AppID 489830, the existing STEAM_COMPAT_DATA_PATH, launch token, and XAudio2/ReShade overrides. Do not replace this with a generic Proton launch path.
 - Before virtualising SKSE, stage a hash-verified source layer in Wyrd storage from the current SKSE ownership record without silently moving or deleting the existing physical files. Keep SKSE first; ENB second. Do not include Downgrader or ReShade in this experiment.
 - No real Skyrim files, Steam prefix, saves, MO2 data, ReShade, DXVK or Downgrader were changed. v1-extension remains untouched; no merge/PR unless the user explicitly requests it.
+
+### Session-owned virtual deployment supervisor (2026-12-06)
+
+- User-host FUSE / nested bind smoke passed on CachyOS, including:
+  - session-namespace-outlives-launch-helper
+  - session-process-writes-after-launcher-exit
+  - session-namespace-released-after-last-process
+  - cleanly_unmounted=true, game_files_changed=false, ok=true.
+- Inspected the existing Wyrd launch lifecycle:
+  - steamcompat.py remains the backward-compatible facade.
+  - launch_workflow.py calls the registered SteamCompat adapter in steam_mo2_launch.py.
+  - It builds the exact existing command: selected Proton proton run ModOrganizer.exe ... run --executable ....
+  - It preserves SteamAppId=489830, SteamGameId=489830, STEAM_COMPAT_APP_ID=489830, STEAM_COMPAT_DATA_PATH, unique WYRD_LAUNCH_ID, and existing XAudio2/native compiler/ReShade DLL overrides.
+  - Current launch monitor allows the initial Proton wrapper to exit while MO2 remains open; therefore the FUSE mount must not be tied to the Proton wrapper PID or to Skyrim's PID. It must live as long as any process remains in the private game mount namespace so MO2 can launch/relaunch Skyrim.
+- Added qt-ui/virtual_deployment_session.py as a separate, not-yet-integrated session supervisor:
+  - The outer worker is started inside a private rootless user + mount namespace and owns the fuse-overlayfs process/mount.
+  - It creates a nested private mount namespace, bind-mounts the merged view over the original Skyrim game path, reports its namespace identity, and execs the exact provided command without a shell.
+  - The outer worker waits for the initial Proton command to exit, then scans /proc/*/ns/mnt and keeps the FUSE mount until the last live process leaves that exact child namespace. Zombie/exited processes are ignored.
+  - A per-game nonblocking flock prevents overlapping virtual sessions from sharing the persistent upper layer.
+  - Per-game upper layer is persistent; each launch gets a unique work directory, mountpoint and session config under Wyrd-managed storage.
+  - Strictly requires the Steam AppID 489830 environment, exact expected STEAM_COMPAT_DATA_PATH, WYRD_LAUNCHED=1 and a nonempty launch token.
+  - It does not create/reset/modify the Steam prefix or physical game files; it only binds the view inside the child namespace.
+  - Existing steamcompat.py / steam_mo2_launch.py launch path has NOT been changed to use this module yet.
+- Extended qt-ui/virtual_deployment.py --smoke-test to exercise the actual session supervisor using synthetic Skyrim/SKSE/ENB fixture files:
+  - Starts a small launch-helper process in the nested namespace; that helper starts a detached holder process then exits.
+  - The holder must still read SkyrimSE.exe, the SKSE loader and ENB DLL via the bound original game path, then write a file to the upper layer.
+  - The supervisor must wait for that child namespace to empty and then cleanly unmount FUSE.
+  - This is fixture-only; no real Proton, MO2 or Skyrim executable is invoked.
+- Added qt-ui/tests/test_virtual_deployment_session.py for exact SteamCompat environment validation, wrong AppID/prefix/launch-token rejection, persistent upper + unique per-run directories, missing mod layer and executable rejection, safe outer unshare command, concurrent-session lock and detached supervisor process launch.
+- CI caught and fixed two issues during implementation:
+  - Resolved Proton wrapper executable paths are validated (matching the existing Proton inspector's approach to symlinked wrapper paths).
+  - Namespace verification tolerates the short-lived Proton/launcher PID exiting immediately after spawning children, but still requires the ready record to identify a private namespace distinct from the outer namespace.
+- Latest code/test commit at this note: 75fc0f5c9a9e7ab35e6d91da4fc97e091edaaa8a.
+- GitHub Actions run 47648225773 passed both tests and release-bundle. Fast V1 suite: 252 tests, all passing.
+- User's next command after pulling latest:
+  - git pull --ff-only origin v1-extension-enb
+  - python3 qt-ui/virtual_deployment.py --smoke-test
+- Expected final result includes the earlier mount/bind checks plus:
+  - session-supervisor-mounted-fuse
+  - session-supervisor-bound-original-game-path
+  - session-supervisor-waited-after-launcher-exit
+  - session-supervisor-retained-post-launcher-write
+  - session-supervisor-cleanly-unmounted
+  - cleanly_unmounted=true, game_files_changed=false, ok=true.
+- Do not wire the supervisor into the Skyrim launch adapter until the user-host session-supervisor smoke passes. After it passes, stage a hash-verified copy of the current Wyrd-managed SKSE installation into Wyrd storage without deleting/moving the existing physical SKSE files; then integrate conditionally through the existing SteamCompat adapter. ENB is second. Keep Downgrader and ReShade out of this experiment.
+- User had untracked local files from experiments, MO2 crash dumps and Python __pycache__ directories. Do not delete, clean, or overwrite them. Use only git pull --ff-only; do not run git clean.
+- v1-extension and main remain untouched. No merge or PR unless the user explicitly asks.
