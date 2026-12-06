@@ -62,15 +62,19 @@ class EnbWorkflowMixin:
             }
 
         worker = EnbOperationWorker(inspect_inventory, self)
+        worker._enb_inventory_generation = generation
+        worker._enb_inventory_game_path = str(detected_game.resolve())
         self._enb_inventory_worker = worker
-        worker.completed.connect(
-            lambda result, token=generation, path=str(detected_game.resolve()):
-                self._complete_enb_manager_inventory_refresh(result, token, path)
-        )
-        worker.finished.connect(
-            lambda worker=worker: self._release_enb_inventory_worker(worker)
-        )
+        worker.completed.connect(self._complete_enb_inventory_worker)
+        worker.progress.connect(self._update_enb_operation_progress)
+        worker.finished.connect(self._release_enb_inventory_worker)
         worker.start()
+
+    def _complete_enb_inventory_worker(self, result: dict) -> None:
+        worker = self.sender()
+        generation = getattr(worker, "_enb_inventory_generation", -1)
+        game_path = getattr(worker, "_enb_inventory_game_path", "")
+        self._complete_enb_manager_inventory_refresh(result, generation, game_path)
 
     def _complete_enb_manager_inventory_refresh(
         self, result: dict, generation: int, game_path: str,
@@ -120,8 +124,10 @@ class EnbWorkflowMixin:
             status.setText(details)
             self._set_enb_controls_enabled(prefix, bool(valid))
 
-    def _release_enb_inventory_worker(self, finished_worker=None) -> None:
-        worker = finished_worker or getattr(self, "_enb_inventory_worker", None)
+    def _release_enb_inventory_worker(self) -> None:
+        worker = self.sender()
+        if worker is None:
+            worker = getattr(self, "_enb_inventory_worker", None)
         if worker is not None:
             if getattr(self, "_enb_inventory_worker", None) is worker:
                 self._enb_inventory_worker = None
@@ -184,7 +190,7 @@ class EnbWorkflowMixin:
         self._enb_operation_worker = worker
         worker.progress.connect(self._update_enb_operation_progress)
         worker.completed.connect(self._complete_enb_background_operation)
-        worker.finished.connect(lambda worker=worker: self._release_enb_operation_worker(worker))
+        worker.finished.connect(self._release_enb_operation_worker)
         worker.start()
 
     def _update_enb_operation_progress(self, message: str) -> None:
@@ -232,8 +238,10 @@ class EnbWorkflowMixin:
                 result.get("message", "The ENB operation failed safely."),
             )
 
-    def _release_enb_operation_worker(self, finished_worker=None) -> None:
-        worker = finished_worker or getattr(self, "_enb_operation_worker", None)
+    def _release_enb_operation_worker(self) -> None:
+        worker = self.sender()
+        if worker is None:
+            worker = getattr(self, "_enb_operation_worker", None)
         if worker is not None:
             if getattr(self, "_enb_operation_worker", None) is worker:
                 self._enb_operation_worker = None
