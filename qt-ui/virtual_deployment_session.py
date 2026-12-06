@@ -503,6 +503,11 @@ def _recover_one_session(session_root: Path, game: Path, runs_root: Path) -> dic
         raise VirtualDeploymentSessionError("A stale session identifier does not match its directory.")
     if config.get("managed_by") not in {None, "Wyrd-VirtualDeploymentSession"}:
         raise VirtualDeploymentSessionError("A stale session is not identified as Wyrd-owned.")
+    # Schema-1 sessions from earlier Wyrd builds did not persist these fields.
+    # Derive them only from the already-verified per-game session directory.
+    config.setdefault("session_id", safe_root.name)
+    config.setdefault("managed_by", "Wyrd-VirtualDeploymentSession")
+    config.setdefault("config_path", str(config_path.resolve(strict=True)))
 
     ready_path = Path(config.get("ready_path", safe_root / "namespace-ready.json"))
     if ready_path.is_symlink():
