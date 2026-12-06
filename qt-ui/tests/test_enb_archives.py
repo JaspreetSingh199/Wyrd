@@ -146,6 +146,13 @@ class EnbArchiveTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
 
+    def test_rejects_reserved_windows_device_names(self):
+        for member in ("CON.txt", "folder/LPT1", "AUX.log", "COM9.ini", "name. "):
+            with self.subTest(member=member), tempfile.TemporaryDirectory() as tmp:
+                archive = self._zip(Path(tmp), "bad.zip", {member: b"unsafe"})
+                with self.assertRaises(ArchiveSafetyError):
+                    inspect_enb_archive(archive)
+
     def test_rejects_archive_symlink_and_unsupported_extension(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
