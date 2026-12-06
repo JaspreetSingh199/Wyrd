@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QProgressDialog
 
 from enb_archive_browser import EnbArchiveBrowserDialog
 
@@ -310,7 +310,7 @@ class EnbWorkflowMixin:
         self, kind: str, archive: Path, preview: dict,
     ) -> None:
         browser = EnbArchiveBrowserDialog(preview, kind, self)
-        if browser.exec() != browser.DialogCode.Accepted:
+        if browser.exec() != QDialog.DialogCode.Accepted:
             return
         selection = browser.selection()
         selected_paths = selection["selected_paths"]
