@@ -142,6 +142,11 @@ def inspect_skse_virtual_layer(game_path: Path) -> dict:
                 or not manifest.get("archive_name")
                 or not isinstance(manifest.get("archive_sha256"), str)
                 or len(manifest.get("archive_sha256", "")) != 64
+                or manifest.get("archive_sha256") != manifest.get("source_manifest_sha256")
+                or any(
+                    character not in "0123456789abcdef"
+                    for character in manifest.get("archive_sha256", "")
+                )
             ):
                 continue
             try:
