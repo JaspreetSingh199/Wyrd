@@ -59,7 +59,7 @@ class MainWindow(
         self.resize(1440, 900)
         self.setMinimumSize(980, 680)
         self.worker: QThread | None = None
-        self._skse_install_worker: QThread | None = None
+        self._skse_prepare_worker: QThread | None = None
         self._skse_install_progress_dialog = None
         self._reshade_operation_worker: QThread | None = None
         self._reshade_operation_progress_dialog = None
@@ -416,7 +416,7 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
-            getattr(self, "_skse_install_worker", None),
+            getattr(self, "_skse_prepare_worker", None),
             getattr(self, "_reshade_operation_worker", None),
             getattr(self, "_enb_operation_worker", None),
             getattr(self, "_enb_inventory_worker", None),
@@ -490,7 +490,7 @@ class MainWindow(
             getattr(self, "_downgrader_stage_worker", None),
             getattr(self, "_downgrader_backup_worker", None),
             getattr(self, "_downgrader_apply_worker", None),
-            getattr(self, "_skse_install_worker", None),
+            getattr(self, "_skse_prepare_worker", None),
             getattr(self, "_reshade_operation_worker", None),
             getattr(self, "_enb_operation_worker", None),
             getattr(self, "_enb_inventory_worker", None),
