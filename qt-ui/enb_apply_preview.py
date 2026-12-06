@@ -163,6 +163,14 @@ class EnbApplyPreviewDialog(QDialog):
             note.setObjectName("muted")
             layout.addWidget(note)
 
+        safety_note = QLabel(
+            "Close Skyrim and Mod Organizer 2 before applying. Wyrd changes only the listed game-folder files; "
+            "it does not alter the Proton prefix, Steam settings, saves, ReShade DLL or MO2 data."
+        )
+        safety_note.setWordWrap(True)
+        safety_note.setObjectName("muted")
+        layout.addWidget(safety_note)
+
         instruction = QLabel(
             "Review the destination tree carefully. Nothing is copied to Skyrim until you click Apply."
         )
