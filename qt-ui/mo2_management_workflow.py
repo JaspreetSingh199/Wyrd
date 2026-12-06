@@ -523,7 +523,7 @@ class Mo2ManagementWorkflowMixin:
                 )
                 skse_disabled = bool(virtual.get("disabled"))
                 if skse_disabled:
-                    log.write("virtual_skse: disabled by user\\n")
+                    log.write("virtual_skse: disabled by user\n")
                     process = subprocess.Popen(
                         command, cwd=str(executable.parent), env=env,
                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -542,9 +542,9 @@ class Mo2ManagementWorkflowMixin:
                             "skse_version": virtual["layer"]["skse_version"],
                             "path": str(virtual["layer"]["path"]),
                         })
-                        + "\\n"
+                        + "\n"
                     )
-                    log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\\n")
+                    log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\n")
                     log.flush()
                     process = start_virtual_deployment_session(
                         virtual["session"]["config_path"],
@@ -554,8 +554,8 @@ class Mo2ManagementWorkflowMixin:
                         stderr=subprocess.STDOUT,
                     )
                     wrapper_kind = "virtual-deployment supervisor"
-                log.write(f"wrapper_pid: {process.pid}\\n")
-                log.write(f"wrapper_kind: {wrapper_kind}\\n")
+                log.write(f"wrapper_pid: {process.pid}\n")
+                log.write(f"wrapper_kind: {wrapper_kind}\n")
                 log.flush()
             self._mo2_session_prefix = prefix
             self._mo2_session_seen = False
