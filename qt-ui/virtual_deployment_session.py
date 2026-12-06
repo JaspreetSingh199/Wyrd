@@ -391,7 +391,7 @@ def _find_orphan_fuse_processes(config: Mapping) -> list[dict]:
         return []
     expected_worker = [
         sys.executable, str(Path(__file__).resolve()),
-        "--fuse-worker", str(Path(config["config_path"]).resolve(strict=False)),
+        "--fuse-worker", str(Path(config.get("config_path") or (Path(config["session_root"]) / "session.json")).resolve(strict=False)),
     ]
     found = []
     try:
