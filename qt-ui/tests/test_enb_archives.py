@@ -109,12 +109,30 @@ class EnbArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(ArchiveSafetyError, "encrypted"):
                 inspect_enb_archive(archive)
 
-    def test_rejects_high_compression_ratio_archive(self):
+    def test_warns_on_high_compression_ratio_but_extracts_within_absolute_limits(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            archive = self._zip(root, "bomb.zip", {"repeated.txt": b"A" * (2 * 1024 * 1024)})
-            with self.assertRaisesRegex(ArchiveSafetyError, "compression ratio"):
-                inspect_enb_archive(archive)
+            payload = b"A" * (2 * 1024 * 1024)
+            archive = self._zip(root, "compressible.ini.zip", {"repeated.ini": payload})
+            inspection = inspect_enb_archive(archive)
+            entry = next(item for item in inspection["entries"] if item["path"] == "repeated.ini")
+
+            self.assertTrue(entry["compression_warning"])
+            self.assertGreater(entry["compression_ratio"], enb_archives.COMPRESSION_RATIO_WARNING_THRESHOLD)
+            self.assertEqual(entry["size"], len(payload))
+
+            destination = root / "staging"
+            result = extract_enb_archive(archive, destination, ["repeated.ini"])
+            self.assertTrue(result["ok"])
+            self.assertEqual((destination / "repeated.ini").read_bytes(), payload)
+
+    def test_high_compression_ratio_remains_subject_to_per_file_and_total_size_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self._zip(root, "compressible.ini.zip", {"repeated.ini": b"A" * (2 * 1024 * 1024)})
+            with patch.object(enb_archives, "MAX_FILE_BYTES", 1024):
+                with self.assertRaisesRegex(ArchiveSafetyError, "excessive size"):
+                    inspect_enb_archive(archive)
 
     def test_rejects_existing_or_symlink_staging_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
