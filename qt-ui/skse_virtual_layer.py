@@ -92,6 +92,7 @@ def inspect_skse_virtual_layer(game_path: Path) -> dict:
             "available_skse_version": build.get("skse_version") if build else None,
             "download_url": (build.get("download_url") or build.get("archive_url")) if build else None,
             "file_count": 0,
+            "requires_archive": bool(build and not build.get("archive_url")),
             "rollback_available": False,
             "game_files_changed": False,
         }
