@@ -3500,3 +3500,23 @@ The user asked to continue implementation while away from the PC. Work remains o
 4. Smart archive detection/variant selection remains a separate later milestone.
 
 Keep work on v1-extension-enb. Never modify main, merge, or create a PR unless explicitly requested. Preserve the AppID 489830 prefix and saves, SteamCompat, MO2, ReShade, audio, downgrader and existing SKSE behavior. Fail closed on unknown or changed ownership; never fall back to direct writes into Skyrim from the launch path.
+
+
+# ENB runtime configuration persistence (2026-12-07)
+
+- Commit: 261c37a9827677e8d24a8a488c59763bfced9679 — Persist ENB runtime configs from completed virtual sessions.
+- The user correctly raised the concern that ENB rewrites its configuration while running but each Wyrd OverlayFS session has a disposable upper.
+- Added Wyrd-owned content-addressed snapshots under the per-game ENB state store for only the existing four allowlisted generated config paths:
+  - enblocal.ini
+  - enbseries.ini
+  - enbseries/_locationweather.ini
+  - enbseries/_weatherlist.ini
+- The session config includes an explicit package-scoped writeback allowlist. After all session processes exit and the FUSE mount is gone, session cleanup verifies and persists only those files from the session upper into Wyrd storage. It never writes them back into the physical Skyrim directory.
+- If writeback ownership, path, inventory or hash verification fails, cleanup is deferred and the session directory is retained for recovery; it does not silently discard the only copy.
+- On the next launch, persisted Wyrd snapshots take precedence over the original physical active files and are copied into the immutable ENB setup layer. The package ID scopes snapshots so a different preset does not inherit another preset's config.
+- Added a regression test that simulates an ENB runtime INI update in the session upper, invokes the real session cleanup path, verifies the Wyrd-owned snapshot, and confirms the next launch layer reuses the updated INI.
+- GitHub Actions run 47694121239 passed. Both tests and release-bundle jobs succeeded; 328 tests passed in the test job.
+- No real FUSE mount or in-game Skyrim launch was performed.
+- Existing ENB Apply/Deactivate remains the older physical deployment lifecycle. The launch path composes the active package into the virtual view; migration of Apply/Deactivate to virtual-only activation remains separate work.
+
+Keep work on v1-extension-enb. Preserve the existing SteamCompat AppID 489830 context, MO2 route, SKSE semantics, ReShade, audio, downgrader, prefix and saves. Never write runtime config back into the physical Skyrim directory from the virtual-session cleanup path.

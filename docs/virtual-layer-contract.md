@@ -38,10 +38,20 @@ complete ordered stack and creates one OverlayFS session configuration for
 SKSE + ENB binaries + ENB setup/profile.
 
 The existing ENB manager permits ENBSeries to rewrite four generated
-configuration files. For an active setup package, launch preparation snapshots
-the current verified versions of those allowlisted files into the immutable
-setup layer. This prevents the virtual layer from reverting the user's current
-ENB runtime configuration to the original archive version.
+configuration files: enblocal.ini, enbseries.ini,
+enbseries/_locationweather.ini, and enbseries/_weatherlist.ini. For an active
+setup package, launch preparation first loads any verified Wyrd-owned runtime
+snapshots, falling back to the current verified physical active files only when
+no snapshot exists. Those files are included in the immutable setup layer so
+the virtual view starts with the user's latest known settings.
+
+After all processes leave the private mount namespace and the FUSE mount is
+removed, session cleanup copies only those four explicitly allowlisted paths
+from the disposable upper into a content-addressed Wyrd-managed runtime config
+store, scoped to the exact setup package ID. The next launch reuses those
+snapshots. It never writes them back into the physical Skyrim directory. If
+writeback ownership or integrity checks fail, cleanup is deferred and the
+session directory is retained for recovery rather than discarding the data.
 
 The supported combinations are SKSE only, ENB only (when SKSE has been
 explicitly disabled), SKSE + ENB, and neither enabled (the existing base-only
