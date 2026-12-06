@@ -414,6 +414,14 @@ def extract_enb_archive(
             "ok": True, "staging_path": str(stage), "file_count": len(extracted),
             "total_size": sum(item["size"] for item in extracted), "files": extracted,
         }
+    except ArchiveSafetyError:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    except (zipfile.BadZipFile, RuntimeError, OSError) as error:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise ArchiveSafetyError(
+            f"Archive extraction failed or integrity verification failed: {error}"
+        ) from error
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
