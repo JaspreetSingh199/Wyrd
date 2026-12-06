@@ -66,7 +66,6 @@ class EnbWorkflowMixin:
         worker._enb_inventory_game_path = str(detected_game.resolve())
         self._enb_inventory_worker = worker
         worker.completed.connect(self._complete_enb_inventory_worker)
-        worker.progress.connect(self._update_enb_operation_progress)
         worker.finished.connect(self._release_enb_inventory_worker)
         worker.start()
 
