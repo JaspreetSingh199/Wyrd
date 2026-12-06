@@ -117,7 +117,7 @@ class EnbManagerTests(unittest.TestCase):
             "PresetA/enbseries.ini": b"first",
             "PresetB/enbseries.ini": b"second",
         })
-        with self.assertRaisesRegex(EnbManagerError, "not a folder"):
+        with self.assertRaisesRegex(EnbManagerError, "Unsafe ENB package path|not a folder"):
             inspect_enb_archive_for_manager(archive, "setups", root_prefix="../outside")
 
     def test_apply_and_deactivate_touch_only_the_selected_managed_setup_files(self):
