@@ -5,7 +5,6 @@ No SKSE loader, DLL or script is installed into the user's game directory.
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
