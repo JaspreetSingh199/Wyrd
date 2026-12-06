@@ -421,10 +421,10 @@ class EnbManagerTests(unittest.TestCase):
         self.assertTrue((self.game / "d3dcompiler_46e.dll").is_file())
         self.assertFalse((self.game / "D3D11.DLL").exists())
 
-    def test_modified_active_file_blocks_update_and_deactivation(self):
+    def test_modified_non_config_active_file_blocks_switch_and_deactivation(self):
         first = self._import_setup()
         apply_enb_package(self.game, "setups", first)
-        active_file = self.game / "enbseries.ini"
+        active_file = self.game / "enbseries/effect.fx"
         active_file.write_text("changed outside Wyrd", encoding="utf-8")
         second = self._import_setup("Other", b"new")
         before = active_file.read_bytes()
@@ -436,6 +436,62 @@ class EnbManagerTests(unittest.TestCase):
 
         self.assertEqual(active_file.read_bytes(), before)
         self.assertTrue((self.game / "enblocal.ini").is_file())
+
+    def test_enbseries_runtime_config_changes_remain_managed_and_restore_originals(self):
+        original_configs = {
+            "enblocal.ini": b"original local config",
+            "enbseries.ini": b"original series config",
+        }
+        for relative, content in original_configs.items():
+            (self.game / relative).write_bytes(content)
+
+        first_archive = self._archive("RuntimeFirst.zip", {
+            "First/enblocal.ini": b"preset local config",
+            "First/enbseries.ini": b"preset series config",
+            "First/enbseries/effect.fx": b"first shader",
+        })
+        first = import_enb_archive(self.game, first_archive, "setups")["package_id"]
+        apply_enb_package(self.game, "setups", first, adopt_generated_files=True)
+
+        # Simulate ENBSeries writing its own INI state after initialisation.
+        runtime_configs = {
+            "enblocal.ini": b"ENBSeries runtime local values",
+            "enbseries.ini": b"ENBSeries runtime series values",
+        }
+        for relative, content in runtime_configs.items():
+            (self.game / relative).write_bytes(content)
+
+        inventory = inspect_enb_manager(self.game, "setups")
+        self.assertTrue(inventory["ok"], inventory)
+        active = enb_manager._load_active(self.game, "setups")
+        for relative, content in runtime_configs.items():
+            self.assertEqual(
+                active["files"][relative]["sha256"],
+                enb_manager.hash_file(self.game / relative)
+                if hasattr(enb_manager, "hash_file")
+                else enb_manager._sha256(self.game / relative),
+            )
+
+        second_archive = self._archive("RuntimeSecond.zip", {
+            "Second/enblocal.ini": b"second preset local",
+            "Second/enbseries.ini": b"second preset series",
+            "Second/enbseries/effect.fx": b"second shader",
+        })
+        second = import_enb_archive(self.game, second_archive, "setups")["package_id"]
+        switched = apply_enb_package(self.game, "setups", second)
+        self.assertTrue(switched["ok"], switched)
+        snapshot = (
+            self.data / "enb" / "games" / enb_manager._game_key(self.game)
+            / "backups" / "setups" / switched["snapshot_id"]
+        )
+        for relative, content in runtime_configs.items():
+            self.assertEqual(
+                snapshot.joinpath(*Path(relative).parts).read_bytes(), content,
+            )
+
+        deactivate_enb_package(self.game, "setups")
+        for relative, content in original_configs.items():
+            self.assertEqual((self.game / relative).read_bytes(), content)
 
     def test_failed_update_restores_previous_managed_files_and_active_record(self):
         first = self._import_setup("Preset", b"previous ini")
