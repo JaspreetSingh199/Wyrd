@@ -138,6 +138,26 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
                          if (self.data_root / "virtual-deployment").exists() else [])
         self._assert_physical_game_unchanged()
 
+    def test_archive_changed_during_extraction_is_rejected(self):
+        def extract_and_mutate(archive, build, work_root, progress_callback=None):
+            payload, extract_root = self._extract(archive, build, work_root, progress_callback)
+            archive.write_bytes(b"changed after download verification")
+            return payload, extract_root
+
+        with patch.object(
+            skse_virtual_layer,
+            "_extract_payload",
+            side_effect=extract_and_mutate,
+        ):
+            result = prepare_skse_virtual_layer(self.game)
+
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["game_files_changed"])
+        self.assertIn("archive changed", result["message"])
+        self.assertFalse(list((self.data_root / "virtual-deployment").rglob("layer.json"))
+                         if (self.data_root / "virtual-deployment").exists() else [])
+        self._assert_physical_game_unchanged()
+
     def test_unknown_runtime_is_not_guessed(self):
         with patch.object(
             skse_virtual_layer,
