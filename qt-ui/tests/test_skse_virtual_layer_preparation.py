@@ -100,6 +100,13 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         manifest = json.loads((layer.parent / "layer.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["managed_by"], "Wyrd-SKSE-VirtualLayer")
         self.assertEqual(manifest["game_runtime"], "1.6.1170.0")
+        cache = Path(result["archive_cache_path"])
+        self.assertEqual(cache.name, "skse-current.7z")
+        self.assertTrue(cache.is_file())
+        self.assertEqual(list(cache.parent.glob("*.7z")), [cache])
+        cache_metadata = json.loads(cache.with_name("skse-current.json").read_text(encoding="utf-8"))
+        self.assertEqual(cache_metadata["archive_name"], "skse64_2_02_06.7z")
+        self.assertEqual(cache_metadata["archive_sha256"], hashlib.sha256(cache.read_bytes()).hexdigest())
         self._assert_physical_game_unchanged()
 
     def test_reuses_existing_verified_layer_without_downloading_again(self):
@@ -157,9 +164,11 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         # with an older verified layer. Removal must not delete just the first
         # item returned by inspect_skse_virtual_layer().
         self.payload["Data/Scripts/actor.pex"] = b"second archive's verified script"
+        alternate_archive = self.root / "skse64_2_02_06.7z"
+        alternate_archive.write_bytes(b"alternate archive fixture")
         second = prepare_skse_virtual_layer(
             self.game,
-            archive_path=downloads / "skse64_2_02_06.7z",
+            archive_path=alternate_archive,
         )
         self.assertTrue(second["ok"], second)
         second_layer_dir = Path(second["layer_path"]).parent
@@ -186,6 +195,11 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertEqual((upper / "user-owned-overlay.txt").read_text(), "preserve me")
         self.assertEqual((upper / "Data/Scripts/user-script.pex").read_text(), "preserve me")
         self.assertTrue(downloads.is_dir())
+        self.assertTrue((downloads / "skse-current.7z").is_file())
+        self.assertEqual(
+            sorted(path.name for path in downloads.glob("*.7z")),
+            ["skse-current.7z"],
+        )
         status = inspect_skse_virtual_layer(self.game)
         self.assertEqual(status["state"], "disabled")
         self.assertTrue(status["disabled_by_user"])
@@ -201,7 +215,87 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         # The Modding Tools Prepare action is explicit and clears the opt-out.
         reenabled = prepare_skse_virtual_layer(self.game, explicit=True)
         self.assertTrue(reenabled["ok"], reenabled)
+        self.assertTrue(reenabled["archive_cache_reused"])
+        self.assertEqual(len(self.download_calls), download_count)
         self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "prepared")
+        self._assert_physical_game_unchanged()
+
+    def test_corrupt_single_archive_cache_is_replaced_by_a_fresh_verified_download(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        removed = remove_skse_virtual_layer(self.game)
+        self.assertTrue(removed["ok"], removed)
+        cache = Path(first["archive_cache_path"])
+        cache.write_bytes(b"corrupted cache archive")
+
+        reenabled = prepare_skse_virtual_layer(self.game, explicit=True)
+
+        self.assertTrue(reenabled["ok"], reenabled)
+        self.assertFalse(reenabled["archive_cache_reused"])
+        self.assertEqual(len(self.download_calls), 2)
+        metadata = json.loads(cache.with_name("skse-current.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata["archive_sha256"], hashlib.sha256(cache.read_bytes()).hexdigest())
+        self.assertEqual(list(cache.parent.glob("*.7z")), [cache])
+        self._assert_physical_game_unchanged()
+
+    def test_failed_new_archive_does_not_replace_the_previous_single_cache_copy(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        removed = remove_skse_virtual_layer(self.game)
+        self.assertTrue(removed["ok"], removed)
+        cache = Path(first["archive_cache_path"])
+        previous_archive = cache.read_bytes()
+        selected = self.root / "new-selected-skse.7z"
+        selected.write_bytes(b"new archive candidate")
+
+        with patch.object(
+            skse_virtual_layer,
+            "_extract_payload",
+            side_effect=ValueError("selected archive failed CRC"),
+        ):
+            result = prepare_skse_virtual_layer(
+                self.game, archive_path=selected, explicit=True,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertIn("failed CRC", result["message"])
+        self.assertEqual(cache.read_bytes(), previous_archive)
+        self.assertEqual(list(cache.parent.glob("*.7z")), [cache])
+        self.assertFalse(list(cache.parent.glob(".skse-import-*.part")))
+        self._assert_physical_game_unchanged()
+
+    def test_manually_supplied_build_archive_is_cached_and_reused_for_explicit_reprepare(self):
+        manual_build = {
+            "distribution": "steam",
+            "skse_version": "2.3.1",
+            "archive_name": None,
+            "archive_url": None,
+            "runtime_dll": "skse64_1_6_1170.dll",
+            "source": "Fixture manual archive build",
+            "installable": False,
+            "download_url": "https://example.invalid/skse",
+        }
+        selected = self.root / "manual-skse-build.7z"
+        selected.write_bytes(b"manual archive fixture")
+        with patch.dict(
+            skse_virtual_layer.SKSE_BUILDS,
+            {("steam", "1.6.1170.0"): manual_build},
+        ):
+            missing = prepare_skse_virtual_layer(self.game)
+            self.assertEqual(missing["state"], "archive_required")
+
+            prepared = prepare_skse_virtual_layer(self.game, archive_path=selected)
+            self.assertTrue(prepared["ok"], prepared)
+            cache = Path(prepared["archive_cache_path"])
+            self.assertEqual(cache.read_bytes(), selected.read_bytes())
+
+            removed = remove_skse_virtual_layer(self.game)
+            self.assertTrue(removed["ok"], removed)
+            reenabled = prepare_skse_virtual_layer(self.game, explicit=True)
+
+        self.assertTrue(reenabled["ok"], reenabled)
+        self.assertTrue(reenabled["archive_cache_reused"])
+        self.assertEqual(reenabled["skse_version"], "2.3.1")
         self._assert_physical_game_unchanged()
 
     def test_remove_refuses_while_virtual_session_lock_is_held(self):
