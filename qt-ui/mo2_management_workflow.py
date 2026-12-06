@@ -23,7 +23,8 @@ from steam_workers import SteamPrefixInstallWorker
 from process_monitor import detect_mo2_processes, snapshot_wyrd_session
 from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
-from steam_mo2_launch import _persist_mo2_selected_profile
+from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session
+from virtual_deployment_session import start_virtual_deployment_session
 
 
 class _Mo2RemovalWorker(QThread):
@@ -462,6 +463,16 @@ class Mo2ManagementWorkflowMixin:
                 "WYRD_LAUNCHED": "1",
                 "WYRD_LAUNCH_ID": launch_token,
             })
+            mo2_scan = detect_mo2_processes(prefix)
+            if not mo2_scan.get("ok"):
+                raise RuntimeError(
+                    mo2_scan.get("message", "Could not verify whether MO2 is already running.")
+                )
+            if mo2_scan.get("processes"):
+                raise RuntimeError(
+                    "Close the existing MO2 window for Skyrim's AppID 489830 before opening a Wyrd-managed virtual session. "
+                    "A running MO2 process cannot be moved into the private mount namespace."
+                )
             open_instance_picker = instance_name is None
             selected_instance = None
             if open_instance_picker:
@@ -505,13 +516,34 @@ class Mo2ManagementWorkflowMixin:
                 log.write(f"runtime: {proton}\nprefix: {prefix}\nlaunch_id: {launch_token}\n")
                 log.write(f"instance: {instance_name or '<native instance manager>'}\n")
                 log.write("monitoring: session RSS, process/thread count, CPU, winedbg count, host RAM and swap\n")
-                log.flush()
-                process = subprocess.Popen(
-                    [str(proton / "proton"), "run", str(executable), *mo2_args],
-                    cwd=str(executable.parent), env=env, stdin=subprocess.DEVNULL,
-                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                command = [str(proton / "proton"), "run", str(executable), *mo2_args]
+                virtual = create_skse_virtual_session(
+                    game_path, Path.home(), command, executable.parent, prefix,
                 )
-                log.write(f"wrapper_pid: {process.pid}\n")
+                log.write(
+                    "virtual_skse_layer: "
+                    + __import__("json").dumps({
+                        "layer_id": virtual["layer"]["layer_id"],
+                        "file_count": virtual["layer"]["file_count"],
+                        "required_file_count": virtual["layer"]["required_file_count"],
+                        "loader_sha256": virtual["layer"]["loader_sha256"],
+                        "runtime": virtual["layer"]["runtime"],
+                        "skse_version": virtual["layer"]["skse_version"],
+                        "path": str(virtual["layer"]["path"]),
+                    })
+                    + "\\n"
+                )
+                log.write("virtual_session_config: " + str(virtual["session"]["config_path"]) + "\\n")
+                log.flush()
+                process = start_virtual_deployment_session(
+                    virtual["session"]["config_path"],
+                    env,
+                    working_directory=executable.parent,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
+                log.write(f"wrapper_pid: {process.pid}\\n")
+                log.write("wrapper_kind: virtual-deployment supervisor\\n")
                 log.flush()
             self._mo2_session_prefix = prefix
             self._mo2_session_seen = False
