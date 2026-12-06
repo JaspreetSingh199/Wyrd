@@ -7,6 +7,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QProgressDialog
 
 from enb_archive_browser import EnbArchiveBrowserDialog
+from enb_apply_preview import EnbApplyPreviewDialog
 
 from enb_manager import (
     apply_enb_package, deactivate_enb_package, delete_enb_package,
@@ -431,36 +432,8 @@ class EnbWorkflowMixin:
                 + "\n\n" + "\n".join(plan.get("conflicts", [])[:12]),
             )
             return
-        lines = [
-            f"Package: {plan['package_name']}",
-            f"Operations: {len(plan['targets'])}",
-            "",
-        ]
-        for entry in plan["targets"][:35]:
-            lines.append(f"  {entry['action']}: {entry['path']}")
-        if len(plan["targets"]) > 35:
-            lines.append(f"  … and {len(plan['targets']) - 35} more")
-        adoption_candidates = plan.get("adoption_candidates", [])
-        if adoption_candidates:
-            lines.extend([
-                "",
-                "The following existing ENBSeries-generated configuration files will be backed up in Wyrd "
-                "before replacement:",
-                *[f"  • {path}" for path in adoption_candidates],
-                "The original copies will be restored when this ENB setup is deactivated.",
-            ])
-        lines.extend([
-            "",
-            "Close Skyrim and Mod Organizer 2 before applying. Wyrd will not modify the Proton prefix, "
-            "Steam settings, ReShade DLL, saves or MO2 data. All other unowned files remain protected.",
-            "A recovery snapshot of the previous Wyrd-managed set will be retained.",
-        ])
-        answer = QMessageBox.question(
-            self, "Apply ENB package", "\n".join(lines),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        preview = EnbApplyPreviewDialog(game_path, plan, self)
+        if preview.exec() != QDialog.DialogCode.Accepted:
             return
         self._start_enb_background_operation(
             "Applying ENB package",
