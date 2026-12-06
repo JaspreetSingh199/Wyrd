@@ -28,7 +28,6 @@ class VirtualDeploymentTests(unittest.TestCase):
         self.upper = self._directory("upper")
         self.work = self._directory("work")
         self.mount = self._directory("mount")
-        (self.mount / "must-be-empty").unlink(missing_ok=True)
 
     def _directory(self, name: str) -> Path:
         path = self.root / name
@@ -88,12 +87,18 @@ class VirtualDeploymentTests(unittest.TestCase):
         with self.assertRaisesRegex(VirtualDeploymentError, "must be empty"):
             self._command()
 
-    def test_rejects_upper_and_work_on_different_filesystems(self):
-        # A deterministic same-filesystem layout is the only layout this test
-        # environment can create without mounting another filesystem. The
-        # production check is exercised by the command builder on every call.
-        command = self._command()
-        self.assertIn(f"upperdir={self.upper}", command[3])
+    def test_rejects_nonempty_work_directory(self):
+        (self.work / "stale").write_text("stale", encoding="utf-8")
+        with self.assertRaisesRegex(VirtualDeploymentError, "work directory must be empty"):
+            self._command()
+
+    def test_rejects_writable_directory_nested_inside_game_base(self):
+        nested_upper = self.base / "upper"
+        nested_upper.mkdir()
+        with self.assertRaisesRegex(VirtualDeploymentError, "must not overlap"):
+            build_fuse_overlay_command(
+                self.base, [self.skse], nested_upper, self.work, self.mount,
+            )
 
     def test_smoke_test_reports_missing_backend_without_touching_game_files(self):
         with patch.object(
