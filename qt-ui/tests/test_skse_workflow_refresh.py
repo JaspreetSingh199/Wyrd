@@ -290,7 +290,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         clean_mo2.assert_called_once_with(Path("/tmp/Skyrim Special Edition"))
         information.assert_called_once()
         self.assertIn("Removed one stale SKSE executable entry", information.call_args.args[2])
-        refresh.assert_called_once_with(window)
+        refresh.assert_called_once_with()
 
     def test_prepared_removal_cleans_virtual_layer_then_mo2_entry(self):
         window = self._window()
