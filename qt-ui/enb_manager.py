@@ -932,7 +932,7 @@ def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
             adoptable = (
                 kind == "setups" and target.exists() and current_owner is None
                 and relative in ENB_GENERATED_CONFIG_PATHS
-                and relative not in active.get("adopted_files", {})
+                and relative not in (active or {}).get("adopted_files", {})
             )
             if target.exists() and current_owner is None and not adoptable:
                 conflicts.append(f"{relative} already exists and is not owned by this ENB manager")
