@@ -24,7 +24,7 @@ from steam_workers import SteamPrefixInstallWorker
 from process_monitor import detect_mo2_processes, snapshot_wyrd_session
 from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
-from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session
+from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session, create_base_only_virtual_session
 from virtual_deployment_session import start_virtual_deployment_session
 
 
@@ -522,6 +522,10 @@ class Mo2ManagementWorkflowMixin:
                     game_path, Path.home(), command, executable.parent, prefix,
                 )
                 skse_disabled = bool(virtual.get("disabled"))
+                if skse_disabled:
+                    virtual = create_base_only_virtual_session(
+                        game_path, Path.home(), command, executable.parent, prefix,
+                    )
                 if skse_disabled:
                     log.write("virtual_skse: disabled by user; creating base-only session overlay\n")
                 else:
