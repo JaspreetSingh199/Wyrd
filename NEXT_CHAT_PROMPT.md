@@ -3325,7 +3325,7 @@ The user prefers keeping only one SKSE archive because the package is small. Imp
 
 - Each detected Skyrim installation has one Wyrd archive cache slot: `virtual-deployment/games/<game-key>/downloads/skse-current.7z`, with adjacent `skse-current.json` build/hash metadata.
 - The cache is reused only when distribution, exact Skyrim runtime, SKSE version, expected archive identity (when catalogued), and SHA-256 all match.
-- Official versioned archives left by the previous implementation are migrated into the single slot after the archive passes extraction/payload verification; other known legacy official archive filenames are removed. If SKSE is already prepared, Wyrd migrates the exact source archive recorded in the active layer manifest without re-downloading or re-extracting the payload.
+- Official versioned archives left by the previous implementation are migrated into the single slot after the archive passes extraction/payload verification; other known legacy official archive filenames are removed. If SKSE is already prepared, Wyrd migrates the exact source archive recorded in the active layer manifest without re-downloading or re-extracting the payload. If that exact archive is unavailable (for example, an old user-selected Nexus archive was never cached), Wyrd verifies the most recently modified known official cached build before retaining it as the single slot.
 - User-selected archives are copied to a Wyrd-owned staging file. The source file selected by the user is never moved or modified.
 - The one-slot cache is committed only after the extracted payload has been copied into a new layer and the layer's full file inventory/hash verification passes. Failed extraction/payload validation keeps the previous archive cache intact; a failed cache metadata commit also rolls back the replacement archive and metadata.
 - Preparing a manually supplied build (e.g. one without a direct SKSE archive URL) stores the selected archive in the same slot and allows explicit re-preparation to reuse it.
@@ -3334,12 +3334,12 @@ The user prefers keeping only one SKSE archive because the package is small. Imp
 
 ## Regression coverage
 
-- `qt-ui/tests/test_skse_virtual_layer_preparation.py` now verifies single-slot creation, archive metadata/hash, reuse after Remove SKSE, corrupt-cache redownload, preservation of the previous archive after extraction failure, rollback of archive and metadata after a metadata-write failure, manual archive caching/reuse for a no-URL build, migration from old versioned official archive filenames, and migration while the extracted layer is already prepared.
+- `qt-ui/tests/test_skse_virtual_layer_preparation.py` now verifies single-slot creation, archive metadata/hash, reuse after Remove SKSE, corrupt-cache redownload, preservation of the previous archive after extraction failure, rollback of archive and metadata after a metadata-write failure, manual archive caching/reuse for a no-URL build, migration from old versioned official archive filenames, migration while the extracted layer is already prepared, and fallback to a verified official archive when the active layer's user-selected source was not cached.
 - `qt-ui/README.md` and `qt-ui/tests/README.md` describe the single-slot cache contract.
 
 ## Validation
 
-- Latest source change: `4ebe903ef038547502a54104bf2bdc16665a7f6c`; latest cache regression test change: `be19753118f8827ca49778f76dddb955e7bc33a1`; documentation update: `2082f4ca7f2109f0f92a48fda07dd2504d6aa8b7`.
-- GitHub Actions run **47683304101** (#3035) for documentation commit `2082f4ca7f2109f0f92a48fda07dd2504d6aa8b7`: both `tests` and `release-bundle` passed. Fast V1 suite: **314 tests passed**; Qt import/window paint, Python compile and shell syntax checks also passed.
+- Latest source change: `287113726bfc35f345f5ca58b66c15aab8669bce`; latest cache regression test change: `fab13f016473ec8ba3ffb0f757c01f07d8910809`; documentation update: `3d2b795ac83879eccc6164b7eba5ad32aa328a84`.
+- GitHub Actions run **47683710457** (#3042) for documentation commit `3d2b795ac83879eccc6164b7eba5ad32aa328a84`: both `tests` and `release-bundle` passed. Fast V1 suite: **315 tests passed**; Qt import/window paint, Python compile and shell syntax checks also passed.
 - User-host validation: because the current machine had already removed SKSE, pull `v1-extension-enb` and use **Download && Extract SKSE** once. Wyrd should migrate/reuse the matching old versioned archive if it is present, or download the current build into `skse-current.7z`. Confirm that is the only `*.7z` SKSE archive in that game's Wyrd `downloads` directory. Remove SKSE and confirm the archive remains, then explicitly re-prepare and confirm no second download occurs. Also try this once with SKSE already prepared to confirm legacy migration does not re-download or re-extract the layer.
 - Keep all work on `v1-extension-enb`. Do not modify `main`, merge, or create a PR unless explicitly requested.
