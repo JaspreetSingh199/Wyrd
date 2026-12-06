@@ -129,36 +129,55 @@ class Mo2OpenVirtualSkseTests(unittest.TestCase):
     def test_open_mo2_refuses_existing_gui_outside_private_overlay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            game = root / "Skyrim"
-            game.mkdir()
-            prefix = root / "compatdata/489830"
+            game = root / "steamapps/common/Skyrim Special Edition"
+            game.mkdir(parents=True)
+            (game / "SkyrimSE.exe").write_bytes(b"Skyrim")
+            prefix = root / "steamapps/compatdata/489830"
             prefix.mkdir(parents=True)
+            proton = root / "Proton"
+            proton.mkdir()
+            (proton / "proton").write_text("#!/bin/sh\\n", encoding="utf-8")
+            install = prefix / "pfx/drive_c/Modding/MO2"
+            install.mkdir(parents=True)
+            executable = install / "ModOrganizer.exe"
+            executable.write_bytes(b"MO2")
+            steam_root = root / "Steam"
+            steam_root.mkdir()
 
             class Window(Mo2ManagementWorkflowMixin):
                 pass
 
             window = Window()
             window.instance_state = {
-                "installation": {"installed": True, "executable": "/tmp/ModOrganizer.exe", "install": "/tmp"},
+                "installation": {
+                    "installed": True,
+                    "executable": str(executable),
+                    "install": str(install),
+                },
                 "skyrim_instances": [],
             }
-            window.mo2_state = {"installed": True, "executable": "/tmp/ModOrganizer.exe"}
+            window.mo2_state = {"installed": True, "executable": str(executable)}
             window.game_state = {"found": True, "game_dir": str(game)}
-            window.proton_combo = SimpleNamespace(currentData=lambda: "/tmp/Proton")
+            window.proton_combo = SimpleNamespace(currentData=lambda: str(proton))
             window._mo2_session_timer = _Timer()
             window._launch_progress_dialog = None
             window._log = Mock()
 
             with (
                 patch.object(mo2_management_workflow, "_steam_prefix_for_game_path", return_value=prefix),
-                patch.object(mo2_management_workflow, "_steam_root_for_game", return_value=root),
+                patch.object(mo2_management_workflow, "_steam_root_for_game", return_value=steam_root),
                 patch.object(mo2_management_workflow, "detect_mo2_processes", return_value={
                     "ok": True, "processes": [{"pid": 1234}],
-                }),
+                }) as scan,
+                patch.object(mo2_management_workflow.QMessageBox, "warning") as warning,
             ):
                 window.launch_mo2_gui("Global")
 
+            scan.assert_called_once_with(prefix)
+            warning.assert_called_once()
+            self.assertIn("Close the existing MO2 window", warning.call_args.args[2])
             self.assertFalse(window._mo2_session_timer.started)
+
 
 
 if __name__ == "__main__":
