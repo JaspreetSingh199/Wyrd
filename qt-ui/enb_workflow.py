@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDialog
 
 from enb_manager import (
@@ -107,7 +107,7 @@ class EnbWorkflowMixin:
         self._enb_operation_worker = worker
         worker.progress.connect(self._update_enb_operation_progress)
         worker.completed.connect(self._complete_enb_background_operation)
-        worker.finished.connect(self._release_enb_operation_worker)
+        worker.finished.connect(lambda worker=worker: self._release_enb_operation_worker(worker))
         worker.start()
 
     def _update_enb_operation_progress(self, message: str) -> None:
@@ -133,7 +133,17 @@ class EnbWorkflowMixin:
         self._enb_operation_on_success = None
         if result.get("ok"):
             if callable(callback):
-                callback(result)
+                # A completion signal can be delivered just before QThread has
+                # fully returned from run(). Defer chained operations until
+                # the previous thread has stopped.
+                def invoke_callback_when_stopped() -> None:
+                    active = getattr(self, "_enb_operation_worker", None)
+                    if active is not None and active.isRunning():
+                        QTimer.singleShot(0, invoke_callback_when_stopped)
+                        return
+                    callback(result)
+
+                QTimer.singleShot(0, invoke_callback_when_stopped)
             else:
                 QMessageBox.information(
                     self, getattr(self, "_enb_operation_title", "ENB"),
@@ -145,10 +155,11 @@ class EnbWorkflowMixin:
                 result.get("message", "The ENB operation failed safely."),
             )
 
-    def _release_enb_operation_worker(self) -> None:
-        worker = getattr(self, "_enb_operation_worker", None)
-        self._enb_operation_worker = None
+    def _release_enb_operation_worker(self, finished_worker=None) -> None:
+        worker = finished_worker or getattr(self, "_enb_operation_worker", None)
         if worker is not None:
+            if getattr(self, "_enb_operation_worker", None) is worker:
+                self._enb_operation_worker = None
             worker.deleteLater()
 
     def import_enb_archive_from_page(self, kind: str, *, update: bool = False) -> None:
