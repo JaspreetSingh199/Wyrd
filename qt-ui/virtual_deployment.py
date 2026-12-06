@@ -207,8 +207,9 @@ def build_fuse_overlay_command(
     work = _safe_directory(work_dir, "Overlay work directory")
     mount = _safe_directory(mount_point, "Mount point")
 
-    if not layers:
-        raise VirtualDeploymentError("At least one virtual mod layer is required.")
+    # An empty layer list is a valid base-only per-launch overlay. This is
+    # used when SKSE has been explicitly disabled or removed; the session
+    # still receives its own disposable upper/work/mount directories.
     if len(set(layers)) != len(layers):
         raise VirtualDeploymentError("A virtual mod layer was supplied more than once.")
     if base in layers or upper in layers or work in layers or mount in layers:
