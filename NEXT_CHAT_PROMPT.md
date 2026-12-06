@@ -2402,3 +2402,10 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Latest branch should be queried before further work; the documentation update in this note will create a new HEAD after the validated code commit. \`v1-extension\` remains at \`a7381eed1ecc91e739aa259866641d9b75dc71cf\` and was not changed. The user will merge the feature into \`v1-extension\` after it is considered complete; do not merge or create a PR without being asked.
 - Remaining blockers before release: the revised ENB EULA's restrictions around automated extraction/processing need legal clarification or appropriate permission; user-supplied archives do not automatically resolve this. Separately, the ENB/DXVK/ReShade launch chain on the user's selected Proton-CachyOS-SLR remains unproven. The ENB feature currently manages files only and deliberately does not set \`WINEDLLOVERRIDES\`, ENB ProxyLibrary or modify the AppID 489830 prefix.
 
+### ENB follow-up hardening after first green CI (2026-12-06)
+
+- Inventory scans, apply destination preflight, and archive metadata inspection are now moved to QThread workers. QThread results/release are connected to bound MainWindow methods using \`self.sender()\`; stale inventory results are discarded by generation and resolved game path. Operation and inventory workers are included in Wyrd reset/close guards. Pending inventory refresh is retried after a worker exits.
+- Archive import now binds the approved preview to a SHA-256 fingerprint. The worker rejects an archive changed after preview and rechecks that the archive did not change during extraction before finalising the package.
+- Multi-folder setup archive chooser includes **Entire archive (all setup files)** in addition to individual top-level folder options. This prevents valid ENB packages with sibling asset folders and root INI files from forcing a destructive one-folder-only import.
+- The above follow-up commits are newer than the prior green Actions run \`47620610169\` and the initial 193-test pass, so rerun Actions on the latest feature HEAD before declaring the current state validated or ready to merge.
+
