@@ -178,10 +178,12 @@ class Mo2OpenVirtualSkseTests(unittest.TestCase):
                 patch.object(mo2_management_workflow, "create_skse_virtual_session", return_value={
                     "disabled": True,
                     "message": "SKSE was explicitly removed.",
+                }) as create_virtual,
+                patch.object(mo2_management_workflow, "create_base_only_virtual_session", return_value={
                     "session": {"config_path": root / "sessions/base-only/session.json"},
                     "backend": {"available": True},
                     "layer": None,
-                }) as create_virtual,
+                }) as create_base,
                 patch.object(mo2_management_workflow.subprocess, "Popen") as popen,
                 patch.object(mo2_management_workflow, "start_virtual_deployment_session") as start_session,
             ):
@@ -189,6 +191,7 @@ class Mo2OpenVirtualSkseTests(unittest.TestCase):
                 window.launch_mo2_gui("Global")
 
             create_virtual.assert_called_once()
+            create_base.assert_called_once()
             self.assertEqual(
                 start_session.call_args.args[0],
                 root / "sessions/base-only/session.json",
