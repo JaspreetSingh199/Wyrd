@@ -350,8 +350,6 @@ def _copy_archive_to_staging(source: Path, destination: Path, maximum: int) -> s
                     digest.update(chunk)
                 output_stream.flush()
                 os.fsync(output_stream.fileno())
-        if total < 1024:
-            raise ValueError("Selected SKSE archive is unexpectedly small.")
         return digest.hexdigest()
     except BaseException:
         destination.unlink(missing_ok=True)
