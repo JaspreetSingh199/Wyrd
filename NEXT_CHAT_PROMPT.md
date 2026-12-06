@@ -2931,3 +2931,53 @@ The user asked to look for remaining traces of the old physical SKSE installatio
 - Re-run the full CI suite and inspect the Version Manager downgrade/restore legacy cleanup tests after any of the above changes.
 
 **No code cleanup in the above list has been performed yet.** Only the two stale README files were corrected. Continue on `v1-extension-enb`; never touch `main`, do not merge, and do not remove legacy downgrade recovery protections.
+
+
+# SKSE physical-installer retirement — superseding checkpoint (2026-12-06)
+
+**This section supersedes the earlier legacy-compatibility recommendation immediately above.** The user confirmed there are no other Wyrd users and explicitly instructed us to remove the physical-install workflow rather than preserve compatibility for hypothetical users.
+
+- Active branch: `v1-extension-enb`.
+- User's intended single SKSE flow: download archive → validate/extract → hash and stage under Wyrd storage → expose through OverlayFS only in the Wyrd-managed launch namespace.
+- No physical SKSE install, remove, rollback, migration, or per-SKSE downgrade-cleanup workflow remains.
+
+## Removed / replaced
+
+1. Deleted `qt-ui/skse_manager.py` entirely (commit `bc9c72e3cf367fbef0cf640e2a697df069f8e0dd`). This removes the old `install_skse()`, `remove_skse()`, `restore_removed_skse()`, `rollback_skse()`, `inspect_skse_installation()`, and physical-source `stage_skse_virtual_layer()` manager APIs.
+2. Created `qt-ui/skse_archive.py` (commit `dce8d3e3a5a56ee684819bd05312de4f4336ba9a`) to own the active archive download, 7-Zip inspection/CRC, extraction, PE/runtime-DLL checks, safe copy and file hash helpers. It is a helper module, not an installer into Skyrim.
+3. `qt-ui/skse_virtual_layer.py` now imports those archive utilities from `skse_archive.py`; its active operations are `inspect_skse_virtual_layer()`, `prepare_skse_virtual_layer()`, and `remove_skse_virtual_layer()`.
+4. Removed the old physical SKSE cleanup and recovery hooks from `qt-ui/depotdownloader_workflow.py` and `qt-ui/depotdownloader_workers.py`. Apply/Restore now treat Skyrim as a complete game-folder transaction: validate the full source/backup hashes, recheck the live game tree, then swap/restore the whole folder. No separate SKSE file mutation takes place. The existing full-game backups remain the recovery mechanism.
+5. Removed the physical SKSE cleanup regression test from `test_skyrim_downgrade_transaction.py`, and deleted the obsolete old physical-source tests `test_skse_virtual_layer.py` and `test_skse_manager_detection.py`.
+6. Renamed the active worker to `SksePrepareWorker`; UI methods/properties now say Prepare rather than Install. Removed the hidden **Restore Previous Version** action and the no-op rollback callback. Main-window busy-state checks and tests use the renamed worker/buttons.
+7. Reduced SKSE guidance/tests to the virtual-layer state model only.
+8. Kept loader checks in `downgrade_preflight.py`, `mo2_targets.py`, `steam_mo2_launch.py`, `launch_workflow.py`, and `virtual_deployment.py`: these are process detection, MO2 target discovery, or the live OverlayFS launch path, not physical-install remnants.
+
+## Documentation updated
+
+- Root `README.md`: SKSE is prepared in Wyrd storage and mounted only for launch; the Version Manager performs a full game-folder transaction without separate SKSE cleanup.
+- `qt-ui/README.md`: documents the private OverlayFS model, root-level MO2 loader entry (physical file may be absent), and archive-selection flow for Nexus-only SKSE builds.
+- `docs/TROUBLESHOOTING.md`: no longer tells the user to find a physical `skse64_loader.exe`; it directs them to verify the prepared virtual layer and keep MO2's executable path pointed at the game-root loader path.
+- `qt-ui/tests/README.md`: removes old physical manager/detection/cleanup test descriptions and documents archive-first preparation regressions.
+- Relevant documentation commits include `285e4afe8ea70b250f687006b63aa96eb6bfff34`, `fb12561bce3fd81b87d9df72a399c3f802245d10`, `a2199675c0feb095ca45740d1256f6be86ec48fe`, `9651ed246f5ea66b442fba70cdb25b473b04cfe7`, and `6f1b97a8e9df7225f945bcff5cf7c693acd9702c`.
+
+## Validation
+
+- Git tree check confirmed `qt-ui/skse_manager.py`, `qt-ui/tests/test_skse_virtual_layer.py`, and `qt-ui/tests/test_skse_manager_detection.py` are absent; `qt-ui/skse_archive.py` is present.
+- Searched the active SKSE workflow, UI, main window, Version Manager, worker and tests for old identifiers. No remaining references to `skse_manager`, `inspect_skse_installation`, `remove_skse()`, `restore_removed_skse`, `install_skse()`, `rollback_skse`, `stage_skse_virtual_layer`, `SkseInstallWorker`, `install_skse_from_page`, `_skse_install_worker`, or the old button properties remain in those files.
+- GitHub Actions **run 47663924052 (run #2902)** passed:
+  - Qt application import and main-window construction/paint passed.
+  - Python compile checks passed.
+  - Fast V1 contract suite: **281 tests passed**.
+  - Shell syntax checks passed.
+  - Release bundle completed successfully.
+  - Run URL: https://github.com/JaspreetSingh199/Wyrd/actions/runs/47663924052
+- A couple of CI attempts before the green run exposed stale UI smoke-test selectors; those were corrected in `.github/workflows/ci.yml` (final selector update commit `ce85e1e84cfe69c308630ace54eefe0f55cd328a`).
+- No physical Skyrim files, AppID `489830` Proton prefix, saves, Steam settings, or Proton selection were modified during this source cleanup.
+
+## Next action
+
+- User should pull `v1-extension-enb` with `git pull --ff-only`.
+- After pull, verify the SKSE page still refreshes, the exact-runtime build is shown, and **Download && Extract SKSE** prepares the payload under Wyrd storage.
+- Then test a Wyrd → MO2 → Proton launch with the virtual SKSE layer enabled and check `getskseversion` in-game. This user-host runtime acceptance test is not yet complete.
+- Steam's native Play-button integration using the same OverlayFS mechanism remains a later task after SKSE is proven in-game; it is not included in this cleanup.
+- Never modify `main`, merge, or create a PR unless the user explicitly requests it.
