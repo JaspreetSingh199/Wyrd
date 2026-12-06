@@ -16,29 +16,85 @@ from enb_workers import EnbOperationWorker
 
 class EnbWorkflowMixin:
     def refresh_enb_manager_state(self) -> None:
-        """Refresh both independent ENB package libraries and active ownership state."""
+        """Inspect package and active-file hashes away from the GUI thread."""
+        self._enb_inventory_generation = getattr(self, "_enb_inventory_generation", 0) + 1
+        generation = self._enb_inventory_generation
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            self._enb_inventory_refresh_pending = False
+            for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
+                combo = getattr(self, f"{prefix}_combo", None)
+                status = getattr(self, f"{prefix}_status", None)
+                if combo is not None:
+                    combo.blockSignals(True)
+                    combo.clear()
+                    combo.blockSignals(False)
+                if status is not None:
+                    status.setText("Waiting for Skyrim detection. No files were inspected or changed.")
+                if combo is not None:
+                    self._set_enb_controls_enabled(prefix, False)
+            return
+
+        operation_worker = getattr(self, "_enb_operation_worker", None)
+        if operation_worker is not None and operation_worker.isRunning():
+            self._enb_inventory_refresh_pending = True
+            return
+        inventory_worker = getattr(self, "_enb_inventory_worker", None)
+        if inventory_worker is not None and inventory_worker.isRunning():
+            self._enb_inventory_refresh_pending = True
+            return
+
+        for prefix in ("enb_binaries", "enb_setups"):
+            getattr(self, f"{prefix}_status").setText("Checking Wyrd-managed ENB files…")
+            self._set_enb_controls_enabled(prefix, False)
+
+        detected_game = Path(game_path)
+
+        def inspect_inventory(progress):
+            progress("Verifying saved ENB packages and active file hashes…")
+            return {
+                "ok": True,
+                "game_path": str(detected_game.resolve()),
+                "binaries": inspect_enb_manager(detected_game, "binaries"),
+                "setups": inspect_enb_manager(detected_game, "setups"),
+                "message": "ENB inventory refreshed.",
+            }
+
+        worker = EnbOperationWorker(inspect_inventory, self)
+        self._enb_inventory_worker = worker
+        worker.completed.connect(
+            lambda result, token=generation, path=str(detected_game.resolve()):
+                self._complete_enb_manager_inventory_refresh(result, token, path)
+        )
+        worker.finished.connect(
+            lambda worker=worker: self._release_enb_inventory_worker(worker)
+        )
+        worker.start()
+
+    def _complete_enb_manager_inventory_refresh(
+        self, result: dict, generation: int, game_path: str,
+    ) -> None:
+        current_game = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if (
+            generation != getattr(self, "_enb_inventory_generation", 0)
+            or not current_game
+            or str(Path(current_game).expanduser().resolve()) != game_path
+        ):
+            return
         for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
-            status = getattr(self, f"{prefix}_status", None)
-            combo = getattr(self, f"{prefix}_combo", None)
-            if status is None or combo is None:
-                continue
+            status = getattr(self, f"{prefix}_status")
+            combo = getattr(self, f"{prefix}_combo")
             combo.blockSignals(True)
             combo.clear()
-            if not game_path:
-                status.setText("Waiting for Skyrim detection. No files were inspected or changed.")
+            inventory = result.get(kind, {})
+            if not inventory.get("ok"):
+                status.setText(inventory.get("message", "ENB inventory failed safely."))
                 combo.blockSignals(False)
                 self._set_enb_controls_enabled(prefix, False)
                 continue
-            result = inspect_enb_manager(Path(game_path), kind)
-            if not result.get("ok"):
-                status.setText(result.get("message", "ENB inventory failed safely."))
-                combo.blockSignals(False)
-                self._set_enb_controls_enabled(prefix, False)
-                continue
-            active_id = result.get("active_package_id")
-            valid = [item for item in result["packages"] if item.get("state") == "verified"]
-            invalid_count = len(result["packages"]) - len(valid)
+            active_id = inventory.get("active_package_id")
+            valid = [item for item in inventory.get("packages", []) if item.get("state") == "verified"]
+            invalid_count = len(inventory.get("packages", [])) - len(valid)
             for item in valid:
                 suffix = "  ·  Active" if item["package_id"] == active_id else ""
                 combo.addItem(
@@ -51,7 +107,8 @@ class EnbWorkflowMixin:
                     combo.setCurrentIndex(match)
             combo.blockSignals(False)
             details = (
-                f'{len(valid)} verified package(s); {result["active_file_count"]} active file(s).'
+                f'{len(valid)} verified package(s); '
+                f'{inventory.get("active_file_count", 0)} active file(s).'
             )
             if invalid_count:
                 details += f" {invalid_count} package(s) need attention and are unavailable for actions."
@@ -59,6 +116,16 @@ class EnbWorkflowMixin:
                 details += " Import a user-supplied ZIP, 7z or RAR archive to begin."
             status.setText(details)
             self._set_enb_controls_enabled(prefix, bool(valid))
+
+    def _release_enb_inventory_worker(self, finished_worker=None) -> None:
+        worker = finished_worker or getattr(self, "_enb_inventory_worker", None)
+        if worker is not None:
+            if getattr(self, "_enb_inventory_worker", None) is worker:
+                self._enb_inventory_worker = None
+            worker.deleteLater()
+        if getattr(self, "_enb_inventory_refresh_pending", False):
+            self._enb_inventory_refresh_pending = False
+            QTimer.singleShot(0, self.refresh_enb_manager_state)
 
     def _set_enb_controls_enabled(self, prefix: str, available: bool) -> None:
         game_found = bool(self.game_state.get("found") and self.game_state.get("game_dir"))
@@ -78,6 +145,7 @@ class EnbWorkflowMixin:
 
     def _start_enb_background_operation(
         self, title: str, operation, *, on_success=None, refresh_state: bool = True,
+        lock_buttons: bool = True,
     ) -> None:
         worker = getattr(self, "_enb_operation_worker", None)
         if worker is not None and worker.isRunning():
@@ -88,10 +156,16 @@ class EnbWorkflowMixin:
         self._enb_operation_title = title
         self._enb_operation_on_success = on_success
         self._enb_operation_refresh_state = bool(refresh_state)
-        for name in self._enb_operation_buttons():
-            button = getattr(self, name, None)
-            if button is not None:
-                button.setEnabled(False)
+        if refresh_state:
+            self._enb_inventory_generation = getattr(self, "_enb_inventory_generation", 0) + 1
+            inventory_worker = getattr(self, "_enb_inventory_worker", None)
+            if inventory_worker is not None and inventory_worker.isRunning():
+                self._enb_inventory_refresh_pending = True
+        if lock_buttons:
+            for name in self._enb_operation_buttons():
+                button = getattr(self, name, None)
+                if button is not None:
+                    button.setEnabled(False)
         progress = QProgressDialog(title, "", 0, 0, self)
         progress.setWindowTitle(title)
         progress.setCancelButton(None)
@@ -202,6 +276,7 @@ class EnbWorkflowMixin:
                 kind, archive_path, update, result["preview"], result.get("display_name"),
             ),
             refresh_state=False,
+            lock_buttons=False,
         )
 
     def _continue_enb_import_preview(
@@ -232,6 +307,7 @@ class EnbWorkflowMixin:
                     kind, archive, update, result, display_name,
                 ),
                 refresh_state=False,
+                lock_buttons=False,
             )
             return
         self._show_enb_archive_import_confirmation(
