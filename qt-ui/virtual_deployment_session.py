@@ -1,0 +1,532 @@
+"""Session-owned FUSE overlay supervisor for Wyrd's Skyrim launch path.
+
+The outer worker owns the FUSE mount. A nested private mount namespace binds
+that view over the original game path, then execs the caller's existing Proton
+command. The outer worker keeps the overlay alive until the final live process
+leaves the nested namespace.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from typing import Mapping, Sequence
+
+from virtual_deployment import (
+    VirtualDeploymentError,
+    _live_pids_in_mount_namespace,
+    _mount_namespace_identity,
+    _safe_directory,
+    _wait_for_mount_namespace_exit,
+    build_fuse_overlay_command,
+    inspect_virtual_deployment_backend,
+)
+
+
+class VirtualDeploymentSessionError(RuntimeError):
+    """A virtual deployment session stopped at a safety boundary."""
+
+
+def _tool_paths(backend: Mapping) -> dict[str, str]:
+    required = ("fuse_overlayfs", "fusermount", "unshare", "mount", "umount")
+    values = {}
+    for name in required:
+        value = backend.get(name)
+        if not isinstance(value, str) or not value or not Path(value).is_file():
+            raise VirtualDeploymentSessionError(f"Required virtual-deployment tool is unavailable: {name}.")
+        values[name] = value
+    return values
+
+
+def validate_launch_environment(environment: Mapping[str, str], expected_prefix: Path | str) -> None:
+    """Require the exact established Skyrim SteamCompat launch context."""
+    for key in ("SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"):
+        if environment.get(key) != "489830":
+            raise VirtualDeploymentSessionError(f"Launch environment is missing the expected {key}=489830 value.")
+    marker = environment.get("WYRD_LAUNCHED")
+    token = environment.get("WYRD_LAUNCH_ID")
+    if marker != "1" or not token or "\x00" in token or "\n" in token:
+        raise VirtualDeploymentSessionError("Wyrd's unique launch marker is missing or invalid.")
+    supplied_prefix = environment.get("STEAM_COMPAT_DATA_PATH")
+    if not supplied_prefix:
+        raise VirtualDeploymentSessionError("STEAM_COMPAT_DATA_PATH is missing from the launch environment.")
+    prefix = _safe_directory(expected_prefix, "Expected Skyrim Steam prefix")
+    actual = _safe_directory(supplied_prefix, "STEAM_COMPAT_DATA_PATH")
+    if actual != prefix:
+        raise VirtualDeploymentSessionError(
+            "The launch environment does not point to Skyrim's verified AppID 489830 prefix."
+        )
+
+
+def _atomic_json(path: Path, payload: dict) -> None:
+    if path.is_symlink():
+        raise VirtualDeploymentSessionError(f"Refusing to write through a symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(temporary, flags, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def create_virtual_session_config(
+    storage_root: Path | str,
+    game_path: Path | str,
+    layers_low_to_high: Sequence[Path | str],
+    command: Sequence[str],
+    working_directory: Path | str,
+    expected_prefix: Path | str,
+    *,
+    backend: Mapping | None = None,
+    expected_executable: str = "SkyrimSE.exe",
+) -> dict:
+    """Create isolated session directories and a private, validated config file.
+
+    The per-game upper layer is persistent. Each launch receives a fresh
+    workdir and mount point; those temporary directories are retained for
+    diagnostics and can be removed after the supervisor has exited.
+    """
+    game = _safe_directory(game_path, "Physical Skyrim game directory")
+    layers = [_safe_directory(path, "Virtual mod layer") for path in layers_low_to_high]
+    if not layers:
+        raise VirtualDeploymentSessionError("At least one verified virtual mod layer is required.")
+    cwd = _safe_directory(working_directory, "MO2 working directory")
+    prefix = _safe_directory(expected_prefix, "Expected Skyrim Steam prefix")
+    if not isinstance(expected_executable, str) or not expected_executable or Path(expected_executable).name != expected_executable:
+        raise VirtualDeploymentSessionError("The expected game executable must be a simple file name.")
+    if not (game / expected_executable).is_file() or (game / expected_executable).is_symlink():
+        raise VirtualDeploymentSessionError(f"The expected game executable is missing or unsafe: {expected_executable}.")
+    args = [str(item) for item in command]
+    if not args or not args[0] or any("\x00" in item for item in args):
+        raise VirtualDeploymentSessionError("The Proton launch command is empty or contains an invalid argument.")
+    executable = Path(args[0]).expanduser()
+    if executable.is_symlink() or not executable.is_file() or not os.access(executable, os.X_OK):
+        raise VirtualDeploymentSessionError("The selected Proton launcher is missing, unsafe, or not executable.")
+
+    root = Path(storage_root).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    root = _safe_directory(root, "Wyrd virtual-deployment storage")
+    game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
+    game_store = root / "games" / game_key
+    upper = game_store / "upper"
+    runs = game_store / "sessions"
+    for directory in (game_store, upper, runs):
+        if directory.exists() and directory.is_symlink():
+            raise VirtualDeploymentSessionError(f"Virtual-deployment storage contains a symlink: {directory}")
+        directory.mkdir(parents=True, exist_ok=True)
+        _safe_directory(directory, "Virtual-deployment storage directory")
+
+    session_id = uuid.uuid4().hex
+    session_root = runs / session_id
+    session_root.mkdir(mode=0o700)
+    work = session_root / "work"
+    mount_point = session_root / "mount"
+    work.mkdir()
+    mount_point.mkdir()
+    config_path = session_root / "session.json"
+    ready_path = session_root / "namespace-ready.json"
+    fuse_log = session_root / "fuse-overlayfs.log"
+    lock_path = game_store / "active-session.lock"
+
+    selected_backend = dict(backend or inspect_virtual_deployment_backend())
+    if not selected_backend.get("available", selected_backend.get("ok", False)):
+        raise VirtualDeploymentSessionError(
+            selected_backend.get("message", "Rootless FUSE prerequisites are unavailable.")
+        )
+    tools = _tool_paths(selected_backend)
+    # Validate all overlay paths, including upper/work filesystem constraints,
+    # before returning a launchable session specification.
+    overlay_command = build_fuse_overlay_command(
+        game, layers, upper, work, mount_point,
+        fuse_overlayfs=tools["fuse_overlayfs"],
+    )
+    config = {
+        "schema": 1,
+        "game_path": str(game),
+        "layers_low_to_high": [str(path) for path in layers],
+        "upper_dir": str(upper),
+        "work_dir": str(work),
+        "mount_point": str(mount_point),
+        "working_directory": str(cwd),
+        "expected_prefix": str(prefix),
+        "expected_executable": expected_executable,
+        "command": args,
+        "tools": tools,
+        "ready_path": str(ready_path),
+        "fuse_log": str(fuse_log),
+        "lock_path": str(lock_path),
+        "session_root": str(session_root),
+        "overlay_command": overlay_command,
+    }
+    _atomic_json(config_path, config)
+    return {"config": config, "config_path": config_path, "session_root": session_root}
+
+
+def build_session_supervisor_command(
+    config_path: Path | str,
+    *,
+    unshare: str | None = None,
+    python_executable: str = sys.executable,
+) -> list[str]:
+    """Build the outer user+mount namespace command for a launch supervisor."""
+    config = Path(config_path).expanduser()
+    if config.is_symlink() or not config.is_file():
+        raise VirtualDeploymentSessionError("Virtual-deployment session config is missing or unsafe.")
+    unshare_path = unshare or shutil.which("unshare")
+    if not unshare_path or not Path(unshare_path).is_file():
+        raise VirtualDeploymentSessionError("The unshare command is unavailable.")
+    return [
+        str(unshare_path), "--user", "--map-root-user", "--mount",
+        "--propagation", "private", "--",
+        python_executable, str(Path(__file__).resolve()),
+        "--session-worker", str(config.resolve(strict=True)),
+    ]
+
+
+def start_virtual_deployment_session(
+    config_path: Path | str,
+    environment: Mapping[str, str],
+    *,
+    working_directory: Path | str,
+    stdout=None,
+    stderr=subprocess.STDOUT,
+) -> subprocess.Popen:
+    """Start the outer session supervisor as a detached Wyrd launch process."""
+    config_file = Path(config_path).expanduser()
+    if config_file.is_symlink() or not config_file.is_file():
+        raise VirtualDeploymentSessionError("Virtual-deployment session config is missing or unsafe.")
+    config = json.loads(config_file.read_text(encoding="utf-8"))
+    validate_launch_environment(environment, config["expected_prefix"])
+    cwd = _safe_directory(working_directory, "Supervisor working directory")
+    backend = inspect_virtual_deployment_backend()
+    if not backend.get("available"):
+        raise VirtualDeploymentSessionError(backend.get("message", "Rootless FUSE prerequisites are unavailable."))
+    command = build_session_supervisor_command(
+        config_file, unshare=backend["unshare"],
+    )
+    return subprocess.Popen(
+        command, cwd=str(cwd), env=dict(environment),
+        stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+        start_new_session=True,
+    )
+
+
+def _load_config(path: Path | str) -> dict:
+    config_path = Path(path).expanduser()
+    if config_path.is_symlink() or not config_path.is_file():
+        raise VirtualDeploymentSessionError("Virtual-deployment session config is missing or unsafe.")
+    payload = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or payload.get("schema") != 1:
+        raise VirtualDeploymentSessionError("Virtual-deployment session config has an unsupported schema.")
+    return payload
+
+
+def _acquire_session_lock(path: Path) -> int:
+    if path.is_symlink():
+        raise VirtualDeploymentSessionError("Virtual-deployment session lock is a symlink.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        os.close(descriptor)
+        raise VirtualDeploymentSessionError(
+            "A virtual Skyrim session is already active for this installation."
+        ) from error
+    return descriptor
+
+
+def _wait_for_fuse_mount(process: subprocess.Popen, mount_point: Path, expected_executable: str, timeout: float = 12.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise VirtualDeploymentSessionError("fuse-overlayfs exited before the virtual game view mounted.")
+        try:
+            if os.path.ismount(mount_point) and (mount_point / expected_executable).is_file():
+                return
+        except OSError:
+            pass
+        time.sleep(0.05)
+    raise VirtualDeploymentSessionError("Timed out waiting for the FUSE virtual game view to mount.")
+
+
+def _write_namespace_ready(path: Path, identity: tuple[int, int]) -> None:
+    _atomic_json(path, {"namespace_device": identity[0], "namespace_inode": identity[1]})
+
+
+def _run_exec_worker(config_path: Path | str) -> int:
+    """Bind the merged game view at its original path, then exec Proton in-place."""
+    config = _load_config(config_path)
+    game = _safe_directory(config["game_path"], "Physical Skyrim game directory")
+    merged = _safe_directory(config["mount_point"], "Merged virtual game view")
+    ready = Path(config["ready_path"])
+    tools = _tool_paths(config["tools"])
+    executable = config["expected_executable"]
+    if not os.path.ismount(merged):
+        raise VirtualDeploymentSessionError("The inherited FUSE game view is not mounted in the child namespace.")
+    result = subprocess.run(
+        [tools["mount"], "--bind", str(merged), str(game)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        timeout=8, check=False,
+    )
+    if result.returncode != 0 or not os.path.ismount(game):
+        detail = (result.stderr or result.stdout or "bind mount failed").strip()
+        raise VirtualDeploymentSessionError("Could not bind the virtual view over Skyrim's original path: " + detail[-800:])
+    if not (game / executable).is_file():
+        raise VirtualDeploymentSessionError("The bound game path does not contain the expected Skyrim executable.")
+    identity = _mount_namespace_identity(os.getpid())
+    if identity is None:
+        raise VirtualDeploymentSessionError("Could not identify the private game mount namespace.")
+    if ready.exists() and ready.is_symlink():
+        raise VirtualDeploymentSessionError("The namespace readiness path is a symlink.")
+    _write_namespace_ready(ready, identity)
+    command = config.get("command")
+    if not isinstance(command, list) or not command or not all(isinstance(item, str) for item in command):
+        raise VirtualDeploymentSessionError("The configured Proton command is invalid.")
+    os.execvpe(command[0], command, os.environ.copy())
+    return 127
+
+
+def run_virtual_deployment_session(
+    config: Mapping,
+    *,
+    environment: Mapping[str, str] | None = None,
+    readiness_timeout: float = 15.0,
+    poll_interval: float = 0.1,
+) -> dict:
+    """Own the FUSE mount until all live processes leave the child namespace.
+
+    This function runs inside the outer private user+mount namespace. It never
+    resets the prefix or changes the physical game directory.
+    """
+    lock_fd = None
+    fuse_process = None
+    child_process = None
+    namespace_identity = None
+    mounted = False
+    checks = []
+    failure = None
+    exit_code = None
+    env = dict(environment if environment is not None else os.environ)
+    try:
+        game = _safe_directory(config["game_path"], "Physical Skyrim game directory")
+        layers = [_safe_directory(path, "Virtual mod layer") for path in config["layers_low_to_high"]]
+        upper = _safe_directory(config["upper_dir"], "Persistent writable upper layer")
+        work = _safe_directory(config["work_dir"], "Overlay work directory")
+        mount_point = _safe_directory(config["mount_point"], "FUSE mount point")
+        cwd = _safe_directory(config["working_directory"], "MO2 working directory")
+        prefix = _safe_directory(config["expected_prefix"], "Expected Skyrim Steam prefix")
+        validate_launch_environment(env, prefix)
+        expected_executable = str(config["expected_executable"])
+        if Path(expected_executable).name != expected_executable:
+            raise VirtualDeploymentSessionError("The expected Skyrim executable name is invalid.")
+        if not (game / expected_executable).is_file():
+            raise VirtualDeploymentSessionError("The physical Skyrim executable is missing.")
+        tools = _tool_paths(config["tools"])
+        overlay_command = build_fuse_overlay_command(
+            game, layers, upper, work, mount_point,
+            fuse_overlayfs=tools["fuse_overlayfs"],
+        )
+        lock_fd = _acquire_session_lock(Path(config["lock_path"]))
+        ready = Path(config["ready_path"])
+        if ready.is_symlink():
+            raise VirtualDeploymentSessionError("The namespace readiness path is a symlink.")
+        ready.unlink(missing_ok=True)
+
+        fuse_log_path = Path(config["fuse_log"])
+        if fuse_log_path.is_symlink():
+            raise VirtualDeploymentSessionError("The FUSE diagnostic log path is a symlink.")
+        fuse_log_path.parent.mkdir(parents=True, exist_ok=True)
+        with fuse_log_path.open("a", encoding="utf-8") as fuse_log:
+            fuse_process = subprocess.Popen(
+                overlay_command, stdin=subprocess.DEVNULL,
+                stdout=fuse_log, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        _wait_for_fuse_mount(fuse_process, mount_point, expected_executable)
+        mounted = True
+        checks.append("fuse-overlay-mounted")
+
+        outer_namespace = _mount_namespace_identity(os.getpid())
+        inner_command = [
+            tools["unshare"], "--mount", "--propagation", "private", "--",
+            sys.executable, str(Path(__file__).resolve()),
+            "--exec-worker", str(config.get("config_path", "")),
+        ]
+        # The in-memory config is used by the smoke worker; production configs
+        # retain their exact file path for this nested exec.
+        if not config.get("config_path"):
+            raise VirtualDeploymentSessionError("Session config path is missing from the supervisor request.")
+        child_process = subprocess.Popen(
+            inner_command, cwd=str(cwd), env=env,
+            stdin=subprocess.DEVNULL,
+        )
+
+        ready_deadline = time.monotonic() + readiness_timeout
+        while time.monotonic() < ready_deadline:
+            if ready.is_file() and not ready.is_symlink():
+                ready_data = json.loads(ready.read_text(encoding="utf-8"))
+                namespace_identity = (
+                    int(ready_data["namespace_device"]),
+                    int(ready_data["namespace_inode"]),
+                )
+                break
+            if child_process.poll() is not None:
+                raise VirtualDeploymentSessionError(
+                    "The private game namespace exited before reporting that the view was bound."
+                )
+            time.sleep(poll_interval)
+        if namespace_identity is None:
+            raise VirtualDeploymentSessionError("Timed out waiting for the private game namespace to bind Skyrim.")
+        actual_identity = _mount_namespace_identity(child_process.pid)
+        if actual_identity != namespace_identity:
+            raise VirtualDeploymentSessionError("The Proton child did not retain the verified private mount namespace.")
+        if outer_namespace == namespace_identity:
+            raise VirtualDeploymentSessionError("The game path bind mount was not isolated in a private child namespace.")
+        checks.append("private-game-path-bound")
+
+        exit_code = child_process.wait()
+        checks.append("proton-command-exited")
+        # A short-lived Proton launcher may have started MO2, Wine, or Skyrim.
+        # Keep FUSE alive until all of those processes release this namespace.
+        if not _wait_for_mount_namespace_exit(namespace_identity, timeout=None, poll_interval=poll_interval):
+            raise VirtualDeploymentSessionError("The private game mount namespace did not release cleanly.")
+        checks.append("all-session-processes-exited")
+    except Exception as error:
+        failure = str(error)
+        if child_process is not None and child_process.poll() is None:
+            child_process.terminate()
+            try:
+                child_process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child_process.kill()
+                child_process.wait(timeout=3)
+        if namespace_identity is not None:
+            _wait_for_mount_namespace_exit(namespace_identity, timeout=None, poll_interval=poll_interval)
+    finally:
+        if mounted and fuse_process is not None:
+            try:
+                unmount = subprocess.run(
+                    [config["tools"]["fusermount"], "-u", str(config["mount_point"])],
+                    stdin=subprocess.DEVNULL, capture_output=True,
+                    text=True, timeout=10, check=False,
+                )
+                if unmount.returncode != 0 and os.path.ismount(config["mount_point"]):
+                    detail = (unmount.stderr or unmount.stdout or "fusermount returned a non-zero status").strip()
+                    failure = (failure + "; " if failure else "") + "FUSE unmount failed: " + detail[-800:]
+            except (OSError, subprocess.TimeoutExpired) as error:
+                failure = (failure + "; " if failure else "") + f"FUSE unmount failed: {error}"
+        if fuse_process is not None:
+            try:
+                fuse_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                fuse_process.terminate()
+                try:
+                    fuse_process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    fuse_process.kill()
+                    fuse_process.wait(timeout=3)
+        if os.path.ismount(config.get("mount_point", "")):
+            failure = (failure + "; " if failure else "") + "The FUSE mount remains present after supervisor cleanup."
+        if lock_fd is not None:
+            os.close(lock_fd)
+
+    return {
+        "ok": failure is None and exit_code == 0,
+        "exit_code": exit_code,
+        "checks": checks,
+        "mounted": mounted,
+        "cleanly_unmounted": not os.path.ismount(config.get("mount_point", "")),
+        "message": failure or (
+            "Virtual deployment session completed and the overlay was cleanly unmounted."
+            if exit_code == 0 else
+            f"The Proton command exited with status {exit_code}."
+        ),
+    }
+
+
+def _run_session_worker(config_path: Path | str) -> int:
+    config = _load_config(config_path)
+    config["config_path"] = str(Path(config_path).resolve(strict=True))
+    report = run_virtual_deployment_session(config)
+    print(json.dumps(report, sort_keys=True))
+    return 0 if report.get("ok") else 1
+
+
+def _run_session_test_launcher(game_path: Path, delay: float) -> int:
+    command = [
+        sys.executable, str(Path(__file__).resolve()),
+        "--_session-test-holder", str(game_path), str(delay),
+    ]
+    subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    return 0
+
+
+def _run_session_test_holder(game_path: Path, delay: float) -> int:
+    time.sleep(max(0.0, delay))
+    expected = {
+        "SkyrimSE.exe": b"fixture: untouched game executable",
+        "skse64_loader.exe": b"fixture: SKSE loader layer",
+        "d3d11.dll": b"fixture: ENB binary layer",
+    }
+    for relative, payload in expected.items():
+        if (game_path / relative).read_bytes() != payload:
+            raise VirtualDeploymentSessionError(
+                f"The detached session process lost its virtual game view for {relative}."
+            )
+    runtime = game_path / "runtime"
+    runtime.mkdir(parents=True, exist_ok=True)
+    (runtime / "supervisor-after-launcher-exit.ini").write_text(
+        "[runtime]\nsession_survived_launcher=true\n", encoding="utf-8",
+    )
+    return 0
+
+
+def _main() -> int:
+    parser = argparse.ArgumentParser(description="Wyrd virtual-deployment session supervisor.")
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--session-worker")
+    modes.add_argument("--exec-worker")
+    modes.add_argument("--_session-test-launcher", nargs=2)
+    modes.add_argument("--_session-test-holder", nargs=2)
+    args = parser.parse_args()
+    try:
+        if args.session_worker:
+            return _run_session_worker(args.session_worker)
+        if args.exec_worker:
+            return _run_exec_worker(args.exec_worker)
+        if args._session_test_launcher:
+            return _run_session_test_launcher(
+                Path(args._session_test_launcher[0]), float(args._session_test_launcher[1]),
+            )
+        return _run_session_test_holder(
+            Path(args._session_test_holder[0]), float(args._session_test_holder[1]),
+        )
+    except Exception as error:
+        print(json.dumps({"ok": False, "message": str(error)}, sort_keys=True))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
