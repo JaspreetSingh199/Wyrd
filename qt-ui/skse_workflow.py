@@ -115,9 +115,14 @@ class SkseWorkflowMixin:
             details.append(f"Virtual layer ID: {result['layer_id']}")
         if result.get("file_count"):
             details.append(f"Verified payload files: {result['file_count']}")
+        deployment_detail = (
+            "Deployment: SKSE is explicitly disabled; Wyrd will not mount or recreate its layer."
+            if state == "disabled" else
+            "Deployment: private OverlayFS mount for this launch only."
+        )
         details.extend([
             "",
-            "Deployment: private OverlayFS mount for this launch only.",
+            deployment_detail,
             "Physical Skyrim files, Steam prefix and saves are not modified.",
         ])
         self.skse_status_label.setText(headline)
