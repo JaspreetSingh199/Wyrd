@@ -16,6 +16,7 @@ from enb_manager import (
     EnbManagerError, apply_enb_package, deactivate_enb_package,
     delete_enb_package, import_enb_archive, inspect_enb_manager,
     inspect_enb_archive_for_manager, preview_enb_apply_plan,
+    preview_enb_profile, create_enb_profile,
 )
 
 
@@ -86,6 +87,113 @@ class EnbManagerTests(unittest.TestCase):
             (enb_manager._package_path("setups", package_id) / "payload" / "enbseries.ini").read_bytes(),
             b"[GLOBAL]\n",
         )
+
+    def _import_component(self, name: str, entries: dict[str, bytes]) -> str:
+        archive = self._archive(name + ".zip", {
+            f"{name}/{relative}": payload for relative, payload in entries.items()
+        })
+        result = import_enb_archive(self.game, archive, "setups")
+        self.assertTrue(result["ok"], result)
+        return result["package_id"]
+
+    def test_profile_composes_base_and_ordered_overlays_with_later_overlay_winning(self):
+        base = self._import_component("NVT Full Quality", {
+            "enbseries.ini": b"base settings",
+            "enbseries/effect.fx": b"base effect",
+            "enbseries/weather.ini": b"base weather",
+        })
+        dof = self._import_component("NVT DOF Extreme", {
+            "enbseries.ini": b"dof settings",
+            "enbseries/effect.fx": b"dof effect",
+            "enbseries/dof.fx": b"dof effect file",
+        })
+        rain = self._import_component("NVT Rain", {
+            "enbseries/weather.ini": b"rain weather",
+            "enbseries/rain.fx": b"rain effect",
+        })
+        base_ini = enb_manager._package_path("setups", base) / "payload/enbseries.ini"
+        base_hash = enb_manager._sha256(base_ini)
+
+        plan = preview_enb_profile(self.game, "NVT Full Quality + DOF + Rain", base, [dof, rain])
+        self.assertEqual([item["role"] for item in plan["components"]], ["base", "overlay", "overlay"])
+        self.assertEqual(
+            {item["path"] for item in plan["conflicts"]},
+            {"enbseries.ini", "enbseries/effect.fx", "enbseries/weather.ini"},
+        )
+        winners = {item["path"]: item["winner_component_name"] for item in plan["conflicts"]}
+        self.assertEqual(winners["enbseries.ini"], "NVT DOF Extreme")
+        self.assertEqual(winners["enbseries/weather.ini"], "NVT Rain")
+
+        created = create_enb_profile(
+            self.game, "NVT Full Quality + DOF + Rain", base, [dof, rain],
+        )
+        profile = enb_manager._load_package("setups", created["package_id"])
+        payload = enb_manager._package_path("setups", created["package_id"]) / "payload"
+        self.assertEqual(profile["package_type"], "profile")
+        self.assertEqual((payload / "enbseries.ini").read_bytes(), b"dof settings")
+        self.assertEqual((payload / "enbseries/effect.fx").read_bytes(), b"dof effect")
+        self.assertEqual((payload / "enbseries/weather.ini").read_bytes(), b"rain weather")
+        self.assertEqual((payload / "enbseries/dof.fx").read_bytes(), b"dof effect file")
+        self.assertEqual((payload / "enbseries/rain.fx").read_bytes(), b"rain effect")
+        self.assertEqual(
+            profile["profile"]["file_origins"]["enbseries.ini"]["package_id"], dof,
+        )
+        self.assertEqual(enb_manager._sha256(base_ini), base_hash)
+        inventory = inspect_enb_manager(self.game, "setups")
+        item = next(row for row in inventory["packages"] if row["package_id"] == created["package_id"])
+        self.assertEqual(item["package_type"], "profile")
+        self.assertEqual(len(item["components"]), 3)
+
+    def test_profile_order_changes_winner_and_every_collision_is_reported(self):
+        base = self._import_component("Base", {"enbseries.ini": b"base"})
+        first = self._import_component("First Overlay", {"enbseries.ini": b"first"})
+        second = self._import_component("Second Overlay", {"enbseries.ini": b"second"})
+        first_last = preview_enb_profile(self.game, "First wins", base, [second, first])
+        second_last = preview_enb_profile(self.game, "Second wins", base, [first, second])
+        self.assertEqual(first_last["conflicts"][0]["winner_component_name"], "First Overlay")
+        self.assertEqual(second_last["conflicts"][0]["winner_component_name"], "Second Overlay")
+
+    def test_profile_rejects_duplicate_components_and_profile_as_source(self):
+        base = self._import_component("Base", {"enbseries.ini": b"base"})
+        with self.assertRaisesRegex(EnbManagerError, "same component twice"):
+            preview_enb_profile(self.game, "Duplicate", base, [base])
+        profile = create_enb_profile(self.game, "Base Profile", base)["package_id"]
+        with self.assertRaisesRegex(EnbManagerError, "Saved profiles cannot be used"):
+            preview_enb_profile(self.game, "Nested Profile", profile)
+
+    def test_profile_prevents_deleting_a_component_while_a_saved_profile_references_it(self):
+        base = self._import_component("Base", {"enbseries.ini": b"base"})
+        overlay = self._import_component("Overlay", {"enbseries/dof.fx": b"dof"})
+        profile = create_enb_profile(self.game, "Composed", base, [overlay])["package_id"]
+        with self.assertRaisesRegex(EnbManagerError, "used by profile Composed"):
+            delete_enb_package(self.game, "setups", overlay)
+        delete_enb_package(self.game, "setups", profile)
+        self.assertTrue(delete_enb_package(self.game, "setups", overlay)["ok"])
+
+    def test_composed_profile_can_use_the_existing_apply_and_deactivate_transactions(self):
+        base = self._import_component("Base", {
+            "enblocal.ini": b"local",
+            "enbseries.ini": b"base",
+            "enbseries/effect.fx": b"base effect",
+        })
+        overlay = self._import_component("DOF", {
+            "enbseries.ini": b"overlay",
+            "enbseries/dof.fx": b"dof",
+        })
+        profile = create_enb_profile(self.game, "Base + DOF", base, [overlay])
+        applied = apply_enb_package(self.game, "setups", profile["package_id"])
+        self.assertTrue(applied["ok"], applied)
+        self.assertEqual((self.game / "enbseries.ini").read_bytes(), b"overlay")
+        self.assertEqual((self.game / "enbseries/dof.fx").read_bytes(), b"dof")
+        deactivated = deactivate_enb_package(self.game, "setups")
+        self.assertTrue(deactivated["ok"], deactivated)
+        self.assertFalse((self.game / "enbseries.ini").exists())
+
+    def test_profile_rejects_case_mismatched_destinations_across_components(self):
+        base = self._import_component("Base", {"enbseries.ini": b"base"})
+        overlay = self._import_component("Overlay", {"ENBSERIES.INI": b"overlay"})
+        with self.assertRaisesRegex(EnbManagerError, "different path casing"):
+            preview_enb_profile(self.game, "Bad casing", base, [overlay])
 
     def test_binary_manager_only_imports_supported_enb_dlls_and_leaves_dxgi_out(self):
         archive = self._archive("WrapperVersion.zip", {
