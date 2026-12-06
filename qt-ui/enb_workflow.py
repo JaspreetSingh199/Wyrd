@@ -1,0 +1,329 @@
+"""Archive-based ENB binary and complete-setup management workflow."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+
+from enb_manager import (
+    apply_enb_package, deactivate_enb_package, delete_enb_package,
+    import_enb_archive, inspect_enb_archive_for_manager,
+    inspect_enb_manager, preview_enb_apply_plan,
+)
+from enb_workers import EnbOperationWorker
+
+
+class EnbWorkflowMixin:
+    def refresh_enb_manager_state(self) -> None:
+        """Refresh both independent ENB package libraries and active ownership state."""
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
+            status = getattr(self, f"{prefix}_status", None)
+            combo = getattr(self, f"{prefix}_combo", None)
+            if status is None or combo is None:
+                continue
+            combo.blockSignals(True)
+            combo.clear()
+            if not game_path:
+                status.setText("Waiting for Skyrim detection. No files were inspected or changed.")
+                combo.blockSignals(False)
+                self._set_enb_controls_enabled(prefix, False)
+                continue
+            result = inspect_enb_manager(Path(game_path), kind)
+            if not result.get("ok"):
+                status.setText(result.get("message", "ENB inventory failed safely."))
+                combo.blockSignals(False)
+                self._set_enb_controls_enabled(prefix, False)
+                continue
+            active_id = result.get("active_package_id")
+            valid = [item for item in result["packages"] if item.get("state") == "verified"]
+            invalid_count = len(result["packages"]) - len(valid)
+            for item in valid:
+                suffix = "  ·  Active" if item["package_id"] == active_id else ""
+                combo.addItem(
+                    f'{item["name"]}  ({item["file_count"]} files){suffix}',
+                    item["package_id"],
+                )
+            if active_id:
+                match = combo.findData(active_id)
+                if match >= 0:
+                    combo.setCurrentIndex(match)
+            combo.blockSignals(False)
+            details = (
+                f'{len(valid)} verified package(s); {result["active_file_count"]} active file(s).'
+            )
+            if invalid_count:
+                details += f" {invalid_count} package(s) need attention and are unavailable for actions."
+            if not valid:
+                details += " Import a user-supplied ZIP, 7z or RAR archive to begin."
+            status.setText(details)
+            self._set_enb_controls_enabled(prefix, bool(valid))
+
+    def _set_enb_controls_enabled(self, prefix: str, available: bool) -> None:
+        game_found = bool(self.game_state.get("found") and self.game_state.get("game_dir"))
+        selected = bool(getattr(self, f"{prefix}_combo").currentData())
+        getattr(self, f"{prefix}_import_button").setEnabled(game_found)
+        getattr(self, f"{prefix}_apply_button").setEnabled(available and selected)
+        getattr(self, f"{prefix}_update_button").setEnabled(available and selected)
+        getattr(self, f"{prefix}_delete_button").setEnabled(available and selected)
+
+    def _enb_operation_buttons(self) -> tuple[str, ...]:
+        return (
+            "enb_binaries_import_button", "enb_binaries_apply_button",
+            "enb_binaries_update_button", "enb_binaries_delete_button",
+            "enb_setups_import_button", "enb_setups_apply_button",
+            "enb_setups_update_button", "enb_setups_delete_button",
+        )
+
+    def _start_enb_background_operation(
+        self, title: str, operation, *, on_success=None,
+    ) -> None:
+        worker = getattr(self, "_enb_operation_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        if not self.game_state.get("found") or not self.game_state.get("game_dir"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before managing ENB files.")
+            return
+        self._enb_operation_title = title
+        self._enb_operation_on_success = on_success
+        for name in self._enb_operation_buttons():
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
+        progress = QProgressDialog(title, "", 0, 0, self)
+        progress.setWindowTitle(title)
+        progress.setCancelButton(None)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        self._enb_operation_progress_dialog = progress
+        progress.show()
+
+        worker = EnbOperationWorker(operation, self)
+        self._enb_operation_worker = worker
+        worker.progress.connect(self._update_enb_operation_progress)
+        worker.completed.connect(self._complete_enb_background_operation)
+        worker.finished.connect(self._release_enb_operation_worker)
+        worker.start()
+
+    def _update_enb_operation_progress(self, message: str) -> None:
+        progress = getattr(self, "_enb_operation_progress_dialog", None)
+        if progress is not None:
+            progress.setLabelText(message)
+        self.enb_binaries_status.setText(message)
+        self.enb_setups_status.setText(message)
+
+    def _complete_enb_background_operation(self, result: dict) -> None:
+        progress = getattr(self, "_enb_operation_progress_dialog", None)
+        self._enb_operation_progress_dialog = None
+        if progress is not None:
+            progress.close()
+            progress.deleteLater()
+        self._log(result.get("message", "ENB operation finished."))
+        try:
+            self.refresh_enb_manager_state()
+        except Exception as error:
+            self._log(f"ENB status refresh failed: {error}")
+        callback = getattr(self, "_enb_operation_on_success", None)
+        self._enb_operation_on_success = None
+        if result.get("ok"):
+            if callable(callback):
+                callback(result)
+            else:
+                QMessageBox.information(
+                    self, getattr(self, "_enb_operation_title", "ENB"),
+                    result.get("message", "ENB operation completed."),
+                )
+        else:
+            QMessageBox.warning(
+                self, f"{getattr(self, '_enb_operation_title', 'ENB')} blocked",
+                result.get("message", "The ENB operation failed safely."),
+            )
+
+    def _release_enb_operation_worker(self) -> None:
+        worker = getattr(self, "_enb_operation_worker", None)
+        self._enb_operation_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
+    def import_enb_archive_from_page(self, kind: str, *, update: bool = False) -> None:
+        if kind not in {"binaries", "setups"}:
+            return
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before importing ENB archives.")
+            return
+        title = "Manage ENB File" if kind == "binaries" else "Manage ENBs"
+        archive, _ = QFileDialog.getOpenFileName(
+            self, f"Select user-supplied {title} archive", str(Path.home()),
+            "ENB archives (*.zip *.7z *.rar);;All files (*)",
+        )
+        if not archive:
+            return
+        try:
+            preview = inspect_enb_archive_for_manager(Path(archive), kind)
+        except Exception as error:
+            QMessageBox.warning(self, "ENB archive rejected", str(error))
+            return
+        selected_id = getattr(self, f"enb_{kind}_combo").currentData()
+        display_name = None
+        if update and selected_id:
+            inventory = inspect_enb_manager(Path(game_path), kind)
+            display_name = next(
+                (item["name"] for item in inventory.get("packages", [])
+                 if item.get("package_id") == selected_id),
+                None,
+            )
+        lines = [
+            f"Archive: {preview['archive_name']}",
+            f"Format: {preview['archive_format']}",
+            f"Selected files: {preview['selected_count']}",
+            f"Expanded size: {preview['selected_size'] / (1024 * 1024):.1f} MiB",
+            "",
+            "Files:",
+        ]
+        for path in preview["destinations"][:35]:
+            lines.append(f"  • {path}")
+        if len(preview["destinations"]) > 35:
+            lines.append(f"  … and {len(preview['destinations']) - 35} more")
+        if preview["ignored_files"]:
+            lines.extend([
+                "",
+                f"{len(preview['ignored_files'])} other archive file(s) will not be imported.",
+            ])
+            if kind == "setups":
+                lines.append("DLL files are kept separate and must be imported through Manage ENB File.")
+        lines.extend([
+            "",
+            "Wyrd will copy the selected opaque files into its ENB library only. "
+            "Nothing will be written to Skyrim until you separately choose Apply.",
+        ])
+        answer = QMessageBox.question(
+            self, f"Import {title} archive", "\n".join(lines),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        operation = lambda progress: import_enb_archive(
+            Path(game_path), Path(archive), kind, display_name=display_name,
+            selected_paths=preview["selected_files"], progress_callback=progress,
+        )
+        callback = (
+            (lambda result: self._confirm_and_apply_enb_package(kind, result["package_id"]))
+            if update else None
+        )
+        self._start_enb_background_operation(
+            "Importing ENB update" if update else f"Importing {title} archive",
+            operation, on_success=callback,
+        )
+
+    def _confirm_and_apply_enb_package(self, kind: str, package_id: str) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
+        self.refresh_enb_manager_state()
+        combo = getattr(self, f"enb_{kind}_combo")
+        index = combo.findData(package_id)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+        self._apply_enb_package(kind, package_id=package_id)
+
+    def _apply_enb_package(self, kind: str, *, package_id: str | None = None) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        package_id = package_id or getattr(self, f"enb_{kind}_combo").currentData()
+        if not game_path or not package_id:
+            return
+        try:
+            plan = preview_enb_apply_plan(Path(game_path), kind, package_id)
+        except Exception as error:
+            QMessageBox.warning(self, "ENB Apply blocked", str(error))
+            self.refresh_enb_manager_state()
+            return
+        if not plan.get("ok"):
+            QMessageBox.warning(
+                self, "ENB Apply blocked",
+                plan.get("message", "The destination plan is unsafe.")
+                + "\n\n" + "\n".join(plan.get("conflicts", [])[:12]),
+            )
+            return
+        lines = [
+            f"Package: {plan['package_name']}",
+            f"Operations: {len(plan['targets'])}",
+            "",
+        ]
+        for entry in plan["targets"][:35]:
+            lines.append(f"  {entry['action']}: {entry['path']}")
+        if len(plan["targets"]) > 35:
+            lines.append(f"  … and {len(plan['targets']) - 35} more")
+        lines.extend([
+            "",
+            "Close Skyrim and Mod Organizer 2 before applying. Wyrd will not modify the Proton prefix, "
+            "Steam settings, ReShade DLL, saves or MO2 data. Existing unowned files are never overwritten.",
+            "A recovery snapshot of the previous Wyrd-managed set will be retained.",
+        ])
+        answer = QMessageBox.question(
+            self, "Apply ENB package", "\n".join(lines),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._start_enb_background_operation(
+            "Applying ENB package",
+            lambda progress: (progress("Applying verified ENB files…")
+                              or apply_enb_package(Path(game_path), kind, package_id)),
+        )
+
+    def apply_enb_binaries(self) -> None:
+        self._apply_enb_package("binaries")
+
+    def apply_enb_setup(self) -> None:
+        self._apply_enb_package("setups")
+
+    def update_enb_binaries(self) -> None:
+        self.import_enb_archive_from_page("binaries", update=True)
+
+    def update_enb_setup(self) -> None:
+        self.import_enb_archive_from_page("setups", update=True)
+
+    def delete_enb_package_from_page(self, kind: str) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        package_id = getattr(self, f"enb_{kind}_combo").currentData()
+        if not game_path or not package_id:
+            return
+        inventory = inspect_enb_manager(Path(game_path), kind)
+        active = inventory.get("active_package_id") == package_id
+        title = "Manage ENB File" if kind == "binaries" else "Manage ENBs"
+        detail = (
+            "This package is active. Wyrd will first deactivate its hash-verified files, "
+            "then delete only this verified saved package."
+            if active else
+            "Wyrd will delete only this verified, inactive package from its local library."
+        )
+        answer = QMessageBox.question(
+            self, f"Delete {title} package",
+            f"{detail}\n\nAny files changed outside Wyrd will block the operation.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        def operation(progress):
+            if active:
+                progress("Deactivating the hash-verified active ENB set…")
+                deactivate_enb_package(Path(game_path), kind)
+            progress("Deleting the verified ENB package…")
+            return delete_enb_package(Path(game_path), kind, package_id)
+
+        self._start_enb_background_operation(f"Deleting {title} package", operation)
+
+    def delete_enb_binaries(self) -> None:
+        self.delete_enb_package_from_page("binaries")
+
+    def delete_enb_setup(self) -> None:
+        self.delete_enb_package_from_page("setups")
