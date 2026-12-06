@@ -529,6 +529,10 @@ def import_enb_archive(
                 raise EnbManagerError("One or more selected setup entries are missing from the archive.")
             if any(item["path"].casefold().endswith(".dll") for item in selected):
                 raise EnbManagerError("ENB DLLs must be imported through Manage ENB File.")
+        ignored_dlls = [
+            item["path"] for item in files
+            if item["path"].casefold().endswith(".dll")
+        ]
         if not selected:
             raise EnbManagerError("The archive contains no non-DLL files for a complete ENB setup.")
         # The archive browser supplies the selected setup root so its folder
