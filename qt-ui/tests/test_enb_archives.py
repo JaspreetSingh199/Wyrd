@@ -212,6 +212,64 @@ Mode = -rw-r--r--
         self.assertEqual(result["file_count"], 1)
         self.assertEqual(result["entries"][-1]["path"], "Wrapper/d3d11.dll")
 
+    def test_native_7z_attributes_d_identify_nested_directories_without_folder_field(self):
+        # Native .7z -slt output identifies directories with Attributes = D;
+        # unlike ZIP/RAR output, it may not provide a Folder property.
+        listing = """\\
+Listing archive: package.7z
+--
+Path = package.7z
+Type = 7z
+Physical Size = 100
+----------
+Path = NVT
+Size = 0
+Packed Size = 0
+Attributes = D
+
+Path = NVT/1. Main File (Install)
+Size = 0
+Packed Size = 0
+Attributes = D
+
+Path = NVT/1. Main File (Install)/1. Full Quality
+Size = 0
+Packed Size = 0
+Attributes = D
+
+Path = NVT/1. Main File (Install)/1. Full Quality/enbseries
+Size = 0
+Packed Size = 0
+Attributes = D
+
+Path = NVT/1. Main File (Install)/1. Full Quality/enbseries.ini
+Size = 1024
+Packed Size = 48
+Attributes = A -rw-r--r--
+Encrypted = -
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "package.7z"
+            archive.write_bytes(b"fixture")
+            with patch.object(enb_archives, "_seven_zip", return_value="/usr/bin/7z"), patch.object(
+                enb_archives, "_run_listing", return_value=listing,
+            ):
+                result = inspect_enb_archive(archive)
+
+        directories = {
+            entry["path"] for entry in result["entries"] if entry["directory"]
+        }
+        self.assertEqual(
+            directories,
+            {
+                "NVT", "NVT/1. Main File (Install)",
+                "NVT/1. Main File (Install)/1. Full Quality",
+                "NVT/1. Main File (Install)/1. Full Quality/enbseries",
+            },
+        )
+        self.assertEqual(result["file_count"], 1)
+        self.assertFalse(result["entries"][-1]["directory"])
+
     def test_seven_zip_positive_symbolic_link_flag_is_rejected(self):
         listing = """\
 Listing archive: package.7z
