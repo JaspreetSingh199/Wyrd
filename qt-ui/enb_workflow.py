@@ -22,6 +22,7 @@ class EnbWorkflowMixin:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
             self._enb_inventory_refresh_pending = False
+            self._enb_active_package_ids = {"binaries": None, "setups": None}
             for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
                 combo = getattr(self, f"{prefix}_combo", None)
                 status = getattr(self, f"{prefix}_status", None)
@@ -88,11 +89,13 @@ class EnbWorkflowMixin:
             combo.clear()
             inventory = result.get(kind, {})
             if not inventory.get("ok"):
+                self._enb_active_package_ids[kind] = None
                 status.setText(inventory.get("message", "ENB inventory failed safely."))
                 combo.blockSignals(False)
                 self._set_enb_controls_enabled(prefix, False)
                 continue
             active_id = inventory.get("active_package_id")
+            self._enb_active_package_ids[kind] = active_id
             valid = [item for item in inventory.get("packages", []) if item.get("state") == "verified"]
             invalid_count = len(inventory.get("packages", [])) - len(valid)
             for item in valid:
@@ -370,14 +373,6 @@ class EnbWorkflowMixin:
         )
 
     def _confirm_and_apply_enb_package(self, kind: str, package_id: str) -> None:
-        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
-        if not game_path:
-            return
-        self.refresh_enb_manager_state()
-        combo = getattr(self, f"enb_{kind}_combo")
-        index = combo.findData(package_id)
-        if index >= 0:
-            combo.setCurrentIndex(index)
         self._apply_enb_package(kind, package_id=package_id)
 
     def _apply_enb_package(self, kind: str, *, package_id: str | None = None) -> None:
@@ -385,12 +380,25 @@ class EnbWorkflowMixin:
         package_id = package_id or getattr(self, f"enb_{kind}_combo").currentData()
         if not game_path or not package_id:
             return
-        try:
+
+        def inspect_plan(progress):
+            progress("Verifying package integrity and destination ownership…")
             plan = preview_enb_apply_plan(Path(game_path), kind, package_id)
-        except Exception as error:
-            QMessageBox.warning(self, "ENB Apply blocked", str(error))
-            self.refresh_enb_manager_state()
-            return
+            return {"ok": True, "message": "ENB Apply plan checked.", "plan": plan}
+
+        self._start_enb_background_operation(
+            "Checking ENB Apply plan",
+            inspect_plan,
+            on_success=lambda result: self._confirm_enb_apply_plan(
+                Path(game_path), kind, package_id, result["plan"],
+            ),
+            refresh_state=False,
+            lock_buttons=False,
+        )
+
+    def _confirm_enb_apply_plan(
+        self, game_path: Path, kind: str, package_id: str, plan: dict,
+    ) -> None:
         if not plan.get("ok"):
             QMessageBox.warning(
                 self, "ENB Apply blocked",
@@ -422,8 +430,10 @@ class EnbWorkflowMixin:
             return
         self._start_enb_background_operation(
             "Applying ENB package",
-            lambda progress: (progress("Applying verified ENB files…")
-                              or apply_enb_package(Path(game_path), kind, package_id)),
+            lambda progress: (
+                progress("Applying verified ENB files…")
+                or apply_enb_package(game_path, kind, package_id)
+            ),
         )
 
     def apply_enb_binaries(self) -> None:
@@ -443,8 +453,7 @@ class EnbWorkflowMixin:
         package_id = getattr(self, f"enb_{kind}_combo").currentData()
         if not game_path or not package_id:
             return
-        inventory = inspect_enb_manager(Path(game_path), kind)
-        active = inventory.get("active_package_id") == package_id
+        active = getattr(self, "_enb_active_package_ids", {}).get(kind) == package_id
         title = "Manage ENB File" if kind == "binaries" else "Manage ENBs"
         detail = (
             "This package is active. Wyrd will first deactivate its hash-verified files, "
