@@ -47,7 +47,7 @@ The desktop entry runs the current checkout's `qt-ui/run.sh`. Do not move or del
 6. Confirm the instance has a profile and configured Skyrim/SKSE executable(s).
 7. Use **Launch Modded Skyrim** and choose the configured executable. Wyrd verifies the target and hands off through its SteamCompat integration.
 
-MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself. Keep the MO2 executable entry pointed at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`; Wyrd supplies that missing file through OverlayFS when the SKSE launch option is enabled. Do not point MO2 at Wyrd's internal payload folder.
+MO2 remains the owner of profiles, mods, downloads, load order, and virtual filesystem behaviour. Configure mods and executables in MO2 itself. Keep the MO2 executable entry pointed at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`; the physical loader may be absent because Wyrd supplies it through OverlayFS. Both **Launch Modded Skyrim** and **Open MO2** start MO2 inside the SKSE overlay session automatically. MO2's own Run button, executable dropdown and shortcuts can launch SKSE while that MO2 session remains open. Do not point MO2 at Wyrd's internal payload folder.
 
 ## Normal operation
 
