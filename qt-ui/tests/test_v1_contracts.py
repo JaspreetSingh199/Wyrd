@@ -699,6 +699,61 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertIs(start_args.kwargs["stderr"], steam_mo2_launch.subprocess.STDOUT)
             popen.assert_not_called()
 
+
+    def test_virtual_skse_launch_refuses_existing_mo2_process_outside_private_namespace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
+            targets = {"ok": True, "targets": [{"title": "SKSE", "binary": str(binary)}]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={
+                    "ok": True, "processes": [{"pid": 4242}],
+                }),
+                patch.object(steam_mo2_launch, "stage_skse_virtual_layer") as stage,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "SKSE", binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                )
+            self.assertFalse(result["ok"])
+            self.assertIn("Close the existing MO2 window", result["message"])
+            stage.assert_not_called()
+            start_session.assert_not_called()
+            popen.assert_not_called()
+
+    def test_virtual_skse_launch_refuses_when_mo2_process_scan_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
+            targets = {"ok": True, "targets": [{"title": "SKSE", "binary": str(binary)}]}
+            with (
+                patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
+                patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={
+                    "ok": False, "processes": [], "message": "MO2 process scan is unavailable.",
+                }),
+                patch.object(steam_mo2_launch, "stage_skse_virtual_layer") as stage,
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
+                patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
+            ):
+                result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
+                    proton, game, "Portable", "SKSE", binary,
+                    prefix_path=prefix, install_root=install,
+                    steam_root_path=steam_root, home=home, use_virtual_skse=True,
+                )
+            self.assertFalse(result["ok"])
+            self.assertIn("MO2 process scan is unavailable", result["message"])
+            stage.assert_not_called()
+            start_session.assert_not_called()
+            popen.assert_not_called()
+
     def test_virtual_skse_launch_fails_closed_when_stage_is_not_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
