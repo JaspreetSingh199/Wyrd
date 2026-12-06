@@ -22,7 +22,7 @@ from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_virtual_layer import prepare_skse_virtual_layer
 from process_monitor import detect_mo2_processes
-from virtual_deployment import inspect_virtual_deployment_backend
+from virtual_deployment import inspect_virtual_deployment_backend, _load_verified_skse_virtual_layer
 from virtual_deployment_session import (
     create_virtual_session_config,
     start_virtual_deployment_session,
@@ -241,13 +241,80 @@ def _persist_mo2_selected_profile(instance: dict, profile_name: str, prefix: Pat
         raise
 
 
+
+def create_skse_virtual_session(
+    game_path: Path,
+    home: Path,
+    command: list[str],
+    working_directory: Path,
+    expected_prefix: Path,
+) -> dict:
+    """Prepare SKSE and start-ready OverlayFS config around the whole MO2 process.
+
+    MO2 itself is launched inside this session. Its Run button, executable
+    dropdown and shortcuts then inherit the same private game-path bind mount.
+    """
+    game = Path(game_path).expanduser().resolve(strict=True)
+    prefix = Path(expected_prefix).expanduser().resolve(strict=True)
+    staged = prepare_skse_virtual_layer(game)
+    if not staged.get("ok"):
+        raise RuntimeError(staged.get(
+            "message", "The exact-runtime SKSE virtual layer could not be prepared."
+        ))
+
+    payload = Path(staged["layer_path"]).expanduser().resolve(strict=True)
+    layer_info = _load_verified_skse_virtual_layer(payload)
+    manifest_path = payload.parent / "layer.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if Path(manifest.get("source_game_path", "")).resolve(strict=True) != game:
+        raise RuntimeError("The SKSE payload belongs to a different Skyrim game directory.")
+    if (
+        layer_info.get("layer_id") != staged.get("layer_id")
+        or layer_info.get("file_count") != int(staged.get("file_count", -1))
+        or layer_info.get("runtime") != staged.get("runtime")
+        or layer_info.get("skse_version") != staged.get("skse_version")
+    ):
+        raise RuntimeError("The SKSE layer identity changed between preparation and launch verification.")
+
+    backend = inspect_virtual_deployment_backend()
+    if not backend.get("available"):
+        raise RuntimeError(backend.get("message", "Rootless FUSE virtual deployment is unavailable."))
+
+    required_overlay_files = {
+        relative: record["sha256"]
+        for relative, record in layer_info["files"].items()
+    }
+    session = create_virtual_session_config(
+        managed_paths(home)["root"] / "virtual-deployment",
+        game,
+        [payload],
+        command,
+        working_directory,
+        prefix,
+        backend=backend,
+        required_overlay_files=required_overlay_files,
+    )
+    return {
+        "session": session,
+        "backend": backend,
+        "layer": {
+            "path": payload,
+            "layer_id": layer_info["layer_id"],
+            "file_count": layer_info["file_count"],
+            "runtime": layer_info["runtime"],
+            "skse_version": layer_info["skse_version"],
+            "loader_sha256": layer_info["loader_sha256"],
+            "required_file_count": len(required_overlay_files),
+        },
+    }
+
+
 def launch_skyrim_via_mo2_in_skyrim_prefix(
     proton_path: Path, game_path: Path, instance_name: str,
     executable_title: str, expected_binary: Path | str,
     *, prefix_path: Path | None = None, install_root: Path | None = None,
     steam_root_path: Path | None = None, xaudio2_compat: bool = False,
     profile_name: str | None = None, home: Path | None = None,
-    use_virtual_skse: bool = False,
 ) -> dict:
     """Launch a verified MO2 Skyrim target using the established Steam-prefix context.
 
@@ -320,36 +387,28 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     if len(matches) != 1 or wanted.is_symlink():
         return {"ok": False, "message": "Selected Skyrim executable is no longer uniquely verified in this MO2 instance."}
     selected_target = matches[0]
-    virtual_only_target = bool(selected_target.get("requires_virtual_skse"))
-    if use_virtual_skse:
-        if wanted.name.casefold() != "skse64_loader.exe":
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": "Virtual SKSE requires the MO2 executable entry that points to the root-level skse64_loader.exe. Select the SKSE loader, not SkyrimSE.exe.",
-            }
+    is_skse_loader_target = wanted.name.casefold() == "skse64_loader.exe"
+    if is_skse_loader_target:
         try:
             if wanted.resolve(strict=False).parent != game.resolve(strict=True):
                 raise ValueError("loader is not beside SkyrimSE.exe")
         except (OSError, ValueError, RuntimeError) as error:
             return {
                 "ok": False,
-                "virtual_deployment_requested": True,
                 "game_files_changed": False,
-                "message": f"The virtual SKSE loader path is not the verified Skyrim game root: {error}",
+                "message": f"The selected SKSE loader path is not the verified Skyrim game root: {error}",
             }
-        if not wanted.is_file() and not virtual_only_target:
+        if not wanted.is_file() and not selected_target.get("requires_virtual_skse"):
             return {
                 "ok": False,
-                "virtual_deployment_requested": True,
                 "game_files_changed": False,
                 "message": "The selected SKSE loader is missing and was not identified as a safe virtual-only MO2 target.",
             }
-    elif virtual_only_target or not wanted.is_file():
+    elif not wanted.is_file():
         return {
             "ok": False,
-            "message": "The selected SKSE loader exists only in Wyrd's virtual layer. Enable virtual SKSE for this launch.",
+            "game_files_changed": False,
+            "message": "The selected MO2 executable is missing from the verified game directory.",
         }
     if profile_name is not None:
         try:
@@ -408,70 +467,33 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     if profile_name is not None:
         command.extend(["--profile", profile_name])
     command.extend(["run", "--executable", executable_title])
-    virtual_session = None
-    virtual_layer = None
-    if use_virtual_skse:
-        # A pre-existing MO2 process cannot be moved into this launch's
-        # private mount namespace. Refuse rather than accidentally forwarding
-        # the launch request to a GUI that cannot see the virtual game view.
-        mo2_scan = detect_mo2_processes(prefix)
-        if not mo2_scan.get("ok"):
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": mo2_scan.get("message", "Could not verify whether MO2 is already running."),
-            }
-        if mo2_scan.get("processes"):
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": (
-                    "Close the existing MO2 window for Skyrim's AppID 489830 prefix before using virtual SKSE. "
-                    "A running MO2 process cannot be moved into the private mount namespace."
-                ),
-            }
-        # This path is deliberately opt-in. Download and extract the exact
-        # catalogue build into Wyrd-owned storage; no physical game files or
-        # legacy SKSE ownership manifest are required or modified. Never fall
-        # back to a normal launch after the user selected virtual mode.
-        staged = prepare_skse_virtual_layer(game)
-        if not staged.get("ok"):
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": staged.get("message", "The Wyrd-managed SKSE layer could not be verified."),
-            }
-        virtual_layer = {
-            "path": Path(staged["layer_path"]),
-            "layer_id": staged["layer_id"],
-            "file_count": int(staged["file_count"]),
-            "runtime": staged["runtime"],
-            "skse_version": staged["skse_version"],
+    mo2_scan = detect_mo2_processes(prefix)
+    if not mo2_scan.get("ok"):
+        return {
+            "ok": False,
+            "game_files_changed": False,
+            "message": mo2_scan.get("message", "Could not verify whether MO2 is already running."),
         }
-        backend = inspect_virtual_deployment_backend()
-        if not backend.get("available"):
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": backend.get("message", "Rootless FUSE virtual deployment is unavailable."),
-            }
-        try:
-            virtual_session = create_virtual_session_config(
-                managed_paths(home)["root"] / "virtual-deployment",
-                game, [virtual_layer["path"]], command,
-                install, prefix, backend=backend,
-            )
-        except Exception as error:
-            return {
-                "ok": False,
-                "virtual_deployment_requested": True,
-                "game_files_changed": False,
-                "message": f"Could not prepare the isolated SKSE virtual session: {error}",
-            }
+    if mo2_scan.get("processes"):
+        return {
+            "ok": False,
+            "message": (
+                "Close the existing MO2 window for Skyrim's AppID 489830 before starting a new Wyrd-managed overlay session. "
+                "An already-running MO2 process cannot be moved into the private mount namespace."
+            ),
+        }
+    try:
+        virtual_result = create_skse_virtual_session(
+            game, home, command, install, prefix,
+        )
+    except Exception as error:
+        return {
+            "ok": False,
+            "game_files_changed": False,
+            "message": f"Could not prepare the verified SKSE OverlayFS session: {error}",
+        }
+    virtual_session = virtual_result["session"]
+    virtual_layer = virtual_result["layer"]
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
         diagnostics.parent.mkdir(parents=True, exist_ok=True)
@@ -488,7 +510,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 f"arguments: {matches[0].get('arguments', '')}\n"
                 f"audio_mode: {'xaudio2_compat' if xaudio2_compat else 'default'}\n"
                 f"reshade_dxgi_override: {'enabled' if reshade_override else 'disabled'}\n"
-                f"virtual_skse: {'enabled' if use_virtual_skse else 'disabled'}\n"
+                "virtual_skse: enabled (automatic for all Wyrd-managed MO2 sessions)\n"
             )
             log.write("command: " + json.dumps(command) + "\n")
             log.write("SteamAppId: 489830\n")
@@ -498,6 +520,8 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                     + json.dumps({
                         "layer_id": virtual_layer["layer_id"],
                         "file_count": virtual_layer["file_count"],
+                        "required_file_count": virtual_layer["required_file_count"],
+                        "loader_sha256": virtual_layer["loader_sha256"],
                         "runtime": virtual_layer["runtime"],
                         "skse_version": virtual_layer["skse_version"],
                         "path": str(virtual_layer["path"]),
@@ -526,10 +550,10 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
     except (OSError, RuntimeError, ValueError) as error:
         return {
             "ok": False,
-            "virtual_deployment_requested": bool(use_virtual_skse),
+            "virtual_deployment_requested": True,
             "message": (
                 f"Could not start the isolated SKSE virtual session: {error}"
-                if use_virtual_skse else
+                if True else
                 f"Could not start MO2 through SteamCompat: {error}"
             ),
         }
