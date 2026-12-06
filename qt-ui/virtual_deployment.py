@@ -137,6 +137,8 @@ def inspect_virtual_deployment_backend() -> dict:
     fuse_overlayfs = _which("fuse-overlayfs")
     fusermount = _which("fusermount3", "fusermount")
     unshare = _which("unshare")
+    mount = _which("mount")
+    umount = _which("umount")
     fuse_device = Path("/dev/fuse")
     device_available = (
         fuse_device.exists() and fuse_device.is_char_device()
@@ -154,6 +156,10 @@ def inspect_virtual_deployment_backend() -> dict:
         missing.append("fusermount3 (or fusermount)")
     if not unshare:
         missing.append("unshare")
+    if not mount:
+        missing.append("mount")
+    if not umount:
+        missing.append("umount")
     if not device_available:
         missing.append("read/write access to /dev/fuse")
     if not namespace_available:
@@ -164,7 +170,8 @@ def inspect_virtual_deployment_backend() -> dict:
         "ok": available, "available": available,
         "platform": platform.platform(), "kernel": platform.release(),
         "fuse_overlayfs": fuse_overlayfs, "fusermount": fusermount,
-        "unshare": unshare, "fuse_device": str(fuse_device),
+        "unshare": unshare, "mount": mount, "umount": umount,
+        "fuse_device": str(fuse_device),
         "fuse_device_available": device_available,
         "user_mount_namespace_available": namespace_available,
         "namespace_detail": namespace_detail, "missing": missing,
@@ -197,7 +204,69 @@ def _prepare_smoke_fixture(root: Path) -> dict[str, Path]:
     return directories
 
 
-def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
+def _run_bind_smoke_worker(game_path: Path, merged_path: Path, upper_path: Path, mount: str, umount: str) -> dict:
+    """Check that an inner mount namespace sees the overlay at the original game path."""
+    mounted = False
+    failure = None
+    checks = []
+    try:
+        if not os.path.ismount(merged_path):
+            raise VirtualDeploymentError("The inherited FUSE view is not mounted in the bind-test namespace.")
+        result = subprocess.run(
+            [mount, "--bind", str(merged_path), str(game_path)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "bind mount failed").strip()
+            raise VirtualDeploymentError("Could not bind the virtual view over the fixture game path: " + detail[-600:])
+        mounted = True
+        if not os.path.ismount(game_path):
+            raise VirtualDeploymentError("The original game path is not a mount point inside the private namespace.")
+
+        expected = {
+            "SkyrimSE.exe": b"fixture: untouched game executable",
+            "skse64_loader.exe": b"fixture: SKSE loader layer",
+            "d3d11.dll": b"fixture: ENB binary layer",
+            "layer-precedence.txt": b"runtime override",
+        }
+        for relative, payload in expected.items():
+            if (game_path / relative).read_bytes() != payload:
+                raise VirtualDeploymentError(f"The game-path bind view returned unexpected content for {relative}.")
+            checks.append(relative)
+
+        bound_write = game_path / "runtime" / "bound-view.ini"
+        bound_write.parent.mkdir()
+        bound_write.write_text("[runtime]\nbind_view=true\n", encoding="utf-8")
+        if (upper_path / "runtime" / "bound-view.ini").read_text(encoding="utf-8") != bound_write.read_text(encoding="utf-8"):
+            raise VirtualDeploymentError("Writes through the original game path did not reach the FUSE upper layer.")
+        checks.append("original-game-path-write-to-upper")
+    except Exception as error:
+        failure = str(error)
+    finally:
+        if mounted:
+            result = subprocess.run(
+                [umount, str(game_path)],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                timeout=5, check=False,
+            )
+            if result.returncode != 0 and os.path.ismount(game_path):
+                detail = (result.stderr or result.stdout or "umount failed").strip()
+                failure = (failure + "; " if failure else "") + "Could not remove the private game-path bind mount: " + detail[-600:]
+
+    if os.path.ismount(game_path):
+        failure = (failure + "; " if failure else "") + "The private game-path bind mount is still present."
+    return {"ok": failure is None, "checks": checks, "message": failure or "Nested private bind-mount view passed."}
+
+
+def _run_smoke_worker(
+    root: Path,
+    fuse_overlayfs: str,
+    fusermount: str,
+    unshare: str,
+    mount: str,
+    umount: str,
+) -> dict:
     fixture = _prepare_smoke_fixture(root)
     command = build_fuse_overlay_command(
         fixture["base"], [fixture["skse"], fixture["enb"]],
@@ -259,6 +328,32 @@ def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
         if (fixture["enb"] / "layer-precedence.txt").read_text(encoding="utf-8") != "enb":
             raise VirtualDeploymentError("The ENB source layer was changed by a write through the virtual view.")
         checks.extend(["runtime-write-to-upper", "copy-up-without-source-modification"])
+
+        bind_command = [
+            unshare, "--mount", "--fork", "--propagation", "private",
+            sys.executable, str(Path(__file__).resolve()),
+            "--_bind-smoke-worker", str(fixture["base"]),
+            str(fixture["mount"]), str(fixture["upper"]), mount, umount,
+        ]
+        bind_result = subprocess.run(
+            bind_command, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, timeout=15, check=False,
+        )
+        try:
+            bind_report = json.loads(bind_result.stdout.strip().splitlines()[-1])
+        except (IndexError, ValueError):
+            detail = (bind_result.stderr or bind_result.stdout or "Bind worker returned no report.").strip()
+            raise VirtualDeploymentError("Nested bind-mount test failed: " + detail[-1000:])
+        if bind_result.returncode != 0 or not bind_report.get("ok"):
+            raise VirtualDeploymentError("Nested bind-mount test failed: " + bind_report.get("message", "unknown error"))
+        checks.extend(bind_report.get("checks", []))
+        if (fixture["base"] / "layer-precedence.txt").read_text(encoding="utf-8") != "base":
+            raise VirtualDeploymentError("The physical game base was not restored after the nested namespace exited.")
+        if (fixture["skse"] / "layer-precedence.txt").read_text(encoding="utf-8") != "skse":
+            raise VirtualDeploymentError("The SKSE source layer changed during the nested bind-mount test.")
+        if (fixture["enb"] / "layer-precedence.txt").read_text(encoding="utf-8") != "enb":
+            raise VirtualDeploymentError("The ENB source layer changed during the nested bind-mount test.")
+        checks.append("physical-game-path-restored")
     except Exception as error:
         failure = str(error)
     finally:
@@ -292,7 +387,7 @@ def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
         "ok": failure is None, "checks": checks,
         "mounted": mounted, "cleanly_unmounted": not still_mounted,
         "message": (
-            "Isolated FUSE overlay passed: base + SKSE + ENB precedence and writable runtime layer verified."
+            "Isolated FUSE overlay passed: base + SKSE + ENB layers, nested private game-path bind mount, writable upper layer and cleanup verified."
             if failure is None else failure
         ),
         "log_tail": log_tail,
@@ -315,6 +410,7 @@ def run_virtual_deployment_smoke_test(timeout: int = 35) -> dict:
             sys.executable, str(Path(__file__).resolve()),
             "--_smoke-worker", str(root),
             str(backend["fuse_overlayfs"]), str(backend["fusermount"]),
+            str(backend["unshare"]), str(backend["mount"]), str(backend["umount"]),
         ]
         command = [
             str(backend["unshare"]), "--user", "--map-root-user",
@@ -360,12 +456,28 @@ def _main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--probe", action="store_true", help="Inspect Linux/FUSE tools without mounting.")
     group.add_argument("--smoke-test", action="store_true", help="Run a disposable layered FUSE test in a private namespace.")
-    group.add_argument("--_smoke-worker", nargs=3, metavar=("ROOT", "FUSE_OVERLAYFS", "FUSERMOUNT"))
+    group.add_argument("--_smoke-worker", nargs=6, metavar=("ROOT", "FUSE_OVERLAYFS", "FUSERMOUNT", "UNSHARE", "MOUNT", "UMOUNT"))
+    group.add_argument("--_bind-smoke-worker", nargs=5, metavar=("GAME_PATH", "MERGED_PATH", "UPPER_PATH", "MOUNT", "UMOUNT"))
     args = parser.parse_args()
+
+    if args._bind_smoke_worker:
+        try:
+            result = _run_bind_smoke_worker(
+                Path(args._bind_smoke_worker[0]), Path(args._bind_smoke_worker[1]),
+                Path(args._bind_smoke_worker[2]), args._bind_smoke_worker[3],
+                args._bind_smoke_worker[4],
+            )
+        except Exception as error:
+            result = {"ok": False, "message": str(error)}
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result.get("ok") else 1
 
     if args._smoke_worker:
         try:
-            result = _run_smoke_worker(Path(args._smoke_worker[0]), args._smoke_worker[1], args._smoke_worker[2])
+            result = _run_smoke_worker(
+                Path(args._smoke_worker[0]), args._smoke_worker[1], args._smoke_worker[2],
+                args._smoke_worker[3], args._smoke_worker[4], args._smoke_worker[5],
+            )
         except Exception as error:
             result = {"ok": False, "message": str(error), "game_files_changed": False}
         print(json.dumps(result, sort_keys=True))
