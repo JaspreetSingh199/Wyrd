@@ -58,6 +58,10 @@ When adding a feature or fixing a regression, update the relevant test files and
 
 - SKSE full-refresh regression in `test_skse_workflow_refresh.py`: Wyrd preparation completion and explicit Refresh & Verify refresh Skyrim detection, the live MO2 instance/executable inventory, and the SKSE status card. MO2 `customExecutables` remains read-only; user-owned entries are not created or changed.
 
+
+- Automatic SKSE OverlayFS launch regressions: `test_virtual_deployment_session.py` verifies the required SKSE file hashes are pinned in the session config and rechecked after the bind mount inside the private child namespace. The supervisor reports `skse-loader-and-runtime-visible-in-private-game-namespace` before MO2/Proton is started.
+- MO2 Run/shortcut inheritance regressions: `test_mo2_open_virtual_skse.py` verifies Wyrd's Open MO2 path starts `ModOrganizer.exe` itself inside the SKSE OverlayFS supervisor, so MO2's own Run button, executable dropdown and shortcuts inherit the mounted Skyrim view. Existing Launch Modded Skyrim contract tests verify the same supervisor is automatic even when Wyrd initially selects `SkyrimSE.exe`.
+
 - Manifest protection recovery regressions in `test_depotdownloader_manifest_workflow.py`: an active record must be fully reverified before “already protected” is reported; stale protection may only be repaired from a verified original backup; an invalid/missing backup or pending Steam update work must stop without writing a new manifest patch.
 
 - Skyrim version-switch regressions in `test_skyrim_downgrade_transaction.py`: the full live game/Creation Club snapshot must still match immediately before the directory swap. The Version Manager no longer performs a separate physical SKSE cleanup step; the original game folder is retained as a full backup.
