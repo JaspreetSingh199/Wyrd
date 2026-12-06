@@ -993,8 +993,8 @@ class MainWindowPagesMixin:
         self.skse_verify_button = QPushButton("Refresh && Verify")
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
-            "Refresh Skyrim detection and MO2 launch targets, then recheck the SKSE runtime, "
-            "Wyrd ownership record and installed SKSE file hashes. MO2 executable entries remain user-managed."
+            "Refresh Skyrim detection and MO2 launch targets, then verify the prepared SKSE archive layer, "
+            "runtime identity and every payload file hash. MO2 executable entries remain user-managed."
         )
         self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
         self.skse_verify_button.setEnabled(False)
@@ -1003,11 +1003,11 @@ class MainWindowPagesMixin:
         self.skse_rollback_button = QPushButton("Restore Previous Version")
         self.skse_rollback_button.setObjectName("dangerAction")
         self.skse_rollback_button.setToolTip(
-            "Restore the previous Wyrd-managed SKSE files, or remove Wyrd's files when this was the first install."
+            "Physical-install rollback is not part of the launch-only virtual SKSE workflow."
         )
         self.skse_rollback_button.clicked.connect(self.rollback_skse_from_page)
         self.skse_rollback_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_rollback_button)
+        self.skse_rollback_button.setVisible(False)
 
         self.skse_remove_button = QPushButton("Remove Virtual Layer")
         self.skse_remove_button.setObjectName("dangerAction")
@@ -1022,17 +1022,18 @@ class MainWindowPagesMixin:
         skse_layout.addWidget(skse_runtime_panel)
 
         skse_safety_panel = panel(
-            "INSTALLATION BOUNDARIES",
-            "Only files supplied by the selected official SKSE archive are installed. Existing unowned files are never overwritten. "
-            "Wyrd installs the loader beside SkyrimSE.exe and base scripts under Data/Scripts; third-party plugins remain in MO2. "
-            "MO2 and Skyrim must be closed. The AppID 489830 Proton prefix, Steam settings and saves are not modified. "
-            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish a SHA-256 for this archive; Wyrd checks "
-            "the official HTTPS host, 7-Zip CRC integrity, x64 PE files and the exact runtime DLL name. "
+            "DEPLOYMENT BOUNDARIES",
+            "Wyrd downloads and extracts the matching SKSE archive into its own storage, verifies the archive and every payload file, "
+            "then exposes the loader, runtime DLL and base scripts through a private OverlayFS mount for the launch only. "
+            "Nothing is installed into, removed from, or overwritten in the physical Skyrim directory. "
+            "Third-party SKSE plugins and Address Library remain ordinary MO2 mods. "
+            "MO2 and Skyrim must be closed before preparing or removing the virtual layer. "
+            "The existing Steam AppID 489830 prefix, selected Proton runtime, Steam settings and saves are not modified. "
+            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish an archive SHA-256; Wyrd validates "
+            "the official HTTPS source, 7-Zip CRC integrity, x64 PE files, exact runtime DLL name and a local SHA-256 inventory. "
             "The catalogue includes Steam 1.5.97.0 (SKSE 2.0.20), Steam 1.6.640.0 (SKSE 2.2.3), "
-            "Steam 1.6.1170.0 (SKSE 2.2.6), and GOG 1.6.1179.0 (SKSE 2.2.6). " 
-            "GOG support is catalogued but untested, and Wyrd's wider game discovery/launch workflow remains Steam-based. " 
-            "Steam 1.7.104 (SKSE 2.3.1) is distributed through Nexus rather than the direct 7z endpoint used by this installer, " 
-            "so it is not yet enabled for automatic installation."
+            "Steam 1.6.1170.0 (SKSE 2.2.6), and GOG 1.6.1179.0 (SKSE 2.2.6). "
+            "GOG is catalogued but not runtime-tested. Steam 1.7.104 (SKSE 2.3.1) currently requires a user-provided archive."
         )
         skse_layout.addWidget(skse_safety_panel)
         skse_layout.addStretch(1)
