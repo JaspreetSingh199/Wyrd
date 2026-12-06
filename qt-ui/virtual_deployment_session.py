@@ -304,6 +304,284 @@ def _acquire_session_lock(path: Path) -> int:
     return descriptor
 
 
+def _proc_snapshot(pid: int) -> dict | None:
+    """Read a process identity suitable for a PID-reuse-safe cleanup decision."""
+    root = Path("/proc") / str(pid)
+    try:
+        if root.is_symlink() or not root.is_dir() or root.stat().st_uid != os.getuid():
+            return None
+        stat_text = (root / "stat").read_text(encoding="utf-8", errors="replace")
+        fields = stat_text[stat_text.rfind(")") + 2:].split()
+        if len(fields) <= 19:
+            return None
+        state = fields[0]
+        start_time = int(fields[19])
+        raw_command = (root / "cmdline").read_bytes()
+        argv = [
+            item.decode("utf-8", errors="replace")
+            for item in raw_command.split(bytes([0])) if item
+        ]
+        return {
+            "pid": pid,
+            "state": state,
+            "start_time": start_time,
+            "argv": argv,
+        }
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _wait_for_recorded_process_exit(
+    pid: int,
+    start_time: int,
+    expected_argv: Sequence[Sequence[str]],
+    *,
+    timeout: float,
+    poll_interval: float = 0.05,
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        current = _proc_snapshot(pid)
+        if (
+            current is None
+            or current["state"] in {"Z", "X"}
+            or current["start_time"] != start_time
+            or current["argv"] not in expected_argv
+        ):
+            return True
+        time.sleep(poll_interval)
+    return False
+
+
+def _terminate_recorded_fuse_process(record: Mapping, config: Mapping) -> bool:
+    """Stop only the exact FUSE worker recorded for this session; never a reused PID."""
+    try:
+        pid = int(record["pid"])
+        start_time = int(record["start_time"])
+        worker_argv = [str(item) for item in record["worker_argv"]]
+        fuse_argv = [str(item) for item in record["fuse_argv"]]
+        session_id = str(config["session_id"])
+        if record.get("session_id") != session_id:
+            raise VirtualDeploymentSessionError("The orphan FUSE record belongs to another session.")
+    except (KeyError, TypeError, ValueError) as error:
+        raise VirtualDeploymentSessionError(f"The orphan FUSE process record is invalid: {error}") from error
+
+    expected_argv = (worker_argv, fuse_argv)
+    current = _proc_snapshot(pid)
+    if current is None or current["state"] in {"Z", "X"}:
+        return True
+    # A PID may have been reused since the session died. Never signal the new
+    # process unless both its kernel start time and complete argv still match.
+    if current["start_time"] != start_time or current["argv"] not in expected_argv:
+        return True
+    os.kill(pid, signal.SIGTERM)
+    if _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=2.0):
+        return True
+    current = _proc_snapshot(pid)
+    if current is None or current["start_time"] != start_time or current["argv"] not in expected_argv:
+        return True
+    os.kill(pid, signal.SIGKILL)
+    return _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=3.0)
+
+
+def _find_orphan_fuse_processes(config: Mapping) -> list[dict]:
+    """Find pre-recording/legacy FUSE workers by their unique session mount path."""
+    expected_fuse = [str(item) for item in config.get("overlay_command", [])]
+    if not expected_fuse:
+        return []
+    expected_worker = [
+        sys.executable, str(Path(__file__).resolve()),
+        "--fuse-worker", str(Path(config["config_path"]).resolve(strict=False)),
+    ]
+    found = []
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.name.isdigit() or entry.is_symlink():
+            continue
+        snapshot = _proc_snapshot(int(entry.name))
+        if snapshot and snapshot["state"] not in {"Z", "X"} and snapshot["argv"] in {
+            tuple(expected_fuse), tuple(expected_worker)
+        }:
+            found.append({
+                "pid": snapshot["pid"],
+                "start_time": snapshot["start_time"],
+                "worker_argv": expected_worker,
+                "fuse_argv": expected_fuse,
+                "session_id": config.get("session_id"),
+            })
+    return found
+
+
+def _recover_one_session(session_root: Path, game: Path, runs_root: Path) -> dict:
+    """Remove one inactive/crashed session after proving no game process still uses it."""
+    if session_root.is_symlink() or not session_root.is_dir():
+        raise VirtualDeploymentSessionError(f"A stale session entry is unsafe: {session_root.name}.")
+    safe_root = _safe_directory(session_root, "Stale virtual-deployment session")
+    safe_runs = _safe_directory(runs_root, "Virtual-deployment sessions directory")
+    if safe_root.parent != safe_runs:
+        raise VirtualDeploymentSessionError("A stale session resolves outside Wyrd's session directory.")
+
+    config_path = safe_root / "session.json"
+    if config_path.is_symlink():
+        raise VirtualDeploymentSessionError(f"A stale session config is a symlink: {session_root.name}.")
+    if not config_path.is_file():
+        # No supervisor can start without a config. This is an interrupted
+        # config-creation directory, not a mounted game session.
+        shutil.rmtree(safe_root)
+        return {"session_id": session_root.name, "removed": True, "reason": "incomplete-config"}
+
+    config = _load_config(config_path)
+    if Path(config.get("game_path", "")).resolve(strict=True) != game:
+        raise VirtualDeploymentSessionError("A stale session config belongs to a different Skyrim directory.")
+    if Path(config.get("session_root", "")).resolve(strict=True) != safe_root:
+        raise VirtualDeploymentSessionError("A stale session config points outside its own session directory.")
+    if config.get("session_id") not in {None, safe_root.name}:
+        raise VirtualDeploymentSessionError("A stale session identifier does not match its directory.")
+    if config.get("managed_by") not in {None, "Wyrd-VirtualDeploymentSession"}:
+        raise VirtualDeploymentSessionError("A stale session is not identified as Wyrd-owned.")
+
+    ready_path = Path(config.get("ready_path", safe_root / "namespace-ready.json"))
+    if ready_path.is_symlink():
+        raise VirtualDeploymentSessionError("A stale session readiness record is a symlink.")
+    if ready_path.is_file():
+        try:
+            ready = json.loads(ready_path.read_text(encoding="utf-8"))
+            identity = (int(ready["namespace_device"]), int(ready["namespace_inode"]))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise VirtualDeploymentSessionError(f"A stale session readiness record is invalid: {error}") from error
+        live_pids = _live_pids_in_mount_namespace(identity)
+        if live_pids:
+            # The old game/MO2 still has this namespace. Never kill a live
+            # game process merely to make a new launch succeed.
+            preview = ", ".join(str(pid) for pid in live_pids[:8])
+            raise VirtualDeploymentSessionError(
+                "A previous Wyrd overlay still has live MO2/game processes "
+                f"(PID(s): {preview}). Close that session normally before launching again."
+            )
+
+    record_path = Path(config.get("fuse_process_path", safe_root / "fuse-process.json"))
+    if record_path.is_symlink():
+        raise VirtualDeploymentSessionError("A stale session FUSE process record is a symlink.")
+    records = []
+    if record_path.is_file():
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise VirtualDeploymentSessionError(f"A stale session FUSE record is invalid: {error}") from error
+        if not isinstance(record, dict):
+            raise VirtualDeploymentSessionError("A stale session FUSE record is not an object.")
+        records.append(record)
+    else:
+        records.extend(_find_orphan_fuse_processes(config))
+
+    for record in records:
+        if not _terminate_recorded_fuse_process(record, config):
+            raise VirtualDeploymentSessionError(
+                "An orphaned FUSE overlay process could not be stopped safely; session files were retained."
+            )
+
+    mount_point = Path(config.get("mount_point", ""))
+    if mount_point.is_symlink():
+        raise VirtualDeploymentSessionError("A stale session mount point is a symlink.")
+    if mount_point.exists() and os.path.ismount(mount_point):
+        tools = config.get("tools", {})
+        fusermount = tools.get("fusermount")
+        if not isinstance(fusermount, str) or not Path(fusermount).is_file():
+            raise VirtualDeploymentSessionError("A stale mounted overlay has no verified fusermount executable.")
+        unmount = subprocess.run(
+            [fusermount, "-u", str(mount_point)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=10, check=False,
+        )
+        if unmount.returncode != 0 and os.path.ismount(mount_point):
+            detail = (unmount.stderr or unmount.stdout or "fusermount returned non-zero").strip()
+            raise VirtualDeploymentSessionError("Could not unmount a stale overlay: " + detail[-600:])
+    if mount_point.exists() and os.path.ismount(mount_point):
+        raise VirtualDeploymentSessionError("A stale overlay is still mounted; session files were retained.")
+
+    shutil.rmtree(safe_root)
+    return {"session_id": safe_root.name, "removed": True, "reason": "stale-session-recovered"}
+
+
+def recover_stale_virtual_deployment_sessions(
+    storage_root: Path | str,
+    game_path: Path | str,
+) -> dict:
+    """Before every new Wyrd launch, reap abandoned per-launch overlays safely."""
+    lock_fd = None
+    try:
+        game = _safe_directory(game_path, "Physical Skyrim game directory")
+        root_path = Path(storage_root).expanduser()
+        if not root_path.exists():
+            return {"ok": True, "recovered": [], "message": "No previous virtual-deployment storage exists."}
+        root = _safe_directory(root_path, "Wyrd virtual-deployment storage")
+        game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
+        game_store = root / "games" / game_key
+        runs_root = game_store / "sessions"
+        if not game_store.exists():
+            return {"ok": True, "recovered": [], "message": "No previous virtual-deployment sessions exist."}
+        if game_store.is_symlink() or not game_store.is_dir():
+            raise VirtualDeploymentSessionError("The per-game virtual-deployment store is unsafe.")
+        if not runs_root.exists():
+            return {"ok": True, "recovered": [], "message": "No previous virtual-deployment sessions exist."}
+        runs_root = _safe_directory(runs_root, "Virtual-deployment sessions directory")
+        lock_fd = _acquire_session_lock(game_store / "active-session.lock")
+        recovered = []
+        for entry in sorted(runs_root.iterdir(), key=lambda item: item.name):
+            recovered.append(_recover_one_session(entry, game, runs_root))
+        return {
+            "ok": True,
+            "recovered": recovered,
+            "message": (
+                f"Recovered {len(recovered)} abandoned Wyrd overlay session(s)."
+                if recovered else "No abandoned Wyrd overlay sessions were found."
+            ),
+        }
+    except Exception as error:
+        message = str(error)
+        if "already active" in message.lower():
+            message = (
+                "A Wyrd overlay session is still active for this Skyrim installation. "
+                "Close MO2 and Skyrim normally before starting another launch."
+            )
+        return {"ok": False, "recovered": [], "message": message}
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
+
+
+def _run_fuse_worker(config_path: Path | str) -> int:
+    """Record this worker's PID before exec so a later Wyrd launch can reap it."""
+    config_file = Path(config_path).expanduser().resolve(strict=True)
+    config = _load_config(config_file)
+    command = config.get("overlay_command")
+    if not isinstance(command, list) or not command or not all(isinstance(item, str) for item in command):
+        raise VirtualDeploymentSessionError("The FUSE worker command is invalid.")
+    record_path = Path(config["fuse_process_path"])
+    if record_path.is_symlink():
+        raise VirtualDeploymentSessionError("The FUSE worker record path is a symlink.")
+    snapshot = _proc_snapshot(os.getpid())
+    if snapshot is None:
+        raise VirtualDeploymentSessionError("Could not record the FUSE worker's process identity.")
+    worker_argv = [
+        sys.executable, str(Path(__file__).resolve()),
+        "--fuse-worker", str(config_file),
+    ]
+    _atomic_json(record_path, {
+        "schema": 1,
+        "session_id": config.get("session_id"),
+        "pid": os.getpid(),
+        "start_time": snapshot["start_time"],
+        "worker_argv": worker_argv,
+        "fuse_argv": [str(item) for item in command],
+    })
+    os.execvpe(command[0], command, os.environ.copy())
+    return 127
+
+
 def _wait_for_fuse_mount(process: subprocess.Popen, mount_point: Path, expected_executable: str, timeout: float = 12.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
