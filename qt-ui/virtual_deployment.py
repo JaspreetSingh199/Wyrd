@@ -590,6 +590,7 @@ def _run_smoke_worker(
 
             supervisor_root = root / "session-supervisor-fixture"
             supervisor_root.mkdir()
+            (supervisor_root / "fixture").mkdir()
             supervisor_game = _prepare_smoke_fixture(supervisor_root / "fixture")
             prefix = supervisor_root / "compatdata" / "489830"
             install = supervisor_root / "mo2-install"
