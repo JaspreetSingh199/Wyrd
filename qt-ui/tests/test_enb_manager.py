@@ -326,6 +326,49 @@ class EnbManagerTests(unittest.TestCase):
         deactivate_enb_package(self.game, "setups")
         self.assertEqual(original.read_bytes(), b"first ENBSeries generated version")
 
+    def test_new_generated_config_can_join_existing_adoption_backup(self):
+        original_series = self.game / "enbseries.ini"
+        original_series.write_bytes(b"original series")
+        first_archive = self._archive("First.zip", {
+            "First/enbseries.ini": b"first preset",
+            "First/enbseries/effect.fx": b"first shader",
+        })
+        first = import_enb_archive(self.game, first_archive, "setups")["package_id"]
+        apply_enb_package(self.game, "setups", first, adopt_generated_files=True)
+        first_active = enb_manager._load_active(self.game, "setups")
+        adoption_id = first_active["adoption_id"]
+
+        generated_weather = self.game / "enbseries/_weatherlist.ini"
+        generated_weather.parent.mkdir(parents=True, exist_ok=True)
+        generated_weather.write_bytes(b"generated later by ENBSeries")
+        second_archive = self._archive("Second.zip", {
+            "Second/enbseries.ini": b"second preset",
+            "Second/enbseries/_weatherlist.ini": b"preset weather list",
+            "Second/enbseries/effect.fx": b"second shader",
+        })
+        second = import_enb_archive(self.game, second_archive, "setups")["package_id"]
+        plan = preview_enb_apply_plan(self.game, "setups", second)
+        self.assertEqual(plan["adoption_candidates"], ["enbseries/_weatherlist.ini"])
+        apply_enb_package(
+            self.game, "setups", second, adopt_generated_files=True,
+        )
+
+        active = enb_manager._load_active(self.game, "setups")
+        self.assertEqual(active["adoption_id"], adoption_id)
+        self.assertEqual(
+            set(active["adopted_files"]),
+            {"enbseries.ini", "enbseries/_weatherlist.ini"},
+        )
+        self.assertEqual(
+            (enb_manager._adoption_path(self.game, "setups", adoption_id)
+             / "enbseries/_weatherlist.ini").read_bytes(),
+            b"generated later by ENBSeries",
+        )
+
+        deactivate_enb_package(self.game, "setups")
+        self.assertEqual(original_series.read_bytes(), b"original series")
+        self.assertEqual(generated_weather.read_bytes(), b"generated later by ENBSeries")
+
     def test_failed_first_adoption_rolls_back_and_restores_original_configs(self):
         originals = {
             "enblocal.ini": b"original local",
