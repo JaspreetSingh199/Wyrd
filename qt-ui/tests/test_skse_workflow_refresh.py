@@ -273,6 +273,22 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_verify_button.setEnabled.assert_called_once_with(False)
         window.skse_remove_button.setEnabled.assert_called_once_with(False)
 
+    def test_nexus_action_uses_virtual_layer_inspector(self):
+        window = self._window()
+        status = {
+            "runtime": "1.7.104.0",
+            "download_url": "https://www.nexusmods.com/skyrimspecialedition/mods/30379?tab=files",
+        }
+        with (
+            patch.object(skse_workflow, "inspect_skse_virtual_layer", return_value=status) as inspect,
+            patch.object(skse_workflow.QDesktopServices, "openUrl", return_value=True) as open_url,
+        ):
+            SkseWorkflowMixin.open_skse_download_page(window)
+
+        inspect.assert_called_once_with(Path("/tmp/Skyrim Special Edition"))
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args.args[0].toString(), status["download_url"])
+
     def test_verify_action_refreshes_environment_and_skse_status(self):
         window = self._window()
         window.skse_status_label.text = Mock(return_value="SKSE detected.")
