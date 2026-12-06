@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping, Sequence
 
 from virtual_deployment import (
@@ -96,6 +96,7 @@ def create_virtual_session_config(
     *,
     backend: Mapping | None = None,
     expected_executable: str = "SkyrimSE.exe",
+    required_overlay_files: Mapping[str, str] | None = None,
 ) -> dict:
     """Create isolated session directories and a private, validated config file.
 
@@ -113,6 +114,27 @@ def create_virtual_session_config(
         raise VirtualDeploymentSessionError("The expected game executable must be a simple file name.")
     if not (game / expected_executable).is_file() or (game / expected_executable).is_symlink():
         raise VirtualDeploymentSessionError(f"The expected game executable is missing or unsafe: {expected_executable}.")
+    required_files = {}
+    for relative, expected_sha256 in dict(required_overlay_files or {}).items():
+        if not isinstance(relative, str) or not relative:
+            raise VirtualDeploymentSessionError("A required virtual-overlay file path is invalid.")
+        relative_path = PurePosixPath(relative)
+        if (
+            relative_path.is_absolute()
+            or relative_path.as_posix() != relative
+            or "\\" in relative
+            or ":" in relative
+            or any(part in {"", ".", ".."} for part in relative_path.parts)
+        ):
+            raise VirtualDeploymentSessionError(f"Unsafe required virtual-overlay path: {relative!r}.")
+        if (
+            not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(character not in "0123456789abcdef" for character in expected_sha256)
+        ):
+            raise VirtualDeploymentSessionError(f"Invalid expected SHA-256 for virtual-overlay file: {relative}.")
+        required_files[relative] = expected_sha256
+
     args = [str(item) for item in command]
     if not args or not args[0] or any("\x00" in item for item in args):
         raise VirtualDeploymentSessionError("The Proton launch command is empty or contains an invalid argument.")
@@ -173,6 +195,7 @@ def create_virtual_session_config(
         "working_directory": str(cwd),
         "expected_prefix": str(prefix),
         "expected_executable": expected_executable,
+        "required_overlay_files": required_files,
         "command": args,
         "tools": tools,
         "ready_path": str(ready_path),
@@ -274,8 +297,16 @@ def _wait_for_fuse_mount(process: subprocess.Popen, mount_point: Path, expected_
     raise VirtualDeploymentSessionError("Timed out waiting for the FUSE virtual game view to mount.")
 
 
-def _write_namespace_ready(path: Path, identity: tuple[int, int]) -> None:
-    _atomic_json(path, {"namespace_device": identity[0], "namespace_inode": identity[1]})
+def _write_namespace_ready(
+    path: Path,
+    identity: tuple[int, int],
+    verified_overlay_files: Mapping[str, str] | None = None,
+) -> None:
+    _atomic_json(path, {
+        "namespace_device": identity[0],
+        "namespace_inode": identity[1],
+        "verified_overlay_files": dict(verified_overlay_files or {}),
+    })
 
 
 def _run_exec_worker(config_path: Path | str) -> int:
@@ -298,12 +329,40 @@ def _run_exec_worker(config_path: Path | str) -> int:
         raise VirtualDeploymentSessionError("Could not bind the virtual view over Skyrim's original path: " + detail[-800:])
     if not (game / executable).is_file():
         raise VirtualDeploymentSessionError("The bound game path does not contain the expected Skyrim executable.")
+
+    # Verify the actual files visible through the private game-path bind mount
+    # before starting Proton/MO2. This catches a mounted overlay whose SKSE
+    # loader/runtime payload is not visible at the path MO2 resolves via Z:.
+    required_files = config.get("required_overlay_files", {})
+    if not isinstance(required_files, dict):
+        raise VirtualDeploymentSessionError("The required virtual-overlay file inventory is invalid.")
+    verified_overlay_files = {}
+    for relative, expected_sha256 in sorted(required_files.items()):
+        relative_path = PurePosixPath(relative)
+        target = game.joinpath(*relative_path.parts)
+        if target.is_symlink() or not target.is_file():
+            raise VirtualDeploymentSessionError(
+                f"The private Skyrim overlay does not expose the required file to MO2: {relative}."
+            )
+        try:
+            target.resolve(strict=True).relative_to(game)
+        except (OSError, RuntimeError, ValueError) as error:
+            raise VirtualDeploymentSessionError(
+                f"The required virtual-overlay file resolves outside Skyrim: {relative}."
+            ) from error
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        if digest != expected_sha256:
+            raise VirtualDeploymentSessionError(
+                f"The private Skyrim overlay exposes unexpected contents for {relative}."
+            )
+        verified_overlay_files[relative] = digest
+
     identity = _mount_namespace_identity(os.getpid())
     if identity is None:
         raise VirtualDeploymentSessionError("Could not identify the private game mount namespace.")
     if ready.exists() and ready.is_symlink():
         raise VirtualDeploymentSessionError("The namespace readiness path is a symlink.")
-    _write_namespace_ready(ready, identity)
+    _write_namespace_ready(ready, identity, verified_overlay_files)
     command = config.get("command")
     if not isinstance(command, list) or not command or not all(isinstance(item, str) for item in command):
         raise VirtualDeploymentSessionError("The configured Proton command is invalid.")
@@ -394,6 +453,14 @@ def run_virtual_deployment_session(
                     int(ready_data["namespace_device"]),
                     int(ready_data["namespace_inode"]),
                 )
+                expected_overlay_files = config.get("required_overlay_files", {})
+                verified_overlay_files = ready_data.get("verified_overlay_files", {})
+                if verified_overlay_files != expected_overlay_files:
+                    raise VirtualDeploymentSessionError(
+                        "The child namespace did not report the expected verified SKSE overlay file inventory."
+                    )
+                if expected_overlay_files:
+                    checks.append("skse-loader-and-runtime-visible-in-private-game-namespace")
                 break
             if child_process.poll() is not None:
                 raise VirtualDeploymentSessionError(
