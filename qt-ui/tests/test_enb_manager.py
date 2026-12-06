@@ -1,4 +1,4 @@
-"""Regression tests for ENB package ownership, Apply, Update and Delete."""
+"""Regression tests for ENB package ownership, Apply, replacement and Delete."""
 from __future__ import annotations
 
 import json
