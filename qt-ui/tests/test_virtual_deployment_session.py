@@ -258,18 +258,22 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
             "fuse_argv": fuse_argv,
         }), encoding="utf-8")
 
+        pidfd = os.open(os.devnull, os.O_RDONLY)
         with (
             patch.object(virtual_deployment_session, "_proc_snapshot", return_value={
                 "pid": 7890, "state": "S", "start_time": 12345, "argv": fuse_argv,
             }),
             patch.object(virtual_deployment_session, "_wait_for_recorded_process_exit", return_value=True),
-            patch.object(virtual_deployment_session.os, "kill") as kill,
+            patch.object(virtual_deployment_session.os, "pidfd_open", return_value=pidfd) as pidfd_open,
+            patch.object(virtual_deployment_session.signal, "pidfd_send_signal", create=True) as send_signal,
         ):
             result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
 
         self.assertTrue(result["ok"], result)
         self.assertFalse(Path(session["session_root"]).exists())
-        kill.assert_called_once_with(7890, signal.SIGTERM)
+        pidfd_open.assert_called_once_with(7890, 0)
+        send_signal.assert_called_once_with(pidfd, signal.SIGTERM)
+
 
     def test_recovery_never_signals_a_reused_fuse_pid(self):
         session = self._create_config()
@@ -294,13 +298,15 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
             patch.object(virtual_deployment_session, "_proc_snapshot", return_value={
                 "pid": 7891, "state": "S", "start_time": 99999, "argv": fuse_argv,
             }),
-            patch.object(virtual_deployment_session.os, "kill") as kill,
+            patch.object(virtual_deployment_session.os, "pidfd_open") as pidfd_open,
+            patch.object(virtual_deployment_session.signal, "pidfd_send_signal", create=True) as send_signal,
         ):
             result = recover_stale_virtual_deployment_sessions(self.storage, self.game)
 
         self.assertTrue(result["ok"], result)
         self.assertFalse(Path(session["session_root"]).exists())
-        kill.assert_not_called()
+        pidfd_open.assert_not_called()
+        send_signal.assert_not_called()
 
     def test_recovery_refuses_while_a_game_process_owns_the_old_namespace(self):
         session = self._create_config()
