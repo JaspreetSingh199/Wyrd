@@ -250,16 +250,20 @@ def _live_pids_in_mount_namespace(
 
 def _wait_for_mount_namespace_exit(
     namespace_identity: tuple[int, int],
-    timeout: float,
+    timeout: float | None,
     proc_root: Path = Path("/proc"),
     poll_interval: float = 0.05,
 ) -> bool:
-    """Wait until no live process retains the recorded mount namespace."""
-    deadline = time.monotonic() + max(0.0, timeout)
+    """Wait until no live process retains the recorded mount namespace.
+
+    A None timeout is an intentional unbounded wait: unmounting while even one
+    game/MO2 process still owns the private namespace would invalidate its view.
+    """
+    deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
     while True:
         if not _live_pids_in_mount_namespace(namespace_identity, proc_root):
             return True
-        if time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             return False
         time.sleep(max(0.01, poll_interval))
 
