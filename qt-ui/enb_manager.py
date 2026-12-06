@@ -681,6 +681,7 @@ def delete_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
 
 def inspect_enb_archive_for_manager(
     archive_path: Path, kind: str, *, root_prefix: str | None = None,
+    include_archive_root: bool = False,
 ) -> dict:
     """Return an import preview without extracting or changing any files."""
     kind = _kind(kind)
@@ -709,7 +710,11 @@ def inspect_enb_archive_for_manager(
             if len(PurePosixPath(item["path"]).parts) > 1
         }, key=str.casefold)
         strip_root = None
-        if root_prefix is not None:
+        if include_archive_root:
+            # The user explicitly selected the whole setup; preserve every
+            # archive-relative folder and file path.
+            selected = setup_files
+        elif root_prefix is not None:
             strip_root = _safe_relative(root_prefix)
             if "/" in strip_root or strip_root not in root_options:
                 raise EnbManagerError("The selected ENB setup root is not a folder in this archive.")
@@ -742,7 +747,7 @@ def inspect_enb_archive_for_manager(
     if kind == "setups":
         result["root_options"] = root_options
         result["requires_root_selection"] = bool(
-            root_prefix is None and root_options and not (
+            root_prefix is None and not include_archive_root and root_options and not (
                 len(root_options) == 1
                 and all(
                     item["path"].startswith(root_options[0] + "/")
@@ -751,6 +756,7 @@ def inspect_enb_archive_for_manager(
             )
         )
         result["selected_root"] = strip_root
+        result["includes_archive_root"] = include_archive_root
     return result
 
 def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
