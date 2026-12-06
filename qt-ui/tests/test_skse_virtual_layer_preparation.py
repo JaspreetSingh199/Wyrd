@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import skse_virtual_layer
-from skse_virtual_layer import inspect_skse_virtual_layer, prepare_skse_virtual_layer
+from skse_virtual_layer import (\n    inspect_skse_virtual_layer,\n    prepare_skse_virtual_layer,\n    remove_skse_virtual_layer,\n)
 
 
 class SkseVirtualLayerPreparationTests(unittest.TestCase):
@@ -121,6 +121,39 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertFalse(second["ok"])
         self.assertEqual(second["state"], "modified")
         self.assertEqual(len(self.download_calls), 1)
+        self._assert_physical_game_unchanged()
+
+    def test_legacy_staged_copy_without_archive_provenance_is_not_accepted(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        manifest_path = Path(first["layer_path"]).parent / "layer.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest.pop("archive_name")
+        manifest.pop("archive_sha256")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        status = inspect_skse_virtual_layer(self.game)
+        retry = prepare_skse_virtual_layer(self.game)
+
+        self.assertFalse(status["ok"])
+        self.assertEqual(status["state"], "not_prepared")
+        self.assertFalse(retry["ok"])
+        self.assertIn("does not match the verified source archive", retry["message"])
+        self._assert_physical_game_unchanged()
+
+    def test_remove_clears_only_verified_virtual_layer(self):
+        prepared = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(prepared["ok"], prepared)
+        payload = Path(prepared["layer_path"])
+        layer_dir = payload.parent
+        downloads = layer_dir.parent.parent / "downloads"
+
+        removed = remove_skse_virtual_layer(self.game)
+
+        self.assertTrue(removed["ok"], removed)
+        self.assertFalse(removed["game_files_changed"])
+        self.assertFalse(layer_dir.exists())
+        self.assertTrue(downloads.is_dir())
         self._assert_physical_game_unchanged()
 
     def test_archive_extraction_failure_does_not_change_game_directory(self):
