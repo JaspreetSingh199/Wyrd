@@ -135,6 +135,13 @@ def inspect_skse_virtual_layer(game_path: Path) -> dict:
                 or manifest.get("game_runtime") != runtime
                 or manifest.get("distribution") != distribution
                 or manifest.get("skse_version") != build["skse_version"]
+                # Older layers were copied from a physical Wyrd-managed
+                # installation. The archive-first workflow must prove that
+                # its own official archive was downloaded/selected and hashed.
+                or not isinstance(manifest.get("archive_name"), str)
+                or not manifest.get("archive_name")
+                or not isinstance(manifest.get("archive_sha256"), str)
+                or len(manifest.get("archive_sha256", "")) != 64
             ):
                 continue
             try:
@@ -231,6 +238,8 @@ def prepare_skse_virtual_layer(
         extracted_payload, extract_root = _extract_payload(
             archive, build, work_root, progress_callback=progress_callback,
         )
+        if _sha256(archive) != archive_hash:
+            raise OSError("The SKSE archive changed between verification and extraction.")
         expected_files = {}
         for relative, source in sorted(extracted_payload.items()):
             if source.is_symlink() or not source.is_file():
