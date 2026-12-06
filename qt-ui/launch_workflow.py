@@ -18,65 +18,65 @@ from proton_runtime import managed_paths
 # Keep Skyrim launches routed through the established SteamCompat facade.
 from steamcompat import launch_skyrim_via_mo2_in_skyrim_prefix
 from steam_client import activate_steam_client, steam_client_status, verify_skyrim_launch_context
+from steamcompat import launch_skyrim_direct_in_skyrim_prefix
 from virtual_deployment_session import recover_stale_virtual_deployment_sessions
 
 
 class LaunchWorkflowMixin:
     def start_skyrim_direct(self) -> None:
-        """Launch Skyrim through Steam's own AppID path, independent of MO2 instances."""
-        if not self.game_state.get("found"):
+        """Launch unmodded Skyrim through a fresh base-only OverlayFS session."""
+        game_path = (
+            Path(self.game_state.get("game_dir", "")).expanduser()
+            if self.game_state.get("found") else None
+        )
+        if game_path is None:
             QMessageBox.warning(self, "Skyrim unavailable", "Skyrim Special Edition was not detected.")
             return
-        steam = shutil.which("steam")
-        if not steam:
-            QMessageBox.warning(self, "Steam unavailable", "The Steam command was not found on PATH.")
-            return
-        # This button deliberately delegates to the already-running Steam
-        # client as an unmodded baseline, so that native Steam launch itself
-        # cannot inherit a Wyrd mount namespace. Still recover any abandoned
-        # Wyrd overlay before asking Steam to start another game session.
-        recovery = recover_stale_virtual_deployment_sessions(
-            managed_paths()["root"] / "virtual-deployment",
-            Path(self.game_state["game_dir"]),
-        )
-        if not recovery.get("ok"):
+        proton_value = self.proton_combo.currentData()
+        if not proton_value:
             QMessageBox.warning(
-                self,
-                "Previous Wyrd overlay still active",
-                recovery.get("message", "A previous overlay could not be recovered safely."),
+                self, "Proton unavailable",
+                "Select a verified Proton runtime before launching Skyrim.",
             )
             return
         answer = QMessageBox.question(
-            self, "Launch Skyrim through Steam",
-            "This launches Skyrim Special Edition directly through Steam, without MO2 or mods. "
-            "Use it for an unmodded audio baseline.\n\nContinue?",
+            self, "Launch Unmodded Skyrim",
+            "This launches Skyrim directly without MO2 or mods, using the selected Proton runtime "
+            "and Skyrim's existing Steam AppID 489830 prefix. Wyrd creates a fresh base-only OverlayFS "
+            "session and removes it after Skyrim exits. Physical game files, prefix and saves are not changed.\\n\\nContinue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        diagnostics = managed_paths()["root"] / "logs" / "skyrim-launch.log"
-        try:
-            diagnostics.parent.mkdir(parents=True, exist_ok=True)
-            with diagnostics.open("a", encoding="utf-8") as log:
-                log.write("\n=== Wyrd direct Steam launch (AppID 489830; unmodded) ===\n")
-                log.flush()
-                process = subprocess.Popen(
-                    [steam, "-applaunch", "489830"],
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-                log.write(f"steam_pid: {process.pid}\n")
-                log.flush()
-        except OSError as error:
-            QMessageBox.warning(self, "Steam launch failed", f"Could not start Steam: {error}")
-            self._log(f"Direct Steam launch failed: {error}")
+
+        steam_status = steam_client_status()
+        if not steam_status.get("ok") or not steam_status.get("ready"):
+            activated = activate_steam_client()
+            detail = activated.get("message") if activated.get("ok") else steam_status.get(
+                "message", "Steam is not ready."
+            )
+            QMessageBox.information(
+                self, "Steam needs to finish starting",
+                (detail or "Steam is opening.") + "\\n\\nWait for the Steam Library to finish loading, then retry the unmodded launch.",
+            )
+            self._log("Unmodded Skyrim launch deferred until Steam is ready: " + str(detail))
             return
-        self._log(f"Direct Steam launch requested (AppID 489830), PID {process.pid}. This launch bypasses MO2.")
-        self.progress_label.setText("Direct Steam launch requested; game startup is not yet confirmed.")
+
+        result = launch_skyrim_direct_in_skyrim_prefix(
+            Path(proton_value), game_path, home=Path.home(),
+        )
+        if not result.get("ok"):
+            message = result.get("message", "Could not start unmodded Skyrim.")
+            self._log("Unmodded Skyrim launch blocked: " + message)
+            QMessageBox.warning(self, "Skyrim launch blocked", message)
+            self.progress_label.setText("Unmodded Skyrim launch was blocked; no game files were changed.")
+            return
+        self._log(result.get("message", "Unmodded Skyrim launch requested."))
+        self.progress_label.setText("Unmodded Skyrim launched in a fresh base-only OverlayFS session.")
         QMessageBox.information(
-            self, "Steam launch requested",
-            "Steam was asked to launch Skyrim Special Edition directly. This is an unmodded launch and bypasses MO2.",
+            self, "Skyrim launch requested",
+            result.get("message", "Skyrim was started in a temporary base-only OverlayFS session."),
         )
 
     def start_active_game(self) -> None:
