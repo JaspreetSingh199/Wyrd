@@ -2769,3 +2769,6 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
   5. Launch Skyrim/SKSE from MO2 and verify process detection/audio separately. Exit game and MO2 normally; then verify the supervisor log reports a clean unmount.
 - This is not a test launch. No physical game folder, Steam prefix or saves have been intentionally changed by this integration code. Proton retains the existing launch context as before.
 - Branch v1-extension-enb only. v1-extension and main remain untouched; no merge/PR.
+
+
+- Additional fail-closed guard: virtual SKSE launch refuses if MO2 is already running in the AppID 489830 prefix or if the MO2 process scan is unavailable. A pre-existing MO2 process cannot be moved into the supervisor's private mount namespace, and forwarding to it would bypass the virtual view.
