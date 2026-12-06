@@ -60,7 +60,7 @@ class MainWindow(
         self.setMinimumSize(980, 680)
         self.worker: QThread | None = None
         self._skse_prepare_worker: QThread | None = None
-        self._skse_install_progress_dialog = None
+        self._skse_prepare_progress_dialog = None
         self._reshade_operation_worker: QThread | None = None
         self._reshade_operation_progress_dialog = None
         self._enb_operation_worker: QThread | None = None
