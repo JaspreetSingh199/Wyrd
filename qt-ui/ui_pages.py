@@ -946,9 +946,9 @@ class MainWindowPagesMixin:
         skse_layout.addWidget(skse_heading)
         skse_intro = QLabel(
             "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
-            "If a mod requires SKSE, Wyrd can install the build matching your exact Skyrim version and keep a reversible record. "
-            "After installation, add skse64_loader.exe to MO2's executable list if it is not already there. "
-            "Wyrd reads MO2's executable list but does not edit or register entries in your MO2 instance."
+            "Wyrd downloads and extracts the matching build into its own storage, then exposes it through a private "
+            "OverlayFS mount only for the launch. The physical Skyrim directory is left untouched. "
+            "Configure skse64_loader.exe as an MO2 executable; Wyrd reads but does not edit MO2's entries."
         )
         skse_intro.setObjectName("muted")
         skse_intro.setWordWrap(True)
@@ -956,7 +956,7 @@ class MainWindowPagesMixin:
 
         skse_runtime_panel = panel(
             "SKSE RUNTIME",
-            "Wyrd manages the official loader, runtime DLL and compiled base scripts as one versioned install. "
+            "Wyrd keeps the verified loader, runtime DLL and compiled base scripts in a versioned virtual layer. "
             "Third-party SKSE plugins and Address Library remain ordinary MO2 mods."
         )
         self.skse_status_label = QLabel("SKSE has not been inspected")
@@ -972,10 +972,10 @@ class MainWindowPagesMixin:
 
         skse_actions = QHBoxLayout()
         skse_actions.setSpacing(8)
-        self.skse_install_button = QPushButton("Install SKSE")
+        self.skse_install_button = QPushButton("Download && Extract SKSE")
         self.skse_install_button.setObjectName("primaryAction")
         self.skse_install_button.setToolTip(
-            "Download the matching official SKSE archive, verify its contents, back up a previous Wyrd-managed build, and install the loader plus base scripts."
+            "Download the matching official SKSE archive, verify and extract it into Wyrd storage, then mount it through OverlayFS only for the launch. No physical Skyrim files are changed."
         )
         self.skse_install_button.clicked.connect(self.install_skse_from_page)
         self.skse_install_button.setEnabled(False)
@@ -1009,10 +1009,10 @@ class MainWindowPagesMixin:
         self.skse_rollback_button.setEnabled(False)
         skse_actions.addWidget(self.skse_rollback_button)
 
-        self.skse_remove_button = QPushButton("Remove SKSE")
+        self.skse_remove_button = QPushButton("Remove Virtual Layer")
         self.skse_remove_button.setObjectName("dangerAction")
         self.skse_remove_button.setToolTip(
-            "Remove only hash-verified Wyrd-managed SKSE files. Third-party plugins and MO2 mods are left untouched; a recovery snapshot is retained."
+            "Remove only the verified SKSE layer stored by Wyrd. Physical Skyrim files, MO2 and the Steam prefix are left untouched."
         )
         self.skse_remove_button.clicked.connect(self.remove_skse_from_page)
         self.skse_remove_button.setEnabled(False)
