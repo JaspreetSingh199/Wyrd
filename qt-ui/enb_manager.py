@@ -40,7 +40,8 @@ def _utc_now() -> str:
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
+    descriptor = os.open(Path(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(descriptor, "rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -160,6 +161,7 @@ def _load_package(kind: str, package_id: str, *, verify: bool = True) -> dict:
         or record.get("managed_by") != MANAGED_PACKAGES[kind]
         or record.get("schema") != _SCHEMA
         or record.get("package_id") != package_id
+        or record.get("kind") != kind
         or not isinstance(record.get("files"), dict)
         or not record["files"]
     ):
@@ -346,6 +348,8 @@ def import_enb_archive(
                 "No supported ENB DLLs were found. Manage ENB File accepts d3d11.dll and "
                 "d3dcompiler_46e.dll; ReShade's dxgi.dll is kept separate."
             )
+        selected_names = {item["path"] for item in selected}
+        ignored_dlls = [item["path"] for item in files if item["path"] not in selected_names]
         targets = [PurePosixPath(item["path"]).name for item in selected]
         if any(name.casefold() not in ENB_DLL_ALLOWLIST for name in targets):
             raise EnbManagerError("Only the ENB d3d11.dll and d3dcompiler_46e.dll are accepted here.")
@@ -447,7 +451,8 @@ def _copy_to_target(
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(temporary, flags, 0o600)
     try:
-        with source.open("rb") as incoming, os.fdopen(descriptor, "wb") as outgoing:
+        source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(source_fd, "rb") as incoming, os.fdopen(descriptor, "wb") as outgoing:
             shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
             outgoing.flush()
             os.fsync(outgoing.fileno())
@@ -477,7 +482,13 @@ def _snapshot_active(game: Path, kind: str, active: dict | None) -> tuple[str, P
                 source = _game_target(game, relative)
                 destination = backup_root.joinpath(*PurePosixPath(relative).parts)
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, destination, follow_symlinks=False)
+                source_fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                destination_fd = os.open(destination, flags, 0o600)
+                with os.fdopen(source_fd, "rb") as incoming, os.fdopen(destination_fd, "wb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+                    outgoing.flush()
+                    os.fsync(outgoing.fileno())
                 if _sha256(destination) != info["sha256"]:
                     raise EnbManagerError(f"Could not verify backup of active ENB file: {relative}")
                 previous_files[relative] = dict(info)
