@@ -78,3 +78,12 @@ When adding a feature or fixing a regression, update the relevant test files and
 - ReShade preset import repair regressions in `test_reshade_preset_import_repair.py`: re-importing the original source repairs a missing or modified preset INI under the same package ID while retaining the damaged package as a hidden recovery copy; an unchanged verified duplicate is recognized without duplication; changed ZIP assets are refreshed even when the INI is unchanged; invalid ownership manifests are never replaced.
 
 - Preset repair also matches a uniquely damaged package by the recorded preset INI SHA-256, preset filename and complete asset-name set when the re-import dialog's filename-derived display name differs from the original friendly package name. Ambiguous matches are not guessed.
+
+## ENB archive and package manager regressions
+
+- \`test_enb_archives.py\` covers ZIP inventory and selected extraction; rejects path traversal, absolute/drive paths, Windows-reserved names, case collisions, symlinks/special files, encryption, compression bombs, unsupported formats and unsafe destinations; verifies CRC/integrity failure cleans only the staging directory.
+- \`test_enb_manager.py\` covers user-supplied binary and complete-setup archive import, wrapper-root cleanup, multiple top-level setup-folder selection, DLL separation, hash ownership, unmanaged destination conflict refusal, Apply/deactivate, Update snapshots, rollback after injected file-write failure, active-package deletion guard, modified package protection and ReShade \`dxgi.dll\` preservation.
+- \`test_enb_workers.py\` covers background operation progress, result forwarding, invalid worker result and safe exception reporting.
+- Qt smoke coverage in \`.github/workflows/ci.yml\` asserts Modding Tools order (SKSE, ReShade, ENB), ENB action controls and the unchanged five top-level application pages.
+- ENB management does not configure Proton DLL overrides or claim ENB/DXVK/ReShade compatibility. ENB EULA restrictions around automated archive extraction/processing remain a release review gate.
+
