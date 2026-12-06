@@ -479,6 +479,7 @@ def import_enb_archive(
     *,
     display_name: str | None = None,
     selected_paths: list[str] | None = None,
+    destination_root: str | None = None,
     expected_archive_sha256: str | None = None,
     progress_callback: Callable[[str], None] | None = None,
 ) -> dict:
@@ -530,12 +531,26 @@ def import_enb_archive(
                 raise EnbManagerError("ENB DLLs must be imported through Manage ENB File.")
         if not selected:
             raise EnbManagerError("The archive contains no non-DLL files for a complete ENB setup.")
-        # Strip a single common wrapper directory only when every selected file
-        # is inside it. The final target list is shown before Apply.
-        first_components = {PurePosixPath(item["path"]).parts[0] for item in selected}
-        strip_root = None
-        if len(first_components) == 1 and all(len(PurePosixPath(item["path"]).parts) > 1 for item in selected):
-            strip_root = next(iter(first_components))
+        # The archive browser supplies the selected setup root so its folder
+        # appears as the game root after import. Validate that every chosen
+        # entry is beneath that folder before stripping it.
+        strip_root = _safe_relative(destination_root) if destination_root else None
+        if strip_root:
+            root_parts = PurePosixPath(strip_root).parts
+            if not all(
+                len(PurePosixPath(item["path"]).parts) > len(root_parts)
+                and PurePosixPath(item["path"]).parts[:len(root_parts)] == root_parts
+                for item in selected
+            ):
+                raise EnbManagerError("The selected destination root is not a common parent of the chosen files.")
+        else:
+            # Keep the legacy behavior for API callers that do not use the
+            # archive browser: strip one common wrapper folder where possible.
+            first_components = {PurePosixPath(item["path"]).parts[0] for item in selected}
+            if len(first_components) == 1 and all(
+                len(PurePosixPath(item["path"]).parts) > 1 for item in selected
+            ):
+                strip_root = next(iter(first_components))
         targets = [
             PurePosixPath(item["path"]).relative_to(strip_root).as_posix()
             if strip_root else item["path"]
@@ -897,7 +912,8 @@ def delete_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
 
 def inspect_enb_archive_for_manager(
     archive_path: Path, kind: str, *, root_prefix: str | None = None,
-    include_archive_root: bool = False,
+    include_archive_root: bool = False, selected_paths: list[str] | None = None,
+    destination_root: str | None = None,
 ) -> dict:
     """Return an import preview without extracting or changing any files."""
     kind = _kind(kind)
@@ -905,10 +921,17 @@ def inspect_enb_archive_for_manager(
     inspection["archive_sha256"] = _sha256(Path(inspection["archive_path"]))
     files = [item for item in inspection["entries"] if not item["directory"]]
     if kind == "binaries":
-        selected = [
+        eligible = [
             item for item in files
             if PurePosixPath(item["path"]).name.casefold() in ENB_DLL_ALLOWLIST
         ]
+        if selected_paths is None:
+            selected = eligible
+        else:
+            requested = set(selected_paths)
+            selected = [item for item in eligible if item["path"] in requested]
+            if {item["path"] for item in selected} != requested:
+                raise EnbManagerError("One or more selected ENB DLL entries are missing or unsupported.")
         skipped = [item["path"] for item in files if item not in selected]
         if not selected:
             raise EnbManagerError(
@@ -926,7 +949,12 @@ def inspect_enb_archive_for_manager(
             if len(PurePosixPath(item["path"]).parts) > 1
         }, key=str.casefold)
         strip_root = None
-        if include_archive_root:
+        if selected_paths is not None:
+            requested = set(selected_paths)
+            selected = [item for item in setup_files if item["path"] in requested]
+            if {item["path"] for item in selected} != requested:
+                raise EnbManagerError("One or more selected setup entries are missing or unsupported.")
+        elif include_archive_root:
             # The user explicitly selected the whole setup; preserve every
             # archive-relative folder and file path.
             selected = setup_files
@@ -947,6 +975,16 @@ def inspect_enb_archive_for_manager(
             selected = setup_files
         else:
             selected = setup_files
+        if destination_root is not None:
+            selected_root = _safe_relative(destination_root)
+            root_parts = PurePosixPath(selected_root).parts
+            if not all(
+                len(PurePosixPath(item["path"]).parts) > len(root_parts)
+                and PurePosixPath(item["path"]).parts[:len(root_parts)] == root_parts
+                for item in selected
+            ):
+                raise EnbManagerError("The selected destination root is not a common parent of the chosen files.")
+            strip_root = selected_root
         destinations = [
             PurePosixPath(item["path"]).relative_to(strip_root).as_posix()
             if strip_root else item["path"]
@@ -959,6 +997,15 @@ def inspect_enb_archive_for_manager(
         "ignored_files": skipped,
         "selected_count": len(selected),
         "selected_size": sum(item["size"] for item in selected),
+        "compression_warnings": [
+            {
+                "path": item["path"],
+                "ratio": item.get("compression_ratio"),
+                "expanded_size": item["size"],
+                "packed_size": item.get("packed_size", 0),
+            }
+            for item in selected if item.get("compression_warning")
+        ],
     }
     if kind == "setups":
         result["root_options"] = root_options
@@ -973,6 +1020,7 @@ def inspect_enb_archive_for_manager(
         )
         result["selected_root"] = strip_root
         result["includes_archive_root"] = include_archive_root
+        result["destination_root"] = destination_root
     return result
 
 def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
