@@ -244,7 +244,7 @@ def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
 
         runtime_config = fixture["mount"] / "runtime" / "generated.ini"
         runtime_config.parent.mkdir()
-        runtime_config.write_text("[runtime]\\ncreated_in_virtual_view=true\\n", encoding="utf-8")
+        runtime_config.write_text("[runtime]\ncreated_in_virtual_view=true\n", encoding="utf-8")
         if (fixture["upper"] / "runtime" / "generated.ini").read_text(encoding="utf-8") != runtime_config.read_text(encoding="utf-8"):
             raise VirtualDeploymentError("A new runtime file was not written to the isolated upper layer.")
 
