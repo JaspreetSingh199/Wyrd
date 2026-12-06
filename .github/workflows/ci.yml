@@ -108,7 +108,9 @@ jobs:
               "SKSE remove": window.skse_remove_button,
               "ENB binaries import": window.enb_binaries_import_button,
               "ENB binaries apply": window.enb_binaries_apply_button,
-              "ENB setups update": window.enb_setups_update_button,
+              "ENB binaries delete": window.enb_binaries_delete_button,
+              "ENB setups import": window.enb_setups_import_button,
+              "ENB setups apply": window.enb_setups_apply_button,
               "ENB setups delete": window.enb_setups_delete_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
@@ -117,6 +119,10 @@ jobs:
           assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert controls["SKSE verify"].text() == "Refresh && Verify"
+          assert controls["ENB binaries import"].text() == "Import Archive"
+          assert controls["ENB setups apply"].text() == "Apply"
+          assert not hasattr(window, "enb_binaries_update_button")
+          assert not hasattr(window, "enb_setups_update_button")
           assert window._downgrader_stage_button.isHidden()
 
           # Confirm the instance list remains backed by the current MO2 widget.
