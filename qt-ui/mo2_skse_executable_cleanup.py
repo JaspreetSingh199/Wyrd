@@ -66,7 +66,7 @@ def _parse_custom_executable_records(text: str) -> tuple[dict[int, dict[str, str
             for key, value in section.items():
                 if key == "size":
                     continue
-                match = re.fullmatch(r"\\*([0-9]+)[\\/]+(.+)", key)
+                match = re.fullmatch(r"[\\/]*([0-9]+)[\\/]+(.+)", key)
                 if match:
                     index = int(match.group(1))
                     field = match.group(2).strip().casefold()
@@ -131,6 +131,8 @@ def _resolve_binary(raw_binary: str, prefix: Path, game: Path) -> Path | None:
     if not candidate.is_absolute():
         return None
     try:
+        if candidate.is_symlink() or candidate.exists():
+            return candidate.resolve(strict=True)
         parent = candidate.parent.resolve(strict=True)
         return parent / candidate.name
     except (OSError, RuntimeError):
@@ -217,7 +219,7 @@ def _rewrite_without_indexes(
                 )
                 continue
             key_match = re.match(
-                r"^(\s*)(\\*)([0-9]+)([\\/]+)([^=]+?)(\s*=\s*)(.*)$",
+                r"^(\s*)([\\/]*)([0-9]+)([\\/]+)([^=]+?)(\s*=\s*)(.*)$",
                 body,
             )
             if key_match:
