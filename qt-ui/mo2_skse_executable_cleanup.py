@@ -94,7 +94,10 @@ def _parse_custom_executable_records(text: str) -> tuple[dict[int, dict[str, str
                 )
             return {}, has_array_section
         expected = set(range(1, array_size + 1))
-        if not expected.issubset(records) or any(index > array_size for index in records):
+        if (
+            not expected.issubset(records)
+            or any(index < 1 or index > array_size for index in records)
+        ):
             raise ValueError(
                 "MO2 customExecutables array is sparse or inconsistent; refusing to rewrite it."
             )
@@ -288,11 +291,25 @@ def _validated_config_path(
     config_path = Path(raw_path).expanduser()
     if config_path.is_symlink() or not config_path.is_file():
         raise OSError(f"MO2 configuration is missing or is a symlink: {config_path}")
+    prefix = Path(prefix).resolve(strict=True)
+    lexical_path = Path(os.path.abspath(config_path))
+    try:
+        lexical_path.relative_to(prefix)
+    except ValueError as error:
+        raise OSError(
+            "MO2 configuration path is outside Skyrim's validated AppID 489830 prefix."
+        ) from error
+    parent = lexical_path.parent
+    while parent != prefix:
+        if parent.is_symlink():
+            raise OSError(f"MO2 instance path contains a symlink: {parent}")
+        next_parent = parent.parent
+        if next_parent == parent:
+            raise OSError("MO2 configuration path could not be bounded by the validated prefix.")
+        parent = next_parent
     resolved = config_path.resolve(strict=True)
     if not is_path_within(resolved, prefix):
         raise OSError("MO2 configuration resolves outside Skyrim's validated AppID 489830 prefix.")
-    if config_path.parent.is_symlink():
-        raise OSError(f"MO2 instance directory is a symlink: {config_path.parent}")
     return resolved
 
 
@@ -393,7 +410,11 @@ def cleanup_mo2_skse_executables(game_path: Path, home: Path | None = None) -> d
                 quiescence = _quiescence_check()
                 if not quiescence.get("ok"):
                     raise RuntimeError(quiescence.get("message", "MO2 or Skyrim became active."))
-                if plan["path"].is_symlink() or plan["path"].read_bytes() != plan["original"]:
+                if _validated_config_path(str(plan["path"]), prefix) != plan["path"]:
+                    raise RuntimeError(
+                        f"MO2 configuration path changed during cleanup: {plan['path']}"
+                    )
+                if plan["path"].read_bytes() != plan["original"]:
                     raise RuntimeError(
                         f"MO2 configuration changed during cleanup; refusing to overwrite it: {plan['path']}"
                     )
