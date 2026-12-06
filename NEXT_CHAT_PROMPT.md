@@ -2440,3 +2440,18 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - CI run **47626415763** passed both jobs (tests and release bundle) on the code/UI/workflow state before a test-docstring-only cleanup commit. A later run for the docstring-only commit is in progress/queued; verify its final result before claiming the exact branch head has a green check.
 - User has not yet pulled/tested the new adoption implementation against their existing generated files. Before retesting, pull the latest `v1-extension-enb`; then Import the archive, inspect the Apply preview, confirm the four adoption backups, Apply, and test Deactivate restores the original generated files.
 - Latest ENB work is on `v1-extension-enb`. `v1-extension` remains untouched at `a7381eed1ecc91e739aa259866641d9b75dc71cf`. Never merge or create a PR unless the user explicitly asks. Preserve Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade and DXVK.
+
+
+### ENBSeries runtime-mutated config fix (2026-12-06)
+
+- User's first Apply/adoption retest showed ENB inventory stopping with: `Wyrd-managed ENB file is missing or changed outside Wyrd: enblocal.ini`. User had successfully launched ENBSeries to the Skyrim main menu before this.
+- Root cause: `_load_active()` hash-verified every setup file against the original Apply-time hash. ENBSeries legitimately rewrites its own config files after initialisation, so `enblocal.ini` no longer matched the original hash and the entire setup inventory became unavailable.
+- Fixed on `v1-extension-enb` in commit `282c588045f59bdb3d3c68f8eb1cd5737665a373`: only the four explicitly identified ENBSeries config paths (`enblocal.ini`, `enbseries.ini`, `enbseries/_locationweather.ini`, `enbseries/_weatherlist.ini`) are runtime-mutable for setup ownership. They must still exist as regular non-symlink files. Their current hashes are re-baselined in the in-memory active record before Wyrd creates a snapshot or replaces/restores them. All shader/assets/other managed files remain strict hash-verified.
+- Tests changed and expanded in commit `978b96af730d5424720a013c26f43139d0892be6`:
+  - Simulate ENBSeries rewriting `enblocal.ini` and `enbseries.ini` after Apply.
+  - Confirm inventory succeeds and switching to another preset snapshots the latest runtime-written config bytes.
+  - Confirm deactivation restores the original pre-Wyrd adopted config files.
+  - Keep a separate regression proving modification of a non-config asset such as `enbseries/effect.fx` still blocks switching/deactivation.
+- CI run **47627738553** passed both jobs (tests and release bundle). Fast V1 suite reports **204 tests**.
+- User should pull the latest branch before another test. The expected flow is: existing ENB setup remains listed, inventory no longer fails on ENB-written INI changes, switching/deactivating still snapshots current runtime state and restores the pre-Wyrd adopted originals. Do not ask the user to delete the config files or reset ENB.
+- No game files, Skyrim saves, AppID 489830 prefix, Steam settings, MO2, ReShade or DXVK were changed by this code fix. `v1-extension` remains untouched; no merge or PR unless explicitly requested.
