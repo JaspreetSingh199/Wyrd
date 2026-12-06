@@ -52,7 +52,7 @@ MO2 remains the owner of profiles, mods, downloads, load order, and virtual file
 ## Normal operation
 
 - **Environment:** inspect Skyrim, Proton, MO2 instance/profile and launch readiness; open MO2 folders/Mod List; launch modded Skyrim or an unmodded direct Steam session.
-- **Skyrim Version Manager:** download one of the pinned full-depot Skyrim versions through the verified SteamRE DepotDownloader, approve Steam sign-in using the in-page QR image overlay, view per-depot download progress, verify and prepare an install-ready stage, create a separate verified backup of the current game, protect the Steam appmanifest on a best-effort basis, explicitly switch versions, and separately restore the game or original manifest. After a successful depot download, Wyrd can open the SKSE page for the selected target; it does not install SKSE from the download prompt.
+- **Skyrim Version Manager:** download one of the pinned full-depot Skyrim versions through the verified SteamRE DepotDownloader, approve Steam sign-in using the in-page QR image overlay, view per-depot download progress, verify and prepare an install-ready stage, create a separate verified backup of the current game, protect the Steam appmanifest on a best-effort basis, explicitly switch versions, and separately restore the game or original manifest. After a successful depot download, Wyrd can open the SKSE page for the selected target; the download prompt does not prepare SKSE.
 - **Maintenance:** run environment checks, inspect MO2 installation, manage the Wyrd-managed MO2 program installation, reset Wyrd preferences, and inspect audio compatibility options.
 - **Logs:** inspect application and launch diagnostics.
 
