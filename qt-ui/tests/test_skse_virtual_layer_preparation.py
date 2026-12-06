@@ -310,6 +310,43 @@ class SkseVirtualLayerPreparationTests(unittest.TestCase):
         self.assertFalse(list(cache.parent.glob(".skse-import-*.part")))
         self._assert_physical_game_unchanged()
 
+    def test_cache_metadata_write_failure_restores_previous_archive_and_metadata(self):
+        first = prepare_skse_virtual_layer(self.game)
+        self.assertTrue(first["ok"], first)
+        removed = remove_skse_virtual_layer(self.game)
+        self.assertTrue(removed["ok"], removed)
+        cache = Path(first["archive_cache_path"])
+        metadata_path = cache.with_name("skse-current.json")
+        previous_archive = cache.read_bytes()
+        previous_metadata = metadata_path.read_bytes()
+        selected = self.root / "replacement-skse.7z"
+        selected.write_bytes(b"replacement archive fixture")
+        original_write = skse_virtual_layer._write_json_atomic
+
+        def fail_cache_metadata(path, payload):
+            if Path(path).name == "skse-current.json":
+                raise OSError("fixture metadata write failure")
+            return original_write(path, payload)
+
+        with patch.object(
+            skse_virtual_layer,
+            "_write_json_atomic",
+            side_effect=fail_cache_metadata,
+        ):
+            result = prepare_skse_virtual_layer(
+                self.game, archive_path=selected, explicit=True,
+            )
+
+        self.assertFalse(result["ok"])
+        self.assertIn("metadata write failure", result["message"])
+        self.assertEqual(cache.read_bytes(), previous_archive)
+        self.assertEqual(metadata_path.read_bytes(), previous_metadata)
+        self.assertEqual(list(cache.parent.glob("*.7z")), [cache])
+        self.assertFalse(list(cache.parent.glob("*.previous")))
+        self.assertFalse(list(cache.parent.glob(".skse-import-*.part")))
+        self.assertEqual(inspect_skse_virtual_layer(self.game)["state"], "disabled")
+        self._assert_physical_game_unchanged()
+
     def test_manually_supplied_build_archive_is_cached_and_reused_for_explicit_reprepare(self):
         manual_build = {
             "distribution": "steam",
