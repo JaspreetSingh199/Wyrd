@@ -145,10 +145,11 @@ class Mo2SkseExecutableCleanupTests(unittest.TestCase):
         self.assertTrue(result["ok"], result["message"])
         self.assertEqual(result["removed_count"], 1)
         text = self.config_path.read_text(encoding="utf-8")
-        self.assertNotIn("[customExecutables\\1]", text)
-        self.assertIn("[customExecutables\\1]", text)
-        self.assertIn("title=Skyrim", text)
-        self.assertIn("size=1", text)
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(text)
+        self.assertEqual(parser["customExecutables"].get("size"), "1")
+        self.assertEqual(parser[r"customExecutables\\1"].get("title"), "Skyrim")
+        self.assertNotIn("skse64_loader.exe", text)
 
     def test_refuses_when_mo2_or_skyrim_is_running_without_backup_or_write(self):
         result = self._run(quiescence={
