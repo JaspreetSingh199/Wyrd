@@ -235,7 +235,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_download_button.setEnabled.assert_called_once_with(True)
         self.assertIn("matching SKSE download page", window.skse_download_button.setToolTip.call_args.args[0])
 
-    def test_refresh_removed_layer_offers_explicit_reprepare_and_keeps_remove_disabled(self):
+    def test_refresh_removed_layer_offers_explicit_reprepare_and_mo2_cleanup(self):
         window = self._window()
         status = {
             "ok": False,
@@ -342,6 +342,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_prepare_button.setEnabled.assert_called_once_with(False)
         window.skse_prepare_button.setText.assert_called_once_with("SKSE Prepared")
         window.skse_verify_button.setEnabled.assert_called_once_with(True)
+        window.skse_remove_layer_button.setText.assert_called_once_with("Remove SKSE")
         window.skse_remove_layer_button.setEnabled.assert_called_once_with(True)
 
     def test_refresh_without_detected_game_disables_skse_actions_cleanly(self):
