@@ -25,6 +25,7 @@ class LaunchSession:
     app_id: str | None = None
     target_binary: str | None = None
     launch_token: str | None = None
+    virtual_deployment: bool = False
     state: str = "idle"
 
 
