@@ -186,48 +186,52 @@ def create_virtual_session_config(
     finally:
         os.close(prepare_lock_fd)
 
-    selected_backend = dict(backend or inspect_virtual_deployment_backend())
-    if not selected_backend.get("available", selected_backend.get("ok", False)):
-        raise VirtualDeploymentSessionError(
-            selected_backend.get("message", "Rootless FUSE prerequisites are unavailable.")
-        )
-    tools = _tool_paths(selected_backend)
-    # Validate all overlay paths, including upper/work filesystem constraints,
-    # before returning a launchable session specification.
-    overlay_command = build_fuse_overlay_command(
-        game, layers, upper, work, mount_point,
-        fuse_overlayfs=tools["fuse_overlayfs"],
-    )
-    config = {
-        "schema": 2,
-        "managed_by": "Wyrd-VirtualDeploymentSession",
-        "session_id": session_id,
-        "game_path": str(game),
-        "layers_low_to_high": [str(path) for path in layers],
-        "upper_dir": str(upper),
-        "work_dir": str(work),
-        "mount_point": str(mount_point),
-        "working_directory": str(cwd),
-        "expected_prefix": str(prefix),
-        "expected_executable": expected_executable,
-        "required_overlay_files": required_files,
-        "command": args,
-        "tools": tools,
-        "ready_path": str(ready_path),
-        "fuse_log": str(fuse_log),
-        "fuse_process_path": str(fuse_process_path),
-        "config_path": str(config_path),
-        "lock_path": str(lock_path),
-        "session_root": str(session_root),
-        "overlay_command": overlay_command,
-    }
     try:
-        _atomic_json(config_path, config)
+        selected_backend = dict(backend or inspect_virtual_deployment_backend())
+        if not selected_backend.get("available", selected_backend.get("ok", False)):
+            raise VirtualDeploymentSessionError(
+                selected_backend.get("message", "Rootless FUSE prerequisites are unavailable.")
+            )
+        tools = _tool_paths(selected_backend)
+        # Validate all overlay paths, including upper/work filesystem constraints,
+        # before returning a launchable session specification.
+        overlay_command = build_fuse_overlay_command(
+            game, layers, upper, work, mount_point,
+            fuse_overlayfs=tools["fuse_overlayfs"],
+        )
+        config = {
+            "schema": 2,
+            "managed_by": "Wyrd-VirtualDeploymentSession",
+            "session_id": session_id,
+            "game_path": str(game),
+            "layers_low_to_high": [str(path) for path in layers],
+            "upper_dir": str(upper),
+            "work_dir": str(work),
+            "mount_point": str(mount_point),
+            "working_directory": str(cwd),
+            "expected_prefix": str(prefix),
+            "expected_executable": expected_executable,
+            "required_overlay_files": required_files,
+            "command": args,
+            "tools": tools,
+            "ready_path": str(ready_path),
+            "fuse_log": str(fuse_log),
+            "fuse_process_path": str(fuse_process_path),
+            "config_path": str(config_path),
+            "lock_path": str(lock_path),
+            "session_root": str(session_root),
+            "overlay_command": overlay_command,
+        }
+        try:
+            _atomic_json(config_path, config)
+        except BaseException:
+            shutil.rmtree(session_root, ignore_errors=True)
+            raise
+        return {"config": config, "config_path": config_path, "session_root": session_root}
+    
     except BaseException:
         shutil.rmtree(session_root, ignore_errors=True)
         raise
-    return {"config": config, "config_path": config_path, "session_root": session_root}
-
 
 def build_session_supervisor_command(
     config_path: Path | str,
