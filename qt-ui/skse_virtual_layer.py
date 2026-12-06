@@ -587,14 +587,56 @@ def _consolidate_existing_layer_archive_cache(
         return True
 
     legacy = _legacy_single_archive_candidate(downloads, archive_name)
-    if legacy is None or _sha256(legacy) != archive_hash:
+    if legacy is not None and _sha256(legacy) == archive_hash:
+        _commit_single_archive_cache(
+            downloads, legacy, archive_is_current=False,
+            archive_name=archive_name, archive_hash=archive_hash,
+            build=build, runtime=runtime, distribution=distribution,
+        )
+        return True
+
+    # The older implementation did not copy manually selected archives into
+    # Wyrd storage. If the active layer's exact archive is therefore absent,
+    # keep at most one of the known old official downloads. Prefer an existing
+    # single-slot file; otherwise retain the most recently modified known
+    # official archive with its own catalog identity for a future version match.
+    legacy_candidates = []
+    for (candidate_distribution, candidate_runtime), candidate_build in SKSE_BUILDS.items():
+        candidate_name = candidate_build.get("archive_name")
+        if not isinstance(candidate_name, str) or not candidate_name:
+            continue
+        candidate_path = downloads / candidate_name
+        if candidate_path.is_symlink():
+            raise OSError(f"Legacy SKSE archive cache is a symlink: {candidate_path.name}.")
+        if candidate_path.exists():
+            if not candidate_path.is_file():
+                raise OSError(f"Legacy SKSE archive cache is not a regular file: {candidate_path.name}.")
+            legacy_candidates.append((
+                candidate_path.stat().st_mtime_ns,
+                candidate_path,
+                candidate_build,
+                candidate_runtime,
+                candidate_distribution,
+            ))
+
+    if cache_path.is_file():
+        for _mtime, candidate_path, _build, _runtime, _distribution in legacy_candidates:
+            candidate_path.unlink()
         return False
-    _commit_single_archive_cache(
-        downloads, legacy, archive_is_current=False,
-        archive_name=archive_name, archive_hash=archive_hash,
-        build=build, runtime=runtime, distribution=distribution,
-    )
-    return True
+
+    if legacy_candidates:
+        _mtime, candidate_path, candidate_build, candidate_runtime, candidate_distribution = max(
+            legacy_candidates, key=lambda item: item[0]
+        )
+        candidate_hash = _sha256(candidate_path)
+        _commit_single_archive_cache(
+            downloads, candidate_path, archive_is_current=False,
+            archive_name=candidate_path.name, archive_hash=candidate_hash,
+            build=candidate_build, runtime=candidate_runtime,
+            distribution=candidate_distribution,
+        )
+        return True
+    return False
 
 
 def prepare_skse_virtual_layer(
