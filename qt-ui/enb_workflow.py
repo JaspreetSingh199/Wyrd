@@ -297,23 +297,28 @@ class EnbWorkflowMixin:
         display_name: str | None,
     ) -> None:
         if kind == "setups" and preview.get("requires_root_selection"):
-            selected_root, accepted = QInputDialog.getItem(
+            entire_archive_label = "Entire archive (all setup files)"
+            choices = [entire_archive_label, *preview.get("root_options", [])]
+            selected_choice, accepted = QInputDialog.getItem(
                 self,
-                "Choose ENB setup folder",
-                "This archive contains more than one top-level folder or loose root files. "
-                "Choose the folder that represents the complete ENB setup:",
-                preview.get("root_options", []),
+                "Choose ENB setup contents",
+                "This archive contains multiple top-level folders or loose files. "
+                "Choose the entire archive to keep all parts of the setup, or choose one folder only:",
+                choices,
                 0,
                 False,
             )
             if not accepted:
                 return
+            include_archive_root = selected_choice == entire_archive_label
+            selected_root = None if include_archive_root else selected_choice
             self._start_enb_background_operation(
-                "Inspecting selected ENB setup folder",
+                "Inspecting selected ENB setup contents",
                 lambda progress: (
                     progress("Preparing the selected setup file list…")
                     or inspect_enb_archive_for_manager(
                         archive, kind, root_prefix=selected_root,
+                        include_archive_root=include_archive_root,
                     )
                 ),
                 on_success=lambda result: self._show_enb_archive_import_confirmation(
