@@ -71,10 +71,15 @@ jobs:
           assert actual_pages == expected_pages, actual_pages
           assert window.environment_nav.text() == "ᚱ   Launch"
 
-          # Modding Tools keeps the runic SKSE tab first and ReShade second.
-          assert window.modding_tools_tabs.count() == 2
+          # Modding Tools keeps the runic SKSE tab first, ReShade second and ENB third.
+          assert window.modding_tools_tabs.count() == 3
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
+          assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
+          assert window.enb_binaries_combo is not None
+          assert window.enb_setups_combo is not None
+          assert window.enb_binaries_import_button.text() == "Import Archive"
+          assert window.enb_setups_apply_button.text() == "Apply"
 
           # Verify the visible Launch hero and live session labels.
           assert window.findChild(QFrame, "sidebarCrestArt") is not None
@@ -101,6 +106,10 @@ jobs:
               "SKSE install": window.skse_install_button,
               "SKSE verify": window.skse_verify_button,
               "SKSE remove": window.skse_remove_button,
+              "ENB binaries import": window.enb_binaries_import_button,
+              "ENB binaries apply": window.enb_binaries_apply_button,
+              "ENB setups update": window.enb_setups_update_button,
+              "ENB setups delete": window.enb_setups_delete_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
           assert controls["Download && Prepare"].text() == "Download && Prepare"
@@ -116,7 +125,7 @@ jobs:
 
           window.close()
           app.processEvents()
-          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade tabs and Launch UI verified")
+          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade/ENB tabs and Launch UI verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
