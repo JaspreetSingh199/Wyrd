@@ -8,7 +8,7 @@ This guide covers the current V1 scope and the first checks to make when a workf
 - **Steam-owned environment:** Steam must be installed and configured for the current user. Skyrim must be installed through Steam, and its AppID `489830` Proton prefix must already be initialized by launching the game through Steam once.
 - **Proton:** Wyrd discovers installed runtimes; it does not download Proton or silently switch the user's selected runtime.
 - **MO2:** Wyrd's primary supported setup is its Wyrd-managed MO2 installation in Skyrim's existing Steam prefix. Arbitrary external MO2 layouts and custom storage arrangements are not a V1 compatibility guarantee.
-- **MO2 configuration:** a Skyrim Special Edition MO2 instance and at least one valid configured Skyrim/SKSE executable are required for modded launch. Wyrd does not create mod profiles, install SKSE, or configure a user's mod list on their behalf.
+- **MO2 configuration:** a Skyrim Special Edition MO2 instance and at least one valid configured Skyrim/SKSE executable are required for modded launch. Wyrd does not create mod profiles, edit MO2 executable entries, or configure a user's mod list. Wyrd downloads and verifies SKSE in its own storage and exposes it through OverlayFS only when the SKSE executable is launched through Wyrd.
 - **Mod compatibility:** Wyrd verifies paths and launch configuration; it cannot guarantee that third-party mods, plugins, SKSE versions, or load orders are mutually compatible.
 - **Network:** first-run source setup needs package download access. MO2 installation downloads the official MO2 2.5.2 Windows installer.
 - **Host libraries:** the standalone build bundles Python and Qt but still relies on compatible host graphics, display, glibc, and system libraries.
@@ -61,11 +61,11 @@ Do not manually move instance folders or change storage paths merely to make dis
 
 1. Open the selected MO2 instance.
 2. In MO2's executable configuration, verify the intended Skyrim or SKSE executable is configured.
-3. Confirm SKSE was extracted completely and that `skse64_loader.exe` is a real, non-empty file in the game directory.
-4. Confirm the executable's binary path points to the detected Skyrim installation.
-5. Close MO2 and refresh Wyrd.
+3. In Wyrd's Modding Tools → SKSE page, confirm the matching SKSE version is marked prepared and the virtual layer passes verification.
+4. Keep MO2's executable binary path at the root-level `skse64_loader.exe` beside `SkyrimSE.exe`. The physical loader file may be absent; Wyrd supplies it through OverlayFS for the Wyrd-managed launch.
+5. Do not point MO2 at Wyrd's internal payload directory. Close MO2 and refresh Wyrd.
 
-Wyrd only offers configured targets that it can resolve and verify. It does not automatically add SKSE to MO2.
+Wyrd only offers configured targets that it can resolve and verify. It does not automatically add SKSE to MO2 or edit the user's executable entry.
 
 ### Steam does not become ready
 
@@ -80,9 +80,9 @@ If Steam is already fully ready and minimized, Wyrd is designed to preserve that
 
 1. Check that MO2's selected instance/profile is correct.
 2. Confirm the selected executable is configured in MO2 and points to the game directory.
-3. Check MO2's own log and Wyrd's Skyrim launch log.
-4. Confirm the chosen Proton runtime is still installed.
-5. Retry only after the previous launch session has ended.
+3. In Wyrd's SKSE page, confirm the matching virtual layer is prepared and verified.
+4. Start the launch from Wyrd with the OverlayFS option enabled; launching an already-open MO2 instance outside Wyrd will not see the private overlay.
+5. Check MO2's own log and Wyrd's Skyrim launch log, then confirm the selected Proton runtime is still installed.
 
 The Wyrd launch loader waits for process detection; a wrapper starting does not by itself prove the game launched successfully.
 
