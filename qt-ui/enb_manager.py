@@ -187,7 +187,28 @@ def _load_package(kind: str, package_id: str, *, verify: bool = True) -> dict:
             raise EnbManagerError(f"An ENB package file is missing or unsafe: {relative}")
         if verify and (_sha256(target) != info["sha256"] or target.stat().st_size != info["size"]):
             raise EnbManagerError(f"An imported ENB package file was changed: {relative}")
+        if relative.casefold() in {item.casefold() for item in validated}:
+            raise EnbManagerError(f"Case-colliding ENB package path: {relative}")
         validated[relative] = dict(info)
+    expected_files = {"package.json"}
+    expected_directories = {"payload"}
+    for relative in validated:
+        expected_files.add("payload/" + relative)
+        parts = PurePosixPath(relative).parts
+        for index in range(1, len(parts)):
+            expected_directories.add("payload/" + "/".join(parts[:index]))
+    for directory, subdirs, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = Path(directory)
+        for name in list(subdirs):
+            item = current / name
+            relative = item.relative_to(root).as_posix()
+            if item.is_symlink() or relative not in expected_directories:
+                raise EnbManagerError(f"Untracked or unsafe directory in ENB package: {relative}")
+        for name in filenames:
+            item = current / name
+            relative = item.relative_to(root).as_posix()
+            if item.is_symlink() or relative not in expected_files or not item.is_file():
+                raise EnbManagerError(f"Untracked or unsafe file in ENB package: {relative}")
     record["files"] = validated
     return record
 
@@ -418,7 +439,10 @@ def import_enb_archive(
     }
 
 
-def _copy_to_target(source: Path, target: Path) -> None:
+def _copy_to_target(
+    source: Path, target: Path, *, replace_hash: str | None = None,
+) -> None:
+    """Install one file without overwriting a path that appeared unexpectedly."""
     temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.wyrdtmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(temporary, flags, 0o600)
@@ -427,7 +451,15 @@ def _copy_to_target(source: Path, target: Path) -> None:
             shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
             outgoing.flush()
             os.fsync(outgoing.fileno())
-        os.replace(temporary, target)
+        if replace_hash is None:
+            # link() is exclusive: a file created after preflight is never
+            # silently replaced by this operation.
+            os.link(temporary, target, follow_symlinks=False)
+            temporary.unlink()
+        else:
+            if target.is_symlink() or not target.is_file() or _sha256(target) != replace_hash:
+                raise EnbManagerError(f"An active ENB target changed before replacement: {target.name}")
+            os.replace(temporary, target)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -489,6 +521,7 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
     new_written = []
     removed_old = []
     created_directories = []
+    created_directory_keys = set()
     try:
         # Remove files belonging only to the old package. Their exact contents
         # are already in the recovery snapshot and their hashes were checked.
@@ -501,24 +534,30 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
             target.unlink()
             removed_old.append(relative)
         for relative, info in new_files.items():
-            target = _game_target(game, relative, create_parents=True)
-            parent = target.parent
             cursor = game
             for part in PurePosixPath(relative).parts[:-1]:
                 cursor = cursor / part
-                if cursor.is_dir() and not cursor.is_symlink():
-                    continue
-                if not cursor.exists():
+                if cursor.is_symlink():
+                    raise EnbManagerError(f"ENB destination parent is a symlink: {cursor}")
+                if cursor.exists() and not cursor.is_dir():
+                    raise EnbManagerError(f"ENB destination parent is not a directory: {cursor}")
+                if not cursor.exists() and str(cursor) not in created_directory_keys:
                     created_directories.append(cursor)
-            if target.exists() and relative not in old_files:
+                    created_directory_keys.add(str(cursor))
+            target = _game_target(game, relative, create_parents=True)
+            old_info = old_files.get(relative)
+            if target.exists() and old_info is None:
                 raise EnbManagerError(f"An unmanaged file appeared at the ENB target: {relative}")
             source = package_payload.joinpath(*PurePosixPath(relative).parts)
             if source.is_symlink() or not source.is_file() or _sha256(source) != info["sha256"]:
                 raise EnbManagerError(f"Imported ENB package changed during Apply: {relative}")
-            _copy_to_target(source, target)
+            _copy_to_target(
+                source, target,
+                replace_hash=old_info["sha256"] if old_info is not None else None,
+            )
+            new_written.append(relative)
             if _sha256(target) != info["sha256"]:
                 raise EnbManagerError(f"Installed ENB file failed hash verification: {relative}")
-            new_written.append(relative)
         active_record = {
             "managed_by": "Wyrd-ENB-Active", "schema": _SCHEMA,
             "kind": kind, "game_path": str(game),
@@ -542,8 +581,17 @@ def _apply_package(game_path: Path, kind: str, package_id: str | None) -> dict:
                 try:
                     backup = backup_root.joinpath(*PurePosixPath(relative).parts)
                     target = _game_target(game, relative, create_parents=True)
-                    if backup.is_file() and _sha256(backup) == info["sha256"]:
-                        _copy_to_target(backup, target)
+                    if not backup.is_file() or _sha256(backup) != info["sha256"]:
+                        raise EnbManagerError(f"Recovery copy is missing or changed: {relative}")
+                    if target.exists():
+                        expected_new = new_files.get(relative, {}).get("sha256")
+                        current_hash = _sha256(target) if target.is_file() and not target.is_symlink() else None
+                        if current_hash not in {info["sha256"], expected_new}:
+                            raise EnbManagerError(f"Refusing to overwrite a changed file during rollback: {relative}")
+                        if current_hash == info["sha256"]:
+                            continue
+                        target.unlink()
+                    _copy_to_target(backup, target)
                 except Exception as rollback_error:
                     rollback_errors.append(str(rollback_error))
         else:
@@ -633,3 +681,43 @@ def inspect_enb_archive_for_manager(archive_path: Path, kind: str) -> dict:
         "selected_count": len(selected),
         "selected_size": sum(item["size"] for item in selected),
     }
+
+def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
+    """Read-only destination/collision plan shown before a package is applied."""
+    kind = _kind(kind)
+    game = _game_root(game_path)
+    package = _load_package(kind, package_id)
+    active = _load_active(game, kind)
+    old = active["files"] if active else {}
+    old_by_fold = {path.casefold(): path for path in old}
+    targets = []
+    conflicts = []
+    for relative, info in package["files"].items():
+        try:
+            target = _game_target(game, relative)
+            current_owner = old_by_fold.get(relative.casefold())
+            if target.exists() and current_owner is None:
+                conflicts.append(f"{relative} already exists and is not owned by this ENB manager")
+            elif current_owner is not None and current_owner != relative:
+                conflicts.append(f"{relative} conflicts with the casing of an active Wyrd-owned path")
+            targets.append({
+                "path": relative, "size": info["size"],
+                "action": "replace Wyrd-managed file" if current_owner else "create new file",
+            })
+        except (OSError, EnbManagerError) as error:
+            conflicts.append(f"{relative}: {error}")
+    for relative in old:
+        if relative.casefold() not in {path.casefold() for path in package["files"]}:
+            targets.append({"path": relative, "size": old[relative]["size"], "action": "remove previous Wyrd-managed file"})
+    return {
+        "ok": not conflicts, "kind": kind, "package_id": package_id,
+        "package_name": package.get("name", "ENB package"),
+        "active_package_id": active.get("package_id") if active else None,
+        "targets": targets, "conflicts": conflicts,
+        "message": (
+            f"{len(targets)} target operation(s) are ready."
+            if not conflicts else
+            "Apply is blocked by existing or unsafe target paths. No files were changed."
+        ),
+    }
+
