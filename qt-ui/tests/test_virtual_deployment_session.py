@@ -17,6 +17,7 @@ import virtual_deployment_session
 from virtual_deployment_session import (
     VirtualDeploymentSessionError,
     _acquire_session_lock,
+    _cleanup_completed_session_directory,
     _verify_required_overlay_files,
     recover_stale_virtual_deployment_sessions,
     build_session_supervisor_command,
@@ -126,6 +127,53 @@ class VirtualDeploymentSessionTests(unittest.TestCase):
         self.assertEqual(session["config"]["required_overlay_files"], {})
         self.assertIn(f"lowerdir={self.game}", session["config"]["overlay_command"][3])
         self.assertTrue(Path(session["config"]["upper_dir"]).is_dir())
+
+    def test_completed_session_cleanup_removes_its_entire_transient_overlay_tree(self):
+        session = self._create_config()
+        session_root = Path(session["session_root"])
+        self.assertTrue(session_root.is_dir())
+
+        removed = _cleanup_completed_session_directory(
+            session["config"],
+            namespace_identity=None,
+            mount_still_present=False,
+            child_process=None,
+        )
+
+        self.assertTrue(removed)
+        self.assertFalse(session_root.exists())
+
+    def test_completed_session_cleanup_retains_mount_when_namespace_is_live(self):
+        session = self._create_config()
+        session_root = Path(session["session_root"])
+
+        with patch(
+            "virtual_deployment_session._live_pids_in_mount_namespace",
+            return_value=[6543],
+        ):
+            removed = _cleanup_completed_session_directory(
+                session["config"],
+                namespace_identity=(1, 2),
+                mount_still_present=False,
+                child_process=None,
+            )
+
+        self.assertFalse(removed)
+        self.assertTrue(session_root.is_dir())
+
+    def test_completed_session_cleanup_retains_a_mounted_session(self):
+        session = self._create_config()
+        session_root = Path(session["session_root"])
+
+        removed = _cleanup_completed_session_directory(
+            session["config"],
+            namespace_identity=None,
+            mount_still_present=True,
+            child_process=None,
+        )
+
+        self.assertFalse(removed)
+        self.assertTrue(session_root.is_dir())
 
     def test_session_config_pins_required_overlay_file_hashes(self):
         expected = {"skse64_loader.exe": "a" * 64, "skse64_1_6_640.dll": "b" * 64}
