@@ -257,6 +257,14 @@ def create_skse_virtual_session(
     game = Path(game_path).expanduser().resolve(strict=True)
     prefix = Path(expected_prefix).expanduser().resolve(strict=True)
     staged = prepare_skse_virtual_layer(game)
+    if staged.get("state") == "disabled" or staged.get("disabled_by_user"):
+        return {
+            "disabled": True,
+            "message": staged.get(
+                "message",
+                "SKSE was explicitly removed. Prepare it again in Modding Tools to re-enable the virtual layer.",
+            ),
+        }
     if not staged.get("ok"):
         raise RuntimeError(staged.get(
             "message", "The exact-runtime SKSE virtual layer could not be prepared."
@@ -492,8 +500,18 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
             "game_files_changed": False,
             "message": f"Could not prepare the verified SKSE OverlayFS session: {error}",
         }
-    virtual_session = virtual_result["session"]
-    virtual_layer = virtual_result["layer"]
+    skse_disabled = bool(virtual_result.get("disabled"))
+    if skse_disabled and is_skse_loader_target:
+        return {
+            "ok": False,
+            "game_files_changed": False,
+            "message": (
+                "The SKSE virtual layer was explicitly removed. Wyrd will not restore it automatically. "
+                "Use Download && Extract SKSE in Modding Tools to re-enable SKSE, or select SkyrimSE.exe to launch without SKSE."
+            ),
+        }
+    virtual_session = virtual_result.get("session")
+    virtual_layer = virtual_result.get("layer")
     diagnostics = managed_paths(home)["root"] / "logs" / "skyrim-launch.log"
     try:
         diagnostics.parent.mkdir(parents=True, exist_ok=True)
@@ -510,7 +528,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 f"arguments: {matches[0].get('arguments', '')}\n"
                 f"audio_mode: {'xaudio2_compat' if xaudio2_compat else 'default'}\n"
                 f"reshade_dxgi_override: {'enabled' if reshade_override else 'disabled'}\n"
-                "virtual_skse: enabled (automatic for all Wyrd-managed MO2 sessions)\n"
+                f"virtual_skse: {'disabled by user' if skse_disabled else 'enabled'}\n"
             )
             log.write("command: " + json.dumps(command) + "\n")
             log.write("SteamAppId: 489830\n")
@@ -530,18 +548,27 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 )
                 log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
             log.flush()
-            process = start_virtual_deployment_session(
-                virtual_session["config_path"], env,
-                working_directory=install,
-                stdout=log, stderr=subprocess.STDOUT,
-            )
+            if virtual_session:
+                process = start_virtual_deployment_session(
+                    virtual_session["config_path"], env,
+                    working_directory=install,
+                    stdout=log, stderr=subprocess.STDOUT,
+                )
+                wrapper_kind = "virtual-deployment supervisor"
+            else:
+                process = subprocess.Popen(
+                    command, cwd=str(install), env=env,
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+                wrapper_kind = "Proton (SKSE explicitly disabled)"
             log.write(f"wrapper_pid: {process.pid}\n")
-            log.write("wrapper_kind: virtual-deployment supervisor\n")
+            log.write(f"wrapper_kind: {wrapper_kind}\n")
             log.flush()
     except (OSError, RuntimeError, ValueError) as error:
         return {
             "ok": False,
-            "virtual_deployment_requested": True,
+            "virtual_deployment_requested": bool(not skse_disabled),
             "message": (
                 f"Could not start the isolated SKSE virtual session: {error}"
             ),
@@ -550,11 +577,18 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         "ok": True, "pid": process.pid, "prefix": str(prefix.resolve()),
         "instance": instance_name, "profile": profile_name, "launch_token": launch_token,
         "log_path": str(diagnostics),
-        "virtual_deployment": True,
+        "virtual_deployment": bool(virtual_session),
+        "skse_disabled": skse_disabled,
         "virtual_layer_id": virtual_layer["layer_id"] if virtual_layer else None,
         "virtual_layer_path": str(virtual_layer["path"]) if virtual_layer else None,
         "message": (
-            f"Started '{executable_title}' through MO2 with the verified SKSE OverlayFS session. "
-            "The overlay remains available to MO2's own Run button and shortcuts until the session exits."
+            (
+                f"Started '{executable_title}' through MO2 without SKSE because its virtual layer was explicitly removed. "
+                "Use Modding Tools to prepare SKSE again when needed."
+            ) if skse_disabled else
+            (
+                f"Started '{executable_title}' through MO2 with the verified SKSE OverlayFS session. "
+                "The overlay remains available to MO2's own Run button and shortcuts until the session exits."
+            )
         ),
     }
