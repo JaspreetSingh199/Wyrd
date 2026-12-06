@@ -31,6 +31,15 @@ class SkseUserGuidanceTests(unittest.TestCase):
                 self.assertTrue(next_step.strip())
                 self.assertNotEqual(headline, next_step)
 
+    def test_nexus_build_guidance_explains_archive_selection(self):
+        headline, next_step = _skse_user_guidance({
+            "state": "not_prepared",
+            "requires_archive": True,
+        })
+        self.assertIn("not been prepared", headline.lower())
+        self.assertIn("select && prepare", next_step.lower())
+        self.assertIn("download the archive", next_step.lower())
+
     def test_missing_skse_is_explained_as_optional(self):
         headline, next_step = _skse_user_guidance({"state": "not_installed"})
         self.assertIn("optional", headline.lower())
