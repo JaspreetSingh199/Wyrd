@@ -1,0 +1,202 @@
+"""Regression tests for ENB package ownership, Apply, Update and Delete."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import enb_manager
+from enb_manager import (
+    EnbManagerError, apply_enb_package, deactivate_enb_package,
+    delete_enb_package, import_enb_archive, inspect_enb_manager,
+    preview_enb_apply_plan,
+)
+
+
+class EnbManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.data = self.root / "wyrd-data"
+        self.game = self.root / "Skyrim Special Edition"
+        self.game.mkdir()
+        (self.game / "SkyrimSE.exe").write_bytes(b"fixture executable")
+        self.paths = patch.object(enb_manager, "managed_paths", return_value={"root": self.data})
+        self.paths.start()
+        self.addCleanup(self.paths.stop)
+
+    def _archive(self, name: str, entries: dict[str, bytes]) -> Path:
+        archive = self.root / name
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
+            for path, payload in entries.items():
+                package.writestr(path, payload)
+        return archive
+
+    def _import_setup(self, name: str = "Preset", payload: bytes = b"[GLOBAL]\n") -> str:
+        archive = self._archive(name + ".zip", {
+            f"{name}/enbseries.ini": payload,
+            f"{name}/enblocal.ini": b"[PROXY]\n",
+            f"{name}/enbseries/effect.fx": b"opaque shader",
+            f"{name}/d3d11.dll": b"wrapper dll",
+            f"{name}/nested/texture.dds": b"opaque texture",
+        })
+        result = import_enb_archive(self.game, archive, "setups")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["ignored_dlls"], [f"{name}/d3d11.dll"])
+        return result["package_id"]
+
+    def test_complete_setup_imports_opaque_files_and_excludes_dlls(self):
+        package_id = self._import_setup()
+        record = enb_manager._load_package("setups", package_id)
+        self.assertEqual(
+            set(record["files"]),
+            {"enbseries.ini", "enblocal.ini", "enbseries/effect.fx", "nested/texture.dds"},
+        )
+        self.assertFalse(any(path.casefold().endswith(".dll") for path in record["files"]))
+        self.assertEqual(
+            (enb_manager._package_path("setups", package_id) / "payload" / "enbseries.ini").read_bytes(),
+            b"[GLOBAL]\n",
+        )
+
+    def test_binary_manager_only_imports_supported_enb_dlls_and_leaves_dxgi_out(self):
+        archive = self._archive("WrapperVersion.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+            "WrapperVersion/d3dcompiler_46e.dll": b"ENB compiler",
+            "WrapperVersion/dxgi.dll": b"ReShade proxy",
+        })
+        result = import_enb_archive(self.game, archive, "binaries")
+        record = enb_manager._load_package("binaries", result["package_id"])
+        self.assertEqual(set(record["files"]), {"d3d11.dll", "d3dcompiler_46e.dll"})
+        self.assertEqual(result["ignored_dlls"], ["WrapperVersion/dxgi.dll"])
+
+    def test_apply_and_deactivate_touch_only_the_selected_managed_setup_files(self):
+        package_id = self._import_setup()
+        unrelated = self.game / "user-owned.ini"
+        unrelated.write_text("keep", encoding="utf-8")
+
+        result = apply_enb_package(self.game, "setups", package_id)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((self.game / "enbseries.ini").read_bytes(), b"[GLOBAL]\n")
+        self.assertEqual((self.game / "enblocal.ini").read_bytes(), b"[PROXY]\n")
+        self.assertEqual((self.game / "enbseries/effect.fx").read_bytes(), b"opaque shader")
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+        inventory = inspect_enb_manager(self.game, "setups")
+        self.assertEqual(inventory["active_package_id"], package_id)
+        self.assertEqual(inventory["active_file_count"], 4)
+
+        removed = deactivate_enb_package(self.game, "setups")
+        self.assertTrue(removed["ok"], removed)
+        self.assertFalse((self.game / "enbseries.ini").exists())
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "keep")
+        self.assertIsNone(inspect_enb_manager(self.game, "setups")["active_package_id"])
+
+    def test_update_replaces_only_verified_active_files_and_retains_snapshot(self):
+        first = self._import_setup("Preset", b"first revision")
+        apply_enb_package(self.game, "setups", first)
+        updated_archive = self._archive("Preset-new.zip", {
+            "Preset/enbseries.ini": b"second revision",
+            "Preset/enbseries/effect.fx": b"updated shader",
+        })
+        second = import_enb_archive(
+            self.game, updated_archive, "setups", display_name="Preset"
+        )["package_id"]
+
+        result = apply_enb_package(self.game, "setups", second)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((self.game / "enbseries.ini").read_bytes(), b"second revision")
+        self.assertFalse((self.game / "enblocal.ini").exists())
+        self.assertEqual((self.game / "enbseries/effect.fx").read_bytes(), b"updated shader")
+        backup = (
+            self.data / "enb" / "games" / enb_manager._game_key(self.game)
+            / "backups" / "setups" / result["snapshot_id"] / "previous.json"
+        )
+        self.assertTrue(backup.is_file())
+        previous = json.loads(backup.read_text(encoding="utf-8"))
+        self.assertEqual(previous["previous_active"]["package_id"], first)
+        self.assertEqual(
+            (backup.parent / "enbseries.ini").read_bytes(), b"first revision"
+        )
+
+    def test_unmanaged_destination_conflict_blocks_apply_without_overwrite(self):
+        package_id = self._import_setup()
+        user_file = self.game / "enbseries.ini"
+        user_file.write_text("user-owned config", encoding="utf-8")
+
+        plan = preview_enb_apply_plan(self.game, "setups", package_id)
+        with self.assertRaisesRegex(EnbManagerError, "unmanaged file"):
+            apply_enb_package(self.game, "setups", package_id)
+
+        self.assertFalse(plan["ok"])
+        self.assertEqual(user_file.read_text(encoding="utf-8"), "user-owned config")
+
+    def test_modified_active_file_blocks_update_and_deactivation(self):
+        first = self._import_setup()
+        apply_enb_package(self.game, "setups", first)
+        active_file = self.game / "enbseries.ini"
+        active_file.write_text("changed outside Wyrd", encoding="utf-8")
+        second = self._import_setup("Other", b"new")
+        before = active_file.read_bytes()
+
+        with self.assertRaisesRegex(EnbManagerError, "changed outside Wyrd"):
+            apply_enb_package(self.game, "setups", second)
+        with self.assertRaisesRegex(EnbManagerError, "changed outside Wyrd"):
+            deactivate_enb_package(self.game, "setups")
+
+        self.assertEqual(active_file.read_bytes(), before)
+        self.assertTrue((self.game / "enblocal.ini").is_file())
+
+    def test_active_package_cannot_be_deleted_until_deactivated(self):
+        package_id = self._import_setup()
+        apply_enb_package(self.game, "setups", package_id)
+        with self.assertRaisesRegex(EnbManagerError, "Deactivate it"):
+            delete_enb_package(self.game, "setups", package_id)
+        deactivate_enb_package(self.game, "setups")
+        result = delete_enb_package(self.game, "setups", package_id)
+        self.assertTrue(result["ok"])
+        self.assertFalse(enb_manager._package_path("setups", package_id).exists())
+
+    def test_unmanaged_dxgi_file_is_never_replaced_by_binary_manager(self):
+        reshade = self.game / "dxgi.dll"
+        reshade.write_bytes(b"existing ReShade proxy")
+        archive = self._archive("WrapperVersion.zip", {
+            "d3d11.dll": b"ENB wrapper",
+            "d3dcompiler_46e.dll": b"ENB compiler",
+            "dxgi.dll": b"should not be imported",
+        })
+        package_id = import_enb_archive(self.game, archive, "binaries")["package_id"]
+        result = apply_enb_package(self.game, "binaries", package_id)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(reshade.read_bytes(), b"existing ReShade proxy")
+        self.assertEqual((self.game / "d3d11.dll").read_bytes(), b"ENB wrapper")
+        self.assertFalse((self.game / "dxgi.dll").read_bytes() == b"should not be imported")
+
+    def test_modified_library_payload_blocks_package_deletion(self):
+        package_id = self._import_setup()
+        payload = enb_manager._package_path("setups", package_id) / "payload" / "enbseries.ini"
+        payload.write_bytes(b"tampered")
+        with self.assertRaisesRegex(EnbManagerError, "changed"):
+            delete_enb_package(self.game, "setups", package_id)
+        self.assertTrue(payload.exists())
+
+    def test_extra_files_in_package_directory_block_owned_package_deletion(self):
+        package_id = self._import_setup()
+        package = enb_manager._package_path("setups", package_id)
+        extra = package / "unexpected.txt"
+        extra.write_text("do not delete", encoding="utf-8")
+        with self.assertRaisesRegex(EnbManagerError, "Untracked or unsafe"):
+            delete_enb_package(self.game, "setups", package_id)
+        self.assertEqual(extra.read_text(encoding="utf-8"), "do not delete")
+
+
+if __name__ == "__main__":
+    unittest.main()
