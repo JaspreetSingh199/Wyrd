@@ -215,6 +215,26 @@ class ProcessMonitorWorkflowMixin:
             self._log("Launch loader dismissed after the Skyrim/SKSE process was verified.")
             self._start_game_process_watch()
             return
+        if (
+            self.launch_session.virtual_deployment
+            and result["state"] not in {"exited", "invalid"}
+        ):
+            # Unlike the normal Proton wrapper, the virtual-session supervisor
+            # intentionally stays alive while MO2 is open. Keep the launch UI
+            # in its familiar "MO2 is running" state and do not consume the
+            # timeout while the user is still working in MO2.
+            mo2_scan = detect_mo2_processes(scan_prefix)
+            mo2_processes = mo2_scan.get("processes", []) if mo2_scan.get("ok") else []
+            if mo2_processes:
+                self.launch_session.poll_count = 0
+                pids = ", ".join(str(item["pid"]) for item in mo2_processes)
+                self.launch_session.state = "waiting"
+                self.progress_label.setText("MO2 is running; waiting for Skyrim/SKSE to launch.")
+                self._update_launch_loader(
+                    "MO2 is running — waiting for Skyrim",
+                    f"Mod Organizer is still active (PID {pids}). Waiting for the selected Skyrim/SKSE executable.",
+                )
+                return
         if result["state"] in {"exited", "invalid"}:
             # Proton's short-lived wrapper can exit after it has successfully
             # spawned the MO2 GUI. Do not dismiss the loader or declare failure
