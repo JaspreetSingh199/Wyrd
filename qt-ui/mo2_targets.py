@@ -58,7 +58,10 @@ def inspect_skyrim_launch_targets(prefix_root: Path, game_path: Path, instance_n
         # MO2 run --executable resolves the title from customExecutables.
         for entry in instance.get("executables", []):
             title = entry.get("title", "").strip()
-            binary = _resolve_windows_path(entry.get("binary", ""), prefix_root, game_path)
+            binary = _resolve_windows_path(
+                entry.get("binary", ""), prefix_root, game_path,
+                allow_missing_leaf=True,
+            )
             if not title or not binary or binary.is_symlink():
                 continue
             # Z: and other Proton drive mappings can resolve outside the
