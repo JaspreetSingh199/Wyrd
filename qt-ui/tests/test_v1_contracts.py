@@ -644,7 +644,13 @@ class WyrdV1ContractTests(unittest.TestCase):
             steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
             staged_payload = home / "staged-skse" / "payload"
             staged_payload.mkdir(parents=True)
-            targets = {"ok": True, "targets": [{"title": "SKSE", "binary": str(binary)}]}
+            # SKSE was removed from the physical game folder. MO2 still has
+            # its root-level loader entry, which Wyrd supplies in OverlayFS.
+            binary.unlink()
+            targets = {"ok": True, "targets": [{
+                "title": "SKSE", "binary": str(binary),
+                "requires_virtual_skse": True, "verified": False,
+            }]}
             backend = {"available": True, "message": "available"}
             session_config = {"config_path": home / "virtual-session" / "session.json"}
             with (
@@ -654,7 +660,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                              return_value={"PATH": "/usr/bin", "WINEDLLOVERRIDES": "d3dcompiler_47=n,b"}),
                 patch.object(steam_mo2_launch, "native_compiler_verified", return_value=False),
                 patch.object(steam_mo2_launch, "reshade_launch_override", return_value=None),
-                patch.object(steam_mo2_launch, "stage_skse_virtual_layer", return_value={
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer", return_value={
                     "ok": True, "layer_path": str(staged_payload), "layer_id": "c" * 64,
                     "file_count": 64, "runtime": "1.6.1170.0", "skse_version": "2.2.6",
                 }) as stage,
@@ -712,7 +718,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={
                     "ok": True, "processes": [{"pid": 4242}],
                 }),
-                patch.object(steam_mo2_launch, "stage_skse_virtual_layer") as stage,
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as stage,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
@@ -739,7 +745,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={
                     "ok": False, "processes": [], "message": "MO2 process scan is unavailable.",
                 }),
-                patch.object(steam_mo2_launch, "stage_skse_virtual_layer") as stage,
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer") as stage,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
@@ -754,7 +760,7 @@ class WyrdV1ContractTests(unittest.TestCase):
             start_session.assert_not_called()
             popen.assert_not_called()
 
-    def test_virtual_skse_launch_fails_closed_when_stage_is_not_verified(self):
+    def test_virtual_skse_launch_fails_closed_when_virtual_preparation_is_not_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             steam_root, game, prefix, install, proton, binary = self._launch_fixture(home)
@@ -763,7 +769,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
                 patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
-                patch.object(steam_mo2_launch, "stage_skse_virtual_layer", return_value={
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer", return_value={
                     "ok": False, "message": "SKSE is not a verified Wyrd-managed installation.",
                 }) as stage,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
@@ -789,7 +795,7 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
                 patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
-                patch.object(steam_mo2_launch, "stage_skse_virtual_layer", return_value={
+                patch.object(steam_mo2_launch, "prepare_skse_virtual_layer", return_value={
                     "ok": True, "layer_path": str(home / "layer" / "payload"), "layer_id": "a" * 64,
                     "file_count": 64, "runtime": "1.6.1170.0", "skse_version": "2.2.6",
                 }),
