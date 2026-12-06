@@ -559,7 +559,7 @@ def _consolidate_existing_layer_archive_cache(
     runtime: str,
     distribution: str,
 ) -> bool:
-    """Migrate the active layer's exact source archive and discard known legacy copies."""
+    """Normalize the one-slot cache around a prepared layer, preferring its exact source archive."""
     archive_name = existing.get("archive_name")
     archive_hash = existing.get("archive_sha256")
     if (
