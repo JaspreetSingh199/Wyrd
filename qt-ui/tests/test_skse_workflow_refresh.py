@@ -273,6 +273,30 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_verify_button.setEnabled.assert_called_once_with(False)
         window.skse_remove_button.setEnabled.assert_called_once_with(False)
 
+    def test_entering_modding_tools_refreshes_the_selected_skse_tab(self):
+        window = self._window()
+        window.tabs = Mock()
+        window.tabs.currentIndex.return_value = 4
+        window.modding_tools_tabs = Mock()
+        window.modding_tools_tabs.currentIndex.return_value = 0
+
+        SkseWorkflowMixin._refresh_modding_tools_tab(window, 0)
+
+        window.refresh_skse_detection.assert_called_once_with()
+        window.refresh_reshade_detection.assert_not_called()
+        window.refresh_enb_manager_state.assert_not_called()
+
+    def test_other_top_level_pages_do_not_trigger_skse_refresh(self):
+        window = self._window()
+        window.tabs = Mock()
+        window.tabs.currentIndex.return_value = 0
+        window.modding_tools_tabs = Mock()
+        window.modding_tools_tabs.currentIndex.return_value = 0
+
+        SkseWorkflowMixin._refresh_modding_tools_tab(window, 0)
+
+        window.refresh_skse_detection.assert_not_called()
+
     def test_nexus_action_uses_virtual_layer_inspector(self):
         window = self._window()
         status = {
