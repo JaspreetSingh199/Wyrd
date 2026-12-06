@@ -1,15 +1,19 @@
-"""Background worker for the SKSE installation workflow."""
+"""Background worker for downloading and preparing SKSE's virtual payload."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from skse_manager import install_skse
+from skse_virtual_layer import prepare_skse_virtual_layer
 
 
 class SkseInstallWorker(QThread):
-    """Run network, archive and filesystem work away from the Qt GUI thread."""
+    """Run download, archive validation and extraction away from the Qt GUI thread.
+
+    The historical class name is retained for compatibility with the UI and
+    tests; this worker does not install files into the physical game directory.
+    """
 
     progress = Signal(str)
     completed = Signal(dict)
@@ -26,7 +30,7 @@ class SkseInstallWorker(QThread):
 
     def run(self) -> None:
         try:
-            result = install_skse(
+            result = prepare_skse_virtual_layer(
                 self.game_path,
                 self.archive_path,
                 progress_callback=self.progress.emit,
@@ -34,6 +38,7 @@ class SkseInstallWorker(QThread):
         except Exception as error:
             result = {
                 "ok": False,
-                "message": f"SKSE installation stopped safely: {error}",
+                "game_files_changed": False,
+                "message": f"SKSE preparation stopped safely: {error}",
             }
         self.completed.emit(result)
