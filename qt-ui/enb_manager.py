@@ -731,7 +731,13 @@ def inspect_enb_archive_for_manager(
     if kind == "setups":
         result["root_options"] = root_options
         result["requires_root_selection"] = bool(
-            root_prefix is None and len(root_options) > 1
+            root_prefix is None and root_options and not (
+                len(root_options) == 1
+                and all(
+                    item["path"].startswith(root_options[0] + "/")
+                    for item in setup_files
+                )
+            )
         )
         result["selected_root"] = strip_root
     return result
