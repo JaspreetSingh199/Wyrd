@@ -76,6 +76,50 @@ class EnbManagerTests(unittest.TestCase):
         self.assertEqual(set(record["files"]), {"d3d11.dll", "d3dcompiler_46e.dll"})
         self.assertEqual(result["ignored_dlls"], ["WrapperVersion/dxgi.dll"])
 
+    def test_multi_root_archive_requires_an_explicit_setup_folder_choice(self):
+        archive = self._archive("Multi.zip", {
+            "PresetA/enbseries.ini": b"first",
+            "PresetA/enbseries/effect.fx": b"fx-a",
+            "PresetB/enbseries.ini": b"second",
+            "PresetB/enbseries/effect.fx": b"fx-b",
+        })
+
+        unselected = inspect_enb_archive_for_manager(archive, "setups")
+        self.assertTrue(unselected["requires_root_selection"])
+        self.assertEqual(unselected["root_options"], ["PresetA", "PresetB"])
+
+        selected = inspect_enb_archive_for_manager(
+            archive, "setups", root_prefix="PresetB",
+        )
+        self.assertFalse(selected["requires_root_selection"])
+        self.assertEqual(selected["selected_root"], "PresetB")
+        self.assertEqual(
+            selected["selected_files"],
+            ["PresetB/enbseries.ini", "PresetB/enbseries/effect.fx"],
+        )
+        self.assertEqual(
+            selected["destinations"],
+            ["enbseries.ini", "enbseries/effect.fx"],
+        )
+
+        package = import_enb_archive(
+            self.game, archive, "setups", selected_paths=selected["selected_files"],
+        )
+        record = enb_manager._load_package("setups", package["package_id"])
+        self.assertEqual(set(record["files"]), {"enbseries.ini", "enbseries/effect.fx"})
+        self.assertEqual(
+            (enb_manager._package_path("setups", package["package_id"]) / "payload" / "enbseries.ini").read_bytes(),
+            b"second",
+        )
+
+    def test_invalid_setup_root_selection_is_refused(self):
+        archive = self._archive("Multi.zip", {
+            "PresetA/enbseries.ini": b"first",
+            "PresetB/enbseries.ini": b"second",
+        })
+        with self.assertRaisesRegex(EnbManagerError, "not a folder"):
+            inspect_enb_archive_for_manager(archive, "setups", root_prefix="../outside")
+
     def test_apply_and_deactivate_touch_only_the_selected_managed_setup_files(self):
         package_id = self._import_setup()
         unrelated = self.game / "user-owned.ini"
