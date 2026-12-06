@@ -258,12 +258,28 @@ def create_skse_virtual_session(
     prefix = Path(expected_prefix).expanduser().resolve(strict=True)
     staged = prepare_skse_virtual_layer(game)
     if staged.get("state") == "disabled" or staged.get("disabled_by_user"):
+        backend = inspect_virtual_deployment_backend()
+        if not backend.get("available"):
+            raise RuntimeError(backend.get("message", "Rootless FUSE virtual deployment is unavailable."))
+        session = create_virtual_session_config(
+            managed_paths(home)["root"] / "virtual-deployment",
+            game,
+            [],
+            command,
+            working_directory,
+            prefix,
+            backend=backend,
+            required_overlay_files={},
+        )
         return {
             "disabled": True,
             "message": staged.get(
                 "message",
-                "SKSE was explicitly removed. Prepare it again in Modding Tools to re-enable the virtual layer.",
+                "SKSE was explicitly removed. This launch will use a disposable base-only overlay.",
             ),
+            "session": session,
+            "backend": backend,
+            "layer": None,
         }
     if not staged.get("ok"):
         raise RuntimeError(staged.get(
