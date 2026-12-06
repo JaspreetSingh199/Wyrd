@@ -402,7 +402,7 @@ def _find_orphan_fuse_processes(config: Mapping) -> list[dict]:
         if not entry.name.isdigit() or entry.is_symlink():
             continue
         snapshot = _proc_snapshot(int(entry.name))
-        if snapshot and snapshot["state"] not in {"Z", "X"} and snapshot["argv"] in {
+        if snapshot and snapshot["state"] not in {"Z", "X"} and tuple(snapshot["argv"]) in {
             tuple(expected_fuse), tuple(expected_worker)
         }:
             found.append({
@@ -891,7 +891,23 @@ def run_virtual_deployment_session(
 def _run_session_worker(config_path: Path | str) -> int:
     config = _load_config(config_path)
     config["config_path"] = str(Path(config_path).resolve(strict=True))
-    report = run_virtual_deployment_session(config)
+
+    def terminate_cleanly(signum, _frame):
+        raise VirtualDeploymentSessionError(
+            f"The Wyrd overlay supervisor received termination signal {signum}."
+        )
+
+    previous_handlers = {}
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        try:
+            previous_handlers[signum] = signal.signal(signum, terminate_cleanly)
+        except (ValueError, OSError):
+            pass
+    try:
+        report = run_virtual_deployment_session(config)
+    finally:
+        for signum, handler in previous_handlers.items():
+            signal.signal(signum, handler)
     print(json.dumps(report, sort_keys=True))
     return 0 if report.get("ok") else 1
 
