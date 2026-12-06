@@ -347,14 +347,19 @@ def stage_skse_virtual_layer(game_path: Path) -> dict:
         ).encode("utf-8")
         layer_id = hashlib.sha256(fingerprint_bytes).hexdigest()
         data_root = Path(managed_paths()["root"]).expanduser()
+        candidate_root = data_root.resolve(strict=False)
+        if (
+            candidate_root == game
+            or candidate_root in game.parents
+            or game in candidate_root.parents
+        ):
+            raise OSError("Wyrd virtual-deployment storage overlaps the physical Skyrim game directory.")
         root = _ensure_virtual_storage_directory(data_root)
         virtual_root = _ensure_virtual_storage_directory(root / "virtual-deployment")
         games_root = _ensure_virtual_storage_directory(virtual_root / "games")
         game_key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:24]
         game_store = _ensure_virtual_storage_directory(games_root / game_key)
         layers_root = _ensure_virtual_storage_directory(game_store / "layers")
-        if root == game or root in game.parents or game in root.parents:
-            raise OSError("Wyrd virtual-deployment storage overlaps the physical Skyrim game directory.")
 
         layer_dir = layers_root / f"skse-{layer_id[:24]}"
         if layer_dir.exists() or layer_dir.is_symlink():
