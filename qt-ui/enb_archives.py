@@ -24,7 +24,7 @@ MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 20_000
 MAX_FILE_BYTES = 512 * 1024 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
-MAX_COMPRESSION_RATIO = 300
+COMPRESSION_RATIO_WARNING_THRESHOLD = 300
 MAX_LISTING_BYTES = 16 * 1024 * 1024
 SUPPORTED_SUFFIXES = {".zip", ".7z", ".rar"}
 _CHUNK_SIZE = 1024 * 1024
@@ -129,8 +129,17 @@ def _validate_entries(entries: list[dict]) -> list[dict]:
             raise ArchiveSafetyError(f"Archive entry has an invalid or excessive size: {normal}")
         if not isinstance(packed, int) or packed < 0:
             packed = 0
-        if size and (packed == 0 or size / max(1, packed) > MAX_COMPRESSION_RATIO):
-            raise ArchiveSafetyError(f"Archive entry has an unsafe compression ratio: {normal}")
+        compression_ratio = (
+            (size / packed) if size and packed > 0 else None
+        )
+        entry["compression_ratio"] = compression_ratio
+        entry["compression_warning"] = bool(
+            size and (
+                packed == 0
+                or compression_ratio is None
+                or compression_ratio > COMPRESSION_RATIO_WARNING_THRESHOLD
+            )
+        )
         total_size += size
         files += 1
         if total_size > MAX_TOTAL_BYTES:
