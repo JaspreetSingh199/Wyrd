@@ -792,12 +792,16 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "reshade_launch_override", return_value=None),
                 patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
                 patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value={
-                    "disabled": True, "message": "SKSE was explicitly removed.",
+                    "disabled": True,
+                    "message": "SKSE was explicitly removed.",
+                    "session": {"config_path": home / "session.json"},
+                    "backend": {"available": True},
+                    "layer": None,
                 }) as create_virtual,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
-                popen.return_value.pid = 31415
+                start_session.return_value.pid = 31415
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "Skyrim", binary,
                     prefix_path=prefix, install_root=install,
@@ -805,14 +809,15 @@ class WyrdV1ContractTests(unittest.TestCase):
                 )
 
             self.assertTrue(result["ok"], result)
-            self.assertFalse(result["virtual_deployment"])
+            self.assertTrue(result["virtual_deployment"])
             self.assertTrue(result["skse_disabled"])
             self.assertEqual(result["pid"], 31415)
-            self.assertEqual(popen.call_args.args[0][-2:], ["--executable", "Skyrim"])
-            self.assertEqual(popen.call_args.kwargs["env"]["STEAM_COMPAT_APP_ID"], "489830")
-            self.assertIn("without SKSE", result["message"])
+            self.assertEqual(start_session.call_args.args[0], home / "session.json")
+            self.assertEqual(start_session.call_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
+            self.assertIn("base-only OverlayFS session", result["message"])
             create_virtual.assert_called_once()
-            start_session.assert_not_called()
+            start_session.assert_called_once()
+            popen.assert_not_called()
 
     def test_explicitly_removed_skse_refuses_the_skse_executable_target(self):
         with tempfile.TemporaryDirectory() as tmp:
