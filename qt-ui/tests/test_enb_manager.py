@@ -134,6 +134,34 @@ class EnbManagerTests(unittest.TestCase):
             b"second",
         )
 
+    def test_whole_archive_selection_preserves_sibling_folders_and_root_ini_files(self):
+        archive = self._archive("CompleteENB.zip", {
+            "enbseries.ini": b"[GLOBAL]",
+            "enblocal.ini": b"[PROXY]",
+            "enbseries/effect.fx": b"effect",
+            "textures/weather.dds": b"texture",
+        })
+        preview = inspect_enb_archive_for_manager(archive, "setups")
+        self.assertTrue(preview["requires_root_selection"])
+        whole = inspect_enb_archive_for_manager(
+            archive, "setups", include_archive_root=True,
+        )
+        self.assertEqual(whole["selected_count"], 4)
+        self.assertEqual(
+            set(whole["destinations"]),
+            {"enbseries.ini", "enblocal.ini", "enbseries/effect.fx", "textures/weather.dds"},
+        )
+        imported = import_enb_archive(
+            self.game, archive, "setups",
+            selected_paths=whole["selected_files"],
+            expected_archive_sha256=whole["archive_sha256"],
+        )
+        record = enb_manager._load_package("setups", imported["package_id"])
+        self.assertEqual(
+            set(record["files"]),
+            {"enbseries.ini", "enblocal.ini", "enbseries/effect.fx", "textures/weather.dds"},
+        )
+
     def test_invalid_setup_root_selection_is_refused(self):
         archive = self._archive("Multi.zip", {
             "PresetA/enbseries.ini": b"first",
