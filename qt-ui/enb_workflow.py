@@ -11,7 +11,7 @@ from enb_manager import (
     import_enb_archive, inspect_enb_archive_for_manager,
     inspect_enb_manager, preview_enb_apply_plan,
 )
-from enb_workers import EnbOperationWorker
+from enb_workers import EnbOperationWorker, run_with_progress
 
 
 class EnbWorkflowMixin:
@@ -314,12 +314,13 @@ class EnbWorkflowMixin:
             selected_root = None if include_archive_root else selected_choice
             self._start_enb_background_operation(
                 "Inspecting selected ENB setup contents",
-                lambda progress: (
-                    progress("Preparing the selected setup file list…")
-                    or inspect_enb_archive_for_manager(
+                lambda progress: run_with_progress(
+                    progress,
+                    "Preparing the selected setup file list…",
+                    lambda: inspect_enb_archive_for_manager(
                         archive, kind, root_prefix=selected_root,
                         include_archive_root=include_archive_root,
-                    )
+                    ),
                 ),
                 on_success=lambda result: self._show_enb_archive_import_confirmation(
                     kind, archive, update, result, display_name,
@@ -444,9 +445,10 @@ class EnbWorkflowMixin:
             return
         self._start_enb_background_operation(
             "Applying ENB package",
-            lambda progress: (
-                progress("Applying verified ENB files…")
-                or apply_enb_package(game_path, kind, package_id)
+            lambda progress: run_with_progress(
+                progress,
+                "Applying verified ENB files…",
+                lambda: apply_enb_package(game_path, kind, package_id),
             ),
         )
 
