@@ -128,15 +128,15 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
                 return_value=skse_workflow.QMessageBox.StandardButton.Yes,
             ),
             patch.object(
-                skse_workflow, "inspect_skse_installation",
-                return_value={"runtime": "1.6.1170.0"},
+                skse_workflow, "inspect_skse_virtual_layer",
+                return_value={"runtime": "1.6.1170.0", "requires_archive": False},
             ),
             patch.object(skse_workflow, "SkseInstallWorker", FakeInstallWorker),
             patch.object(skse_workflow, "QProgressDialog", side_effect=dialog_factory),
         ):
             window.install_skse_from_page()
 
-    def test_install_starts_background_worker_and_shows_live_progress(self):
+    def test_prepare_starts_background_worker_and_shows_live_progress(self):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "information"):
             self._start_install(window)
@@ -144,7 +144,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
             worker = FakeInstallWorker.instances[-1]
             dialog = FakeProgressDialog.instances[-1]
             self.assertTrue(worker.started)
-            self.assertEqual(dialog.window_title, "Installing SKSE")
+            self.assertEqual(dialog.window_title, "Preparing SKSE")
             self.assertTrue(dialog.shown)
             self.assertFalse(dialog.closed)
             window.skse_install_button.setEnabled.assert_called_once_with(False)
@@ -156,7 +156,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
 
             worker.completed.emit({
                 "ok": True,
-                "message": "SKSE 2.2.6 installed.",
+                "message": "SKSE 2.2.6 prepared.",
             })
             worker.finished.emit()
 
@@ -166,7 +166,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.refresh_all.assert_called_once_with()
         window.refresh_skse_detection.assert_called_once_with()
 
-    def test_failed_background_install_also_closes_loader_and_refreshes(self):
+    def test_failed_preparation_also_closes_loader_and_refreshes(self):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "warning") as warning:
             self._start_install(window)
@@ -174,7 +174,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
             dialog = FakeProgressDialog.instances[-1]
             worker.completed.emit({
                 "ok": False,
-                "message": "Install safely refused.",
+                "message": "Preparation safely refused.",
             })
             worker.finished.emit()
 
