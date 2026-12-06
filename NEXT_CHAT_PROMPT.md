@@ -2981,3 +2981,31 @@ The user asked to look for remaining traces of the old physical SKSE installatio
 - Then test a Wyrd → MO2 → Proton launch with the virtual SKSE layer enabled and check `getskseversion` in-game. This user-host runtime acceptance test is not yet complete.
 - Steam's native Play-button integration using the same OverlayFS mechanism remains a later task after SKSE is proven in-game; it is not included in this cleanup.
 - Never modify `main`, merge, or create a PR unless the user explicitly requests it.
+
+
+# First in-game SKSE runtime confirmation (2026-12-06)
+
+The user shared a screenshot showing Skyrim's main menu and the physical Skyrim game directory open side-by-side.
+
+## Directly visible evidence
+
+- Skyrim's lower-left version watermark reads: **`1.6.640.0 (SKSE64 2.2.3 rel 6)`**.
+- This is direct evidence that the running game reports SKSE64 2.2.3 Release 6 loaded on Skyrim runtime 1.6.640.0. It is stronger than a successful download, payload verification, process start, or OverlayFS mount status.
+- The file manager is open at `~/.steam/steam/steamapps/common/Skyrim Special Edition`. The visible portion of the root listing shows normal game files such as `SkyrimSE.exe`, `SkyrimSELauncher.exe`, `steam_api64.dll`, `bink2w64.dll`, `Skyrim.ccc`, and INI files; no SKSE loader/runtime DLL is visible in the portion shown. This is consistent with virtual deployment, but the screenshot is not a complete directory inventory and must not be treated as proof that every physical SKSE file is absent.
+- User also explicitly confirmed that the Downgrader is working: it replaced the game/backup as intended and then prompted/offered the SKSE workflow.
+
+## Important runtime/catalogue update
+
+- The screenshot's actual runtime is **Steam 1.6.640.0**, paired with **SKSE 2.2.3 Release 6**. Do not continue describing this screenshot as the 1.6.1170.0 / 2.2.6 test.
+- Record the new user-host test as the first confirmed in-game SKSE success, provided this was launched through Wyrd with the virtual SKSE OverlayFS option enabled (this is the intended test path; reconfirm launch log correlation if preparing a formal test report).
+- The earlier in-game acceptance criterion `getskseversion` is still useful for a more explicit console-level version check, but the game's version watermark already provides strong direct success evidence.
+- The screenshot does not itself prove that the game was launched through the Wyrd virtual overlay rather than a different route; correlate the corresponding Wyrd launch log/session if needing to prove the exact deployment mechanism.
+- Do not infer that the user's entire physical game directory contains no SKSE files from the partial file listing.
+
+## Next actions
+
+1. Congratulate the user and acknowledge the in-game version result accurately.
+2. Correlate the screenshot with the Wyrd launch log if available: exact game runtime, selected MO2 SKSE target, virtual layer ID, private namespace bind, and clean unmount.
+3. If that correlation confirms this was Wyrd's virtual launch, mark Steam 1.6.640.0 / SKSE 2.2.3 Release 6 as the first successful host runtime test.
+4. Then begin planning the user's explicitly requested Steam-native Play integration using this exact same archive-backed SKSE layer and OverlayFS session mechanism. Keep the current verified MO2 launch route working; do not regress or bypass SteamCompat/AppID 489830 context.
+5. Keep all changes on `v1-extension-enb`; never modify `main`, do not merge, and do not create a PR unless the user explicitly requests it.
