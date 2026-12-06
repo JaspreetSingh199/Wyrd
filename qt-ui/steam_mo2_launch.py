@@ -548,7 +548,7 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
             )
             log.write("command: " + json.dumps(command) + "\n")
             log.write("SteamAppId: 489830\n")
-            if virtual_session:
+            if virtual_layer:
                 log.write(
                     "virtual_skse_layer: "
                     + json.dumps({
@@ -560,31 +560,25 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                         "skse_version": virtual_layer["skse_version"],
                         "path": str(virtual_layer["path"]),
                     })
-                    + "\n"
+                    + "\\n"
                 )
-                log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
-            log.flush()
-            if virtual_session:
-                process = start_virtual_deployment_session(
-                    virtual_session["config_path"], env,
-                    working_directory=install,
-                    stdout=log, stderr=subprocess.STDOUT,
-                )
-                wrapper_kind = "virtual-deployment supervisor"
             else:
-                process = subprocess.Popen(
-                    command, cwd=str(install), env=env,
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-                wrapper_kind = "Proton (SKSE explicitly disabled)"
+                log.write("virtual_skse_layer: disabled by user; creating base-only session overlay\\n")
+            log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\\n")
+            log.flush()
+            process = start_virtual_deployment_session(
+                virtual_session["config_path"], env,
+                working_directory=install,
+                stdout=log, stderr=subprocess.STDOUT,
+            )
+            wrapper_kind = "virtual-deployment supervisor"
             log.write(f"wrapper_pid: {process.pid}\n")
             log.write(f"wrapper_kind: {wrapper_kind}\n")
             log.flush()
     except (OSError, RuntimeError, ValueError) as error:
         return {
             "ok": False,
-            "virtual_deployment_requested": bool(not skse_disabled),
+            "virtual_deployment_requested": True,
             "message": (
                 f"Could not start the isolated SKSE virtual session: {error}"
             ),
@@ -599,12 +593,12 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         "virtual_layer_path": str(virtual_layer["path"]) if virtual_layer else None,
         "message": (
             (
-                f"Started '{executable_title}' through MO2 without SKSE because its virtual layer was explicitly removed. "
-                "Use Modding Tools to prepare SKSE again when needed."
+                f"Started '{executable_title}' through MO2 in a fresh base-only OverlayFS session because SKSE was explicitly removed. "
+                "The temporary overlay will be deleted after MO2 and its child processes exit."
             ) if skse_disabled else
             (
                 f"Started '{executable_title}' through MO2 with the verified SKSE OverlayFS session. "
-                "The overlay remains available to MO2's own Run button and shortcuts until the session exits."
+                "The per-launch overlay will be deleted after MO2 and its child processes exit."
             )
         ),
     }
