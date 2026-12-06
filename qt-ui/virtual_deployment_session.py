@@ -308,15 +308,18 @@ def _acquire_session_lock(path: Path) -> int:
 
 
 def _proc_snapshot(pid: int) -> dict | None:
-    """Read a process identity suitable for a PID-reuse-safe cleanup decision."""
+    """Read a process identity; distinguish absent PIDs from unreadable live ones."""
     root = Path("/proc") / str(pid)
     try:
-        if root.is_symlink() or not root.is_dir() or root.stat().st_uid != os.getuid():
+        if root.is_symlink() or not root.exists() or not root.is_dir():
             return None
+        info = root.stat()
+        if info.st_uid != os.getuid():
+            return {"pid": pid, "unreadable": True}
         stat_text = (root / "stat").read_text(encoding="utf-8", errors="replace")
         fields = stat_text[stat_text.rfind(")") + 2:].split()
         if len(fields) <= 19:
-            return None
+            return {"pid": pid, "unreadable": True}
         state = fields[0]
         start_time = int(fields[19])
         raw_command = (root / "cmdline").read_bytes()
@@ -329,9 +332,12 @@ def _proc_snapshot(pid: int) -> dict | None:
             "state": state,
             "start_time": start_time,
             "argv": argv,
+            "unreadable": False,
         }
-    except (OSError, ValueError, IndexError):
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError, IndexError):
+        return {"pid": pid, "unreadable": True}
 
 
 def _wait_for_recorded_process_exit(
@@ -345,53 +351,99 @@ def _wait_for_recorded_process_exit(
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = _proc_snapshot(pid)
-        if (
-            current is None
-            or current["state"] in {"Z", "X"}
-            or current["start_time"] != start_time
-            or current["argv"] not in expected_argv
-        ):
+        if current is None or current.get("state") in {"Z", "X"}:
             return True
+        if current.get("unreadable"):
+            time.sleep(poll_interval)
+            continue
+        if current["start_time"] != start_time:
+            return True
+        if current["argv"] not in expected_argv:
+            # Same process identity but an unexpected command: do not claim it
+            # exited. The session must remain for manual inspection.
+            time.sleep(poll_interval)
+            continue
         time.sleep(poll_interval)
     return False
 
 
+def _signal_recorded_fuse_process(pid: int, start_time: int, expected_argv: Sequence[Sequence[str]], signum: int) -> bool:
+    """Signal only a process pinned by a pidfd and the recorded session identity."""
+    pidfd_open = getattr(os, "pidfd_open", None)
+    pidfd_send_signal = getattr(signal, "pidfd_send_signal", None)
+    if pidfd_open is None or pidfd_send_signal is None:
+        raise VirtualDeploymentSessionError(
+            "This Linux/Python runtime lacks pidfd signalling; Wyrd refuses to risk signalling a reused PID."
+        )
+    try:
+        descriptor = pidfd_open(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError as error:
+        raise VirtualDeploymentSessionError(f"Could not safely open a pidfd for the orphan FUSE worker: {error}") from error
+    try:
+        current = _proc_snapshot(pid)
+        if current is None or current.get("state") in {"Z", "X"}:
+            return True
+        if current.get("unreadable"):
+            raise VirtualDeploymentSessionError("The recorded FUSE process identity is not readable; refusing to signal it.")
+        if current["start_time"] != start_time:
+            # PID has been reused; pidfd still refers to the new process, but it
+            # is deliberately left untouched.
+            return True
+        if current["argv"] not in expected_argv:
+            raise VirtualDeploymentSessionError(
+                "The recorded FUSE PID is still alive but its command no longer matches this Wyrd session."
+            )
+        try:
+            pidfd_send_signal(descriptor, signum)
+        except ProcessLookupError:
+            return True
+        return True
+    finally:
+        os.close(descriptor)
+
+
 def _terminate_recorded_fuse_process(record: Mapping, config: Mapping) -> bool:
-    """Stop only the exact FUSE worker recorded for this session; never a reused PID."""
+    """Stop only the exact Wyrd FUSE worker recorded for this session."""
     try:
         pid = int(record["pid"])
         start_time = int(record["start_time"])
         worker_argv = [str(item) for item in record["worker_argv"]]
         fuse_argv = [str(item) for item in record["fuse_argv"]]
         session_id = str(config["session_id"])
+        config_path = Path(config["config_path"]).resolve(strict=True)
+        expected_worker_argv = [
+            sys.executable, str(Path(__file__).resolve()),
+            "--fuse-worker", str(config_path),
+        ]
+        expected_fuse_argv = [str(item) for item in config["overlay_command"]]
         if record.get("session_id") != session_id:
             raise VirtualDeploymentSessionError("The orphan FUSE record belongs to another session.")
-    except (KeyError, TypeError, ValueError) as error:
+        if worker_argv != expected_worker_argv or fuse_argv != expected_fuse_argv:
+            raise VirtualDeploymentSessionError("The orphan FUSE record does not match the commands in its session config.")
+    except (KeyError, TypeError, ValueError, OSError) as error:
         raise VirtualDeploymentSessionError(f"The orphan FUSE process record is invalid: {error}") from error
 
     expected_argv = (worker_argv, fuse_argv)
     current = _proc_snapshot(pid)
-    if current is None or current["state"] in {"Z", "X"}:
+    if current is None or current.get("state") in {"Z", "X"}:
         return True
-    # A PID may have been reused since the session died. Never signal the new
-    # process unless both its kernel start time and complete argv still match.
-    if current["start_time"] != start_time or current["argv"] not in expected_argv:
+    if current.get("unreadable"):
+        raise VirtualDeploymentSessionError("The orphan FUSE process identity cannot be read; session files were retained.")
+    if current["start_time"] != start_time:
+        # PID reuse: the recorded worker has exited. Do not signal this PID.
         return True
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return True
+    if current["argv"] not in expected_argv:
+        raise VirtualDeploymentSessionError(
+            "The recorded FUSE PID is still alive but no longer matches its session command; refusing cleanup."
+        )
+
+    _signal_recorded_fuse_process(pid, start_time, expected_argv, signal.SIGTERM)
     if _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=2.0):
         return True
-    current = _proc_snapshot(pid)
-    if current is None or current["start_time"] != start_time or current["argv"] not in expected_argv:
-        return True
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        return True
+    _signal_recorded_fuse_process(pid, start_time, expected_argv, signal.SIGKILL)
     return _wait_for_recorded_process_exit(pid, start_time, expected_argv, timeout=3.0)
-
 
 def _find_orphan_fuse_processes(config: Mapping) -> list[dict]:
     """Find pre-recording/legacy FUSE workers by their unique session mount path."""
