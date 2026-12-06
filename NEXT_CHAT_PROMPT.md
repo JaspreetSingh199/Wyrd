@@ -3284,3 +3284,34 @@ The user shared a screenshot of Wyrd's **Launch Skyrim through MO2** dialog. The
 4. Explicitly use **Download && Extract SKSE** to re-enable it. The SKSE entry should return to the picker.
 
 Keep all work on `v1-extension-enb`. Do not modify `main`, merge, or create a PR unless explicitly requested.
+
+
+# Clean stale MO2 SKSE executable registration (2026-12-06)
+
+The user confirmed the final remaining SKSE issue: after the virtual SKSE payload was removed, MO2 still retained its custom executable entry pointing at the now-absent `skse64_loader.exe`. The entry produced MO2's expected `ERROR_FILE_NOT_FOUND`.
+
+## Implemented on `v1-extension-enb`
+
+- Added `qt-ui/mo2_skse_executable_cleanup.py`.
+- The cleanup discovers known MO2 instances inside the validated Skyrim AppID `489830` prefix and parses MO2's flat or nested QSettings `customExecutables` array.
+- It matches the resolved `binary` path, not the editable MO2 title. Only `skse64_loader.exe` / `skse_loader.exe` whose resolved parent is the exact detected Skyrim game root are removed. A similarly named executable elsewhere is retained.
+- It compacts the QSettings array indexes and updates `size`, preserving all unrelated entries and the rest of each INI file's text.
+- MO2 and Skyrim must be closed. The operation fails closed on unreadable process state, malformed/sparse arrays, symlinked config files, path escapes, changed config snapshots or MO2 discovery errors.
+- Each affected `ModOrganizer.ini` receives a byte-for-byte sibling backup named `ModOrganizer.ini.wyrd-backup-<timestamp>-<hash>` before an atomic replacement. The operation rechecks quiescence and the original file bytes before writing, and attempts a guarded rollback if a later config update fails.
+- The SKSE page's **Remove SKSE** action now removes Wyrd's verified virtual layer and then cleans matching MO2 entries.
+- When SKSE was already explicitly disabled before this update, the page exposes **Clean MO2 SKSE Entry** so the stale registration can still be removed without requiring another virtual-layer removal.
+- After explicitly preparing SKSE again, the user adds `skse64_loader.exe` back to MO2's executable list. Wyrd does not silently recreate user-owned MO2 entries.
+
+## Regression coverage
+
+- New `qt-ui/tests/test_mo2_skse_executable_cleanup.py`: exact binary-path matching, renamed display title, same basename outside Skyrim, array compaction, empty array, nested QSettings array, backup fidelity, MO2-running refusal, symlink refusal and malformed-array refusal.
+- Updated `qt-ui/tests/test_skse_workflow_refresh.py`: disabled-state cleanup-only action, combined layer-then-MO2 cleanup, and button labels/enabled state.
+- Updated `qt-ui/README.md` and `qt-ui/tests/README.md` to describe the new explicit cleanup contract.
+
+## Validation status at handoff
+
+- Source and tests are committed on `v1-extension-enb`; latest commit from this change sequence: `c68d387b8cd490ca84df781d25df56e1a858ac62`.
+- GitHub Actions validation has **not yet been confirmed** for this change. Check the latest push run for the branch before asking the user to pull.
+- User-host acceptance remains required: close MO2 and Skyrim, open Modding Tools → SKSE, click **Clean MO2 SKSE Entry** (because the Wyrd layer is already disabled), and confirm the stale SKSE entry disappears from MO2's executable dropdown. Confirm unrelated MO2 executables remain, then test that Run no longer launches the missing loader.
+- Inspect the created `ModOrganizer.ini.wyrd-backup-*` file only if rollback is needed. Do not delete it automatically.
+- Keep all work on `v1-extension-enb`. Never modify `main`; do not merge or create a PR unless explicitly requested.
