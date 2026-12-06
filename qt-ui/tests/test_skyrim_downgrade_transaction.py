@@ -343,46 +343,9 @@ class SkyrimDowngradeTransactionTests(unittest.TestCase):
         self.assertEqual(applied["installed_version"], "1.6.1170.0")
         self.assertTrue(Path(applied["backup_directory"]).is_dir())
 
-    def test_managed_skse_cleanup_is_allowed_only_after_original_source_snapshot_passes(self):
-        """Wyrd-owned SKSE removal is an intentional post-verification change."""
-        (self.game / "skse64_loader.exe").write_bytes(b"managed SKSE loader fixture")
-        (self.game / "skse64_1_7_104.dll").write_bytes(b"managed SKSE runtime fixture")
-        result = self._prepare("1.6.1170")
-        stage = Path(result["stage_directory"])
-
-        verified = verify_game_source_snapshot(
-            self.game,
-            result["source_game_sha256"],
-            expected_version=result["source_game_version"],
-            expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
-        )
-        self.assertTrue(verified["ok"])
-
-        # Simulate the Wyrd-managed SKSE files being removed after the full
-        # original source snapshot was verified by the apply worker.
-        (self.game / "skse64_loader.exe").unlink()
-        (self.game / "skse64_1_7_104.dll").unlink()
-        post_cleanup_digest = game_tree_sha256(self.game)
-        self.assertNotEqual(post_cleanup_digest, result["source_game_sha256"])
-
-        applied = apply_staged_downgrade(
-            self.game,
-            stage,
-            "1.6.1170",
-            confirmed=True,
-            expected_source_game_sha256=result["source_game_sha256"],
-            expected_live_game_sha256=post_cleanup_digest,
-            expected_creation_club_manifest_sha256=result["creation_club_manifest_sha256"],
-            expected_source_version=result["source_game_version"],
-            creation_club_conflicts=result["creation_club_conflicts"],
-        )
-
-        self.assertEqual(applied["installed_version"], "1.6.1170.0")
-        self.assertTrue((self.game / "SkyrimSE.exe").is_file())
-
     def test_source_snapshot_verification_still_rejects_unexpected_changes(self):
         result = self._prepare("1.6.1170")
-        (self.game / "manual_root_plugin.dll").write_text("changed before SKSE cleanup")
+        (self.game / "manual_root_plugin.dll").write_text("changed before Apply")
 
         with self.assertRaisesRegex(RuntimeError, "installed Skyrim files changed after staging"):
             verify_game_source_snapshot(
