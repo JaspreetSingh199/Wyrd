@@ -2891,3 +2891,43 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Latest CI run for that code: `47661103423`; check its final result before treating this checkpoint as green. The release-bundle job completed successfully; tests job was still running when this handoff was written.
 - Once the final CI is green, user should pull `v1-extension-enb` using `git pull --ff-only`, open Modding Tools → SKSE, and confirm the initial label changes to a real status with correct runtime/build and available actions. Do not manually install/delete SKSE files.
 - Preserve this branch-only scope; do not touch `main`, merge, or create a PR without explicit instruction.
+
+
+### Follow-up audit: remaining legacy SKSE physical-install code (2026-12-06)
+
+The user asked to look for remaining traces of the old physical SKSE installation workflow after the archive-first OverlayFS conversion.
+
+#### Documentation corrected
+
+- Root `README.md` was stale: it claimed Wyrd installs SKSE loader/DLL/scripts into Skyrim and maintains a physical install ownership/rollback record.
+- `qt-ui/README.md` was stale: it described 7-Zip as installing SKSE and implied that Nexus 1.7.104 could not be prepared.
+- Both documents have been updated to describe Wyrd-owned archive extraction and launch-only OverlayFS deployment, the exact-runtime catalogue, and the user-selected archive path for Steam 1.7.104 / SKSE 2.3.1.
+- Documentation commits:
+  - Root README: `ad3536bd65e0381ff30895950cbef4c380b565d6`
+  - Qt UI README: `1099fce7562551ed0158c3cd131d07dccfe203ea`
+
+#### Legacy code that is still present
+
+1. `qt-ui/skse_manager.py` still contains the former physical `install_skse()` implementation (around line 903), physical `rollback_skse()` (around line 1257), and old `stage_skse_virtual_layer()` which copies from a physical installation (around line 298). These do not belong to the new archive-first SKSE page/launch flow.
+2. `qt-ui/tests/test_skse_virtual_layer.py` still tests the old physical-source staging path. This is now an obsolete route. The current archive-first workflow is covered by `test_skse_virtual_layer_preparation.py`.
+3. `qt-ui/skse_workflow.py` retains old inspection guidance states (`installed`, `not_installed`, `runtime_mismatch`, `distribution_mismatch`, `unmanaged`) which the current `inspect_skse_virtual_layer()` status model does not emit. It also contains the obsolete no-op `rollback_skse_from_page()`.
+4. `qt-ui/ui_pages.py` still creates a hidden, disabled **Restore Previous Version** button and connects it to the no-op rollback callback.
+5. Internal naming still says `SkseInstallWorker`, `install_skse_from_page`, and `_skse_install_worker`; those names now refer to preparation/download into Wyrd storage, not installation into Skyrim. This is naming debt only, but it is misleading.
+
+#### Legacy code that must be preserved for backward compatibility
+
+- `qt-ui/depotdownloader_workflow.py` imports `inspect_skse_installation`, `remove_skse`, and `restore_removed_skse` from `skse_manager.py`.
+- Its `_remove_managed_skse_for_transition()` path checks old Wyrd-owned physical SKSE files before replacing/restoring the Skyrim game folder, removes only hash-verified Wyrd-owned files, records a recovery snapshot, and restores those files if the game transition fails.
+- This protects users who still have a physical SKSE installation made by an older Wyrd version. Do not delete this compatibility cleanup path or its recovery tests without replacing it with an equally safe legacy migration.
+- `downgrade_preflight.py` treating `skse64_loader.exe` as a blocking game process is correct and should remain. Likewise, `mo2_targets.py`, `steam_mo2_launch.py`, and `virtual_deployment.py` references to the loader are part of the live OverlayFS design, not remnants.
+
+#### Recommended safe cleanup sequence (not yet performed)
+
+- Remove the unused physical `install_skse()` and `rollback_skse()` entry points after confirming no other active call sites; keep only the legacy detection/removal/recovery needed by Version Manager.
+- Remove obsolete `stage_skse_virtual_layer()` and retire `test_skse_virtual_layer.py`; keep the low-level verification/copy/archive helpers still used by `skse_virtual_layer.py`, or move those helpers to a neutral archive utility module as a separate refactor.
+- Remove the hidden Restore Previous Version UI control and no-op callback.
+- Trim `_skse_user_guidance()` and its tests to the current virtual-layer state model.
+- Optionally rename the worker/workflow internals from Install to Prepare, updating every test and main-window field together.
+- Re-run the full CI suite and inspect the Version Manager downgrade/restore legacy cleanup tests after any of the above changes.
+
+**No code cleanup in the above list has been performed yet.** Only the two stale README files were corrected. Continue on `v1-extension-enb`; never touch `main`, do not merge, and do not remove legacy downgrade recovery protections.
