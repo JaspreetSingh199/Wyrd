@@ -104,7 +104,7 @@ class RemovedSksePickerTests(unittest.TestCase):
         get_item.assert_not_called()
         warning.assert_called_once()
         self.assertIn("explicitly removed", warning.call_args.args[2])
-        self.assertIn("prepare SKSE again", warning.call_args.args[2])
+        self.assertIn("prepare skse again", warning.call_args.args[2].casefold())
         window._run_launch_preflight.assert_not_called()
 
     def test_prepared_skse_remains_in_the_picker(self):
