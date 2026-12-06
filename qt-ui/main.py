@@ -69,6 +69,7 @@ class MainWindow(
         self._enb_inventory_generation = 0
         self._enb_inventory_refresh_pending = False
         self._enb_active_package_ids = {"binaries": None, "setups": None}
+        self._enb_manager_available = {"binaries": False, "setups": False}
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
