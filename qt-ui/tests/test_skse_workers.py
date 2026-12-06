@@ -33,7 +33,7 @@ class SkseInstallWorkerTests(unittest.TestCase):
             progress_messages,
             ["Downloading official SKSE archive…", "Extracting SKSE files…"],
         )
-        self.assertEqual(results, [{"ok": True, "message": "Installed."}])
+        self.assertEqual(results, [{"ok": True, "message": "Prepared."}])
 
     def test_worker_converts_unexpected_errors_into_safe_result(self):
         results = []
