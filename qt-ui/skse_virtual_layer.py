@@ -386,7 +386,18 @@ def _read_single_archive_cache(
         or metadata.get("distribution") != distribution
         or metadata.get("runtime") != runtime
         or metadata.get("skse_version") != str(build.get("skse_version"))
-        or metadata.get("archive_name") != build.get("archive_name")
+        or (
+            build.get("archive_name") is not None
+            and metadata.get("archive_name") != build.get("archive_name")
+        )
+        or (
+            build.get("archive_name") is None
+            and (
+                not isinstance(metadata.get("archive_name"), str)
+                or not metadata.get("archive_name")
+                or Path(metadata["archive_name"]).name != metadata["archive_name"]
+            )
+        )
     ):
         return None
     expected_hash = metadata.get("archive_sha256")
@@ -501,19 +512,6 @@ def prepare_skse_virtual_layer(
             raise ValueError("Could not read SkyrimSE.exe's runtime version.")
         if not build:
             raise ValueError(f"No catalogued SKSE build supports {distribution.upper()} Skyrim {runtime}.")
-        if not build.get("installable", True) and archive_path is None and not build.get("archive_url"):
-            return {
-                "ok": False, "state": "archive_required",
-                "runtime": runtime, "distribution": distribution,
-                "skse_version": build["skse_version"],
-                "download_url": build.get("download_url"),
-                "requires_archive": True, "game_files_changed": False,
-                "message": (
-                    f"SKSE {build['skse_version']} matches Skyrim {runtime}, but the official package "
-                    "is hosted by an external provider. Download the matching archive and select it in Wyrd."
-                ),
-            }
-
         existing = inspect_skse_virtual_layer(game)
         if existing.get("state") == "disabled" and not explicit:
             return {
@@ -560,9 +558,6 @@ def prepare_skse_virtual_layer(
         else:
             archive_name = build.get("archive_name")
             archive_url = build.get("archive_url")
-            if not archive_name or not archive_url:
-                raise ValueError("This SKSE build has no direct official archive URL; select its downloaded archive.")
-
             cached = _read_single_archive_cache(downloads, build, runtime, distribution)
             if cached is not None:
                 archive = cached["path"]
@@ -572,18 +567,33 @@ def prepare_skse_virtual_layer(
                 archive_was_reused = True
                 _notify_progress(progress_callback, "Reusing the verified cached SKSE archive…")
             else:
-                legacy = _legacy_single_archive_candidate(downloads, archive_name)
+                if archive_name:
+                    legacy = _legacy_single_archive_candidate(downloads, archive_name)
+                else:
+                    legacy = None
                 if legacy is not None:
                     archive = legacy
                     archive_hash = _sha256(archive)
                     _notify_progress(progress_callback, "Migrating the existing SKSE archive into the single-slot cache…")
-                else:
+                elif archive_url:
                     temporary_archive = downloads / f".skse-download-{uuid.uuid4().hex}.part"
                     archive = temporary_archive
                     archive_hash = _download_archive(
                         archive_url, archive, int(build.get("archive_max_bytes", 5 * 1024 * 1024)),
                         progress_callback=progress_callback,
                     )
+                else:
+                    return {
+                        "ok": False, "state": "archive_required",
+                        "runtime": runtime, "distribution": distribution,
+                        "skse_version": build["skse_version"],
+                        "download_url": build.get("download_url"),
+                        "requires_archive": True, "game_files_changed": False,
+                        "message": (
+                            f"SKSE {build['skse_version']} matches Skyrim {runtime}, but no matching archive "
+                            "is cached. Download the matching archive and select it in Wyrd."
+                        ),
+                    }
 
         extracted_payload, extract_root = _extract_payload(
             archive, build, work_root, progress_callback=progress_callback,
