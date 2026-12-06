@@ -1342,8 +1342,9 @@ class MainWindowPagesMixin:
 
         enb_setups_panel = panel(
             "MANAGE ENBS",
-            "Manage complete ENB setups: enbseries.ini, enblocal.ini, enbseries folders and supporting assets. "
-            "DLL entries are excluded and must be imported through Manage ENB File."
+            "Import each base variant or optional ENB folder as a separate component, then create a named profile "
+            "from one base plus ordered overlays. Later overlays win file collisions, which are shown before the profile "
+            "is created. DLL entries are excluded and must be imported through Manage ENB File."
         )
         self.enb_setups_status = QLabel("Complete ENB setups have not been inspected.")
         self.enb_setups_status.setObjectName("section")
