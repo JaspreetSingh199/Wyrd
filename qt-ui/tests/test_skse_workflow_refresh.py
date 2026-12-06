@@ -118,7 +118,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window._log = Mock()
         return window
 
-    def _start_install(self, window):
+    def _start_prepare(self, window):
         def dialog_factory(*args):
             return FakeProgressDialog(*args)
 
@@ -140,7 +140,7 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
     def test_prepare_starts_background_worker_and_shows_live_progress(self):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "information"):
-            self._start_install(window)
+            self._start_prepare(window)
 
             worker = FakePrepareWorker.instances[-1]
             dialog = FakeProgressDialog.instances[-1]
@@ -167,10 +167,10 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.refresh_all.assert_called_once_with()
         window.refresh_skse_detection.assert_called_once_with()
 
-    def test_failed_preparation_also_closes_loader_and_refreshes(self):
+    def test_failed_preparation_also_closes_progress_dialog_and_refreshes(self):
         window = self._window()
         with patch.object(skse_workflow.QMessageBox, "warning") as warning:
-            self._start_install(window)
+            self._start_prepare(window)
             worker = FakePrepareWorker.instances[-1]
             dialog = FakeProgressDialog.instances[-1]
             worker.completed.emit({
