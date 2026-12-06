@@ -570,6 +570,7 @@ class WyrdV1ContractTests(unittest.TestCase):
         game.mkdir(parents=True)
         expected_binary = game / "skse64_loader.exe"
         expected_binary.write_bytes(b"SKSE fixture")
+        (game / "SkyrimSE.exe").write_bytes(b"Skyrim fixture")
 
         prefix = steam_compat_prefix(steam_root)
         (prefix / "pfx/drive_c/users/steamuser").mkdir(parents=True)
@@ -609,13 +610,29 @@ class WyrdV1ContractTests(unittest.TestCase):
             targets = {"ok": True, "targets": [{
                 "title": "SKSE", "binary": str(binary),
             }]}
+            virtual_result = {
+                "session": {"config_path": home / "session.json"},
+                "backend": {"available": True},
+                "layer": {
+                    "path": home / "layer" / "payload",
+                    "layer_id": "c" * 64,
+                    "file_count": 64,
+                    "runtime": "1.6.640.0",
+                    "skse_version": "2.2.3",
+                    "loader_sha256": "d" * 64,
+                    "required_file_count": 64,
+                },
+            }
             with (
                 patch.object(steam_mo2_launch, "inspect_proton_build", return_value={"ok": True}),
                 patch.object(steam_mo2_launch, "inspect_skyrim_launch_targets", return_value=targets),
                 patch.object(steam_mo2_launch, "_runtime_environment", return_value={"PATH": "/usr/bin"}),
+                patch.object(steam_mo2_launch, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value=virtual_result),
+                patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
-                popen.return_value.pid = 4321
+                start_session.return_value.pid = 4321
                 result = steam_mo2_launch.launch_skyrim_via_mo2_in_skyrim_prefix(
                     proton, game, "Portable", "SKSE", binary,
                     prefix_path=prefix, install_root=install,
@@ -623,19 +640,20 @@ class WyrdV1ContractTests(unittest.TestCase):
                 )
 
             self.assertTrue(result["ok"], result)
-            command = popen.call_args.args[0]
-            self.assertEqual(command, [
+            self.assertTrue(result["virtual_deployment"])
+            command = [
                 str(proton / "proton"), "run", str(install / "ModOrganizer.exe"),
                 "--logs", "run", "--executable", "SKSE",
-            ])
-            env = popen.call_args.kwargs["env"]
+            ]
+            self.assertEqual(start_session.call_args.args[1]["STEAM_COMPAT_APP_ID"], "489830")
+            env = start_session.call_args.args[1]
             self.assertEqual(env["SteamAppId"], "489830")
             self.assertEqual(env["SteamGameId"], "489830")
             self.assertEqual(env["STEAM_COMPAT_APP_ID"], "489830")
             self.assertEqual(env["STEAM_COMPAT_DATA_PATH"], str(prefix.resolve()))
             self.assertNotIn("xaudio2_7=", env.get("WINEDLLOVERRIDES", ""))
             self.assertEqual(result["prefix"], str(prefix.resolve()))
-            self.assertEqual(popen.call_count, 1)
+            popen.assert_not_called()
 
 
     def test_modded_launch_automatically_mounts_skse_for_mo2_run_button(self):
@@ -755,7 +773,7 @@ class WyrdV1ContractTests(unittest.TestCase):
             self.assertTrue(result["ok"], result)
             self.assertTrue(result["virtual_deployment"])
             create_virtual.assert_called_once()
-            self.assertEqual(create_virtual.call_args.args[2][-1], "SkyrimSE.exe")
+            self.assertEqual(create_virtual.call_args.args[2][-2:], ["--executable", "Skyrim"])
             start_session.assert_called_once()
 
     def test_virtual_skse_launch_refuses_existing_mo2_process_outside_private_namespace(self):
