@@ -1,4 +1,4 @@
-"""Regression coverage for Skyrim version transitions and the SKSE menu handoff."""
+"""Regression coverage for Skyrim version transitions and virtual SKSE navigation."""
 from __future__ import annotations
 
 import sys
@@ -47,7 +47,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
             _downgrader_readiness_label=SimpleNamespace(setText=Mock()),
             _downgrade_job_directory=None,
             _downgrade_job_record=None,
-            _pending_skse_removal_snapshot="removed-skse",
             _refresh_downgrader_targets=Mock(),
             _refresh_downgrader_backups=Mock(),
             _update_downgrader_controls=Mock(),
@@ -69,13 +68,11 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         window.refresh_all.assert_called_once_with()
         window._refresh_downgrader_targets.assert_called_once_with()
         window._refresh_downgrader_backups.assert_called_once_with()
-        self.assertIsNone(window._pending_skse_removal_snapshot)
 
     def test_successful_restore_refreshes_environment_before_skse_offer(self):
         events = []
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
-            _pending_skse_removal_snapshot="removed-skse",
             _downgrader_status_label=SimpleNamespace(setText=Mock()),
             _refresh_downgrader_backups=Mock(),
             _refresh_downgrader_targets=Mock(),
@@ -91,7 +88,6 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         self.assertEqual(events, ["refresh", "skse-offer"])
         window.refresh_all.assert_called_once_with()
-        self.assertIsNone(window._pending_skse_removal_snapshot)
         self.assertEqual(window._refresh_downgrader_backups.call_count, 2)
         self.assertEqual(window._refresh_downgrader_targets.call_count, 2)
 
@@ -164,7 +160,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
 
         with (
             patch.object(
-                depotdownloader_workflow, "inspect_skse_installation",
+                depotdownloader_workflow, "inspect_skse_virtual_layer",
                 return_value=inspection,
             ),
             patch.object(
