@@ -794,10 +794,12 @@ class WyrdV1ContractTests(unittest.TestCase):
                 patch.object(steam_mo2_launch, "create_skse_virtual_session", return_value={
                     "disabled": True,
                     "message": "SKSE was explicitly removed.",
+                }) as create_virtual,
+                patch.object(steam_mo2_launch, "create_base_only_virtual_session", return_value={
                     "session": {"config_path": home / "session.json"},
                     "backend": {"available": True},
                     "layer": None,
-                }) as create_virtual,
+                }) as create_base,
                 patch.object(steam_mo2_launch, "start_virtual_deployment_session") as start_session,
                 patch.object(steam_mo2_launch.subprocess, "Popen") as popen,
             ):
