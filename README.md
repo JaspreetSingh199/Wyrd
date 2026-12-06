@@ -20,7 +20,7 @@ It was originally made for personal use, not conceived as a commercial product o
 - Launches MO2 and modded Skyrim through the existing Steam AppID `489830` context.
 - Offers a direct Steam launch for an unmodded baseline.
 - Downloads pinned full-depot Skyrim versions through SteamRE DepotDownloader, validates the separate depot outputs, stages the selected runtime, and provides explicit Apply/Restore actions with a retained backup.
-- Installs store-specific official SKSE64 builds from the exact runtime catalogue (Steam 1.5.97.0 / 2.0.20, 1.6.640.0 / 2.2.3, and 1.6.1170.0 / 2.2.6; GOG 1.6.1179.0 / 2.2.6), verifies runtime-specific files, and keeps a reversible ownership record. GOG support is catalogued but untested; full Wyrd game discovery/launch remains Steam-based.
+- Downloads and extracts the exact-runtime SKSE64 archive into Wyrd-managed storage, verifies the archive and extracted file inventory, and exposes the loader, runtime DLL and base scripts through a private OverlayFS mount only for a Wyrd-managed launch. The physical Skyrim directory is not modified. Steam 1.5.97.0 / SKSE 2.0.20, 1.6.640.0 / 2.2.3, and 1.6.1170.0 / 2.2.6 have direct archive entries; Steam 1.7.104 / 2.3.1 requires the user to select a downloaded archive. GOG 1.6.1179.0 / 2.2.6 is catalogued but untested; full Wyrd discovery/launch remains Steam-based.
 - Monitors launch/session state and provides application and launch diagnostics.
 
 MO2 remains responsible for profiles, mods, downloads, load order, and its virtual filesystem. Wyrd is an environment and launch companion, not a replacement mod manager.
@@ -33,7 +33,7 @@ Wyrd targets **Linux x86_64**. A working desktop session is required.
 - Steam for Linux, with Skyrim Special Edition installed and launched through Steam at least once so AppID `489830` has an initialized Proton prefix.
 - A compatible Steam Proton runtime.
 - Network access for first-run Python dependency installation and the official MO2/SKSE downloads.
-- 7-Zip (`7zz` or `7z`) for the optional SKSE archive installation.
+- 7-Zip (`7zz` or `7z`) to validate and extract optional SKSE `.7z` archives into Wyrd-managed storage.
 - Compatible host graphics, display-server, and Qt system libraries.
 
 See [Dependencies](docs/DEPENDENCIES.md) for distro package examples and the exact Python requirement.
@@ -76,7 +76,7 @@ The standalone bundle includes Python, PySide6, and the Qt application runtime. 
 - MO2 discovery is read-only. Wyrd verifies the selected instance and launch target again at the launch boundary.
 - Destructive MO2 removal is restricted to a verified Wyrd-managed MO2 program directory; MO2 instances and user data are preserved.
 - Wyrd settings reset does not uninstall MO2 or touch Skyrim/Steam data.
-- The SKSE manager writes only its catalogued loader/DLL files and compiled base scripts to Skyrim’s game folder. It refuses unmanaged conflicts, records file hashes, and supports rollback. It does not modify the Proton prefix, Steam settings or saves; third-party SKSE plugins remain in MO2.
+- SKSE files are stored and verified under Wyrd's data directory, then exposed through a private OverlayFS mount for the Wyrd-managed launch. Wyrd does not install, remove, or overwrite SKSE files in the physical Skyrim directory through this workflow. Third-party SKSE plugins and Address Library remain ordinary MO2 mods. For backward compatibility, the Version Manager still recognizes and safely removes only older Wyrd-managed physical SKSE installations before a game-version switch, retaining a recovery snapshot and restoring it if the transition fails; unmanaged files are never removed.
 - The Version Manager stores downloads in Wyrd-owned job folders. It does not write to Steam's depot cache or the installed Skyrim folder while downloading. After a successful depot download, Wyrd can offer to open the SKSE page for that target; installation remains a separate user action.
 - The optional remember-login checkbox requests DepotDownloader's persistent Steam auth session. The upstream tool may write refresh-token/Guard data to its own .NET Isolated Storage after any successful QR login; Wyrd never accesses or manages that store.
 - Game Apply/Restore are separate, explicit actions. They retain full game-folder backups and do not reset the AppID 489830 Proton prefix or touch saves.
