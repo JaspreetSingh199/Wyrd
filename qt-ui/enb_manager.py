@@ -660,7 +660,9 @@ def delete_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
     return {"ok": True, "message": f"Deleted {record.get('name', 'ENB package')} from the Wyrd library."}
 
 
-def inspect_enb_archive_for_manager(archive_path: Path, kind: str) -> dict:
+def inspect_enb_archive_for_manager(
+    archive_path: Path, kind: str, *, root_prefix: str | None = None,
+) -> dict:
     """Return an import preview without extracting or changing any files."""
     kind = _kind(kind)
     inspection = inspect_enb_archive(Path(archive_path))
@@ -677,22 +679,39 @@ def inspect_enb_archive_for_manager(archive_path: Path, kind: str) -> dict:
             )
         destinations = [PurePosixPath(item["path"]).name for item in selected]
     else:
-        selected = [item for item in files if not item["path"].casefold().endswith(".dll")]
+        setup_files = [item for item in files if not item["path"].casefold().endswith(".dll")]
         skipped = [item["path"] for item in files if item["path"].casefold().endswith(".dll")]
-        if not selected:
+        if not setup_files:
             raise EnbManagerError("The archive contains no non-DLL files for a complete ENB setup.")
-        components = {PurePosixPath(item["path"]).parts[0] for item in selected}
-        strip_root = (
-            next(iter(components))
-            if len(components) == 1 and all(len(PurePosixPath(item["path"]).parts) > 1 for item in selected)
-            else None
-        )
+        root_options = sorted({
+            PurePosixPath(item["path"]).parts[0]
+            for item in setup_files
+            if len(PurePosixPath(item["path"]).parts) > 1
+        }, key=str.casefold)
+        strip_root = None
+        if root_prefix is not None:
+            strip_root = _safe_relative(root_prefix)
+            if "/" in strip_root or strip_root not in root_options:
+                raise EnbManagerError("The selected ENB setup root is not a folder in this archive.")
+            selected = [
+                item for item in setup_files
+                if item["path"].startswith(strip_root + "/")
+            ]
+            if not selected:
+                raise EnbManagerError("The selected ENB setup folder contains no installable files.")
+        elif len(root_options) == 1 and all(
+            item["path"].startswith(root_options[0] + "/") for item in setup_files
+        ):
+            strip_root = root_options[0]
+            selected = setup_files
+        else:
+            selected = setup_files
         destinations = [
             PurePosixPath(item["path"]).relative_to(strip_root).as_posix()
             if strip_root else item["path"]
             for item in selected
         ]
-    return {
+    result = {
         **inspection, "kind": kind,
         "selected_files": [item["path"] for item in selected],
         "destinations": destinations,
@@ -700,6 +719,13 @@ def inspect_enb_archive_for_manager(archive_path: Path, kind: str) -> dict:
         "selected_count": len(selected),
         "selected_size": sum(item["size"] for item in selected),
     }
+    if kind == "setups":
+        result["root_options"] = root_options
+        result["requires_root_selection"] = bool(
+            root_prefix is None and len(root_options) > 1
+        )
+        result["selected_root"] = strip_root
+    return result
 
 def preview_enb_apply_plan(game_path: Path, kind: str, package_id: str) -> dict:
     """Read-only destination/collision plan shown before a package is applied."""
