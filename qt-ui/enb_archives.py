@@ -85,8 +85,15 @@ def _normalise_member(raw: str, *, directory: bool) -> str:
         raise ArchiveSafetyError(f"Archive path traversal or empty path component: {raw!r}")
     if any(":" in part for part in parts):
         raise ArchiveSafetyError(f"Colon/alternate-stream paths are not allowed: {raw!r}")
-    if any(part.rstrip(" .") != part or part in {"CON", "PRN", "AUX", "NUL"} for part in parts):
-        raise ArchiveSafetyError(f"Windows-special archive path is not allowed: {raw!r}")
+    reserved = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    for part in parts:
+        stem = part.split(".", 1)[0].upper()
+        if (
+            part.rstrip(" .") != part
+            or stem in reserved
+            or re.fullmatch(r"(?:COM|LPT)[1-9]", stem)
+        ):
+            raise ArchiveSafetyError(f"Windows-special archive path is not allowed: {raw!r}")
     return PurePosixPath(*parts).as_posix()
 
 
