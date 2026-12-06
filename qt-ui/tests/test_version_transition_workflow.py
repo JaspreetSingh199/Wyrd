@@ -200,7 +200,7 @@ class SkyrimVersionTransitionWorkflowTests(unittest.TestCase):
         window._select_page.assert_not_called()
         window.refresh_skse_detection.assert_not_called()
 
-    def test_no_keeps_current_page_and_does_not_install_skse(self):
+    def test_no_keeps_current_page_and_does_not_prepare_skse(self):
         window = SimpleNamespace(
             game_state={"found": True, "game_dir": "/tmp/Skyrim Special Edition"},
             modding_tools_tabs=SimpleNamespace(setCurrentIndex=Mock()),
