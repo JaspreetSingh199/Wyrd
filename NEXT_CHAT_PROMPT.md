@@ -3134,3 +3134,13 @@ User-host acceptance:
 8. If the in-game version watermark still reports SKSE after the no-SKSE test, capture the current launch log and verify whether a physical loader/runtime file remains in the game root; Wyrd intentionally does not delete physical game files in this removal operation.
 
 Keep all work on `v1-extension-enb`. Never modify `main`, merge, or create a PR unless explicitly requested.
+
+
+## Final validation for SKSE removal fix (2026-12-06)
+
+- Latest implementation + UI/docs head before this handoff note: `3e5558cf3ed42f1b69a84e5992135c5f537d297c`.
+- GitHub Actions run **47671541835** (#2948): https://github.com/JaspreetSingh199/Wyrd/actions/runs/47671541835
+- Both jobs passed: `tests` and `release-bundle`.
+- Fast V1 test suite: **293 tests passed**.
+- Qt imports, main-window construction/paint, Python compile, V1 contract tests and shell syntax checks passed.
+- User-host removal test is still required; CI cannot verify this machine's actual mount state or old per-game Wyrd storage.
