@@ -29,7 +29,7 @@ from skse_manager import (
     detect_skyrim_distribution,
 )
 from skyrim_version import read_skyrim_runtime_version
-from virtual_deployment import _load_verified_skse_virtual_layer
+from virtual_deployment import _load_verified_skse_virtual_layer, _safe_directory
 
 
 def _storage_paths(game: Path, *, create: bool) -> tuple[Path, Path]:
@@ -49,10 +49,16 @@ def _storage_paths(game: Path, *, create: bool) -> tuple[Path, Path]:
         for directory in (virtual_root, games_root, game_store, layers_root):
             _ensure_virtual_storage_directory(directory)
     else:
-        for directory in (virtual_root, games_root, game_store, layers_root):
-            if directory.is_symlink() or not directory.is_dir():
-                raise OSError(f"Wyrd SKSE layer storage is missing or unsafe: {directory}")
-            directory.resolve(strict=True)
+        try:
+            for label, directory in (
+                ("virtual-deployment root", virtual_root),
+                ("virtual-deployment games directory", games_root),
+                ("per-game SKSE storage", game_store),
+                ("SKSE layers directory", layers_root),
+            ):
+                _safe_directory(directory, label)
+        except Exception as error:
+            raise OSError(f"Wyrd SKSE layer storage is missing or unsafe: {error}") from error
     return game_store, layers_root
 
 
