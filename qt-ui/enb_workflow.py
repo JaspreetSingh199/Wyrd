@@ -235,6 +235,9 @@ class EnbWorkflowMixin:
             if getattr(self, "_enb_operation_worker", None) is worker:
                 self._enb_operation_worker = None
             worker.deleteLater()
+        if getattr(self, "_enb_inventory_refresh_pending", False):
+            self._enb_inventory_refresh_pending = False
+            QTimer.singleShot(0, self.refresh_enb_manager_state)
 
     def import_enb_archive_from_page(self, kind: str, *, update: bool = False) -> None:
         if kind not in {"binaries", "setups"}:
