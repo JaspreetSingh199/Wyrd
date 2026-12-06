@@ -2869,3 +2869,25 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - **Not implemented yet:** the current verified route is still Wyrd → MO2 → Proton inside the existing AppID 489830 SteamCompat context. Wyrd's separate unmodded **Launch Skyrim (Steam)** action still uses Steam's normal `-applaunch` route and does not currently receive the virtual layer.
 - Do not claim Steam's native Play button path is supported. After the in-game SKSE test passes, design and implement the Steam-launched integration using the same verified archive layer and OverlayFS/session mechanism without breaking Steam's ownership of the game launch.
 - Keep all work on `v1-extension-enb`. Never modify `main`; do not merge or create a PR unless explicitly instructed.
+
+
+### SKSE tab remained at initial "not inspected" state — UI refresh repair (2026-12-06)
+
+- User supplied a screenshot showing the SKSE panel stuck at:
+  - `SKSE has not been inspected`
+  - Default explanatory line: `Detect Skyrim's executable version to find a matching official SKSE build.`
+  - `Download && Extract SKSE`, `Refresh && Verify` and `Remove Virtual Layer` appeared inactive; the Nexus action was also shown in its initial state.
+- Root cause found in `qt-ui/skse_workflow.py`: the previous virtual-workflow conversion accidentally truncated `refresh_skse_detection()`. Its body contained dangling code referencing undefined `state`, `version` and `result`, and it no longer called `inspect_skse_virtual_layer()`. When entering Modding Tools → SKSE, the connected `_refresh_modding_tools_tab()` callback called the broken function, so the initial labels/buttons were never updated.
+- A second stale call remained in `open_skse_download_page()`: it referenced removed `inspect_skse_installation()`. It now calls `inspect_skse_virtual_layer()`.
+- Fixed in `qt-ui/skse_workflow.py`:
+  - The refresh function now reads Skyrim detection state and uses the virtual-layer inspector.
+  - It handles a missing game and unexpected inspector errors safely.
+  - It displays store, runtime, matching SKSE build, technical status and prepared-layer ID/file count.
+  - It enables Download/Select & Prepare only for supported matching builds, enables Refresh & Verify when Skyrim is detected, and enables Remove Virtual Layer only for a prepared verified layer.
+  - For Nexus-only builds (Steam runtime 1.7.104 / SKSE 2.3.1), it says to download the archive and select it through Wyrd's archive picker.
+  - The Nexus button now uses the virtual-layer inspector. UI tooltip was corrected to explain downloading an archive for Wyrd to verify/extract, not manual installation into Skyrim.
+- Added regression cases to `qt-ui/tests/test_skse_workflow_refresh.py` covering the initial panel becoming populated, correct actions for Steam 1.6.1170/SKSE 2.2.6, Nexus-only manual archive selection, prepared layer status, missing game state, Nexus URL opening, and automatic refresh when entering Modding Tools → SKSE. The fake window now includes the ReShade and ENB handler mocks checked by the navigation test.
+- Initial UI fix commit: `97784dadb73f026ab0be72c19ea1b4205255bf61`; tests added in subsequent commits. The first navigation-test CI attempt failed only because those unrelated handler mocks were not part of the fake window; fixed by commit `6ed80da4763d9c4a6b4f885c8999adb274e2652f`.
+- Latest CI run for that code: `47661103423`; check its final result before treating this checkpoint as green. The release-bundle job completed successfully; tests job was still running when this handoff was written.
+- Once the final CI is green, user should pull `v1-extension-enb` using `git pull --ff-only`, open Modding Tools → SKSE, and confirm the initial label changes to a real status with correct runtime/build and available actions. Do not manually install/delete SKSE files.
+- Preserve this branch-only scope; do not touch `main`, merge, or create a PR without explicit instruction.
