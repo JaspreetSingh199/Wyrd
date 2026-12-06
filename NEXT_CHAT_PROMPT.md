@@ -2740,3 +2740,32 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Expected: ok=true, game_files_changed=false, cleanly_unmounted=true, skse_layer reports 64 files / SKSE 2.2.6 / runtime 1.6.1170.0, with checks staged-skse-files-visible-64 and staged-skse-source-unchanged.
 - This remains a synthetic game fixture. It does not launch Skyrim, replace physical SKSE files, edit Steam AppID 489830 prefix, touch saves, or modify the real SteamCompat launch path.
 - Branch remains v1-extension-enb; v1-extension and main remain untouched. No merge/PR.
+
+
+### Virtual SKSE launch integration milestone (2026-12-06)
+
+- User's actual staged-SKSE + FUSE + session-supervisor smoke passed on CachyOS:
+  - ok=true, cleanly_unmounted=true, game_files_changed=false.
+  - All 64 staged SKSE payload files were visible in the merged view.
+  - Original game-path bind/write/copy-up checks passed.
+  - Supervisor kept FUSE mounted after launcher exit and cleanly unmounted after the final namespace process exited.
+  - staged-skse-source-unchanged.
+  - Staged layer ID: 05c1e2d3067d36afc0c54e341de121d0906353a6510864d5c873cf77d9d602bc.
+- Next milestone implemented on v1-extension-enb (not yet locally tested):
+  - Added an explicit per-launch checkbox, default OFF: "Use Wyrd's staged SKSE virtual layer for this launch (experimental)".
+  - launch_skyrim_via_mo2_in_skyrim_prefix(..., use_virtual_skse=True) stages/verifies Wyrd-owned SKSE, preflights FUSE, creates an isolated supervisor config and launches the exact existing Proton command through the session supervisor.
+  - Preserves the exact Steam AppID 489830 environment, unique Wyrd launch token, selected Proton, MO2 command arguments, XAudio2/ReShade/compiler overrides.
+  - Fail closed: staging/FUSE/config/supervisor setup errors abort this launch; no fallback to physical launch after opting in.
+  - Normal launch remains unchanged when the checkbox is off.
+  - LaunchSession records virtual mode; monitor recognises that the supervisor remains alive while MO2 is open and resets the wait budget while MO2 is active.
+- No actual Skyrim launch has been performed with virtual mode. User must test on host only after CI passes.
+- Do not remove physical SKSE files: virtual mode overlays the verified staged copy over the unchanged physical base. A separate ownership-verified uninstall/rollback operation is required before calling physical SKSE removed.
+- ENB layer is not part of this first virtual launch path yet. Downgrader/ReShade remain excluded.
+- Test procedure after git pull --ff-only (preserve untracked files; never git clean):
+  1. Verify checkbox remains unchecked by default and launch without it still uses ordinary Proton.
+  2. For a first virtual launch, explicitly check the experimental SKSE box. Wyrd must use the virtual supervisor and preserve the SteamCompat launch context.
+  3. Verify launch log records virtual_skse: enabled, the correct staged layer ID and supervisor PID, AppID 489830, and WINEDLLOVERRIDES including the selected XAudio2 option and all other existing overrides.
+  4. Confirm MO2 appears; leave MO2 open briefly to prove the supervisor remains active and the UI continues waiting without timing out.
+  5. Launch Skyrim/SKSE from MO2 and verify process detection/audio separately. Exit game and MO2 normally; then verify the supervisor log reports a clean unmount.
+- This is not a test launch. No physical game folder, Steam prefix or saves have been intentionally changed by this integration code. Proton retains the existing launch context as before.
+- Branch v1-extension-enb only. v1-extension and main remain untouched; no merge/PR.
