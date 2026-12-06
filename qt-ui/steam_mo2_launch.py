@@ -530,22 +530,13 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                 )
                 log.write("virtual_session_config: " + str(virtual_session["config_path"]) + "\n")
             log.flush()
-            if virtual_session:
-                process = start_virtual_deployment_session(
-                    virtual_session["config_path"], env,
-                    working_directory=install,
-                    stdout=log, stderr=subprocess.STDOUT,
-                )
-            else:
-                process = subprocess.Popen(
-                    command, cwd=str(install), env=env,
-                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-            log.write(f"wrapper_pid: {process.pid}\n")
-            log.write(
-                f"wrapper_kind: {'virtual-deployment supervisor' if virtual_session else 'Proton'}\n"
+            process = start_virtual_deployment_session(
+                virtual_session["config_path"], env,
+                working_directory=install,
+                stdout=log, stderr=subprocess.STDOUT,
             )
+            log.write(f"wrapper_pid: {process.pid}\\n")
+            log.write("wrapper_kind: virtual-deployment supervisor\\n")
             log.flush()
     except (OSError, RuntimeError, ValueError) as error:
         return {
@@ -553,20 +544,17 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
             "virtual_deployment_requested": True,
             "message": (
                 f"Could not start the isolated SKSE virtual session: {error}"
-                if True else
-                f"Could not start MO2 through SteamCompat: {error}"
             ),
         }
     return {
         "ok": True, "pid": process.pid, "prefix": str(prefix.resolve()),
         "instance": instance_name, "profile": profile_name, "launch_token": launch_token,
         "log_path": str(diagnostics),
-        "virtual_deployment": bool(virtual_session),
+        "virtual_deployment": True,
         "virtual_layer_id": virtual_layer["layer_id"] if virtual_layer else None,
         "virtual_layer_path": str(virtual_layer["path"]) if virtual_layer else None,
         "message": (
-            f"Started '{executable_title}' through MO2 with the verified SKSE virtual layer and Skyrim's SteamCompat environment."
-            if virtual_session else
-            f"Started '{executable_title}' through MO2 instance '{instance_name}' using Skyrim's SteamCompat environment."
+            f"Started '{executable_title}' through MO2 with the verified SKSE OverlayFS session. "
+            "The overlay remains available to MO2's own Run button and shortcuts until the session exits."
         ),
     }
