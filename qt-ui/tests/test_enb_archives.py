@@ -94,16 +94,18 @@ class EnbArchiveTests(unittest.TestCase):
             root = Path(tmp)
             archive = self._zip(root, "plain.zip", {"file.bin": b"bytes"})
             data = bytearray(archive.read_bytes())
-            # The general-purpose bit flag is at local-header bytes 6-7.
-            local = data.find(b"PK\x03\x04")
+            # Corrupt the CRC in the central directory while preserving
+            # the compressed payload. Inspection should list it, but extraction
+            # must fail when ZipExtFile verifies the CRC at end-of-stream.
             central = data.find(b"PK\x01\x02")
-            self.assertGreaterEqual(local, 0)
             self.assertGreaterEqual(central, 0)
-            data[local + 6] |= 0x01
-            data[central + 8] |= 0x01
+            data[central + 16] ^= 0x01
             archive.write_bytes(data)
-            with self.assertRaisesRegex(ArchiveSafetyError, "encrypted"):
-                inspect_enb_archive(archive)
+            with tempfile.TemporaryDirectory(dir=root) as stage_parent:
+                destination = Path(stage_parent) / "stage"
+                with self.assertRaisesRegex(ArchiveSafetyError, "CRC|Bad CRC|BadZipFile"):
+                    extract_enb_archive(archive, destination)
+                self.assertFalse(destination.exists())
 
     def test_rejects_high_compression_ratio_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
