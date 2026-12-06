@@ -972,14 +972,14 @@ class MainWindowPagesMixin:
 
         skse_actions = QHBoxLayout()
         skse_actions.setSpacing(8)
-        self.skse_install_button = QPushButton("Download && Extract SKSE")
-        self.skse_install_button.setObjectName("primaryAction")
-        self.skse_install_button.setToolTip(
+        self.skse_prepare_button = QPushButton("Download && Extract SKSE")
+        self.skse_prepare_button.setObjectName("primaryAction")
+        self.skse_prepare_button.setToolTip(
             "Download the matching official SKSE archive, verify and extract it into Wyrd storage, then mount it through OverlayFS only for the launch. No physical Skyrim files are changed."
         )
-        self.skse_install_button.clicked.connect(self.install_skse_from_page)
-        self.skse_install_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_install_button)
+        self.skse_prepare_button.clicked.connect(self.prepare_skse_from_page)
+        self.skse_prepare_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_prepare_button)
 
         self.skse_download_button = QPushButton("Get SKSE from Nexus")
         self.skse_download_button.setObjectName("secondaryAction")
@@ -1001,23 +1001,15 @@ class MainWindowPagesMixin:
         self.skse_verify_button.setEnabled(False)
         skse_actions.addWidget(self.skse_verify_button)
 
-        self.skse_rollback_button = QPushButton("Restore Previous Version")
-        self.skse_rollback_button.setObjectName("dangerAction")
-        self.skse_rollback_button.setToolTip(
-            "Physical-install rollback is not part of the launch-only virtual SKSE workflow."
-        )
-        self.skse_rollback_button.clicked.connect(self.rollback_skse_from_page)
-        self.skse_rollback_button.setEnabled(False)
-        self.skse_rollback_button.setVisible(False)
 
-        self.skse_remove_button = QPushButton("Remove Virtual Layer")
-        self.skse_remove_button.setObjectName("dangerAction")
-        self.skse_remove_button.setToolTip(
+        self.skse_remove_layer_button = QPushButton("Remove Virtual Layer")
+        self.skse_remove_layer_button.setObjectName("dangerAction")
+        self.skse_remove_layer_button.setToolTip(
             "Remove only the verified SKSE layer stored by Wyrd. Physical Skyrim files, MO2 and the Steam prefix are left untouched."
         )
-        self.skse_remove_button.clicked.connect(self.remove_skse_from_page)
-        self.skse_remove_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_remove_button)
+        self.skse_remove_layer_button.clicked.connect(self.remove_skse_from_page)
+        self.skse_remove_layer_button.setEnabled(False)
+        skse_actions.addWidget(self.skse_remove_layer_button)
         skse_actions.addStretch(1)
         skse_runtime_panel.layout().addLayout(skse_actions)
         skse_layout.addWidget(skse_runtime_panel)
