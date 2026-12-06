@@ -17,6 +17,7 @@ from steam_mo2_discovery import (
     inspect_any_skyrim_prefix_mo2_instances,
 )
 from steam_mo2_launch import (
+    launch_skyrim_direct_in_skyrim_prefix,
     launch_external_mo2_in_skyrim_prefix,
     launch_mo2_in_skyrim_prefix,
     launch_skyrim_via_mo2_in_skyrim_prefix,
