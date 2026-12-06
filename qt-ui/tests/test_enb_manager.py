@@ -221,7 +221,7 @@ class EnbManagerTests(unittest.TestCase):
                 apply_enb_package(self.game, "setups", second)
 
         self.assertEqual((self.game / "enbseries.ini").read_bytes(), b"previous ini")
-        self.assertEqual((self.game / "enblocal.ini").read_bytes(), b"[PROXY]\\n")
+        self.assertEqual((self.game / "enblocal.ini").read_bytes(), b"[PROXY]\n")
         self.assertEqual((self.game / "enbseries/effect.fx").read_bytes(), b"opaque shader")
         current = inspect_enb_manager(self.game, "setups")
         self.assertEqual(current["active_package_id"], first)
