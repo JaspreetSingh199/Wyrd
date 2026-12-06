@@ -220,6 +220,11 @@ def _run_listing(command: list[str]) -> str:
             raise ArchiveSafetyError("7-Zip returned an invalid UTF-8 archive listing.") from error
 
 
+def _listing_flag_is_set(fields: dict[str, str], name: str) -> bool:
+    value = fields.get(name, "").strip().casefold()
+    return value not in {"", "-", "0", "false", "no"}
+
+
 def _inspect_seven_zip(archive: Path) -> list[dict]:
     tool = _seven_zip()
     listing = _run_listing([tool, "l", "-slt", "-sccUTF-8", str(archive)])
@@ -241,8 +246,14 @@ def _inspect_seven_zip(archive: Path) -> list[dict]:
         directory = fields.get("Folder") == "+"
         encrypted = fields.get("Encrypted") == "+"
         mode = fields.get("Mode", "")
-        symbolic = bool(fields.get("Symbolic Link") or fields.get("Hard Link"))
-        special = bool(fields.get("Reparse Point") or fields.get("Alternate Stream"))
+        symbolic = (
+            _listing_flag_is_set(fields, "Symbolic Link")
+            or _listing_flag_is_set(fields, "Hard Link")
+        )
+        special = (
+            _listing_flag_is_set(fields, "Reparse Point")
+            or _listing_flag_is_set(fields, "Alternate Stream")
+        )
         if mode:
             if mode.startswith(("-", "d", "l", "b", "c", "p", "s")):
                 if mode[0] not in {"-", "d"}:
