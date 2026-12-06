@@ -60,9 +60,11 @@ class VirtualDeploymentTests(unittest.TestCase):
         self.assertIn(f"workdir={self.work}", options)
         self.assertEqual(command[4], str(self.mount))
 
-    def test_requires_at_least_one_mod_layer(self):
-        with self.assertRaisesRegex(VirtualDeploymentError, "At least one"):
-            self._command([])
+    def test_base_only_overlay_is_valid_without_mod_layers(self):
+        command = self._command([])
+        self.assertIn(f"lowerdir={self.base}", command[3])
+        self.assertNotIn(str(self.skse), command[3])
+        self.assertNotIn(str(self.enb), command[3])
 
     def test_rejects_duplicate_layers(self):
         with self.assertRaisesRegex(VirtualDeploymentError, "more than once"):
