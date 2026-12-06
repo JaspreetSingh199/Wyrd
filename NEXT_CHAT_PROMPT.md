@@ -2407,5 +2407,9 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Inventory scans, apply destination preflight, and archive metadata inspection are now moved to QThread workers. QThread results/release are connected to bound MainWindow methods using \`self.sender()\`; stale inventory results are discarded by generation and resolved game path. Operation and inventory workers are included in Wyrd reset/close guards. Pending inventory refresh is retried after a worker exits.
 - Archive import now binds the approved preview to a SHA-256 fingerprint. The worker rejects an archive changed after preview and rechecks that the archive did not change during extraction before finalising the package.
 - Multi-folder setup archive chooser includes **Entire archive (all setup files)** in addition to individual top-level folder options. This prevents valid ENB packages with sibling asset folders and root INI files from forcing a destructive one-folder-only import.
-- The above follow-up commits are newer than the prior green Actions run \`47620610169\` and the initial 193-test pass, so rerun Actions on the latest feature HEAD before declaring the current state validated or ready to merge.
+- Latest branch HEAD including the follow-up code and handover: \`2fc9825bce6c8980f5a76c47a1937fcfc21340f7\`. GitHub Actions run **47620927238** passed on that exact commit:
+  - Test job passed: Qt import and full-window smoke, Python compile, existing registry/downgrader safety checks, shell syntax and the full fast V1 suite (**195 tests**).
+  - Release-bundle job passed.
+- This validates source/CI only. No ENB archive has been deployed to the user's real Skyrim folder, no actual ENB 7z/RAR package was tested end-to-end, and no ENB/DXVK/Proton/ReShade runtime compatibility test was performed. Legal clarification for automated ENB archive extraction remains a release gate.
+- The merge target \`v1-extension\` remains unchanged at \`a7381eed1ecc91e739aa259866641d9b75dc71cf\`; wait for the user's instruction before merging.
 
