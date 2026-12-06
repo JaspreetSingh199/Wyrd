@@ -1,17 +1,18 @@
 """Archive-based ENB binary and complete-setup management workflow."""
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QProgressDialog
 
 from enb_archive_browser import EnbArchiveBrowserDialog
 from enb_apply_preview import EnbApplyPreviewDialog
+from enb_profile_dialogs import EnbProfileBuilderDialog, EnbProfilePreviewDialog
 
 from enb_manager import (
-    apply_enb_package, deactivate_enb_package, delete_enb_package,
-    import_enb_archive, inspect_enb_archive_for_manager,
+    apply_enb_package, create_enb_profile, deactivate_enb_package, delete_enb_package,
+    import_enb_archive, inspect_enb_archive_for_manager, preview_enb_profile,
     inspect_enb_manager, preview_enb_apply_plan,
 )
 from enb_workers import EnbOperationWorker, run_with_progress
@@ -27,6 +28,7 @@ class EnbWorkflowMixin:
             self._enb_inventory_refresh_pending = False
             self._enb_active_package_ids = {"binaries": None, "setups": None}
             self._enb_manager_available = {"binaries": False, "setups": False}
+            self._enb_packages = {"binaries": [], "setups": []}
             for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
                 combo = getattr(self, f"{prefix}_combo", None)
                 status = getattr(self, f"{prefix}_status", None)
@@ -99,6 +101,7 @@ class EnbWorkflowMixin:
             if not inventory.get("ok"):
                 self._enb_active_package_ids[kind] = None
                 self._enb_manager_available[kind] = False
+                self._enb_packages[kind] = []
                 status.setText(inventory.get("message", "ENB inventory failed safely."))
                 combo.blockSignals(False)
                 self._set_enb_controls_enabled(prefix, False)
@@ -106,12 +109,14 @@ class EnbWorkflowMixin:
             active_id = inventory.get("active_package_id")
             self._enb_active_package_ids[kind] = active_id
             valid = [item for item in inventory.get("packages", []) if item.get("state") == "verified"]
+            self._enb_packages[kind] = valid
             self._enb_manager_available[kind] = bool(valid)
             invalid_count = len(inventory.get("packages", [])) - len(valid)
             for item in valid:
                 suffix = "  ·  Active" if item["package_id"] == active_id else ""
+                package_label = "Profile" if item.get("package_type") == "profile" else "Component"
                 combo.addItem(
-                    f'{item["name"]}  ({item["file_count"]} files){suffix}',
+                    f'{package_label} · {item["name"]}  ({item["file_count"]} files){suffix}',
                     item["package_id"],
                 )
             if active_id:
@@ -160,6 +165,13 @@ class EnbWorkflowMixin:
             if already_active else "Apply the selected ENB package."
         )
         getattr(self, f"{prefix}_delete_button").setEnabled(available and selected and not busy)
+        profile_button = getattr(self, "enb_setups_profile_button", None) if kind == "setups" else None
+        if profile_button is not None:
+            components = [
+                item for item in getattr(self, "_enb_packages", {}).get("setups", [])
+                if item.get("package_type", "component") != "profile"
+            ]
+            profile_button.setEnabled(game_found and bool(components) and not busy)
 
     def _on_enb_package_selection_changed(self, kind: str) -> None:
         if kind not in {"binaries", "setups"}:
@@ -172,8 +184,8 @@ class EnbWorkflowMixin:
         return (
             "enb_binaries_import_button", "enb_binaries_apply_button",
             "enb_binaries_delete_button",
-            "enb_setups_import_button", "enb_setups_apply_button",
-            "enb_setups_delete_button",
+            "enb_setups_import_button", "enb_setups_profile_button",
+            "enb_setups_apply_button", "enb_setups_delete_button",
         )
 
     def _start_enb_background_operation(
@@ -390,8 +402,14 @@ class EnbWorkflowMixin:
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
         if not game_path:
             return
+        component_name = (
+            PurePosixPath(preview["destination_root"]).name
+            if kind == "setups" and preview.get("destination_root")
+            else archive.stem
+        )
         operation = lambda progress: import_enb_archive(
             Path(game_path), archive, kind,
+            display_name=component_name,
             selected_paths=preview["selected_files"],
             destination_root=preview.get("destination_root"),
             expected_archive_sha256=preview["archive_sha256"],
@@ -443,6 +461,60 @@ class EnbWorkflowMixin:
                 lambda: apply_enb_package(
                     game_path, kind, package_id,
                     adopt_generated_files=bool(plan.get("adoption_candidates")),
+                ),
+            ),
+        )
+
+    def create_enb_profile_from_page(self) -> None:
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        components = [
+            item for item in getattr(self, "_enb_packages", {}).get("setups", [])
+            if item.get("package_type", "component") != "profile"
+        ]
+        if not game_path or not components:
+            QMessageBox.information(
+                self, "No ENB components",
+                "Import at least one ENB setup component before creating a profile.",
+            )
+            return
+        builder = EnbProfileBuilderDialog(components, self)
+        if builder.exec() != QDialog.DialogCode.Accepted:
+            return
+        request = builder.request()
+
+        def inspect_profile(progress):
+            progress("Resolving component files and checking collisions…")
+            return {
+                "ok": True, "message": "ENB profile composition preview is ready.",
+                "plan": preview_enb_profile(
+                    Path(game_path), request["name"], request["base_package_id"],
+                    request["overlay_package_ids"],
+                ),
+            }
+
+        self._start_enb_background_operation(
+            "Previewing ENB profile composition",
+            inspect_profile,
+            on_success=lambda result: self._confirm_enb_profile_creation(
+                Path(game_path), request, result["plan"],
+            ),
+            refresh_state=False,
+        )
+
+    def _confirm_enb_profile_creation(
+        self, game_path: Path, request: dict, plan: dict,
+    ) -> None:
+        preview = EnbProfilePreviewDialog(plan, self)
+        if preview.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._start_enb_background_operation(
+            "Creating saved ENB profile",
+            lambda progress: run_with_progress(
+                progress,
+                "Copying verified component files into the composed profile…",
+                lambda: create_enb_profile(
+                    game_path, request["name"], request["base_package_id"],
+                    request["overlay_package_ids"],
                 ),
             ),
         )
