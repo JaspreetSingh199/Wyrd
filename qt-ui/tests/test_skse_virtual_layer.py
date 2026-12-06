@@ -87,8 +87,8 @@ class SkseVirtualLayerTests(unittest.TestCase):
         self.assertFalse(result["game_files_changed"])
         self.assertEqual(result["file_count"], len(self.source_files))
         layer = Path(result["layer_path"])
-        self.assertTrue((layer / "layer.json").is_file())
-        metadata = json.loads((layer / "layer.json").read_text(encoding="utf-8"))
+        self.assertTrue((layer.parent / "layer.json").is_file())
+        metadata = json.loads((layer.parent / "layer.json").read_text(encoding="utf-8"))
         self.assertEqual(metadata["managed_by"], "Wyrd-SKSE-VirtualLayer")
         self.assertEqual(metadata["source_game_path"], str(self.game.resolve()))
         for relative, payload in self.source_files.items():
