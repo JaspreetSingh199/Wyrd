@@ -8,6 +8,9 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
+
+import enb_archives
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -147,11 +150,26 @@ class EnbArchiveTests(unittest.TestCase):
             self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
 
     def test_rejects_reserved_windows_device_names(self):
-        for member in ("CON.txt", "folder/LPT1", "AUX.log", "COM9.ini", "name. "):
+        for member in (
+            "CON.txt", "folder/LPT1", "AUX.log", "COM9.ini", "name. ",
+            "invalid?.ini", "bad|name", "folder/<shader>.fx",
+        ):
             with self.subTest(member=member), tempfile.TemporaryDirectory() as tmp:
                 archive = self._zip(Path(tmp), "bad.zip", {member: b"unsafe"})
                 with self.assertRaises(ArchiveSafetyError):
                     inspect_enb_archive(archive)
+
+    def test_seven_zip_and_rar_require_a_locally_installed_7zip_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("package.7z", "package.rar"):
+                archive = root / name
+                archive.write_bytes(b"placeholder archive bytes")
+                with patch.object(enb_archives.shutil, "which", return_value=None):
+                    with self.subTest(name=name), self.assertRaisesRegex(
+                        ArchiveSafetyError, "Install 7zz, 7z or 7za"
+                    ):
+                        inspect_enb_archive(archive)
 
     def test_rejects_archive_symlink_and_unsupported_extension(self):
         with tempfile.TemporaryDirectory() as tmp:
