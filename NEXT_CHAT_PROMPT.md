@@ -2591,3 +2591,33 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - User's local working tree reported untracked `experiments/`, several MO2 crash dump `.dmp` files, and Python `__pycache__` directories. Do not delete, clean, or overwrite these. They do not block a fast-forward pull because the updated tracked paths are separate.
 - Next user command after this note is committed: `git pull --ff-only origin v1-extension-enb`, then `python3 qt-ui/virtual_deployment.py --smoke-test`. Expected extended checks include `original-game-path-write-to-upper` and `physical-game-path-restored`, and `cleanly_unmounted=true`.
 - Do not launch Skyrim yet. Only after this nested private mount topology passes on CachyOS should launch integration be designed. No Skyrim files, Steam AppID 489830 prefix, saves, MO2, ReShade, DXVK or Downgrader were changed.
+
+### User-host nested bind validation and mount-namespace lifetime test (2026-12-06)
+
+- User ran git pull --ff-only origin v1-extension-enb and the extended python3 qt-ui/virtual_deployment.py --smoke-test on CachyOS.
+- The real-host smoke passed:
+  - Rootless FUSE prerequisites available on kernel 7.3.7-2-cachyos.
+  - Base Skyrim fixture, SKSE fixture layer and ENB fixture layer visible; ENB wins the test collision.
+  - Writes and copy-up reach the isolated upper layer without changing source fixture layers.
+  - Nested private mount namespace successfully bind-mounts the merged view over the synthetic original game path.
+  - A write through that path reaches the upper layer.
+  - The physical fixture game path is restored after the nested namespace exits.
+  - cleanly_unmounted=true, game_files_changed=false, ok=true.
+- Next lifecycle issue identified from the existing launch implementation: Proton's wrapper can exit while MO2 continues running, and Wyrd's UI stops the launch-detection monitor after Skyrim is detected. The virtual game view therefore cannot be tied to the Proton wrapper PID or merely to the game process's lifetime. It must remain available while the MO2 session can still launch/relaunch Skyrim.
+- Added an additional synthetic phase to qt-ui/virtual_deployment.py:
+  - A nested private namespace bind-mounts the merged synthetic view at the fixture game path.
+  - A short-lived helper starts a detached child in that namespace and exits.
+  - The detached child remains able to read the base, SKSE and ENB fixture files through the original game path, then writes a test file through that path after the helper has exited.
+  - The outer supervisor identifies processes by mount-namespace device/inode, ignores zombie/exited processes, and waits for the last live process in that namespace to exit before unmounting FUSE.
+  - Verifies the post-launcher write landed in the upper layer and the physical game base remains unchanged.
+- Added regression tests for mount-namespace identity lookup, matching namespace membership and zombie-process filtering.
+- Commit 4aa812f4729a7b094cf338b81378a7e6d6fde425 added the lifecycle smoke implementation; 7928d1011f5c36193fe2f2fd497d7de3f4a85875 added its unit tests.
+- GitHub Actions run 47647108086 passed both tests and release-bundle jobs; Fast V1 suite reports 241 tests, all passing.
+- User's next command:
+  - git pull --ff-only origin v1-extension-enb
+  - python3 qt-ui/virtual_deployment.py --smoke-test
+- Expected additional checks: session-namespace-outlives-launch-helper, session-process-writes-after-launcher-exit, and session-namespace-released-after-last-process, alongside the prior bind/overlay checks. The result must still report cleanly_unmounted=true, game_files_changed=false, ok=true.
+- This new phase is still fixture-only. It does not launch Proton/MO2/Skyrim, mount over the actual Skyrim folder, or alter SKSE/ENB installation files.
+- After the user-host lifecycle test passes, integrate a session-owned supervisor around the existing steamcompat.py → steam_mo2_launch.py entry point. Preserve the selected Proton runtime, AppID 489830, the existing STEAM_COMPAT_DATA_PATH, launch token, and XAudio2/ReShade overrides. Do not replace this with a generic Proton launch path.
+- Before virtualising SKSE, stage a hash-verified source layer in Wyrd storage from the current SKSE ownership record without silently moving or deleting the existing physical files. Keep SKSE first; ENB second. Do not include Downgrader or ReShade in this experiment.
+- No real Skyrim files, Steam prefix, saves, MO2 data, ReShade, DXVK or Downgrader were changed. v1-extension remains untouched; no merge/PR unless the user explicitly requests it.
