@@ -20,7 +20,7 @@ from steam_mo2_discovery import (
 from mo2_targets import inspect_skyrim_launch_targets
 from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
-from skse_manager import stage_skse_virtual_layer
+from skse_virtual_layer import prepare_skse_virtual_layer
 from process_monitor import detect_mo2_processes
 from virtual_deployment import inspect_virtual_deployment_backend
 from virtual_deployment_session import (
@@ -317,8 +317,40 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
         if item.get("title") == executable_title
         and Path(item.get("binary", "")).resolve() == wanted.resolve()
     ]
-    if len(matches) != 1 or wanted.is_symlink() or not wanted.is_file():
+    if len(matches) != 1 or wanted.is_symlink():
         return {"ok": False, "message": "Selected Skyrim executable is no longer uniquely verified in this MO2 instance."}
+    selected_target = matches[0]
+    virtual_only_target = bool(selected_target.get("requires_virtual_skse"))
+    if use_virtual_skse:
+        if wanted.name.casefold() != "skse64_loader.exe":
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": "Virtual SKSE requires the MO2 executable entry that points to the root-level skse64_loader.exe. Select the SKSE loader, not SkyrimSE.exe.",
+            }
+        try:
+            if wanted.resolve(strict=False).parent != game.resolve(strict=True):
+                raise ValueError("loader is not beside SkyrimSE.exe")
+        except (OSError, ValueError, RuntimeError) as error:
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": f"The virtual SKSE loader path is not the verified Skyrim game root: {error}",
+            }
+        if not wanted.is_file() and not virtual_only_target:
+            return {
+                "ok": False,
+                "virtual_deployment_requested": True,
+                "game_files_changed": False,
+                "message": "The selected SKSE loader is missing and was not identified as a safe virtual-only MO2 target.",
+            }
+    elif virtual_only_target or not wanted.is_file():
+        return {
+            "ok": False,
+            "message": "The selected SKSE loader exists only in Wyrd's virtual layer. Enable virtual SKSE for this launch.",
+        }
     if profile_name is not None:
         try:
             _persist_mo2_selected_profile(selected_instance, profile_name, prefix)
@@ -400,10 +432,11 @@ def launch_skyrim_via_mo2_in_skyrim_prefix(
                     "A running MO2 process cannot be moved into the private mount namespace."
                 ),
             }
-        # This path is deliberately opt-in. Stage only files with a current
-        # Wyrd SKSE ownership record; never adopt unmanaged files or fall back
-        # to a normal launch after the user selected virtual mode.
-        staged = stage_skse_virtual_layer(game)
+        # This path is deliberately opt-in. Download and extract the exact
+        # catalogue build into Wyrd-owned storage; no physical game files or
+        # legacy SKSE ownership manifest are required or modified. Never fall
+        # back to a normal launch after the user selected virtual mode.
+        staged = prepare_skse_virtual_layer(game)
         if not staged.get("ok"):
             return {
                 "ok": False,
