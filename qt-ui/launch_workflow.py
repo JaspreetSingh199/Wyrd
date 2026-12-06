@@ -18,6 +18,7 @@ from proton_runtime import managed_paths
 # Keep Skyrim launches routed through the established SteamCompat facade.
 from steamcompat import launch_skyrim_via_mo2_in_skyrim_prefix
 from steam_client import activate_steam_client, steam_client_status, verify_skyrim_launch_context
+from virtual_deployment_session import recover_stale_virtual_deployment_sessions
 
 
 class LaunchWorkflowMixin:
@@ -29,6 +30,21 @@ class LaunchWorkflowMixin:
         steam = shutil.which("steam")
         if not steam:
             QMessageBox.warning(self, "Steam unavailable", "The Steam command was not found on PATH.")
+            return
+        # This button deliberately delegates to the already-running Steam
+        # client as an unmodded baseline, so that native Steam launch itself
+        # cannot inherit a Wyrd mount namespace. Still recover any abandoned
+        # Wyrd overlay before asking Steam to start another game session.
+        recovery = recover_stale_virtual_deployment_sessions(
+            managed_paths()["root"] / "virtual-deployment",
+            Path(self.game_state["game_dir"]),
+        )
+        if not recovery.get("ok"):
+            QMessageBox.warning(
+                self,
+                "Previous Wyrd overlay still active",
+                recovery.get("message", "A previous overlay could not be recovered safely."),
+            )
             return
         answer = QMessageBox.question(
             self, "Launch Skyrim through Steam",
