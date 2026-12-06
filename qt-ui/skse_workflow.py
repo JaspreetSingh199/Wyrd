@@ -37,7 +37,7 @@ def _skse_user_guidance(result: dict) -> tuple[str, str]:
         ),
         "unsupported_runtime": (
             "There is no supported SKSE package for this Skyrim version yet.",
-            "Nothing was installed or changed. You can still use Skyrim and mods that do not require SKSE.",
+            "No virtual layer was prepared or game files changed. You can still use Skyrim and mods that do not require SKSE.",
         ),
         "runtime_unknown": (
             "Wyrd could not read Skyrim's version.",
