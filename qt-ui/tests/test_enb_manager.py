@@ -162,6 +162,72 @@ class EnbManagerTests(unittest.TestCase):
             {"enbseries.ini", "enblocal.ini", "enbseries/effect.fx", "textures/weather.dds"},
         )
 
+    def test_archive_tree_selection_strips_the_selected_setup_root(self):
+        archive = self._archive("NVT.zip", {
+            "NVT/1. Main File (Install)/1. Full Quality/enbseries.ini": b"quality",
+            "NVT/1. Main File (Install)/1. Full Quality/enbseries/effect.fx": b"quality shader",
+            "NVT/1. Main File (Install)/2. Performance/enbseries.ini": b"performance",
+            "NVT/1. Main File (Install)/2. Performance/enbseries/effect.fx": b"performance shader",
+            "NVT/WrapperVersion/d3d11.dll": b"ENB binary",
+        })
+        selected = [
+            "NVT/1. Main File (Install)/1. Full Quality/enbseries.ini",
+            "NVT/1. Main File (Install)/1. Full Quality/enbseries/effect.fx",
+        ]
+        destination_root = "NVT/1. Main File (Install)/1. Full Quality"
+        preview = inspect_enb_archive_for_manager(
+            archive, "setups",
+            selected_paths=selected,
+            destination_root=destination_root,
+        )
+        self.assertEqual(
+            preview["destinations"],
+            ["enbseries.ini", "enbseries/effect.fx"],
+        )
+        self.assertEqual(preview["ignored_files"], ["NVT/WrapperVersion/d3d11.dll"])
+        imported = import_enb_archive(
+            self.game, archive, "setups",
+            selected_paths=selected,
+            destination_root=destination_root,
+            expected_archive_sha256=preview["archive_sha256"],
+        )
+        record = enb_manager._load_package("setups", imported["package_id"])
+        self.assertEqual(
+            set(record["files"]),
+            {"enbseries.ini", "enbseries/effect.fx"},
+        )
+        self.assertEqual(
+            (enb_manager._package_path("setups", imported["package_id"])
+             / "payload/enbseries.ini").read_bytes(),
+            b"quality",
+        )
+
+    def test_archive_tree_selection_rejects_a_non_parent_destination_root(self):
+        archive = self._archive("NVT.zip", {
+            "NVT/Quality/enbseries.ini": b"quality",
+            "NVT/Performance/enbseries.ini": b"performance",
+        })
+        with self.assertRaisesRegex(EnbManagerError, "not a common parent"):
+            inspect_enb_archive_for_manager(
+                archive, "setups",
+                selected_paths=["NVT/Quality/enbseries.ini"],
+                destination_root="NVT/Performance",
+            )
+
+    def test_preview_reports_compression_warnings_for_selected_setup_files(self):
+        archive = self.root / "Compressible.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
+            package.writestr("Preset/enbseries.ini", b"A" * (2 * 1024 * 1024))
+        preview = inspect_enb_archive_for_manager(archive, "setups")
+        self.assertEqual(len(preview["compression_warnings"]), 1)
+        self.assertEqual(preview["compression_warnings"][0]["path"], "Preset/enbseries.ini")
+        self.assertGreater(
+            preview["compression_warnings"][0]["ratio"],
+            enb_manager.inspect_enb_archive.__globals__["__builtins__"].get("COMPRESSION_RATIO_WARNING_THRESHOLD", 300)
+            if isinstance(enb_manager.inspect_enb_archive.__globals__["__builtins__"], dict)
+            else 300,
+        )
+
     def test_invalid_setup_root_selection_is_refused(self):
         archive = self._archive("Multi.zip", {
             "PresetA/enbseries.ini": b"first",
