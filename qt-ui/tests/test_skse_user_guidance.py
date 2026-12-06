@@ -1,4 +1,4 @@
-"""Plain-language SKSE guidance regression tests."""
+"""Plain-language guidance tests for virtual SKSE layer inspection."""
 from __future__ import annotations
 
 import sys
@@ -11,16 +11,13 @@ from skse_workflow import _skse_user_guidance
 
 
 class SkseUserGuidanceTests(unittest.TestCase):
-    def test_every_inspection_state_has_a_clear_next_step(self):
+    def test_every_virtual_inspection_state_has_a_clear_next_step(self):
         states = (
-            "installed",
-            "not_installed",
-            "runtime_mismatch",
-            "distribution_mismatch",
+            "prepared",
+            "not_prepared",
             "unsupported_distribution",
             "unsupported_runtime",
             "runtime_unknown",
-            "unmanaged",
             "modified",
             "error",
         )
@@ -40,23 +37,19 @@ class SkseUserGuidanceTests(unittest.TestCase):
         self.assertIn("select && prepare", next_step.lower())
         self.assertIn("download the archive", next_step.lower())
 
-    def test_missing_skse_is_explained_as_optional(self):
-        headline, next_step = _skse_user_guidance({"state": "not_installed"})
-        self.assertIn("optional", headline.lower())
-        self.assertIn("only if", next_step.lower())
+    def test_unprepared_skse_is_explained_as_optional(self):
+        headline, next_step = _skse_user_guidance({"state": "not_prepared"})
+        self.assertIn("not been prepared", headline.lower())
+        self.assertIn("only for the launch", next_step.lower())
 
-    def test_unmanaged_files_are_explicitly_left_untouched(self):
-        _headline, next_step = _skse_user_guidance({"state": "unmanaged"})
-        self.assertIn("left those files untouched", next_step.lower())
-
-    def test_unsupported_runtime_explains_that_skyrim_can_still_be_used(self):
-        _headline, next_step = _skse_user_guidance({"state": "unsupported_runtime"})
-        self.assertIn("still use skyrim", next_step.lower())
+    def test_modified_virtual_layer_is_never_used_automatically(self):
+        _headline, next_step = _skse_user_guidance({"state": "modified"})
+        self.assertIn("will not use or overwrite", next_step.lower())
 
     def test_unknown_state_fails_to_safe_explanation(self):
         headline, next_step = _skse_user_guidance({"state": "future-state"})
         self.assertIn("could not safely inspect", headline.lower())
-        self.assertIn("no installation change", next_step.lower())
+        self.assertIn("no game-folder change", next_step.lower())
 
 
 if __name__ == "__main__":
