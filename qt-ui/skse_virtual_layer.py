@@ -624,11 +624,27 @@ def _consolidate_existing_layer_archive_cache(
             candidate_path.unlink()
         return False
 
-    if legacy_candidates:
-        _mtime, candidate_path, candidate_build, candidate_runtime, candidate_distribution = max(
-            legacy_candidates, key=lambda item: item[0]
-        )
+    work_root = _ensure_virtual_storage_directory(downloads.parent / "work")
+    for _mtime, candidate_path, candidate_build, candidate_runtime, candidate_distribution in sorted(
+        legacy_candidates, key=lambda item: item[0], reverse=True
+    ):
         candidate_hash = _sha256(candidate_path)
+        candidate_extract_root = None
+        try:
+            _extracted, candidate_extract_root = _extract_payload(
+                candidate_path, candidate_build, work_root,
+            )
+            if _sha256(candidate_path) != candidate_hash:
+                continue
+        except Exception:
+            continue
+        finally:
+            if (
+                candidate_extract_root is not None
+                and candidate_extract_root.exists()
+                and not candidate_extract_root.is_symlink()
+            ):
+                shutil.rmtree(candidate_extract_root, ignore_errors=True)
         _commit_single_archive_cache(
             downloads, candidate_path, archive_is_current=False,
             archive_name=candidate_path.name, archive_hash=candidate_hash,
