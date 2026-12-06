@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import uuid
 from pathlib import Path, PurePosixPath
 
@@ -73,6 +74,7 @@ def _prepare_package_layer(
     layers_root: Path,
     *,
     runtime_config_overrides: dict[str, dict] | None = None,
+    runtime_config_sources: dict[str, str | Path] | None = None,
 ) -> dict:
     try:
         record = enb_manager._load_package(kind, package_id, verify=True)
@@ -85,8 +87,15 @@ def _prepare_package_layer(
     if not files:
         raise EnbVirtualLayerError("The selected ENB package contains no files.")
     runtime_config_overrides = dict(runtime_config_overrides or {})
+    runtime_config_sources = dict(runtime_config_sources or {})
     if runtime_config_overrides and kind != "setups":
         raise EnbVirtualLayerError("Runtime configuration snapshots are valid only for ENB setup packages.")
+    if set(runtime_config_sources) - set(runtime_config_overrides):
+        raise EnbVirtualLayerError("A runtime configuration source has no matching verified integrity record.")
+    runtime_root = (
+        _runtime_config_root(game, package_id, create=False)
+        if runtime_config_sources else None
+    )
     mutable_paths = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
     for relative, info in runtime_config_overrides.items():
         if relative not in files or relative.casefold() not in mutable_paths:
@@ -103,8 +112,20 @@ def _prepare_package_layer(
             or info["size"] < 0
         ):
             raise EnbVirtualLayerError(f"Invalid active runtime configuration record: {relative}")
-        current = enb_manager._game_target(game, relative)
-        if current.is_symlink() or not current.is_file():
+        current = (
+            Path(runtime_config_sources[relative]).expanduser()
+            if relative in runtime_config_sources
+            else enb_manager._game_target(game, relative)
+        )
+        if runtime_root is not None and relative in runtime_config_sources:
+            try:
+                current.resolve(strict=True).relative_to(runtime_root.resolve(strict=True))
+            except (OSError, RuntimeError, ValueError) as error:
+                raise EnbVirtualLayerError(
+                    f"Persisted ENB runtime configuration is outside Wyrd storage: {relative}"
+                ) from error
+            enb_manager._ensure_no_symlink_path(current.parent)
+        if current.is_symlink() or not current.is_file() or not stat.S_ISREG(current.lstat().st_mode):
             raise EnbVirtualLayerError(f"Active ENB runtime configuration is missing or unsafe: {relative}")
         if current.stat().st_size != info["size"] or enb_manager._sha256(current) != info["sha256"]:
             raise EnbVirtualLayerError(f"Active ENB runtime configuration changed during launch preparation: {relative}")
@@ -151,7 +172,11 @@ def _prepare_package_layer(
         source_payload = package_root / "payload"
         for relative, info in sorted(files.items()):
             if relative in runtime_config_overrides:
-                source = enb_manager._game_target(game, relative)
+                source = (
+                    Path(runtime_config_sources[relative]).expanduser()
+                    if relative in runtime_config_sources
+                    else enb_manager._game_target(game, relative)
+                )
             else:
                 source = source_payload.joinpath(*PurePosixPath(relative).parts)
             destination = payload.joinpath(*PurePosixPath(relative).parts)
@@ -185,6 +210,7 @@ def prepare_enb_virtual_layers(
     binary_package_id: str | None = None,
     setup_package_id: str | None = None,
     runtime_config_overrides: dict[str, dict] | None = None,
+    runtime_config_sources: dict[str, str | Path] | None = None,
 ) -> dict:
     """Prepare selected imported ENB packages as ordered, verified lower layers.
 
@@ -206,8 +232,9 @@ def prepare_enb_virtual_layers(
         prepared.append(_prepare_package_layer(
             game, "setups", setup_package_id, layers_root,
             runtime_config_overrides=runtime_config_overrides,
+            runtime_config_sources=runtime_config_sources,
         ))
-    elif runtime_config_overrides:
+    elif runtime_config_overrides or runtime_config_sources:
         raise EnbVirtualLayerError("Runtime configuration snapshots require an active ENB setup package.")
 
     try:
@@ -226,3 +253,186 @@ def prepare_enb_virtual_layers(
             f"{stack['file_count']} file(s). Skyrim's physical files were not changed."
         ),
     }
+
+
+def _runtime_config_root(game: Path, package_id: str, *, create: bool) -> Path:
+    if (
+        not isinstance(package_id, str)
+        or len(package_id) != 32
+        or any(character not in "0123456789abcdef" for character in package_id)
+    ):
+        raise EnbVirtualLayerError("Invalid ENB runtime configuration package identifier.")
+    state = enb_manager._game_state_root(game, create=create)
+    return enb_manager._ensure_no_symlink_path(
+        state / "runtime-configs" / package_id,
+        create=create,
+    )
+
+
+def _load_runtime_config_manifest(game: Path, package_id: str, package: dict) -> tuple[Path, dict]:
+    root = _runtime_config_root(game, package_id, create=False)
+    manifest_path = root / "runtime-configs.json"
+    if not root.exists():
+        return root, {"files": {}}
+    if root.is_symlink() or not root.is_dir():
+        raise EnbVirtualLayerError("The ENB runtime configuration store is missing or unsafe.")
+    if manifest_path.is_symlink():
+        raise EnbVirtualLayerError("The ENB runtime configuration manifest is a symlink.")
+    if not manifest_path.exists():
+        if any(root.iterdir()):
+            raise EnbVirtualLayerError("The ENB runtime configuration store contains unrecorded data.")
+        return root, {"files": {}}
+    if not manifest_path.is_file():
+        raise EnbVirtualLayerError("The ENB runtime configuration manifest is not a regular file.")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise EnbVirtualLayerError(f"Could not read ENB runtime configuration manifest: {error}") from error
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("managed_by") != "Wyrd-ENB-RuntimeConfig"
+        or manifest.get("schema") != 1
+        or manifest.get("game_path") != str(game)
+        or manifest.get("package_id") != package_id
+        or not isinstance(manifest.get("files"), dict)
+    ):
+        raise EnbVirtualLayerError("The ENB runtime configuration manifest has invalid ownership metadata.")
+
+    allowed = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+    verified = {}
+    expected_files = {"runtime-configs.json"}
+    expected_directories = {"snapshots"}
+    for relative, info in manifest["files"].items():
+        if (
+            not isinstance(relative, str)
+            or relative not in package["files"]
+            or relative.casefold() not in allowed
+            or not isinstance(info, dict)
+        ):
+            raise EnbVirtualLayerError(f"Invalid or unowned persisted ENB configuration path: {relative!r}")
+        digest = info.get("sha256")
+        size = info.get("size")
+        storage_path = info.get("storage_path")
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest)
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+        ):
+            raise EnbVirtualLayerError(f"Invalid persisted ENB configuration integrity record: {relative}")
+        expected_storage = PurePosixPath("snapshots", *PurePosixPath(relative).parts, digest).as_posix()
+        if storage_path != expected_storage:
+            raise EnbVirtualLayerError(f"Invalid persisted ENB configuration storage path: {relative}")
+        target = root.joinpath(*PurePosixPath(storage_path).parts)
+        if target.is_symlink() or not target.is_file() or not stat.S_ISREG(target.lstat().st_mode):
+            raise EnbVirtualLayerError(f"Persisted ENB runtime configuration is missing or unsafe: {relative}")
+        if target.stat().st_size != size or enb_manager._sha256(target) != digest:
+            raise EnbVirtualLayerError(f"Persisted ENB runtime configuration failed verification: {relative}")
+        verified[relative] = {
+            "sha256": digest,
+            "size": size,
+            "storage_path": storage_path,
+            "source_path": str(target.resolve(strict=True)),
+        }
+        expected_files.add(storage_path)
+        parts = PurePosixPath(storage_path).parts
+        for index in range(1, len(parts)):
+            expected_directories.add("/".join(parts[:index]))
+
+    actual_files = set()
+    actual_directories = set()
+    for directory, subdirs, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = Path(directory)
+        for name in list(subdirs):
+            item = current / name
+            relative = item.relative_to(root).as_posix()
+            if item.is_symlink() or relative not in expected_directories:
+                raise EnbVirtualLayerError(f"Untracked or unsafe ENB runtime configuration directory: {relative}")
+        for name in filenames:
+            item = current / name
+            relative = item.relative_to(root).as_posix()
+            if item.is_symlink() or relative not in expected_files or not item.is_file():
+                raise EnbVirtualLayerError(f"Untracked or unsafe ENB runtime configuration file: {relative}")
+            actual_files.add(relative)
+        for name in subdirs:
+            actual_directories.add((current / name).relative_to(root).as_posix())
+    if actual_files != expected_files or actual_directories != expected_directories:
+        raise EnbVirtualLayerError("The ENB runtime configuration inventory does not match its manifest.")
+    return root, {"files": verified}
+
+
+def load_enb_runtime_config_overrides(game_path: Path, package_id: str) -> dict:
+    """Load Wyrd-owned persisted ENB config snapshots for one saved setup package."""
+    game = enb_manager._game_root(Path(game_path).expanduser())
+    package = enb_manager._load_package("setups", package_id, verify=True)
+    _root, manifest = _load_runtime_config_manifest(game, package_id, package)
+    files = {}
+    sources = {}
+    for relative, info in manifest["files"].items():
+        files[relative] = {"sha256": info["sha256"], "size": info["size"]}
+        sources[relative] = info["source_path"]
+    return {"files": files, "sources": sources}
+
+
+def persist_enb_runtime_config_snapshot(
+    game_path: Path,
+    package_id: str,
+    relative: str,
+    source_path: Path | str,
+) -> dict:
+    """Persist one ENB runtime config written into a completed session's upper layer."""
+    game = enb_manager._game_root(Path(game_path).expanduser())
+    package = enb_manager._load_package("setups", package_id, verify=True)
+    relative = enb_manager._safe_relative(relative)
+    allowed = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+    if relative not in package["files"] or relative.casefold() not in allowed:
+        raise EnbVirtualLayerError(
+            f"Refusing to persist a non-owned or non-allowlisted ENB runtime config: {relative}"
+        )
+
+    source = Path(source_path).expanduser()
+    if source.is_symlink() or not source.is_file() or not stat.S_ISREG(source.lstat().st_mode):
+        raise EnbVirtualLayerError(f"Session ENB runtime config is missing or unsafe: {relative}")
+    enb_manager._ensure_no_symlink_path(source.parent)
+    digest = enb_manager._sha256(source)
+    size = source.stat().st_size
+    root, manifest = _load_runtime_config_manifest(game, package_id, package)
+    snapshots_root = enb_manager._ensure_no_symlink_path(root / "snapshots", create=True)
+    storage_relative = PurePosixPath("snapshots", *PurePosixPath(relative).parts, digest)
+    destination = root.joinpath(*storage_relative.parts)
+    enb_manager._ensure_no_symlink_path(destination.parent, create=True)
+    expected = {"sha256": digest, "size": size}
+    if destination.exists() or destination.is_symlink():
+        if (
+            destination.is_symlink()
+            or not destination.is_file()
+            or destination.stat().st_size != size
+            or enb_manager._sha256(destination) != digest
+        ):
+            raise EnbVirtualLayerError(f"An existing persisted ENB config snapshot is unsafe: {relative}")
+    else:
+        _copy_package_file(source, destination, expected, relative)
+
+    files = {
+        path: {
+            "sha256": info["sha256"],
+            "size": info["size"],
+            "storage_path": info["storage_path"],
+        }
+        for path, info in manifest["files"].items()
+    }
+    files[relative] = {
+        "sha256": digest,
+        "size": size,
+        "storage_path": storage_relative.as_posix(),
+    }
+    enb_manager._write_json_atomic(root / "runtime-configs.json", {
+        "managed_by": "Wyrd-ENB-RuntimeConfig",
+        "schema": 1,
+        "game_path": str(game),
+        "package_id": package_id,
+        "files": files,
+    })
+    return {"ok": True, "path": relative, "sha256": digest, "size": size}

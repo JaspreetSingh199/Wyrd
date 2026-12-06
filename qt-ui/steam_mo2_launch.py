@@ -22,7 +22,10 @@ from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_virtual_layer import prepare_skse_virtual_layer
 import enb_manager
-from enb_virtual_layer import prepare_enb_virtual_layers
+from enb_virtual_layer import (
+    load_enb_runtime_config_overrides,
+    prepare_enb_virtual_layers,
+)
 from virtual_layer_contract import verify_virtual_layer_stack, VirtualLayerContractError
 from process_monitor import detect_mo2_processes, detect_skyrim_processes
 from virtual_deployment import inspect_virtual_deployment_backend, _load_verified_skse_virtual_layer
@@ -427,6 +430,7 @@ def create_skse_virtual_session(
     binary_package_id = binary_state.get("active_package_id")
     setup_package_id = setup_state.get("active_package_id")
     runtime_config_overrides = {}
+    runtime_config_sources = {}
     if setup_package_id:
         active_setup = enb_manager._load_active(game, "setups")
         if not active_setup or active_setup.get("package_id") != setup_package_id:
@@ -437,6 +441,13 @@ def create_skse_virtual_session(
             for relative, info in active_setup["files"].items()
             if relative.casefold() in mutable_paths
         }
+        # Runtime config snapshots produced by a previous completed overlay
+        # take precedence over the older physical active files. Both sources
+        # remain hash-verified and scoped to this exact saved setup package.
+        persisted_configs = load_enb_runtime_config_overrides(game, setup_package_id)
+        for relative, info in persisted_configs.get("files", {}).items():
+            runtime_config_overrides[relative] = dict(info)
+            runtime_config_sources[relative] = persisted_configs["sources"][relative]
 
     enb_result = {"layers": [], "payload_paths": []}
     if binary_package_id or setup_package_id:
@@ -445,7 +456,26 @@ def create_skse_virtual_session(
             binary_package_id=binary_package_id,
             setup_package_id=setup_package_id,
             runtime_config_overrides=runtime_config_overrides,
+            runtime_config_sources=runtime_config_sources,
         )
+
+    runtime_writeback = None
+    if setup_package_id:
+        setup_layer = next(
+            (item for item in enb_result.get("layers", []) if item.get("layer_type") == "enb-setups"),
+            None,
+        )
+        if setup_layer is not None:
+            mutable_paths = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+            writeback_paths = [
+                relative for relative in setup_layer.get("files", {})
+                if relative.casefold() in mutable_paths
+            ]
+            if writeback_paths:
+                runtime_writeback = {
+                    "package_id": setup_package_id,
+                    "paths": writeback_paths,
+                }
 
     layer_payloads = []
     if skse_payload is not None:
@@ -487,6 +517,7 @@ def create_skse_virtual_session(
         prefix,
         backend=backend,
         required_overlay_files=stack["required_overlay_files"],
+        enb_runtime_config_writeback=runtime_writeback,
     )
     return {
         "disabled": skse_disabled,

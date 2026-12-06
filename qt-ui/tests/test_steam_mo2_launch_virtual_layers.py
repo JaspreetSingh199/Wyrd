@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import enb_manager
 import steam_mo2_launch
 from enb_manager import apply_enb_package, import_enb_archive
+from enb_virtual_layer import load_enb_runtime_config_overrides
 from steam_mo2_launch import create_skse_virtual_session
+from virtual_deployment_session import _cleanup_completed_session_directory
 
 
 class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
@@ -64,13 +66,16 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         return archive
 
     def _import_and_activate_enb(self, *, binary=True, setup=True, setup_files=None):
+        binary_id = None
+        setup_id = None
         if binary:
             archive = self._archive("ENB-wrapper.zip", {
                 "WrapperVersion/d3d11.dll": b"ENB d3d11 wrapper",
             })
             imported = import_enb_archive(self.game, archive, "binaries")
             self.assertTrue(imported["ok"], imported)
-            applied = apply_enb_package(self.game, "binaries", imported["package_id"])
+            binary_id = imported["package_id"]
+            applied = apply_enb_package(self.game, "binaries", binary_id)
             self.assertTrue(applied["ok"], applied)
         if setup:
             entries = setup_files or {
@@ -80,8 +85,10 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             archive = self._archive("ENB-preset.zip", entries)
             imported = import_enb_archive(self.game, archive, "setups")
             self.assertTrue(imported["ok"], imported)
-            applied = apply_enb_package(self.game, "setups", imported["package_id"])
+            setup_id = imported["package_id"]
+            applied = apply_enb_package(self.game, "setups", setup_id)
             self.assertTrue(applied["ok"], applied)
+        return binary_id, setup_id
 
     def _make_skse_layer(self):
         layer_root = self.data / "virtual-deployment" / "games" / "test-skse" / "layers" / "skse-fixture"
@@ -202,6 +209,50 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             ["enb-binaries", "enb-setups"],
         )
         self.assertEqual(len(result["session"]["config"]["layers_low_to_high"]), 2)
+
+    def test_runtime_ini_changes_are_persisted_in_wyrd_storage_and_reused_next_launch(self):
+        _binary_id, setup_id = self._import_and_activate_enb(binary=False, setup=True)
+        disabled_skse = {
+            "ok": False,
+            "state": "disabled",
+            "disabled_by_user": True,
+            "message": "SKSE was explicitly removed.",
+        }
+        first = self._create(disabled_skse)
+        config = first["session"]["config"]
+        self.assertEqual(
+            config["enb_runtime_config_writeback"],
+            {"package_id": setup_id, "paths": ["enbseries.ini"]},
+        )
+
+        changed_ini = "[GLOBAL]\\nUserChangedDuringPlay=true\\n".encode("utf-8")
+        upper_file = Path(config["upper_dir"]) / "enbseries.ini"
+        upper_file.write_bytes(changed_ini)
+        removed = _cleanup_completed_session_directory(
+            config,
+            namespace_identity=None,
+            mount_still_present=False,
+            child_process=None,
+        )
+        self.assertTrue(removed)
+        self.assertFalse(Path(config["session_root"]).exists())
+
+        persisted = load_enb_runtime_config_overrides(self.game, setup_id)
+        self.assertEqual(persisted["files"]["enbseries.ini"]["size"], len(changed_ini))
+        self.assertEqual(Path(persisted["sources"]["enbseries.ini"]).read_bytes(), changed_ini)
+
+        second = self._create(disabled_skse)
+        setup_layer = next(
+            item for item in second["enb_layers"] if item["layer_type"] == "enb-setups"
+        )
+        self.assertEqual(
+            (Path(setup_layer["payload_path"]) / "enbseries.ini").read_bytes(),
+            changed_ini,
+        )
+        self.assertNotEqual(
+            first["layer_stack"]["layers"][-1]["layer_id"],
+            second["layer_stack"]["layers"][-1]["layer_id"],
+        )
 
     def test_neither_layer_enabled_keeps_existing_base_only_fallback(self):
         result = self._create({

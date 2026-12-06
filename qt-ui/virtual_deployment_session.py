@@ -98,6 +98,7 @@ def create_virtual_session_config(
     backend: Mapping | None = None,
     expected_executable: str = "SkyrimSE.exe",
     required_overlay_files: Mapping[str, str] | None = None,
+    enb_runtime_config_writeback: Mapping | None = None,
 ) -> dict:
     """Create a fresh, disposable OverlayFS upper/work/mount for one launch.
 
@@ -135,6 +136,39 @@ def create_virtual_session_config(
         ):
             raise VirtualDeploymentSessionError(f"Invalid expected SHA-256 for virtual-overlay file: {relative}.")
         required_files[relative] = expected_sha256
+
+    runtime_writeback = None
+    if enb_runtime_config_writeback is not None:
+        package_id = enb_runtime_config_writeback.get("package_id")
+        paths = enb_runtime_config_writeback.get("paths")
+        if (
+            not isinstance(package_id, str)
+            or len(package_id) != 32
+            or any(character not in "0123456789abcdef" for character in package_id)
+            or not isinstance(paths, (list, tuple))
+            or not paths
+        ):
+            raise VirtualDeploymentSessionError("The ENB runtime configuration writeback record is invalid.")
+        from enb_manager import ENB_GENERATED_CONFIG_PATHS, _safe_relative
+        allowed_runtime_paths = {item.casefold() for item in ENB_GENERATED_CONFIG_PATHS}
+        checked_paths = []
+        for raw in paths:
+            try:
+                relative = _safe_relative(raw)
+            except Exception as error:
+                raise VirtualDeploymentSessionError(
+                    f"Unsafe ENB runtime configuration writeback path: {raw!r}"
+                ) from error
+            if (
+                relative.casefold() not in allowed_runtime_paths
+                or relative not in required_files
+                or relative in checked_paths
+            ):
+                raise VirtualDeploymentSessionError(
+                    f"ENB runtime configuration writeback path is not an allowlisted required overlay file: {relative}"
+                )
+            checked_paths.append(relative)
+        runtime_writeback = {"package_id": package_id, "paths": checked_paths}
 
     args = [str(item) for item in command]
     if not args or not args[0] or any("\x00" in item for item in args):
@@ -211,6 +245,7 @@ def create_virtual_session_config(
             "expected_prefix": str(prefix),
             "expected_executable": expected_executable,
             "required_overlay_files": required_files,
+            "enb_runtime_config_writeback": runtime_writeback,
             "command": args,
             "tools": tools,
             "ready_path": str(ready_path),
@@ -761,6 +796,72 @@ def _run_exec_worker(config_path: Path | str) -> int:
     return 127
 
 
+def _persist_session_enb_runtime_configs(config: Mapping) -> list[str]:
+    """Persist only the four ENB manager-approved config paths from a finished upper."""
+    specification = config.get("enb_runtime_config_writeback")
+    if specification is None:
+        return []
+    if not isinstance(specification, Mapping):
+        raise VirtualDeploymentSessionError("The ENB runtime configuration writeback record is invalid.")
+    package_id = specification.get("package_id")
+    paths = specification.get("paths")
+    if (
+        not isinstance(package_id, str)
+        or len(package_id) != 32
+        or any(character not in "0123456789abcdef" for character in package_id)
+        or not isinstance(paths, list)
+    ):
+        raise VirtualDeploymentSessionError("The ENB runtime configuration writeback record is invalid.")
+    from enb_manager import ENB_GENERATED_CONFIG_PATHS, _safe_relative
+    from enb_virtual_layer import persist_enb_runtime_config_snapshot
+
+    allowed = {item.casefold() for item in ENB_GENERATED_CONFIG_PATHS}
+    game = _safe_directory(config["game_path"], "ENB runtime config game directory")
+    session_root = _safe_directory(config["session_root"], "ENB runtime config session directory")
+    upper = _safe_directory(config["upper_dir"], "ENB runtime config session upper")
+    try:
+        upper.relative_to(session_root)
+    except ValueError as error:
+        raise VirtualDeploymentSessionError("The ENB runtime config upper is outside its session directory.") from error
+
+    persisted = []
+    seen = set()
+    for raw in paths:
+        try:
+            relative = _safe_relative(raw)
+        except Exception as error:
+            raise VirtualDeploymentSessionError(
+                f"Unsafe ENB runtime configuration writeback path: {raw!r}"
+            ) from error
+        if relative.casefold() not in allowed or relative in seen:
+            raise VirtualDeploymentSessionError(
+                f"ENB runtime configuration writeback path is not allowlisted: {relative}"
+            )
+        seen.add(relative)
+        source = upper.joinpath(*PurePosixPath(relative).parts)
+        cursor = upper
+        for part in PurePosixPath(relative).parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise VirtualDeploymentSessionError(
+                    f"ENB runtime configuration upper contains a symlink: {relative}"
+                )
+        if not source.exists():
+            continue
+        if not source.is_file():
+            raise VirtualDeploymentSessionError(
+                f"ENB runtime configuration upper entry is not a regular file: {relative}"
+            )
+        try:
+            persist_enb_runtime_config_snapshot(game, package_id, relative, source)
+        except Exception as error:
+            raise VirtualDeploymentSessionError(
+                f"Could not safely persist ENB runtime configuration {relative}: {error}"
+            ) from error
+        persisted.append(relative)
+    return persisted
+
+
 def _cleanup_completed_session_directory(
     config: Mapping,
     *,
@@ -793,6 +894,7 @@ def _cleanup_completed_session_directory(
         or config.get("managed_by") != "Wyrd-VirtualDeploymentSession"
     ):
         raise VirtualDeploymentSessionError("The session directory does not match its verified Wyrd ownership record.")
+    _persist_session_enb_runtime_configs(config)
     shutil.rmtree(safe_session_root)
     return True
 
