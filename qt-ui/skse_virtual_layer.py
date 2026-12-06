@@ -16,7 +16,7 @@ from pathlib import Path
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import managed_paths
 from skse_catalog import SKSE_BUILDS
-from skse_manager import (
+from skse_archive import (
     _copy_skse_file_verified,
     _download_archive,
     _ensure_virtual_storage_directory,
