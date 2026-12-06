@@ -3246,3 +3246,41 @@ All current Wyrd-managed launch buttons now route through a fresh disposable ses
 8. Steam's own Play button remains the later native integration task; do not assume it has the Wyrd overlay.
 
 Keep all changes on `v1-extension-enb`. Never modify `main`, merge, or create a PR unless explicitly requested.
+
+
+# Hide explicitly removed SKSE from the Wyrd launch picker (2026-12-06)
+
+The user shared a screenshot of Wyrd's **Launch Skyrim through MO2** dialog. The configured-executable dropdown still listed **SKSE** first after using Wyrd's Remove SKSE action. The user asked to remove SKSE from this menu too, because selecting it only throws the expected removed-SKSE error and seeing it prioritized is annoying.
+
+## Implemented behaviour
+
+- `qt-ui/launch_workflow.py` now reads `inspect_skse_virtual_layer(game_path)` immediately before building the configured-executable picker.
+- When the validated removal marker reports `disabled_by_user=True`, Wyrd filters out targets whose actual binary filename is `skse64_loader.exe` or `skse_loader.exe`.
+- Filtering uses the executable path/binary name, not the user-editable MO2 title (a label containing “SKSE” is not treated as proof of an SKSE binary).
+- Other configured Skyrim targets remain selectable.
+- If SKSE is the only configured executable, the picker is not shown. Wyrd displays a warning that SKSE was hidden because it was explicitly removed, and the user can prepare it again or select/add a non-SKSE Skyrim executable in MO2.
+- The filter only changes Wyrd's launch picker. It does **not** delete or modify MO2's user-owned custom executable entry.
+- Explicitly preparing SKSE again clears the removal marker, so the SKSE target returns to the picker and keeps its normal priority.
+
+## Files and tests
+
+- `qt-ui/launch_workflow.py`: filters the configured-executable menu using the verified removal marker.
+- `qt-ui/tests/test_skse_target_picker.py`: verifies (1) removed SKSE is hidden while Skyrim remains selectable, (2) SKSE-only inventory produces a warning without opening an empty picker, and (3) prepared SKSE remains available.
+- `qt-ui/README.md` and `qt-ui/tests/README.md`: document the picker behaviour and regression coverage.
+
+## CI
+
+- Branch: `v1-extension-enb`.
+- Source/test commit: `f6bd2104fa320c74dc03d2525c24fe1d88023dc4`.
+- GitHub Actions run **47676821297** (#3000): https://github.com/JaspreetSingh199/Wyrd/actions/runs/47676821297
+- Both `tests` and `release-bundle` jobs passed.
+- Fast V1 suite: **299 tests passed**; Qt import/window paint, compile and shell syntax checks also passed.
+
+## User verification
+
+1. Pull the latest `v1-extension-enb` branch.
+2. Confirm Remove SKSE has been used and the SKSE status shows disabled.
+3. Click **Launch Modded Skyrim**. The configured-executable picker should contain Skyrim, but no SKSE entry.
+4. Explicitly use **Download && Extract SKSE** to re-enable it. The SKSE entry should return to the picker.
+
+Keep all work on `v1-extension-enb`. Do not modify `main`, merge, or create a PR unless explicitly requested.
