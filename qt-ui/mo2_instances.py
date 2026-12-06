@@ -387,7 +387,8 @@ def inspect_mo2_storage(prefix_root: Path, install_root: Path | None = None,
 
 
 def _resolve_windows_path(value: str, prefix_root: Path,
-                          game_path: Path | None = None) -> Path | None:
+                          game_path: Path | None = None, *,
+                          allow_missing_leaf: bool = False) -> Path | None:
     """Resolve any Windows drive through the active Proton prefix's mappings.
 
     Drive letters are never assumed: each mapping is read from pfx/dosdevices
@@ -418,7 +419,19 @@ def _resolve_windows_path(value: str, prefix_root: Path,
             if part not in ("", ".")
         ]
         candidate = drive_root.joinpath(*parts)
-        resolved = candidate.resolve(strict=True)
+        try:
+            resolved = candidate.resolve(strict=True)
+        except FileNotFoundError:
+            # Virtual SKSE deliberately has no physical loader file. Callers
+            # may opt into resolving a missing final component only when its
+            # parent already exists and resolves safely inside the drive.
+            if not allow_missing_leaf or candidate.exists() or candidate.is_symlink():
+                return None
+            parent = candidate.parent.resolve(strict=True)
+            parent.relative_to(drive_root)
+            if not candidate.name or candidate.name in {".", ".."}:
+                return None
+            resolved = parent / candidate.name
         resolved.relative_to(drive_root)
         return resolved
     except (OSError, ValueError, RuntimeError):
