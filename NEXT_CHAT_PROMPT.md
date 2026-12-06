@@ -3450,3 +3450,53 @@ The user asked to include ENB archive import in the first OverlayFS foundation m
 4. Only after launch composition is stable, replace physical ENB deployment and then implement smart archive detection.
 
 Keep work on v1-extension-enb. Never modify main, merge, or create a PR unless explicitly requested. Preserve AppID 489830 prefix and saves, SteamCompat, MO2, ReShade, audio and downgrader behaviour. Fail closed; never fall back to direct writes into Skyrim.
+
+
+
+
+# Production ENB + SKSE launch integration (2026-12-07)
+
+The user asked to continue implementation while away from the PC. Work remains on v1-extension-enb.
+
+## Implemented
+
+- Implementation commit: 2ec9a1f65080ff83f9e4c6e94f655d2fa29cd16c — Compose active ENB and SKSE layers in MO2 launch sessions.
+- Updated qt-ui/steam_mo2_launch.py:
+  - The registered MO2 Skyrim launch path now inspects both ENB manager inventories and uses only their verified active package IDs. Imported-but-inactive packages are not injected.
+  - Preserves the existing SKSE preparation flow and SKSE manifest verification.
+  - Builds one ordered stack: SKSE (if not explicitly disabled), ENB binaries (if active), ENB setup/profile (if active).
+  - Calls verify_virtual_layer_stack() and create_virtual_session_config() once for the combined stack.
+  - Supports SKSE-only, ENB-only (when SKSE was explicitly disabled), SKSE + ENB, and neither enabled (the existing base-only fallback).
+  - A malformed/unverifiable ENB active-state record stops launch; no incomplete stack is silently used.
+  - The existing SteamCompat AppID 489830 environment, MO2 launch command, Proton selection, ReShade override and audio override logic remain in place.
+  - Launch logs now record ENB layer IDs and the ordered layer types.
+- Updated qt-ui/enb_virtual_layer.py:
+  - Active ENB setup runtime-mutable config files are snapshotted from the current verified active game files into the immutable virtual layer, rather than silently reverting to the original imported archive versions.
+  - Only the existing four ENB manager allowlisted generated config paths are eligible for this runtime snapshot.
+- Added qt-ui/tests/test_steam_mo2_launch_virtual_layers.py:
+  - Six production-helper tests cover SKSE + ENB, SKSE only, ENB only, neither, invalid ENB active-state refusal, and SKSE/ENB destination collision refusal.
+  - The combined test imports and activates fixture ENB packages using the real existing importer/manager APIs, modifies an allowed runtime INI, verifies the latest INI is included in the layer, checks one combined session config, and asserts the physical game files are unchanged by launch-layer preparation.
+
+## Validation
+
+- GitHub Actions run 47693648730: completed successfully; both tests and release-bundle jobs passed.
+- The CI test job ran 327 tests in total; the six new launch-composition tests all passed.
+- Python compile checks, Qt import/window smoke checks, all discovered unit tests and shell syntax checks passed.
+- No real OverlayFS mount or actual Skyrim launch was performed in this environment. This is verified launch-session composition/config testing, not in-game ENB compatibility validation.
+
+## Current behaviour / boundaries
+
+- ENB activation for this transitional integration is driven by the existing ENB manager active package records (the user's existing Apply action). Merely importing a package does not enable it.
+- The existing ENB Apply/Deactivate code still physically deploys/restores files; this change does not yet replace that UI lifecycle with virtual-only activation.
+- The unmodded direct Skyrim button remains base-only by design.
+- The existing SKSE disabled marker is respected. If SKSE is disabled and ENB is active, an ENB-only session is created. If both are disabled, the existing base-only fallback is used.
+- The attached NVT .7z archive still has not been extracted in the assistant runtime; ZIP fixtures exercise the real importer API.
+
+## Next steps
+
+1. Validate the combined stack on the user's Linux host with a real OverlayFS mount and the real NVT ENB archive; do not claim runtime compatibility before this.
+2. Keep SKSE-only and unmodded/base-only paths as regression gates.
+3. After successful real mount testing, plan the separate migration of ENB Apply/Deactivate from physical deployment to explicit virtual activation. Do not silently change existing ownership/adoption/backup semantics.
+4. Smart archive detection/variant selection remains a separate later milestone.
+
+Keep work on v1-extension-enb. Never modify main, merge, or create a PR unless explicitly requested. Preserve the AppID 489830 prefix and saves, SteamCompat, MO2, ReShade, audio, downgrader and existing SKSE behavior. Fail closed on unknown or changed ownership; never fall back to direct writes into Skyrim from the launch path.

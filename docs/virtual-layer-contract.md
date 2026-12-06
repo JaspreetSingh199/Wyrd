@@ -1,51 +1,67 @@
 # Wyrd virtual layer contract
 
-## First milestone
+## Supported layer order
 
-The first reusable layer implementation retains the existing SKSE manifest and
-its specialised verifier. virtual_layer_contract.py adapts that verified
-SKSE result to a common description and verifies ENB layers using the new
-Wyrd-VirtualLayer manifest.
+The physical Skyrim directory is the base lower directory supplied by the
+session builder. Optional immutable Wyrd layers are ordered:
 
-The current supported order is:
+1. SKSE, when its layer is prepared and not explicitly disabled.
+2. ENB binaries, when a verified ENB binary package is active.
+3. ENB setup/profile, when a verified ENB setup package is active.
 
-1. Physical Skyrim base (provided by the session builder, not a stored layer).
-2. SKSE, when enabled.
-3. ENB binaries, when enabled.
-4. ENB setup/profile, when enabled.
-
-The session still owns one fresh OverlayFS upper, work directory, and merged
-mount. SKSE and ENB are ordered lower layers in that same mount. The existing
-SKSE launch adapter is not changed by this first milestone.
+The existing SKSE manifest and specialised verifier remain unchanged.
+virtual_layer_contract.py adapts that verified SKSE result to the common layer
+description and verifies ENB layers using the Wyrd-VirtualLayer manifest.
 
 ## Reusing the existing ENB importer
 
-enb_virtual_layer.py deliberately reuses enb_manager's existing package
-library. It does not duplicate archive inspection, ZIP/7z/RAR extraction,
-DLL allowlisting, package ownership, or package hash verification.
+enb_virtual_layer.py reuses enb_manager's existing package library. It does not
+duplicate archive inspection, ZIP/7z/RAR extraction, DLL allowlisting, package
+ownership, or package hash verification.
 
 After an ENB package has been imported, prepare_enb_virtual_layers() copies
 the verified package payload into an immutable, separately hashed virtual
-layer. Binary packages and setup/profile packages remain separate so the
-intended precedence is explicit. Setup packages cannot introduce DLLs;
-binary packages accept only d3d11.dll and d3dcompiler_46e.dll.
+layer. Binary packages and setup/profile packages remain separate. Setup
+packages cannot introduce DLLs; binary packages accept only d3d11.dll and
+d3dcompiler_46e.dll.
 
 The physical Skyrim directory is never used as the import or layer destination.
 A layer is accepted only when its manifest, exact file inventory, file hashes,
 package identity, and source game path all verify.
 
-## Composition and tests
+## Production MO2 launch integration
 
-verify_virtual_layer_stack() adapts existing SKSE layers and new ENB layers
-to one ordered list. It rejects duplicate layers, wrong ordering, path
-collisions, unrecorded files, symlinks, and tampered payloads.
+The registered MO2 Skyrim launch adapter now inspects both ENB manager active
+records. Only packages explicitly active in the existing ENB manager are
+included; merely imported packages remain inactive. The adapter verifies the
+complete ordered stack and creates one OverlayFS session configuration for
+SKSE + ENB binaries + ENB setup/profile.
 
-tests/test_enb_virtual_layer.py imports synthetic wrapper and setup archives
-through the existing ENB importer, creates a composed setup profile, prepares
-binary and setup layers, verifies a combined SKSE + ENB stack, and asks the
-existing session builder to produce one OverlayFS command from those layers.
+The existing ENB manager permits ENBSeries to rewrite four generated
+configuration files. For an active setup package, launch preparation snapshots
+the current verified versions of those allowlisted files into the immutable
+setup layer. This prevents the virtual layer from reverting the user's current
+ENB runtime configuration to the original archive version.
 
-This first milestone validates import, layer creation, verification, and
-single-session composition. It does not yet change the production launch
-adapter or enable ENB in the running game. That remains a later integration
-step after the common contract and SKSE regressions pass.
+The supported combinations are SKSE only, ENB only (when SKSE has been
+explicitly disabled), SKSE + ENB, and neither enabled (the existing base-only
+fallback). Invalid active ENB state, modified package contents, unexpected
+layer collisions, or unavailable OverlayFS prerequisites fail closed.
+
+The established SteamCompat AppID 489830 context and MO2/Proton launch command
+are retained. The unmodded direct Skyrim button remains base-only.
+
+## Tests and remaining boundary
+
+tests/test_enb_virtual_layer.py exercises the existing importer, profile
+composition, immutable ENB layer preparation, and a combined session config.
+tests/test_steam_mo2_launch_virtual_layers.py exercises the production
+session-building helper for all four layer combinations, runtime config
+preservation, active-state failure, and cross-layer collision refusal.
+
+CI verifies session configuration and tests, but no real OverlayFS mount or
+in-game Skyrim/ENB compatibility test has been performed yet. The existing ENB
+Apply/Deactivate UI still uses the old physical deployment lifecycle; moving
+that lifecycle to virtual-only activation is a separate migration and must
+preserve the current ownership, adoption, backup, and rollback guarantees.
+Smart archive detection/variant selection is also still separate work.
