@@ -3343,3 +3343,56 @@ The user prefers keeping only one SKSE archive because the package is small. Imp
 - GitHub Actions run **47683710457** (#3042) for documentation commit `3d2b795ac83879eccc6164b7eba5ad32aa328a84`: both `tests` and `release-bundle` passed. Fast V1 suite: **315 tests passed**; Qt import/window paint, Python compile and shell syntax checks also passed.
 - User-host validation: because the current machine had already removed SKSE, pull `v1-extension-enb` and use **Download && Extract SKSE** once. Wyrd should migrate/reuse the matching old versioned archive if it is present, or download the current build into `skse-current.7z`. Confirm that is the only `*.7z` SKSE archive in that game's Wyrd `downloads` directory. Remove SKSE and confirm the archive remains, then explicitly re-prepare and confirm no second download occurs. Also try this once with SKSE already prepared to confirm legacy migration does not re-download or re-extract the layer.
 - Keep all work on `v1-extension-enb`. Do not modify `main`, merge, or create a PR unless explicitly requested.
+
+
+
+# ENB virtual-layer preparation milestone (2026-12-07)
+
+The user asked to include ENB archive import in the first OverlayFS foundation milestone so the existing importer can be exercised in code. Work is on v1-extension-enb.
+
+## Implemented
+
+- Commit: 93142e060faf3d659461184aed83e503953752ad — Add verified ENB virtual layers alongside existing SKSE.
+- Added qt-ui/virtual_layer_contract.py.
+  - Adapts existing SKSE payload verification through _load_verified_skse_virtual_layer; SKSE manifests, preparation and removal behaviour are unchanged.
+  - Verifies new Wyrd-VirtualLayer ENB manifests, exact payload inventories, hashes/sizes, canonical content identity, source-game identity, safe paths, and rejects symlinks/special files.
+  - Fixes the allowed lower-layer order as SKSE (optional), ENB binaries (optional), then ENB setup/profile (optional).
+  - Rejects duplicate layers and unreviewed cross-layer destination collisions.
+- Added qt-ui/enb_virtual_layer.py.
+  - Reuses enb_manager._load_package() and the existing package store created by import_enb_archive().
+  - Copies verified imported binary/setup packages into immutable per-game virtual layers under virtual-deployment/games/<game-key>/layers/.
+  - Binary layers accept only root-level d3d11.dll and d3dcompiler_46e.dll; setup layers reject DLLs.
+  - Does not apply, remove, or write files in the physical Skyrim installation.
+- Added qt-ui/tests/test_enb_virtual_layer.py.
+  - Uses synthetic ZIPs passed through the real existing import_enb_archive() API for wrapper DLLs and setup components.
+  - Composes a setup profile with create_enb_profile().
+  - Verifies SKSE + ENB binary + ENB setup layer order and builds one create_virtual_session_config() with that complete lower stack.
+  - Confirms the physical Skyrim fixture remains byte-for-byte unchanged.
+  - Covers layer reuse/tampering, wrong game identity, untracked files, modified package refusal and cross-layer collisions.
+- Added docs/virtual-layer-contract.md.
+
+## Validation
+
+- GitHub Actions run 47691089809 (#3046), commit 93142e060faf3d659461184aed83e503953752ad: both tests and release-bundle jobs passed.
+- The tests job passed Qt application import/window construction, Python compile checks, fast V1 contract tests and shell syntax checks.
+- Branch HEAD was verified as 93142e060faf3d659461184aed83e503953752ad.
+- No local pytest was run in the assistant's container. GitHub Actions is the verified test result.
+- The attached NVT archive is .7z; the assistant runtime did not have 7z, 7zz, 7za, bsdtar, unar, or py7zr, so the actual NVT .7z archive was not extracted/imported here. The new regression uses ZIP fixtures and the real importer API. Do not claim NVT passed an end-to-end import test yet.
+
+## Deliberately not done
+
+- Production launch adapters were not changed. Current create_skse_virtual_session() still composes SKSE only; create_base_only_virtual_session() remains base-only.
+- No ENB launch-selection UI was added.
+- The existing ENB GUI's direct Apply/Deactivate path remains untouched and has not been replaced.
+- No smart archive structure/variant/FOMOD detection was implemented.
+- No real OverlayFS mount or actual Skyrim launch was attempted.
+- No changes were made to ReShade, MO2, SteamCompat, Proton, audio, downgrader, prefix, or saves.
+
+## Next work
+
+1. Reconfirm SKSE baseline behaviour and add/retain regression tests protecting existing SKSE-only and base-only sessions.
+2. Extend the production launch adapter to compose optional SKSE and ENB through the common contract and one create_virtual_session_config() call, preserving the existing SteamCompat/MO2 launch route.
+3. Test SKSE-only, ENB-only, both, neither, mount/verification failure, cleanup and crash-recovery contracts before enabling UI selection.
+4. Only after launch composition is stable, replace physical ENB deployment and then implement smart archive detection.
+
+Keep work on v1-extension-enb. Never modify main, merge, or create a PR unless explicitly requested. Preserve AppID 489830 prefix and saves, SteamCompat, MO2, ReShade, audio and downgrader behaviour. Fail closed; never fall back to direct writes into Skyrim.

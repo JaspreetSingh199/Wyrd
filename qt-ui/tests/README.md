@@ -96,3 +96,6 @@ When adding a feature or fixing a regression, update the relevant test files and
 - Qt smoke coverage in \`.github/workflows/ci.yml\` asserts Modding Tools order (SKSE, ReShade, ENB), ENB action controls and the unchanged five top-level application pages.
 - ENB management does not configure Proton DLL overrides or claim ENB/DXVK/ReShade compatibility. ENB EULA restrictions around automated archive extraction/processing remain a release review gate.
 
+
+
+- ENB virtual-layer regressions in test_enb_virtual_layer.py: imports synthetic binary and setup ZIPs through the existing enb_manager.import_enb_archive() path, builds an optional setup profile, prepares immutable ENB binary/setup layers, adapts an existing-format SKSE layer through the common verifier, and builds one create_virtual_session_config() containing SKSE + ENB in the expected lower-layer order. It asserts the physical game directory remains unchanged. Additional tests cover layer reuse and tampering, exact game-root identity, unrecorded files, modified imported package refusal, and unreviewed cross-layer destination collisions. This is composition/config testing; it does not mount a real Skyrim folder or enable ENB in production launch yet.
