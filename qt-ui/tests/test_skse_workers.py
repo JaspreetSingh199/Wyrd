@@ -17,7 +17,8 @@ class SksePrepareWorkerTests(unittest.TestCase):
         progress_messages = []
         results = []
 
-        def prepare(_game_path, _archive_path, *, progress_callback):
+        def prepare(_game_path, _archive_path, *, progress_callback, explicit):
+            self.assertTrue(explicit)
             progress_callback("Downloading official SKSE archive…")
             progress_callback("Extracting SKSE files…")
             return {"ok": True, "message": "Prepared."}
