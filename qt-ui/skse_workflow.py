@@ -252,7 +252,7 @@ class SkseWorkflowMixin:
         worker.start()
 
     def _update_skse_prepare_progress(self, message: str) -> None:
-        """Update the visible progress dialog from the background installer."""
+        """Update the visible progress dialog from the background preparation worker."""
         progress = getattr(self, "_skse_prepare_progress_dialog", None)
         if progress is not None:
             progress.setLabelText(message)
@@ -260,7 +260,7 @@ class SkseWorkflowMixin:
         self.skse_details_label.setText(message)
 
     def _complete_skse_preparation(self, result: dict) -> None:
-        """Close the loader, refresh detection, then show the final result."""
+        """Close the progress dialog, refresh detection, then show the final result."""
         progress = getattr(self, "_skse_prepare_progress_dialog", None)
         self._skse_prepare_progress_dialog = None
         if progress is not None:
