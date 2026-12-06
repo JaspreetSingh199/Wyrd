@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from downgrade_preflight import inspect_downgrade_quiescence
@@ -267,14 +269,13 @@ def prepare_skse_virtual_layer(
             "skse_version": build["skse_version"],
             "archive_name": archive_name,
             "archive_sha256": archive_hash,
-            "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
             "files": expected_files,
         }
         _write_json_atomic(temporary_layer / "layer.json", layer_manifest)
         _verify_staged_skse_layer(temporary_layer, expected_files, layer_id)
         if layer_dir.exists() or layer_dir.is_symlink():
             raise OSError("The SKSE layer appeared during preparation; refusing to overwrite it.")
-        import os
         os.replace(temporary_layer, layer_dir)
         temporary_layer = None
         verified = _load_verified_skse_virtual_layer(layer_dir / "payload")
@@ -303,3 +304,38 @@ def prepare_skse_virtual_layer(
             shutil.rmtree(extract_root, ignore_errors=True)
         if temporary_layer is not None and temporary_layer.exists() and not temporary_layer.is_symlink():
             shutil.rmtree(temporary_layer, ignore_errors=True)
+
+
+def remove_skse_virtual_layer(game_path: Path) -> dict:
+    """Remove only the verified Wyrd-owned virtual layer, never game files."""
+    try:
+        game = _game_root(game_path)
+        quiescence = inspect_downgrade_quiescence(allow_steam=True)
+        if not quiescence.get("ok"):
+            return {"ok": False, "game_files_changed": False,
+                    "message": quiescence.get("message", "Close MO2 and Skyrim before removing the SKSE layer.")}
+        status = inspect_skse_virtual_layer(game)
+        if not status.get("ok"):
+            return {"ok": False, "game_files_changed": False,
+                    "message": "No verified prepared SKSE virtual layer was found; nothing was removed."}
+        game_store, layers_root = _storage_paths(game, create=False)
+        payload = Path(status["layer_path"])
+        layer_dir = payload.parent
+        if payload.name != "payload" or layer_dir.is_symlink() or not layer_dir.is_dir():
+            raise OSError("The prepared SKSE layer path is missing or unsafe.")
+        if layer_dir.resolve(strict=True).parent != layers_root.resolve(strict=True):
+            raise OSError("The prepared SKSE layer resolves outside Wyrd's verified layer store.")
+        verified = _load_verified_skse_virtual_layer(payload)
+        if verified["layer_id"] != status["layer_id"]:
+            raise OSError("The prepared SKSE layer identity changed before removal.")
+        shutil.rmtree(layer_dir)
+        return {
+            "ok": True, "game_files_changed": False,
+            "message": (
+                f"Removed the Wyrd-managed SKSE {status['skse_version']} virtual layer. "
+                "The physical Skyrim directory, Steam prefix and saves were not changed."
+            ),
+        }
+    except Exception as error:
+        return {"ok": False, "game_files_changed": False,
+                "message": f"Could not remove the SKSE virtual layer safely: {error}"}
