@@ -6,6 +6,12 @@ from typing import Callable
 from PySide6.QtCore import QThread, Signal
 
 
+def run_with_progress(progress, message: str, operation: Callable[[], dict]) -> dict:
+    """Report progress without letting the reporter's return value short-circuit work."""
+    progress(message)
+    return operation()
+
+
 class EnbOperationWorker(QThread):
     """Keep archive inspection, hashing and filesystem transactions off the UI thread."""
 
