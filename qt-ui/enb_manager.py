@@ -449,6 +449,8 @@ def inspect_enb_manager(game_path: Path, kind: str) -> dict:
                         "created_at": record.get("created_at", ""),
                         "file_count": len(record["files"]),
                         "total_size": sum(item["size"] for item in record["files"].values()),
+                        "package_type": record.get("package_type", "component"),
+                        "components": record.get("profile", {}).get("components", []),
                         "state": "verified",
                     })
                 except (EnbManagerError, OSError, ValueError) as error:
@@ -617,7 +619,7 @@ def import_enb_archive(
             "package_id": package_id, "kind": kind, "name": name,
             "created_at": _utc_now(), "archive_name": archive.name,
             "archive_sha256": archive_sha256, "files": file_records,
-            "ignored_dlls": ignored_dlls,
+            "ignored_dlls": ignored_dlls, "package_type": "component",
         }
         _write_json_atomic(temporary_root / "package.json", record)
         os.replace(temporary_root, final_root)
@@ -1067,6 +1069,27 @@ def delete_enb_package(game_path: Path, kind: str, package_id: str) -> dict:
     active = _load_active(game, kind)
     if active and active.get("package_id") == package_id:
         raise EnbManagerError("This ENB package is active. Deactivate it before deleting the saved package.")
+    # Keep source components while a saved profile still references them;
+    # profiles are reproducible snapshots, but retain provenance for later Sync.
+    if kind == "setups":
+        packages_root = _packages_root("setups")
+        if packages_root.exists():
+            for other in packages_root.iterdir():
+                if other.is_symlink() or not other.is_dir() or other.name == package_id:
+                    continue
+                try:
+                    other_record = _load_package("setups", other.name)
+                except EnbManagerError:
+                    continue
+                profile = other_record.get("profile", {})
+                if any(
+                    component.get("package_id") == package_id
+                    for component in profile.get("components", [])
+                ):
+                    raise EnbManagerError(
+                        f"This component is used by profile {other_record.get('name', other.name)}. "
+                        "Delete that profile before deleting the component."
+                    )
     root = _package_path(kind, package_id)
     # _load_package verifies every payload hash before this ownership-scoped deletion.
     shutil.rmtree(root)
