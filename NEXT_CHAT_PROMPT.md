@@ -3310,8 +3310,8 @@ The user confirmed the final remaining SKSE issue: after the virtual SKSE payloa
 
 ## Validation status at handoff
 
-- Source and tests are committed on `v1-extension-enb`; latest commit from this change sequence: `6c4ae96927b56e82ef0236d4edf86ac3666be6e7`.
-- GitHub Actions validation has **not yet been confirmed** for this change. Check the latest push run for the branch before asking the user to pull.
-- User-host acceptance remains required: close MO2 and Skyrim, open Modding Tools → SKSE, click **Clean MO2 SKSE Entry** (because the Wyrd layer is already disabled), and confirm the stale SKSE entry disappears from MO2's executable dropdown. Confirm unrelated MO2 executables remain, then test that Run no longer launches the missing loader.
+- Source and tests are committed on `v1-extension-enb`; latest commit from this change sequence: `3967f5e49b4ba656fc393ccf7eb2a56e1b785644`.
+- GitHub Actions run **47680501171** (#3016) for source/test commit `3967f5e49b4ba656fc393ccf7eb2a56e1b785644`: both `tests` and `release-bundle` passed. The fast V1 suite ran **308 tests**; Qt import/window paint and Python compile checks also passed.
+- User-host acceptance remains required: close MO2 and Skyrim, open Modding Tools → SKSE, click **Clean MO2 SKSE Entry** (because the Wyrd layer is already disabled), and confirm the stale SKSE entry disappears from MO2's executable dropdown. Confirm unrelated MO2 executables remain, then test that Run no longer launches the missing loader. The cleanup creates an exact `ModOrganizer.ini.wyrd-backup-*` backup beside each changed configuration.
 - Inspect the created `ModOrganizer.ini.wyrd-backup-*` file only if rollback is needed. Do not delete it automatically.
 - Keep all work on `v1-extension-enb`. Never modify `main`; do not merge or create a PR unless explicitly requested.
