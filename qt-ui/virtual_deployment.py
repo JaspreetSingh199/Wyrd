@@ -79,6 +79,19 @@ def build_fuse_overlay_command(
         raise VirtualDeploymentError("The game base, writable directories and mount point cannot be mod layers.")
     if len({base, upper, work, mount}) != 4:
         raise VirtualDeploymentError("The game base, upper, work and mount directories must be distinct.")
+    source_paths = [base, *layers]
+    runtime_paths = [upper, work, mount]
+    for runtime_path in runtime_paths:
+        for source_path in source_paths:
+            if runtime_path in source_path.parents or source_path in runtime_path.parents:
+                raise VirtualDeploymentError(
+                    "The game base, source layers, writable directories and mount point must not overlap."
+                )
+    for index, path in enumerate(runtime_paths):
+        if any(other in path.parents or path in other.parents for other in runtime_paths[index + 1:]):
+            raise VirtualDeploymentError("The upper, work and mount directories must not overlap.")
+    if any(work.iterdir()):
+        raise VirtualDeploymentError("The FUSE overlay work directory must be empty before mounting.")
     if os.stat(upper).st_dev != os.stat(work).st_dev:
         raise VirtualDeploymentError("The FUSE overlay upper and work directories must be on the same filesystem.")
     if any(mount.iterdir()):
@@ -274,6 +287,7 @@ def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
     still_mounted = os.path.ismount(fixture["mount"])
     if still_mounted:
         failure = (failure + "; " if failure else "") + "The temporary FUSE mount is still present."
+    log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-1200:] if log_path.exists() else ""
     return {
         "ok": failure is None, "checks": checks,
         "mounted": mounted, "cleanly_unmounted": not still_mounted,
@@ -281,7 +295,7 @@ def _run_smoke_worker(root: Path, fuse_overlayfs: str, fusermount: str) -> dict:
             "Isolated FUSE overlay passed: base + SKSE + ENB precedence and writable runtime layer verified."
             if failure is None else failure
         ),
-        "log_path": str(log_path),
+        "log_tail": log_tail,
     }
 
 
