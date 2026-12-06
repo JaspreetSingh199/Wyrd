@@ -1,4 +1,4 @@
-"""Focused tests for the SKSE background installation worker."""
+"""Focused tests for the SKSE archive preparation worker."""
 from __future__ import annotations
 
 import sys
@@ -9,24 +9,24 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import skse_workers
-from skse_workers import SkseInstallWorker
+from skse_workers import SksePrepareWorker
 
 
-class SkseInstallWorkerTests(unittest.TestCase):
+class SksePrepareWorkerTests(unittest.TestCase):
     def test_worker_forwards_progress_and_emits_result(self):
         progress_messages = []
         results = []
 
-        def install(_game_path, _archive_path, *, progress_callback):
+        def prepare(_game_path, _archive_path, *, progress_callback):
             progress_callback("Downloading official SKSE archive…")
             progress_callback("Extracting SKSE files…")
             return {"ok": True, "message": "Prepared."}
 
-        worker = SkseInstallWorker(Path("/tmp/Skyrim Special Edition"))
+        worker = SksePrepareWorker(Path("/tmp/Skyrim Special Edition"))
         worker.progress.connect(progress_messages.append)
         worker.completed.connect(results.append)
 
-        with patch.object(skse_workers, "prepare_skse_virtual_layer", side_effect=install):
+        with patch.object(skse_workers, "prepare_skse_virtual_layer", side_effect=prepare):
             worker.run()
 
         self.assertEqual(
@@ -37,7 +37,7 @@ class SkseInstallWorkerTests(unittest.TestCase):
 
     def test_worker_converts_unexpected_errors_into_safe_result(self):
         results = []
-        worker = SkseInstallWorker(Path("/tmp/Skyrim Special Edition"))
+        worker = SksePrepareWorker(Path("/tmp/Skyrim Special Edition"))
         worker.completed.connect(results.append)
 
         with patch.object(
