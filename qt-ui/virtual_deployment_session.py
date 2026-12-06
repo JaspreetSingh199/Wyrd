@@ -704,6 +704,42 @@ def _run_exec_worker(config_path: Path | str) -> int:
     return 127
 
 
+def _cleanup_completed_session_directory(
+    config: Mapping,
+    *,
+    namespace_identity: tuple[int, int] | None,
+    mount_still_present: bool,
+    child_process: subprocess.Popen | None,
+) -> bool:
+    """Delete only this session's transient files after its mount/users are gone."""
+    if mount_still_present:
+        return False
+    if namespace_identity is not None:
+        if _live_pids_in_mount_namespace(namespace_identity):
+            return False
+    else:
+        if child_process is not None and child_process.poll() is None:
+            return False
+        ready_path = Path(config.get("ready_path", ""))
+        # A readiness file with an unreadable/invalid namespace identity must
+        # be retained for next-launch recovery rather than guessed safe.
+        if ready_path.exists():
+            return False
+
+    session_root = Path(config.get("session_root", ""))
+    expected_parent = Path(config["lock_path"]).parent / "sessions"
+    safe_session_root = _safe_directory(session_root, "Virtual-deployment session directory")
+    safe_parent = _safe_directory(expected_parent, "Virtual-deployment sessions directory")
+    if (
+        safe_session_root.parent != safe_parent
+        or session_root.name != config.get("session_id")
+        or config.get("managed_by") != "Wyrd-VirtualDeploymentSession"
+    ):
+        raise VirtualDeploymentSessionError("The session directory does not match its verified Wyrd ownership record.")
+    shutil.rmtree(safe_session_root)
+    return True
+
+
 def run_virtual_deployment_session(
     config: Mapping,
     *,
@@ -863,28 +899,18 @@ def run_virtual_deployment_session(
         mount_still_present = os.path.ismount(config.get("mount_point", ""))
         if mount_still_present:
             failure = (failure + "; " if failure else "") + "The FUSE mount remains present after supervisor cleanup."
-        session_root = Path(config.get("session_root", ""))
         try:
-            expected_parent = Path(config["lock_path"]).parent / "sessions"
-            safe_session_root = _safe_directory(session_root, "Virtual-deployment session directory")
-            safe_parent = _safe_directory(expected_parent, "Virtual-deployment sessions directory")
-            namespace_quiescent = (
-                not _live_pids_in_mount_namespace(namespace_identity)
-                if namespace_identity is not None
-                else (
-                    child_process is None
-                    or child_process.poll() is not None
-                ) and not Path(config.get("ready_path", "")).exists()
-            )
-            if (
-                not mount_still_present
-                and namespace_quiescent
-                and safe_session_root.parent == safe_parent
-                and session_root.name == config.get("session_id")
-                and config.get("managed_by") == "Wyrd-VirtualDeploymentSession"
+            if _cleanup_completed_session_directory(
+                config,
+                namespace_identity=namespace_identity,
+                mount_still_present=mount_still_present,
+                child_process=child_process,
             ):
-                shutil.rmtree(safe_session_root)
                 checks.append("session-owned-overlay-directories-removed")
+            else:
+                failure = (failure + "; " if failure else "") + (
+                    "Session-owned overlay directories were retained because the mount or a session process may still be active."
+                )
         except (OSError, RuntimeError, ValueError, VirtualDeploymentSessionError) as error:
             failure = (failure + "; " if failure else "") + f"Session directory cleanup was deferred: {error}"
         if lock_fd is not None:
