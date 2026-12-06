@@ -148,7 +148,7 @@ class Mo2SkseExecutableCleanupTests(unittest.TestCase):
         parser = configparser.ConfigParser(interpolation=None)
         parser.read_string(text)
         self.assertEqual(parser["customExecutables"].get("size"), "1")
-        self.assertEqual(parser[r"customExecutables\\1"].get("title"), "Skyrim")
+        self.assertEqual(parser[r"customExecutables\1"].get("title"), "Skyrim")
         self.assertNotIn("skse64_loader.exe", text)
 
     def test_refuses_when_mo2_or_skyrim_is_running_without_backup_or_write(self):
