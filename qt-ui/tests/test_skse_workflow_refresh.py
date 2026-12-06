@@ -114,6 +114,8 @@ class SkseWorkflowRefreshTests(unittest.TestCase):
         window.skse_remove_button = Mock()
         window.refresh_all = Mock()
         window.refresh_skse_detection = Mock()
+        window.refresh_reshade_detection = Mock()
+        window.refresh_enb_manager_state = Mock()
         window._log = Mock()
         return window
 
