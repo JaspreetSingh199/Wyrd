@@ -94,18 +94,17 @@ class EnbArchiveTests(unittest.TestCase):
             root = Path(tmp)
             archive = self._zip(root, "plain.zip", {"file.bin": b"bytes"})
             data = bytearray(archive.read_bytes())
-            # Corrupt the CRC in the central directory while preserving
-            # the compressed payload. Inspection should list it, but extraction
-            # must fail when ZipExtFile verifies the CRC at end-of-stream.
+            # The general-purpose bit flag is at local-header bytes 6-7
+            # and central-directory bytes 8-9.
+            local = data.find(b"PK\x03\x04")
             central = data.find(b"PK\x01\x02")
+            self.assertGreaterEqual(local, 0)
             self.assertGreaterEqual(central, 0)
-            data[central + 16] ^= 0x01
+            data[local + 6] |= 0x01
+            data[central + 8] |= 0x01
             archive.write_bytes(data)
-            with tempfile.TemporaryDirectory(dir=root) as stage_parent:
-                destination = Path(stage_parent) / "stage"
-                with self.assertRaisesRegex(ArchiveSafetyError, "CRC|Bad CRC|BadZipFile"):
-                    extract_enb_archive(archive, destination)
-                self.assertFalse(destination.exists())
+            with self.assertRaisesRegex(ArchiveSafetyError, "encrypted"):
+                inspect_enb_archive(archive)
 
     def test_rejects_high_compression_ratio_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -135,14 +134,14 @@ class EnbArchiveTests(unittest.TestCase):
             root = Path(tmp)
             archive = self._zip(root, "damaged.zip", {"file.txt": b"original contents"})
             data = bytearray(archive.read_bytes())
-            payload = data.find(b"original contents")
-            self.assertGreaterEqual(payload, 0)
-            data[payload] ^= 0x01
+            central = data.find(b"PK\x01\x02")
+            self.assertGreaterEqual(central, 0)
+            data[central + 16] ^= 0x01
             archive.write_bytes(data)
             destination = root / "stage"
             outside = root / "keep.txt"
             outside.write_text("keep", encoding="utf-8")
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(ArchiveSafetyError, "integrity verification"):
                 extract_enb_archive(archive, destination)
             self.assertFalse(destination.exists())
             self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
