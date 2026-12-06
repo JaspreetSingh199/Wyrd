@@ -218,8 +218,15 @@ def _ensure_virtual_storage_directory(path: Path) -> Path:
 def _verify_staged_skse_layer(layer_dir: Path, expected_files: dict[str, dict], layer_id: str) -> dict:
     """Verify every staged SKSE file and reject unrecorded/unsafe entries."""
     manifest_path = layer_dir / "layer.json"
-    if layer_dir.is_symlink() or not layer_dir.is_dir() or manifest_path.is_symlink() or not manifest_path.is_file():
-        raise OSError("Existing SKSE virtual layer is missing its safe layer manifest.")
+    payload_dir = layer_dir / "payload"
+    if (
+        layer_dir.is_symlink() or not layer_dir.is_dir()
+        or manifest_path.is_symlink() or not manifest_path.is_file()
+        or payload_dir.is_symlink() or not payload_dir.is_dir()
+    ):
+        raise OSError("Existing SKSE virtual layer is missing its safe payload or layer manifest.")
+    if {item.name for item in layer_dir.iterdir()} != {"layer.json", "payload"}:
+        raise ValueError("Existing SKSE virtual layer contains unexpected top-level entries.")
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     if (
         not isinstance(payload, dict)
@@ -237,9 +244,11 @@ def _verify_staged_skse_layer(layer_dir: Path, expected_files: dict[str, dict], 
             continue
         if not item.is_file():
             raise OSError(f"Existing SKSE virtual layer contains a non-regular entry: {item}")
-        relative = item.relative_to(layer_dir)
-        if relative == Path("layer.json"):
+        if item == manifest_path:
             continue
+        if payload_dir not in item.parents:
+            raise ValueError(f"Existing SKSE virtual layer contains an unrecorded file: {item.relative_to(layer_dir)}")
+        relative = item.relative_to(payload_dir)
         if relative not in expected_paths:
             raise ValueError(f"Existing SKSE virtual layer contains an unrecorded file: {relative}")
         record = expected_files[relative.as_posix()]
@@ -366,7 +375,7 @@ def stage_skse_virtual_layer(game_path: Path) -> dict:
             _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
             return {
                 "ok": True,
-                "layer_path": str(layer_dir.resolve(strict=True)),
+                "layer_path": str((layer_dir / "payload").resolve(strict=True)),
                 "layer_id": layer_id,
                 "file_count": len(expected_files),
                 "runtime": current_runtime,
@@ -381,11 +390,13 @@ def stage_skse_virtual_layer(game_path: Path) -> dict:
             }
 
         temporary_layer = Path(tempfile.mkdtemp(prefix=".skse-stage-", dir=layers_root))
+        payload_root = temporary_layer / "payload"
+        payload_root.mkdir()
         for relative, record in expected_files.items():
             source = _target_path(game, relative)
             if source.is_symlink() or not source.is_file():
                 raise OSError(f"Wyrd-managed SKSE source became missing or unsafe: {relative}")
-            destination = temporary_layer / _safe_relative(relative)
+            destination = payload_root / _safe_relative(relative)
             destination.parent.mkdir(parents=True, exist_ok=True)
             _copy_skse_file_verified(source, destination, record)
 
@@ -410,7 +421,7 @@ def stage_skse_virtual_layer(game_path: Path) -> dict:
         _verify_staged_skse_layer(layer_dir, expected_files, layer_id)
         return {
             "ok": True,
-            "layer_path": str(layer_dir.resolve(strict=True)),
+            "layer_path": str((layer_dir / "payload").resolve(strict=True)),
             "layer_id": layer_id,
             "file_count": len(expected_files),
             "runtime": current_runtime,
