@@ -1365,6 +1365,14 @@ class MainWindowPagesMixin:
         )
         self.enb_setups_import_button.setEnabled(False)
         enb_setup_actions.addWidget(self.enb_setups_import_button)
+        self.enb_setups_profile_button = QPushButton("Create Profile")
+        self.enb_setups_profile_button.setObjectName("secondaryAction")
+        self.enb_setups_profile_button.setToolTip(
+            "Compose one required base component and optional ordered overlays into a reusable ENB profile."
+        )
+        self.enb_setups_profile_button.clicked.connect(self.create_enb_profile_from_page)
+        self.enb_setups_profile_button.setEnabled(False)
+        enb_setup_actions.addWidget(self.enb_setups_profile_button)
         self.enb_setups_apply_button = QPushButton("Apply")
         self.enb_setups_apply_button.setObjectName("primaryAction")
         self.enb_setups_apply_button.clicked.connect(self.apply_enb_setup)
