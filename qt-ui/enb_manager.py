@@ -162,6 +162,7 @@ def _backup_adopted_files(
         manifest_files = dict(manifest["files"])
     requested_files = {}
     created_paths = []
+    manifest_written = False
     try:
         for relative in paths:
             source = _game_target(game, relative)
@@ -198,13 +199,11 @@ def _backup_adopted_files(
             "kind": kind, "game_path": str(game), "adoption_id": adoption_id,
             "files": manifest_files,
         })
+        manifest_written = True
         return adoption_id, root, requested_files
     except BaseException:
-        # Keep any already-recorded historical adoption intact. Newly copied
-        # files may be reused on a later attempt only when the manifest write
-        # completed; an interrupted copy is cleaned here.
-        for relative in created_paths:
-            if relative not in manifest_files:
+        if not manifest_written:
+            for relative in created_paths:
                 root.joinpath(*PurePosixPath(relative).parts).unlink(missing_ok=True)
         raise
 
