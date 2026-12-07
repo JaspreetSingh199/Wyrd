@@ -172,20 +172,26 @@ physical Skyrim directory.
   https://github.com/Kezyma/ModOrganizer-Plugins/blob/main/docs/rootbuilder.md
 
 
-## Implementation status
+## Implementation and validation status
 
-The clean branch now contains:
-- The single ENB Manager page with one active-stack summary and one wrapper/preset library table.
-- Background import/update/remove/selection workflows.
-- The immutable package library and per-game activation manifest.
-- ZIP/7z/RAR archive inspection and bounded, staged extraction.
-- Explicit Reset ENB Selection recovery for a malformed activation manifest or broken selected package. The old manifest is archived; package payloads are retained.
-- Regression coverage for the package manager and Qt page.
+The clean branch contains the consolidated ENB Manager page, immutable
+wrapper/preset package library, per-game activation manifest, safe archive
+inspection and extraction, explicit activation reset, and production MO2
+OverlayFS composition with SKSE.
 
-Not yet complete:
-- The current MO2 launch adapter still uses the SKSE-only OverlayFS session. ENB package selection is not yet injected into a live launch.
-- No real FUSE mount/in-game ENB validation has been performed.
-- Runtime writes to preset configuration are not persisted in V1 yet. \`enblocal.ini\` remains excluded and user-managed.
+GitHub Actions has passed the full 300-test suite, Qt import/window
+construction-and-paint smoke checks, Python compile checks, shell syntax
+checks, and source release-bundle build on the current handoff commit.
+
+Not yet validated on the user's machine:
+- A real rootless FUSE mount containing the selected wrapper and preset.
+- Actual ENB loading in Skyrim with the user's archive and Proton runtime.
+- Audio and SKSE regression behavior in that real combined launch.
+
+V1 intentionally does not persist runtime edits made inside the disposable
+preset overlay. enblocal.ini is excluded and remains user-managed. Do not add
+runtime writeback until the basic in-game launch has passed and writeback has
+its own atomicity and crash-recovery design.
 
 
 ## Launch integration implementation

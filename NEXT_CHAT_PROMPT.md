@@ -131,3 +131,21 @@ physical file cleanup, prefix resets or save changes. If an unexpected physical
 hook file exists, keep Wyrd fail-closed and diagnose it rather than overwrite it.
 
 No merge or PR until the user has tested the new manager and real ENB launch.
+
+
+## ENB consolidated UI regression coverage
+
+Added a dedicated qt-ui/tests/test_enb_workflow.py suite for the one-page
+ENB Manager. It covers:
+- Combined wrapper/preset library row rendering and selection preservation.
+- Active stack labels and truthful status wording.
+- Preset selection blocked until a verified wrapper is active.
+- Wrapper disable blocked until the selected preset has been disabled.
+- Damaged activation manifest keeps package actions blocked and exposes only
+  the explicit Wyrd selection reset path.
+- Missing Skyrim detection leaves the table empty and import/selection actions disabled.
+
+The design doc's stale "launch integration not yet complete" text has been
+replaced with the actual implementation state: production MO2 OverlayFS
+composition is implemented and CI-validated; real FUSE/in-game validation is
+still pending. Runtime config writeback remains intentionally out of V1.

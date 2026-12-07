@@ -101,3 +101,6 @@ When adding a feature or fixing a regression, update the relevant test files and
 
 - `test_enb_virtual_layer.py` covers verified wrapper→preset ordering, exact required hashes, inactive-library behavior, tampered package refusal, SKSE destination collisions, existing physical destination refusal, case-insensitive file collisions and symlinked destination parents.
 - `test_steam_mo2_launch_enb.py` covers one-session SKSE + ENB composition, SKSE-only behavior, ENB-only launch after explicit SKSE disable, base-only fallback when nothing is selected, explicit SKSE-loader refusal after removal, failed SKSE preparation, and fail-closed ReShade/DXGI proxy detection.
+
+
+- ENB Manager UI state and action-gating regressions live in test_enb_workflow.py. Keep the single-library table, active-stack summary, preset-requires-wrapper rule, disable-preset-before-wrapper rule, damaged-manifest recovery gate, and selected-row persistence covered when changing the ENB page.
