@@ -3576,3 +3576,16 @@ The user believes these files are no longer in Skyrim's game folder and may prev
 - Run full GitHub Actions tests and release-bundle jobs.
 - No real FUSE mount or in-game test has been done. Keep the user informed that this work only repairs inventory/recovery handling.
 - Keep branch v1-extension-enb; never modify main, merge or open a PR unless explicitly asked.
+
+
+## Follow-up CI correction
+
+The first CI run exposed a regression in the existing Deactivate action: after
+inventory was split, the old code treated a non-verified active pointer as
+inactive because the active package ID is intentionally withheld for stale
+states. Corrected Deactivate to require an explicit inactive or active status
+and to refuse stale/attention states. The diagnostic now reports changed files
+as changed outside Wyrd for clear actionable context. Malformed active records
+with empty file lists or invalid package IDs are attention-required and cannot
+be auto-cleared. Added a regression assertion that stale Deactivate cannot
+silently succeed.

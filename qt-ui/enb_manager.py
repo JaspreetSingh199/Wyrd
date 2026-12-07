@@ -347,7 +347,9 @@ def _read_active_record(game: Path, kind: str) -> dict | None:
         or record.get("schema") != _SCHEMA
         or record.get("kind") != kind
         or record.get("game_path") != str(game)
+        or not re.fullmatch(r"[a-f0-9]{32}", str(record.get("package_id", "")))
         or not isinstance(record.get("files"), dict)
+        or not record["files"]
     ):
         raise EnbManagerError("Wyrd's ENB active-state record is invalid; no files were changed.")
     return record
@@ -497,7 +499,7 @@ def _diagnose_active_state(game: Path, kind: str) -> dict:
             if missing:
                 details.append(f"{len(missing)} missing")
             if changed:
-                details.append(f"{len(changed)} changed")
+                details.append(f"{len(changed)} changed outside Wyrd")
             if unsafe:
                 details.append(f"{len(unsafe)} unsafe or unverifiable")
             detail = ", ".join(details) or str(active_error)
@@ -1257,7 +1259,14 @@ def deactivate_enb_package(game_path: Path, kind: str) -> dict:
     active = inspect_enb_manager(game_path, kind)
     if not active.get("ok"):
         raise EnbManagerError(active.get("message", "Could not inspect active ENB state."))
-    if not active.get("active_package_id"):
+    active_state = active.get("active_state") or {
+        "status": "active" if active.get("active_package_id") else "inactive",
+    }
+    if active_state.get("status") not in {"inactive", "active"}:
+        raise EnbManagerError(
+            active_state.get("message", "The active ENB ownership needs attention; no files were changed.")
+        )
+    if active_state.get("status") == "inactive":
         return {"ok": True, "message": "No Wyrd-managed ENB package is active."}
     return _apply_package(game_path, kind, None)
 

@@ -121,3 +121,9 @@ Delete remain disabled while active ownership needs attention.
 Production MO2 launch still fails closed on stale or attention-required ENB
 ownership; it does not silently omit a previously active ENB package and
 continue as if no ENB had been selected.
+
+
+Deactivation also checks the explicit active-state status. A stale or
+attention-required record is never interpreted as an inactive package merely
+because its active package ID cannot be trusted; Deactivate fails closed until
+the user resolves the state.

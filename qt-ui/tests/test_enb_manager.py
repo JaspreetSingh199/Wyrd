@@ -738,6 +738,8 @@ class EnbManagerTests(unittest.TestCase):
             [package_id],
         )
         self.assertIsNone(inventory["active_package_id"])
+        with self.assertRaisesRegex(EnbManagerError, "Clear Stale State"):
+            deactivate_enb_package(self.game, "setups")
 
         recovered = clear_stale_enb_active_state(self.game, "setups")
         self.assertTrue(recovered["ok"], recovered)
