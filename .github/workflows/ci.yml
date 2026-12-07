@@ -136,6 +136,10 @@ jobs:
 
           # An already-selected package cannot be selected again; switching
           # to another imported package enables Use for Launch immediately.
+          window.game_state = {
+              "found": True,
+              "game_dir": "/tmp/Skyrim Special Edition",
+          }
           for prefix, kind in (("enb_binaries", "binaries"), ("enb_setups", "setups")):
               combo = getattr(window, f"{prefix}_combo")
               active_id = "a" * 32
