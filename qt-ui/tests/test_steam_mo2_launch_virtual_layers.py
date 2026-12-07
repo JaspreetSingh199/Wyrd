@@ -378,6 +378,27 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             (self.data / "virtual-deployment" / "games" / game_key / "sessions").exists()
         )
 
+
+    def test_stale_missing_enb_deployment_is_not_silently_treated_as_inactive(self):
+        self._import_and_activate_enb(binary=True, setup=False)
+        (self.game / "d3d11.dll").unlink()
+        staged, _payload = self._make_skse_layer()
+
+        with patch.object(
+            steam_mo2_launch, "prepare_skse_virtual_layer",
+            return_value=staged,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Stale Wyrd ENB active state"):
+                create_skse_virtual_session(
+                    self.game, self.root, [sys.executable, "-c", "pass"],
+                    self.install, self.prefix,
+                )
+
+        game_key = hashlib.sha256(str(self.game.resolve()).encode()).hexdigest()[:24]
+        self.assertFalse(
+            (self.data / "virtual-deployment" / "games" / game_key / "sessions").exists()
+        )
+
     def test_skse_and_enb_destination_collision_refuses_session(self):
         self._import_and_activate_enb(
             binary=False,

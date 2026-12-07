@@ -3537,3 +3537,42 @@ Keep work on v1-extension-enb. Preserve the existing SteamCompat AppID 489830 co
 - Expanded the stale-overlay crash recovery regression to modify and recover all four ENB manager-approved config paths, including the nested weather config files.
 - The test also places an unrelated text file in the disposable upper and asserts that only the four allowlisted configs are persisted.
 - It launches a fresh session and verifies that all four recovered settings are present in the newly prepared setup layer.
+
+
+# ENB stale active-state recovery (2026-12-07)
+
+The user found the ENB manager showing:
+- Wyrd-managed ENB file is missing or unsafe: d3d11.dll
+- Wyrd-managed ENB file is missing or unsafe: .../enblocal.ini
+
+The user believes these files are no longer in Skyrim's game folder and may previously have clicked Apply. Do not assume all active package files are missing; inventory must verify the complete record.
+
+## Implemented on v1-extension-enb
+
+- Split imported package inventory from active on-disk deployment verification. Verified packages remain visible even when active ownership is stale or needs attention.
+- Added distinct active-state statuses:
+  - inactive: no active record.
+  - active: every active file and required adoption backup verifies.
+  - stale_missing: every recorded game destination is absent and backup metadata verifies. This is the only state eligible for automatic stale-pointer recovery.
+  - attention: partial absence, modified files, symlinks, malformed records, missing/changed adoption backups, or other unverifiable ownership.
+- Added Clear Stale State in both ENB manager panels. It appears only for stale_missing.
+- Recovery rechecks the active record and all target paths immediately before clearing, archives the old active-state JSON to the per-game Wyrd ENB recovery directory, then removes only the active pointer.
+- Recovery never removes Skyrim files, imported package payloads, pre-Apply snapshots, or original-config adoption backups.
+- Apply/Delete are disabled whenever active ownership is not either inactive or verified active.
+- Production MO2 launch explicitly refuses stale/attention ENB states rather than silently treating them as inactive and launching a partial stack.
+
+## Regression coverage added
+
+- Stale setup deployment with all target files absent: package stays visible; recovery archives metadata; package, pre-Apply snapshot and original config backups remain.
+- Stale binary deployment with absent d3d11.dll: package stays visible and survives recovery.
+- Partially missing setup deployment: recovery blocked and remaining game files untouched.
+- Modified active setup file: recovery blocked.
+- Production MO2 session creation refuses a stale-missing ENB deployment.
+
+## Before committing / CI
+
+- Run the ENB manager, workflow/UI and production launch tests.
+- Inspect the diffs for UI control ordering, disabled states, and recovery path safety.
+- Run full GitHub Actions tests and release-bundle jobs.
+- No real FUSE mount or in-game test has been done. Keep the user informed that this work only repairs inventory/recovery handling.
+- Keep branch v1-extension-enb; never modify main, merge or open a PR unless explicitly asked.

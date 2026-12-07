@@ -11,9 +11,10 @@ from enb_apply_preview import EnbApplyPreviewDialog
 from enb_profile_dialogs import EnbProfileBuilderDialog, EnbProfilePreviewDialog
 
 from enb_manager import (
-    apply_enb_package, create_enb_profile, deactivate_enb_package, delete_enb_package,
-    import_enb_archive, inspect_enb_archive_for_manager, preview_enb_profile,
-    inspect_enb_manager, preview_enb_apply_plan,
+    apply_enb_package, clear_stale_enb_active_state, create_enb_profile,
+    deactivate_enb_package, delete_enb_package, import_enb_archive,
+    inspect_enb_archive_for_manager, preview_enb_profile, inspect_enb_manager,
+    preview_enb_apply_plan,
 )
 from enb_workers import EnbOperationWorker, run_with_progress
 
@@ -27,6 +28,9 @@ class EnbWorkflowMixin:
         if not game_path:
             self._enb_inventory_refresh_pending = False
             self._enb_active_package_ids = {"binaries": None, "setups": None}
+            self._enb_active_states = {
+                "binaries": {"status": "inactive"}, "setups": {"status": "inactive"},
+            }
             self._enb_manager_available = {"binaries": False, "setups": False}
             self._enb_packages = {"binaries": [], "setups": []}
             for kind, prefix in (("binaries", "enb_binaries"), ("setups", "enb_setups")):
@@ -52,6 +56,9 @@ class EnbWorkflowMixin:
             return
 
         self._enb_manager_available = {"binaries": False, "setups": False}
+        self._enb_active_states = {
+            "binaries": {"status": "checking"}, "setups": {"status": "checking"},
+        }
         for prefix in ("enb_binaries", "enb_setups"):
             getattr(self, f"{prefix}_status").setText("Checking Wyrd-managed ENB files…")
             self._set_enb_controls_enabled(prefix, False)
@@ -100,13 +107,24 @@ class EnbWorkflowMixin:
             inventory = result.get(kind, {})
             if not inventory.get("ok"):
                 self._enb_active_package_ids[kind] = None
+                self._enb_active_states[kind] = inventory.get("active_state") or {
+                    "status": "attention",
+                    "message": inventory.get("message", "ENB inventory could not be verified."),
+                }
                 self._enb_manager_available[kind] = False
                 self._enb_packages[kind] = []
                 status.setText(inventory.get("message", "ENB inventory failed safely."))
                 combo.blockSignals(False)
                 self._set_enb_controls_enabled(prefix, False)
                 continue
-            active_id = inventory.get("active_package_id")
+            active_state = inventory.get("active_state") or {
+                "status": "active" if inventory.get("active_package_id") else "inactive",
+            }
+            self._enb_active_states[kind] = active_state
+            active_id = (
+                inventory.get("active_package_id")
+                if active_state.get("status") == "active" else None
+            )
             self._enb_active_package_ids[kind] = active_id
             valid = [item for item in inventory.get("packages", []) if item.get("state") == "verified"]
             self._enb_packages[kind] = valid
@@ -130,6 +148,8 @@ class EnbWorkflowMixin:
             )
             if invalid_count:
                 details += f" {invalid_count} package(s) need attention and are unavailable for actions."
+            if active_state.get("status") not in {"inactive", "active"}:
+                details += " " + active_state.get("message", "ENB active ownership needs attention.")
             if not valid:
                 details += " Import a user-supplied ZIP, 7z or RAR archive to begin."
             status.setText(details)
@@ -156,15 +176,25 @@ class EnbWorkflowMixin:
         operation_worker = getattr(self, "_enb_operation_worker", None)
         busy = bool(operation_worker is not None and operation_worker.isRunning())
         available = bool(available and getattr(self, "_enb_manager_available", {}).get(kind, False))
+        active_state = getattr(self, "_enb_active_states", {}).get(kind, {"status": "inactive"})
+        ownership_ready = active_state.get("status") in {"inactive", "active"}
         getattr(self, f"{prefix}_import_button").setEnabled(game_found and not busy)
         apply_button = getattr(self, f"{prefix}_apply_button")
         already_active = selected and selected_id == active_id
-        apply_button.setEnabled(available and selected and not already_active and not busy)
+        apply_button.setEnabled(available and ownership_ready and selected and not already_active and not busy)
         apply_button.setToolTip(
             "This package is already applied."
             if already_active else "Apply the selected ENB package."
         )
-        getattr(self, f"{prefix}_delete_button").setEnabled(available and selected and not busy)
+        getattr(self, f"{prefix}_delete_button").setEnabled(available and ownership_ready and selected and not busy)
+        recover_button = getattr(self, f"{prefix}_recover_button", None)
+        if recover_button is not None:
+            recoverable = bool(active_state.get("recoverable"))
+            recover_button.setVisible(recoverable)
+            recover_button.setEnabled(recoverable and not busy)
+            recover_button.setToolTip(
+                "Archive and clear the stale active pointer. No Skyrim files or ENB backups will be deleted."
+            )
         profile_button = getattr(self, "enb_setups_profile_button", None) if kind == "setups" else None
         if profile_button is not None:
             components = [
@@ -186,6 +216,7 @@ class EnbWorkflowMixin:
             "enb_binaries_delete_button",
             "enb_setups_import_button", "enb_setups_profile_button",
             "enb_setups_apply_button", "enb_setups_delete_button",
+            "enb_binaries_recover_button", "enb_setups_recover_button",
         )
 
     def _start_enb_background_operation(
@@ -516,6 +547,41 @@ class EnbWorkflowMixin:
                     game_path, request["name"], request["base_package_id"],
                     request["overlay_package_ids"],
                 ),
+            ),
+        )
+
+    def clear_stale_enb_state_from_page(self, kind: str) -> None:
+        if kind not in {"binaries", "setups"}:
+            return
+        state = getattr(self, "_enb_active_states", {}).get(kind, {})
+        if state.get("status") != "stale_missing" or not state.get("recoverable"):
+            QMessageBox.warning(
+                self, "ENB recovery unavailable",
+                state.get("message", "The active ENB state is not safe to clear."),
+            )
+            return
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before recovering ENB state.")
+            return
+        answer = QMessageBox.question(
+            self, "Clear stale ENB state",
+            "Every file recorded by this Wyrd active-state entry is missing from the Skyrim folder.\n\n"
+            "Wyrd will archive the old ownership record and clear only its active pointer. "
+            "Imported packages, recovery snapshots, and original-config backups will be kept. "
+            "No Skyrim files will be deleted or overwritten.\n\n"
+            "The package will become inactive and can be applied again after recovery.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._start_enb_background_operation(
+            "Recovering stale ENB state",
+            lambda progress: run_with_progress(
+                progress,
+                "Rechecking missing ENB files and archiving the stale ownership record…",
+                lambda: clear_stale_enb_active_state(Path(game_path), kind),
             ),
         )
 

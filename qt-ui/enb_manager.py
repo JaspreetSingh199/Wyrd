@@ -329,7 +329,7 @@ def _load_package(kind: str, package_id: str, *, verify: bool = True) -> dict:
     return record
 
 
-def _load_active(game: Path, kind: str) -> dict | None:
+def _read_active_record(game: Path, kind: str) -> dict | None:
     path = _active_path(game, kind)
     if path.is_symlink():
         raise EnbManagerError("Wyrd's ENB active-state record is a symlink.")
@@ -350,9 +350,48 @@ def _load_active(game: Path, kind: str) -> dict | None:
         or not isinstance(record.get("files"), dict)
     ):
         raise EnbManagerError("Wyrd's ENB active-state record is invalid; no files were changed.")
+    return record
+
+
+def _validated_adopted_active_files(game: Path, kind: str, record: dict) -> tuple[dict, str | None]:
+    adopted_raw = record.get("adopted_files", {})
+    adoption_id = record.get("adoption_id")
+    if adopted_raw:
+        if (
+            kind != "setups"
+            or not isinstance(adopted_raw, dict)
+            or not re.fullmatch(r"[a-f0-9]{32}", str(adoption_id or ""))
+        ):
+            raise EnbManagerError("The ENB original-config adoption record is invalid.")
+        adoption_root = _adoption_path(game, kind, adoption_id)
+        adopted_files = {}
+        for raw, info in adopted_raw.items():
+            relative = _safe_relative(raw)
+            if (
+                relative not in ENB_GENERATED_CONFIG_PATHS
+                or not isinstance(info, dict)
+                or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")))
+            ):
+                raise EnbManagerError(f"Invalid adopted ENB config ownership for {relative}.")
+            backup = adoption_root.joinpath(*PurePosixPath(relative).parts)
+            if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
+                raise EnbManagerError(f"Original ENB config backup is missing or changed: {relative}")
+            adopted_files[relative] = {"sha256": info["sha256"], "size": backup.stat().st_size}
+        return adopted_files, adoption_id
+    return {}, None
+
+
+def _load_active(game: Path, kind: str) -> dict | None:
+    record = _read_active_record(game, kind)
+    if record is None:
+        return None
     files = {}
+    seen = set()
     for raw, info in record["files"].items():
         relative = _safe_relative(raw)
+        if relative.casefold() in seen:
+            raise EnbManagerError(f"Case-colliding active ENB ownership path: {relative}")
+        seen.add(relative.casefold())
         if (
             not isinstance(info, dict)
             or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")))
@@ -376,29 +415,180 @@ def _load_active(game: Path, kind: str) -> dict | None:
         # initialising and running. Re-baseline their current hash for the
         # next Wyrd transaction; all other assets remain strictly immutable.
         files[relative] = {"sha256": current_hash, "size": target.stat().st_size}
+    adopted_files, adoption_id = _validated_adopted_active_files(game, kind, record)
     record["files"] = files
-    adopted_raw = record.get("adopted_files", {})
-    adoption_id = record.get("adoption_id")
-    if adopted_raw:
-        if kind != "setups" or not isinstance(adopted_raw, dict) or not re.fullmatch(r"[a-f0-9]{32}", str(adoption_id or "")):
-            raise EnbManagerError("The ENB original-config adoption record is invalid.")
-        adoption_root = _adoption_path(game, kind, adoption_id)
-        adopted_files = {}
-        for raw, info in adopted_raw.items():
-            relative = _safe_relative(raw)
-            if relative not in ENB_GENERATED_CONFIG_PATHS or not isinstance(info, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", ""))):
-                raise EnbManagerError(f"Invalid adopted ENB config ownership for {relative}.")
-            backup = adoption_root.joinpath(*PurePosixPath(relative).parts)
-            if backup.is_symlink() or not backup.is_file() or _sha256(backup) != info["sha256"]:
-                raise EnbManagerError(f"Original ENB config backup is missing or changed: {relative}")
-            adopted_files[relative] = {"sha256": info["sha256"], "size": backup.stat().st_size}
-        record["adopted_files"] = adopted_files
-        record["adoption_id"] = adoption_id
-    else:
-        record["adopted_files"] = {}
-        record["adoption_id"] = None
+    record["adopted_files"] = adopted_files
+    record["adoption_id"] = adoption_id
     return record
 
+
+def _diagnose_active_state(game: Path, kind: str) -> dict:
+    """Inspect active ownership without hiding otherwise-valid package inventory."""
+    try:
+        active = _load_active(game, kind)
+    except Exception as active_error:
+        try:
+            record = _read_active_record(game, kind)
+        except Exception as record_error:
+            return {
+                "status": "attention", "package_id": None, "file_count": 0,
+                "recoverable": False, "missing_files": [], "changed_files": [],
+                "unsafe_files": [], "message": str(record_error),
+            }
+        if record is None:
+            return {
+                "status": "inactive", "package_id": None, "file_count": 0,
+                "recoverable": False, "missing_files": [], "changed_files": [],
+                "unsafe_files": [], "message": "No ENB package is active.",
+            }
+
+        missing, changed, unsafe = [], [], []
+        seen = set()
+        for raw, info in record["files"].items():
+            try:
+                relative = _safe_relative(raw)
+                if relative.casefold() in seen:
+                    unsafe.append(relative)
+                    continue
+                seen.add(relative.casefold())
+                if (
+                    not isinstance(info, dict)
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(info.get("sha256", "")))
+                ):
+                    unsafe.append(relative)
+                    continue
+                target = _game_target(game, relative)
+                if target.is_symlink():
+                    unsafe.append(relative)
+                elif not target.exists():
+                    missing.append(relative)
+                elif not target.is_file():
+                    unsafe.append(relative)
+                else:
+                    current_hash = _sha256(target)
+                    runtime_mutable = (
+                        kind == "setups"
+                        and relative.casefold() in {item.casefold() for item in ENB_GENERATED_CONFIG_PATHS}
+                    )
+                    if current_hash != info["sha256"] and not runtime_mutable:
+                        changed.append(relative)
+            except Exception:
+                unsafe.append(str(raw))
+
+        if not record["files"]:
+            unsafe.append("<empty active file inventory>")
+        try:
+            _validated_adopted_active_files(game, kind, record)
+        except Exception as adoption_error:
+            unsafe.append(str(adoption_error))
+
+        package_id = record.get("package_id")
+        file_count = len(record["files"])
+        all_missing = bool(file_count) and len(missing) == file_count
+        recoverable = all_missing and not changed and not unsafe
+        if recoverable:
+            message = (
+                f"Stale Wyrd ENB active state: all {file_count} recorded game files are missing. "
+                "Clear Stale State to archive the old ownership record; packages and backups will be kept."
+            )
+            status = "stale_missing"
+        else:
+            details = []
+            if missing:
+                details.append(f"{len(missing)} missing")
+            if changed:
+                details.append(f"{len(changed)} changed")
+            if unsafe:
+                details.append(f"{len(unsafe)} unsafe or unverifiable")
+            detail = ", ".join(details) or str(active_error)
+            message = (
+                f"ENB active ownership needs attention ({detail}). "
+                "Automatic clearing is disabled because one or more recorded files may still need protection."
+            )
+            status = "attention"
+        return {
+            "status": status, "package_id": package_id, "file_count": file_count,
+            "recoverable": recoverable, "missing_files": missing,
+            "changed_files": changed, "unsafe_files": unsafe, "message": message,
+        }
+
+    if active is None:
+        return {
+            "status": "inactive", "package_id": None, "file_count": 0,
+            "recoverable": False, "missing_files": [], "changed_files": [],
+            "unsafe_files": [], "message": "No ENB package is active.",
+        }
+    return {
+        "status": "active", "package_id": active.get("package_id"),
+        "file_count": len(active["files"]), "recoverable": False,
+        "missing_files": [], "changed_files": [], "unsafe_files": [],
+        "message": f"{len(active['files'])} active ENB file(s) verified.",
+    }
+
+
+def clear_stale_enb_active_state(game_path: Path, kind: str) -> dict:
+    """Archive and clear an active pointer only when every owned game file is absent."""
+    kind = _kind(kind)
+    game = _game_root(game_path)
+    active_path = _active_path(game, kind)
+    state = _diagnose_active_state(game, kind)
+    if state.get("status") != "stale_missing" or not state.get("recoverable"):
+        raise EnbManagerError(
+            state.get("message", "The ENB active state is not safe to clear.")
+        )
+
+    if active_path.is_symlink() or not active_path.is_file():
+        raise EnbManagerError("The ENB active-state record changed before recovery; no files were changed.")
+    original_stat = active_path.stat()
+    original_bytes = active_path.read_bytes()
+    try:
+        record = json.loads(original_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise EnbManagerError("The ENB active-state record changed or became unreadable; no files were changed.") from error
+
+    # Re-run every target and backup check immediately before archiving. The
+    # action intentionally never deletes game files, package payloads or backups.
+    confirmed = _diagnose_active_state(game, kind)
+    if confirmed.get("status") != "stale_missing" or not confirmed.get("recoverable"):
+        raise EnbManagerError(
+            confirmed.get("message", "The ENB active state changed during recovery; no files were changed.")
+        )
+
+    recovery_root = _game_state_root(game, create=True) / "recovery" / "stale-active"
+    _ensure_no_symlink_path(recovery_root, create=True)
+    archive_path = recovery_root / f"{kind}-{uuid.uuid4().hex}.json"
+    _write_json_atomic(archive_path, record)
+
+    try:
+        current_stat = active_path.stat()
+        if (
+            active_path.is_symlink()
+            or current_stat.st_dev != original_stat.st_dev
+            or current_stat.st_ino != original_stat.st_ino
+            or active_path.read_bytes() != original_bytes
+        ):
+            raise EnbManagerError(
+                "The ENB active-state record changed during recovery. Its archived copy was retained and nothing was cleared."
+            )
+        confirmed = _diagnose_active_state(game, kind)
+        if confirmed.get("status") != "stale_missing" or not confirmed.get("recoverable"):
+            raise EnbManagerError(
+                confirmed.get("message", "The ENB active state changed during recovery.")
+            )
+        active_path.unlink()
+    except BaseException:
+        # The archive is intentionally retained on an interrupted operation;
+        # it is a recovery copy, not a package or game-file deletion.
+        raise
+
+    return {
+        "ok": True, "kind": kind, "package_id": record.get("package_id"),
+        "archive_path": str(archive_path),
+        "message": (
+            "Cleared the stale ENB active pointer and archived its ownership record. "
+            "No Skyrim files, imported packages, snapshots or original-config backups were deleted."
+        ),
+    }
 
 def _game_target(game: Path, relative: str, *, create_parents: bool = False) -> Path:
     relative = _safe_relative(relative)
@@ -431,7 +621,7 @@ def _game_target(game: Path, relative: str, *, create_parents: bool = False) -> 
 
 
 def inspect_enb_manager(game_path: Path, kind: str) -> dict:
-    """Read-only inventory of one ENB manager and its active package."""
+    """Read-only package inventory plus a separately diagnosed active deployment."""
     kind = _kind(kind)
     try:
         game = _game_root(game_path)
@@ -459,20 +649,30 @@ def inspect_enb_manager(game_path: Path, kind: str) -> dict:
                         "file_count": 0, "total_size": 0,
                         "state": "needs_attention", "message": str(error),
                     })
-        active = _load_active(game, kind)
+        active_state = _diagnose_active_state(game, kind)
+        active_id = active_state.get("package_id") if active_state.get("status") == "active" else None
+        active_count = active_state.get("file_count", 0) if active_id else 0
         return {
             "ok": True, "kind": kind, "packages": packages,
-            "active_package_id": active.get("package_id") if active else None,
-            "active_file_count": len(active["files"]) if active else 0,
+            "active_package_id": active_id,
+            "active_file_count": active_count,
+            "active_state": active_state,
             "message": (
-                f"{len(packages)} verified package(s); "
-                f"{len(active['files']) if active else 0} active file(s)."
+                f"{sum(item.get('state') == 'verified' for item in packages)} verified package(s); "
+                f"{active_count} active file(s)."
             ),
         }
     except Exception as error:
-        return {"ok": False, "kind": kind, "packages": [], "active_package_id": None,
-                "active_file_count": 0, "message": f"ENB inventory stopped safely: {error}"}
-
+        return {
+            "ok": False, "kind": kind, "packages": [],
+            "active_package_id": None, "active_file_count": 0,
+            "active_state": {
+                "status": "attention", "package_id": None, "file_count": 0,
+                "recoverable": False, "missing_files": [], "changed_files": [],
+                "unsafe_files": [], "message": str(error),
+            },
+            "message": f"ENB package inventory stopped safely: {error}",
+        }
 
 def import_enb_archive(
     game_path: Path,

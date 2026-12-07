@@ -98,3 +98,26 @@ or write settings into the physical Skyrim directory.
 Crash-recovery regression coverage explicitly exercises all four allowlisted
 paths, including both nested weather settings, and confirms that unrelated
 upper-layer files are not persisted.
+
+
+## ENB inventory and stale active-state recovery
+
+Package-library verification is now independent from the active deployment check.
+A missing or modified file in the Skyrim folder no longer hides otherwise
+verified imported ENB packages from the manager.
+
+The active deployment is reported separately as inactive, active, stale-missing,
+or attention-required. A stale-missing state is recoverable only when every
+recorded destination file is absent and the original-config adoption backups
+still verify. If even one managed file remains, is modified, is unsafe, or
+cannot be inspected, automatic clearing is blocked.
+
+The Clear Stale State action archives the old Wyrd active-state record under
+Wyrd's per-game ENB recovery storage and clears only the active pointer. It
+does not delete or overwrite Skyrim files, imported package payloads, pre-Apply
+snapshots, or original-config backups. The package becomes inactive. Apply and
+Delete remain disabled while active ownership needs attention.
+
+Production MO2 launch still fails closed on stale or attention-required ENB
+ownership; it does not silently omit a previously active ENB package and
+continue as if no ENB had been selected.

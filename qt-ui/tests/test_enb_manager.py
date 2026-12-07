@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import enb_manager
 from enb_manager import (
     EnbManagerError, apply_enb_package, deactivate_enb_package,
-    delete_enb_package, import_enb_archive, inspect_enb_manager,
+    clear_stale_enb_active_state, delete_enb_package, import_enb_archive,
+    inspect_enb_manager,
     inspect_enb_archive_for_manager, preview_enb_apply_plan,
     preview_enb_profile, create_enb_profile,
 )
@@ -699,6 +700,111 @@ class EnbManagerTests(unittest.TestCase):
         result = delete_enb_package(self.game, "setups", package_id)
         self.assertTrue(result["ok"])
         self.assertFalse(enb_manager._package_path("setups", package_id).exists())
+
+
+    def test_missing_active_files_keep_packages_visible_and_archive_stale_state(self):
+        original_series = self.game / "enbseries.ini"
+        original_local = self.game / "enblocal.ini"
+        original_series.write_bytes(b"original user series")
+        original_local.write_bytes(b"original user local")
+        package_id = self._import_setup()
+        applied = apply_enb_package(
+            self.game, "setups", package_id, adopt_generated_files=True,
+        )
+        self.assertTrue(applied["ok"], applied)
+        active = enb_manager._load_active(self.game, "setups")
+        adoption_id = active["adoption_id"]
+        snapshot_id = active["snapshot_id"]
+        original_backup = enb_manager._adoption_path(
+            self.game, "setups", adoption_id,
+        ) / "enbseries.ini"
+        snapshot_root = (
+            enb_manager._game_state_root(self.game)
+            / "backups" / "setups" / snapshot_id
+        )
+        self.assertEqual(original_backup.read_bytes(), b"original user series")
+        self.assertTrue((snapshot_root / "previous.json").is_file())
+
+        for relative in active["files"]:
+            (self.game / relative).unlink()
+
+        inventory = inspect_enb_manager(self.game, "setups")
+        self.assertTrue(inventory["ok"], inventory)
+        self.assertEqual(inventory["active_state"]["status"], "stale_missing")
+        self.assertTrue(inventory["active_state"]["recoverable"])
+        self.assertEqual(inventory["active_state"]["package_id"], package_id)
+        self.assertEqual(
+            [item["package_id"] for item in inventory["packages"] if item["state"] == "verified"],
+            [package_id],
+        )
+        self.assertIsNone(inventory["active_package_id"])
+
+        recovered = clear_stale_enb_active_state(self.game, "setups")
+        self.assertTrue(recovered["ok"], recovered)
+        self.assertTrue(Path(recovered["archive_path"]).is_file())
+        archived_record = json.loads(Path(recovered["archive_path"]).read_text(encoding="utf-8"))
+        self.assertEqual(archived_record["package_id"], package_id)
+        self.assertEqual(archived_record["adoption_id"], adoption_id)
+        self.assertEqual(archived_record["snapshot_id"], snapshot_id)
+        self.assertFalse(enb_manager._active_path(self.game, "setups").exists())
+
+        # Recovery clears only the active pointer. Package payloads, the
+        # pre-Apply snapshot and original-config adoption backups survive.
+        self.assertTrue(enb_manager._package_path("setups", package_id).is_dir())
+        self.assertEqual(original_backup.read_bytes(), b"original user series")
+        self.assertTrue((snapshot_root / "previous.json").is_file())
+        inactive = inspect_enb_manager(self.game, "setups")
+        self.assertEqual(inactive["active_state"]["status"], "inactive")
+        self.assertEqual(inactive["packages"][0]["package_id"], package_id)
+
+    def test_missing_binary_deployment_is_recoverable_without_deleting_package(self):
+        archive = self._archive("ENB-wrapper.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+        })
+        package_id = import_enb_archive(self.game, archive, "binaries")["package_id"]
+        apply_enb_package(self.game, "binaries", package_id)
+        (self.game / "d3d11.dll").unlink()
+
+        inventory = inspect_enb_manager(self.game, "binaries")
+        self.assertTrue(inventory["ok"], inventory)
+        self.assertEqual(inventory["active_state"]["status"], "stale_missing")
+        self.assertEqual(inventory["packages"][0]["package_id"], package_id)
+        clear_stale_enb_active_state(self.game, "binaries")
+        self.assertTrue(enb_manager._package_path("binaries", package_id).is_dir())
+        self.assertFalse(enb_manager._active_path(self.game, "binaries").exists())
+
+    def test_partial_missing_active_deployment_is_not_automatically_cleared(self):
+        package_id = self._import_setup()
+        apply_enb_package(self.game, "setups", package_id)
+        active_path = enb_manager._active_path(self.game, "setups")
+        active_path_bytes = active_path.read_bytes()
+        (self.game / "enbseries.ini").unlink()
+
+        inventory = inspect_enb_manager(self.game, "setups")
+        self.assertTrue(inventory["ok"], inventory)
+        self.assertEqual(inventory["active_state"]["status"], "attention")
+        self.assertFalse(inventory["active_state"]["recoverable"])
+        self.assertIn("enbseries.ini", inventory["active_state"]["missing_files"])
+        self.assertTrue((self.game / "enbseries/effect.fx").is_file())
+        with self.assertRaisesRegex(EnbManagerError, "Automatic clearing is disabled"):
+            clear_stale_enb_active_state(self.game, "setups")
+        self.assertEqual(active_path.read_bytes(), active_path_bytes)
+        self.assertTrue((self.game / "enbseries/effect.fx").is_file())
+
+    def test_modified_active_deployment_is_not_eligible_for_stale_clear(self):
+        package_id = self._import_setup()
+        apply_enb_package(self.game, "setups", package_id)
+        effect = self.game / "enbseries/effect.fx"
+        effect.write_bytes(b"changed outside Wyrd")
+
+        inventory = inspect_enb_manager(self.game, "setups")
+        self.assertTrue(inventory["ok"], inventory)
+        self.assertEqual(inventory["active_state"]["status"], "attention")
+        self.assertFalse(inventory["active_state"]["recoverable"])
+        self.assertIn("enbseries/effect.fx", inventory["active_state"]["changed_files"])
+        with self.assertRaisesRegex(EnbManagerError, "Automatic clearing is disabled"):
+            clear_stale_enb_active_state(self.game, "setups")
+        self.assertEqual(effect.read_bytes(), b"changed outside Wyrd")
 
     def test_unmanaged_dxgi_file_is_never_replaced_by_binary_manager(self):
         reshade = self.game / "dxgi.dll"

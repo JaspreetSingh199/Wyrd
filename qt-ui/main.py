@@ -69,6 +69,9 @@ class MainWindow(
         self._enb_inventory_generation = 0
         self._enb_inventory_refresh_pending = False
         self._enb_active_package_ids = {"binaries": None, "setups": None}
+        self._enb_active_states = {
+            "binaries": {"status": "inactive"}, "setups": {"status": "inactive"},
+        }
         self._enb_manager_available = {"binaries": False, "setups": False}
         self._enb_packages = {"binaries": [], "setups": []}
         self.game_state: dict = {"found": False}

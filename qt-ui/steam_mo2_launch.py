@@ -426,6 +426,15 @@ def create_skse_virtual_session(
         raise RuntimeError(
             setup_state.get("message", "Could not verify active ENB setup state.")
         )
+    for kind, inventory in (("binaries", binary_state), ("setups", setup_state)):
+        active_state = inventory.get("active_state") or {
+            "status": "active" if inventory.get("active_package_id") else "inactive",
+        }
+        if active_state.get("status") not in {"inactive", "active"}:
+            raise RuntimeError(
+                f"ENB {kind} active state needs attention: "
+                + active_state.get("message", "Wyrd could not verify the active deployment.")
+            )
 
     binary_package_id = binary_state.get("active_package_id")
     setup_package_id = setup_state.get("active_package_id")
