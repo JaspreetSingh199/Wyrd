@@ -435,13 +435,15 @@ def _diagnose_active_state(game: Path, kind: str) -> dict:
             return {
                 "status": "attention", "package_id": None, "file_count": 0,
                 "recoverable": False, "missing_files": [], "changed_files": [],
-                "unsafe_files": [], "message": str(record_error),
+                "unsafe_files": [], "state_record_path": str(_active_path(game, kind)),
+                "message": str(record_error),
             }
         if record is None:
             return {
                 "status": "inactive", "package_id": None, "file_count": 0,
                 "recoverable": False, "missing_files": [], "changed_files": [],
-                "unsafe_files": [], "message": "No ENB package is active.",
+                "unsafe_files": [], "state_record_path": str(_active_path(game, kind)),
+            "message": "No ENB package is active.",
             }
 
         missing, changed, unsafe = [], [], []
@@ -511,7 +513,9 @@ def _diagnose_active_state(game: Path, kind: str) -> dict:
         return {
             "status": status, "package_id": package_id, "file_count": file_count,
             "recoverable": recoverable, "missing_files": missing,
-            "changed_files": changed, "unsafe_files": unsafe, "message": message,
+            "changed_files": changed, "unsafe_files": unsafe,
+            "state_record_path": str(_active_path(game, kind)),
+            "message": message,
         }
 
     if active is None:
@@ -524,6 +528,7 @@ def _diagnose_active_state(game: Path, kind: str) -> dict:
         "status": "active", "package_id": active.get("package_id"),
         "file_count": len(active["files"]), "recoverable": False,
         "missing_files": [], "changed_files": [], "unsafe_files": [],
+        "state_record_path": str(_active_path(game, kind)),
         "message": f"{len(active['files'])} active ENB file(s) verified.",
     }
 
@@ -583,12 +588,26 @@ def clear_stale_enb_active_state(game_path: Path, kind: str) -> dict:
         # it is a recovery copy, not a package or game-file deletion.
         raise
 
+    if active_path.exists() or active_path.is_symlink():
+        raise EnbManagerError(
+            f"The stale ENB active-state record still exists after recovery: {active_path}"
+        )
+    post_state = _diagnose_active_state(game, kind)
+    if post_state.get("status") != "inactive":
+        raise EnbManagerError(
+            "The ENB active-state record was recreated or could not be verified after recovery: "
+            + post_state.get("message", str(active_path))
+        )
     return {
         "ok": True, "kind": kind, "package_id": record.get("package_id"),
         "archive_path": str(archive_path),
+        "state_record_path": str(active_path),
+        "post_recovery_state": post_state.get("status"),
         "message": (
             "Cleared the stale ENB active pointer and archived its ownership record. "
-            "No Skyrim files, imported packages, snapshots or original-config backups were deleted."
+            "Verified the setup is now inactive. No Skyrim files, imported packages, "
+            "snapshots or original-config backups were deleted.\n"
+            f"State record: {active_path}"
         ),
     }
 
@@ -671,7 +690,8 @@ def inspect_enb_manager(game_path: Path, kind: str) -> dict:
             "active_state": {
                 "status": "attention", "package_id": None, "file_count": 0,
                 "recoverable": False, "missing_files": [], "changed_files": [],
-                "unsafe_files": [], "message": str(error),
+                "unsafe_files": [], "state_record_path": str(_active_path(Path(game_path).expanduser(), kind)),
+                "message": str(error),
             },
             "message": f"ENB package inventory stopped safely: {error}",
         }

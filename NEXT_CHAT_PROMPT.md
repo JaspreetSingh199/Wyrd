@@ -3589,3 +3589,10 @@ as changed outside Wyrd for clear actionable context. Malformed active records
 with empty file lists or invalid package IDs are attention-required and cannot
 be auto-cleared. Added a regression assertion that stale Deactivate cannot
 silently succeed.
+
+
+Follow-up UI ordering hardening:
+- The success result for Clear Stale State now has a postcondition: the exact active-state JSON must be absent and a fresh diagnostic must report inactive.
+- The result includes the full active-state record path. If a concurrent process recreates the pointer, the operation reports failure rather than success.
+- ENB inventory refresh is deferred until the filesystem-operation QThread has stopped, polling briefly if needed. This prevents the UI from displaying a pre-recovery inventory captured while the worker is still completing.
+- New tests cover the post-recovery inactive check and delayed refresh helper.

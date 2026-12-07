@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import enb_workers
+import enb_workflow
 from enb_workers import EnbOperationWorker, run_with_progress
 
 
@@ -29,6 +30,42 @@ class EnbOperationWorkerTests(unittest.TestCase):
 
         self.assertEqual(progress, ["Inspecting archive…", "Staging selected files…"])
         self.assertEqual(results, [{"ok": True, "message": "Imported."}])
+
+    def test_inventory_refresh_waits_until_operation_worker_stops(self):
+        class FakeWorker:
+            running = True
+
+            def isRunning(self):
+                return self.running
+
+        class FakeWindow:
+            _enb_operation_worker = FakeWorker()
+
+            def __init__(self):
+                self.refreshes = 0
+                self.logs = []
+
+            def refresh_enb_manager_state(self):
+                self.refreshes += 1
+
+            def _log(self, message):
+                self.logs.append(message)
+
+        window = FakeWindow()
+        scheduled = []
+        with patch.object(
+            enb_workflow.QTimer,
+            "singleShot",
+            side_effect=lambda delay, callback: scheduled.append((delay, callback)),
+        ):
+            enb_workflow.EnbWorkflowMixin._refresh_enb_manager_state_after_operation(window)
+            self.assertEqual(window.refreshes, 0)
+            self.assertEqual(scheduled[0][0], 25)
+
+            window._enb_operation_worker.running = False
+            scheduled.pop(0)[1]()
+
+        self.assertEqual(window.refreshes, 1)
 
     def test_progress_reporter_return_value_does_not_short_circuit_operation(self):
         result = run_with_progress(

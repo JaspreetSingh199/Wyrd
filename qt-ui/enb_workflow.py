@@ -275,10 +275,9 @@ class EnbWorkflowMixin:
             progress.deleteLater()
         self._log(result.get("message", "ENB operation finished."))
         if getattr(self, "_enb_operation_refresh_state", True):
-            try:
-                self.refresh_enb_manager_state()
-            except Exception as error:
-                self._log(f"ENB status refresh failed: {error}")
+            # Wait until the filesystem transaction's worker has returned.
+            # Scanning while it is still completing can leave stale UI state.
+            QTimer.singleShot(0, self._refresh_enb_manager_state_after_operation)
         callback = getattr(self, "_enb_operation_on_success", None)
         self._enb_operation_on_success = None
         if result.get("ok"):
@@ -304,6 +303,16 @@ class EnbWorkflowMixin:
                 self, f"{getattr(self, '_enb_operation_title', 'ENB')} blocked",
                 result.get("message", "The ENB operation failed safely."),
             )
+
+    def _refresh_enb_manager_state_after_operation(self) -> None:
+        worker = getattr(self, "_enb_operation_worker", None)
+        if worker is not None and worker.isRunning():
+            QTimer.singleShot(25, self._refresh_enb_manager_state_after_operation)
+            return
+        try:
+            self.refresh_enb_manager_state()
+        except Exception as error:
+            self._log(f"ENB status refresh failed: {error}")
 
     def _release_enb_operation_worker(self) -> None:
         worker = self.sender()

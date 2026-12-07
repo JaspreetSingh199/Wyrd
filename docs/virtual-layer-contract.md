@@ -127,3 +127,10 @@ Deactivation also checks the explicit active-state status. A stale or
 attention-required record is never interpreted as an inactive package merely
 because its active package ID cannot be trusted; Deactivate fails closed until
 the user resolves the state.
+
+
+After stale-state recovery, Wyrd verifies that the active-state JSON is absent
+and that a fresh inventory reports the manager as inactive. The recovery
+result includes the exact state-record path for diagnosis. The GUI waits for
+the recovery worker to stop before refreshing package and active-state
+inventory, avoiding a refresh against an in-flight filesystem transaction.

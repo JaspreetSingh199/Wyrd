@@ -759,6 +759,24 @@ class EnbManagerTests(unittest.TestCase):
         self.assertEqual(inactive["active_state"]["status"], "inactive")
         self.assertEqual(inactive["packages"][0]["package_id"], package_id)
 
+
+    def test_stale_recovery_verifies_active_pointer_is_absent_after_clear(self):
+        package_id = self._import_setup()
+        apply_enb_package(self.game, "setups", package_id)
+        active_path = enb_manager._active_path(self.game, "setups")
+        for relative in enb_manager._load_active(self.game, "setups")["files"]:
+            (self.game / relative).unlink()
+
+        result = clear_stale_enb_active_state(self.game, "setups")
+
+        self.assertEqual(result["post_recovery_state"], "inactive")
+        self.assertEqual(Path(result["state_record_path"]), active_path)
+        self.assertFalse(active_path.exists())
+        self.assertEqual(
+            inspect_enb_manager(self.game, "setups")["active_state"]["status"],
+            "inactive",
+        )
+
     def test_missing_binary_deployment_is_recoverable_without_deleting_package(self):
         archive = self._archive("ENB-wrapper.zip", {
             "WrapperVersion/d3d11.dll": b"ENB wrapper",
