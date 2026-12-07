@@ -3660,3 +3660,7 @@ Direct-launch safeguard:
 - Wyrd's direct unmodded launch now calls assert_no_legacy_physical_enb() before creating a base-only OverlayFS session.
 - If a legacy Wyrd deployment still owns files, or common ENB root signatures remain, the unmodded direct button refuses. It does not remove or overwrite them.
 - Regression tests cover the production MO2 session builder and the direct unmodded launch guard when ENB is physically present.
+
+
+CI follow-up:
+- The first full smoke test after the redesign failed only because its test fixture used hard-coded combo indexes and did not account for the new Not selected placeholder. Updated the Qt smoke test to locate fake packages by findData(package_id) rather than positional indexes. No product-code change was needed for this failure.

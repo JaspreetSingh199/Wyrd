@@ -142,14 +142,18 @@ jobs:
               other_id = "b" * 32
               combo.addItem("Active package", active_id)
               combo.addItem("Other package", other_id)
+              active_index = combo.findData(active_id)
+              other_index = combo.findData(other_id)
+              assert active_index >= 0 and other_index >= 0
               window._enb_active_package_ids[kind] = active_id
               window._enb_manager_available[kind] = True
               window._set_enb_controls_enabled(prefix, True)
               use_button = getattr(window, f"{prefix}_apply_button")
+              combo.setCurrentIndex(active_index)
               assert not use_button.isEnabled(), f"{kind} selected package should not be selectable again"
-              combo.setCurrentIndex(1)
+              combo.setCurrentIndex(other_index)
               assert use_button.isEnabled(), f"{kind} other package should be selectable"
-              combo.setCurrentIndex(0)
+              combo.setCurrentIndex(active_index)
               assert not use_button.isEnabled(), f"{kind} selected package should be disabled again"
 
           assert window._downgrader_stage_button.isHidden()
