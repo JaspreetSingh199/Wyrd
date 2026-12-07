@@ -33,7 +33,7 @@ class SteamMo2LaunchEnbTests(unittest.TestCase):
     def _skse_fixture(self):
         layer_root = self.root / "skse-layer"
         payload = layer_root / "payload"
-        payload.mkdir(parents=True)
+        payload.mkdir(parents=True, exist_ok=True)
         (payload / "skse64_loader.exe").write_bytes(b"loader")
         (payload / "skse64_1_6_1170.dll").write_bytes(b"runtime")
         manifest = {"source_game_path": str(self.game)}

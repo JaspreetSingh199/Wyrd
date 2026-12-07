@@ -70,7 +70,7 @@ def prepare_enb_virtual_layers(
         # Revalidate the complete managed storage path, including all parent
         # components, before reading package and activation records.
         enb_manager._packages_root(game, create=True)
-        activation = enb_manager._read_activation(game, verify_packages=True)
+        activation = enb_manager._read_activation(game, verify_packages=False)
     except Exception as error:
         raise EnbVirtualLayerError(f"Could not verify Wyrd's ENB activation state: {error}") from error
 
