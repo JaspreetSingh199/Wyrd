@@ -3599,3 +3599,64 @@ Follow-up UI ordering hardening:
 
 
 The first UI-refresh regression run failed because the fake window in the test did not inherit EnbWorkflowMixin, so the scheduled bound method was missing from the test double. The fixture now inherits the mixin. Also added the absolute state-record path directly to stale diagnostics so the launch error itself identifies the exact setup state file.
+
+
+# ENB V1 reset: library + virtual launch selection (2026-12-07)
+
+The user explicitly asked to restart ENB from scratch, including the UI, after repeated stale-state failures. Current branch remains v1-extension-enb.
+
+## Product model
+
+- Two independent libraries only:
+  - Wrapper binaries: root-level d3d11.dll and d3dcompiler_46e.dll.
+  - ENB presets: one complete selected archive folder/variant, with all selected non-DLL files.
+- No component/profile composition or collision-winner builder in the V1 UI.
+- Import stores verified archives in Wyrd's package library only.
+- Each library has Use for Launch; selected wrapper and preset are stored together in a single per-game selection.json.
+- Disable ENB clears both launch slots but does not delete packages or persisted runtime configuration.
+- Clearing one library slot preserves the other.
+- No V1 action deploys files into the physical Skyrim folder. Selected packages are mounted only as verified OverlayFS lower layers for Wyrd-managed MO2 launches.
+- Direct Steam Play and the unmodded direct-launch button remain outside ENB selection.
+
+## Migration and safety
+
+- Existing imported package IDs and package payloads are reused; do not delete or migrate the library as part of this reset.
+- Existing binaries.json / setups.json physical deployment records are kept read-only and untouched.
+- A legacy record with every recorded game file absent is treated as stale historical metadata, not an active selection. New selection and launch can proceed; no legacy record is deleted.
+- If any legacy managed file remains, is modified, or cannot be verified, new selection/launch fails closed rather than layering over a possible physical ENB installation.
+- New manifest is enb/games/<game-key>/selection.json, separate from old active records.
+- Runtime config snapshots continue in Wyrd storage, scoped to the selected preset package and only for the existing four config paths.
+
+## Code changes prepared for this milestone
+
+- New qt-ui/enb_selection.py: validated per-game selection manifest, legacy read-only safety gate, set/clear/disable selection, safe library removal.
+- qt-ui/steam_mo2_launch.py: production launch now consumes the new selection manifest. It no longer treats legacy physical Apply markers as the selection source or reads initial preset INIs from the physical game directory.
+- qt-ui/enb_workflow.py: new package-library workflow, explicit virtual Use for Launch, per-slot clear via Not selected, Disable ENB, worker-based import and remove.
+- qt-ui/ui_pages.py: redesigned ENB page with launch selection summary, Wrapper Binaries and Presets library cards, no physical Apply, no component profile builder, no Clear Stale State controls.
+- qt-ui/main.py: initializes the new launch-selection state.
+- New qt-ui/tests/test_enb_selection.py: default disabled, paired selection, slot clear, global disable, no physical writes, package integrity, all-missing legacy metadata tolerance, old physical file blocking, and package ownership.
+- Updated qt-ui/tests/test_steam_mo2_launch_virtual_layers.py to select packages virtually rather than calling physical Apply.
+- Updated .github/workflows/ci.yml Qt UI contract assertions.
+
+## Verify before asking the user to pull
+
+- Inspect every changed file and exact GitHub blob before creating a commit.
+- Confirm the UI placeholders and Use for Launch buttons support clearing only one selected slot.
+- Confirm no production path calls apply_enb_package, deactivate_enb_package, or old active_package_id as the new selection source.
+- Run the full test and release-bundle CI jobs. Resolve failures before offering a commit.
+- Keep branch v1-extension-enb; never modify main, merge, or open a PR unless explicitly requested.
+- No real FUSE mount/in-game ENB compatibility validation yet.
+
+
+Additional legacy/manual-install safety:
+- The new selection verifier now scans the physical Skyrim root for common ENB signatures: d3d11.dll, d3dcompiler_46e.dll, enblocal.ini, enbseries.ini, and a non-empty enbseries directory.
+- Any such remaining file blocks a new virtual selection or Wyrd-managed MO2 launch, even if the old Wyrd marker was lost. The old files are never deleted or changed by this workflow.
+- An empty enbseries directory alone is tolerated because the old physical Apply may have left it after all tracked files were removed.
+- Disable ENB is still allowed to clear the new virtual selection while leaving any old physical installation untouched. Launch remains blocked until physical signatures and legacy records are resolved.
+- Package-library inspection now uses enb_manager.inspect_enb_library(), which verifies packages independently of old physical active-state markers. This keeps imported packages visible while the separate launch-selection summary reports any blocker.
+
+
+Direct-launch safeguard:
+- Wyrd's direct unmodded launch now calls assert_no_legacy_physical_enb() before creating a base-only OverlayFS session.
+- If a legacy Wyrd deployment still owns files, or common ENB root signatures remain, the unmodded direct button refuses. It does not remove or overwrite them.
+- Regression tests cover the production MO2 session builder and the direct unmodded launch guard when ENB is physically present.

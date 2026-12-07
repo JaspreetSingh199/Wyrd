@@ -22,6 +22,7 @@ from reshade_installer import reshade_launch_override
 from reshade_compiler import native_compiler_verified
 from skse_virtual_layer import prepare_skse_virtual_layer
 import enb_manager
+from enb_selection import assert_no_legacy_physical_enb, load_enb_launch_selection
 from enb_virtual_layer import (
     load_enb_runtime_config_overrides,
     prepare_enb_virtual_layers,
@@ -56,6 +57,10 @@ def launch_skyrim_direct_in_skyrim_prefix(
         executable = game / "SkyrimSE.exe"
         if executable.is_symlink() or not executable.is_file():
             return {"ok": False, "message": "SkyrimSE.exe is missing or unsafe; the direct launch was refused."}
+        # A base-only overlay cannot hide a manually or historically deployed
+        # physical ENB installation. Refuse the unmodded button rather than
+        # claiming ENB is disabled while root ENB signatures remain visible.
+        assert_no_legacy_physical_enb(game)
         validation = inspect_proton_build(proton)
         if not validation.get("ok"):
             return {"ok": False, "message": validation.get("message", "Selected Proton build is invalid.")}
@@ -374,13 +379,12 @@ def create_skse_virtual_session(
     working_directory: Path,
     expected_prefix: Path,
 ) -> dict:
-    """Build one verified OverlayFS session from the enabled SKSE and ENB layers.
+    """Build one verified OverlayFS session from the saved SKSE and ENB selections.
 
-    SKSE keeps its existing preparation and manifest format. ENB uses the
-    existing package manager's active selections; its archive importer and
-    package hashes remain the source of truth. ENB's four runtime-mutable
-    configuration files are snapshotted from the verified active game files
-    so a launch does not silently revert user/ENB-generated settings.
+    ENB selections live in a single Wyrd-owned launch manifest. Choosing a
+    package never writes it into Skyrim; the package is mounted only for a
+    Wyrd-managed MO2 session. Legacy physical deployment records are inspected
+    read-only and block launch only when their old game files may still exist.
     """
     game = Path(game_path).expanduser().resolve(strict=True)
     prefix = Path(expected_prefix).expanduser().resolve(strict=True)
@@ -413,50 +417,28 @@ def create_skse_virtual_session(
         ):
             raise RuntimeError("The SKSE layer identity changed between preparation and launch verification.")
 
-    # The ENB manager's active records are the user's explicit enable/disable
-    # choices. Inventory verifies every active on-disk file before any layer
-    # is prepared; saved but inactive packages are never injected.
-    binary_state = enb_manager.inspect_enb_manager(game, "binaries")
-    if not binary_state.get("ok"):
-        raise RuntimeError(
-            binary_state.get("message", "Could not verify active ENB binary state.")
-        )
-    setup_state = enb_manager.inspect_enb_manager(game, "setups")
-    if not setup_state.get("ok"):
-        raise RuntimeError(
-            setup_state.get("message", "Could not verify active ENB setup state.")
-        )
-    for kind, inventory in (("binaries", binary_state), ("setups", setup_state)):
-        active_state = inventory.get("active_state") or {
-            "status": "active" if inventory.get("active_package_id") else "inactive",
-        }
-        if active_state.get("status") not in {"inactive", "active"}:
-            raise RuntimeError(
-                f"ENB {kind} active state needs attention: "
-                + active_state.get("message", "Wyrd could not verify the active deployment.")
-            )
-
-    binary_package_id = binary_state.get("active_package_id")
-    setup_package_id = setup_state.get("active_package_id")
+    # One explicit Wyrd launch-selection record controls ENB. Imported but
+    # unselected packages are never mounted. This path does not consult the
+    # legacy physical Apply markers as the source of active selection.
+    enb_selection = load_enb_launch_selection(game)
+    binary_package_id = (
+        enb_selection.get("binary_package_id") if enb_selection.get("enabled") else None
+    )
+    setup_package_id = (
+        enb_selection.get("setup_package_id") if enb_selection.get("enabled") else None
+    )
     runtime_config_overrides = {}
     runtime_config_sources = {}
     if setup_package_id:
-        active_setup = enb_manager._load_active(game, "setups")
-        if not active_setup or active_setup.get("package_id") != setup_package_id:
-            raise RuntimeError("The active ENB setup changed while its launch layer was being prepared.")
-        mutable_paths = {item.casefold() for item in enb_manager.ENB_GENERATED_CONFIG_PATHS}
+        # Runtime config snapshots come only from Wyrd's package-scoped store.
+        # A preset's original archive remains immutable and no physical Skyrim
+        # INI is read or adopted by the new ENB launch workflow.
+        persisted_configs = load_enb_runtime_config_overrides(game, setup_package_id)
         runtime_config_overrides = {
             relative: dict(info)
-            for relative, info in active_setup["files"].items()
-            if relative.casefold() in mutable_paths
+            for relative, info in persisted_configs.get("files", {}).items()
         }
-        # Runtime config snapshots produced by a previous completed overlay
-        # take precedence over the older physical active files. Both sources
-        # remain hash-verified and scoped to this exact saved setup package.
-        persisted_configs = load_enb_runtime_config_overrides(game, setup_package_id)
-        for relative, info in persisted_configs.get("files", {}).items():
-            runtime_config_overrides[relative] = dict(info)
-            runtime_config_sources[relative] = persisted_configs["sources"][relative]
+        runtime_config_sources = dict(persisted_configs.get("sources", {}))
 
     enb_result = {"layers": [], "payload_paths": []}
     if binary_package_id or setup_package_id:

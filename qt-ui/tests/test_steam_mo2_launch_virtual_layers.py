@@ -13,10 +13,18 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import enb_manager
+import enb_selection
 import steam_mo2_launch
 from enb_manager import apply_enb_package, import_enb_archive
-from enb_virtual_layer import load_enb_runtime_config_overrides
-from steam_mo2_launch import create_skse_virtual_session
+from enb_selection import set_enb_launch_package
+from enb_virtual_layer import (
+    load_enb_runtime_config_overrides,
+    persist_enb_runtime_config_snapshot,
+)
+from steam_mo2_launch import (
+    create_skse_virtual_session,
+    launch_skyrim_direct_in_skyrim_prefix,
+)
 import virtual_deployment_session
 from virtual_deployment_session import (
     _cleanup_completed_session_directory,
@@ -69,7 +77,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
                 handle.writestr(path, content)
         return archive
 
-    def _import_and_activate_enb(self, *, binary=True, setup=True, setup_files=None):
+    def _import_and_select_enb(self, *, binary=True, setup=True, setup_files=None):
         binary_id = None
         setup_id = None
         if binary:
@@ -79,8 +87,8 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             imported = import_enb_archive(self.game, archive, "binaries")
             self.assertTrue(imported["ok"], imported)
             binary_id = imported["package_id"]
-            applied = apply_enb_package(self.game, "binaries", binary_id)
-            self.assertTrue(applied["ok"], applied)
+            selected = set_enb_launch_package(self.game, "binaries", binary_id)
+            self.assertTrue(selected["ok"], selected)
         if setup:
             entries = setup_files or {
                 "Preset/enbseries.ini": b"[GLOBAL]\nUseEffect=true\n",
@@ -90,8 +98,8 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             imported = import_enb_archive(self.game, archive, "setups")
             self.assertTrue(imported["ok"], imported)
             setup_id = imported["package_id"]
-            applied = apply_enb_package(self.game, "setups", setup_id)
-            self.assertTrue(applied["ok"], applied)
+            selected = set_enb_launch_package(self.game, "setups", setup_id)
+            self.assertTrue(selected["ok"], selected)
         return binary_id, setup_id
 
     def _make_skse_layer(self):
@@ -155,10 +163,11 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             self.install, self.prefix,
         )
 
-    def test_production_session_composes_skse_and_active_enb_and_preserves_runtime_ini(self):
-        self._import_and_activate_enb()
-        runtime_ini = self.game / "enbseries.ini"
+    def test_production_session_composes_skse_and_selected_enb_and_preserves_runtime_ini(self):
+        _binary_id, setup_id = self._import_and_select_enb()
+        runtime_ini = self.root / "runtime-enbseries.ini"
         runtime_ini.write_text("[GLOBAL]\nUserChangedSetting=true\n", encoding="utf-8")
+        persist_enb_runtime_config_snapshot(self.game, setup_id, "enbseries.ini", runtime_ini)
         physical_before = {
             item.relative_to(self.game).as_posix(): item.read_bytes()
             for item in self.game.rglob("*") if item.is_file()
@@ -200,7 +209,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         self.assertEqual(len(result["session"]["config"]["layers_low_to_high"]), 1)
 
     def test_enb_only_is_supported_when_skse_was_explicitly_disabled(self):
-        self._import_and_activate_enb(binary=True, setup=True)
+        self._import_and_select_enb(binary=True, setup=True)
         result = self._create({
             "ok": False,
             "state": "disabled",
@@ -215,7 +224,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         self.assertEqual(len(result["session"]["config"]["layers_low_to_high"]), 2)
 
     def test_runtime_ini_changes_are_persisted_in_wyrd_storage_and_reused_next_launch(self):
-        _binary_id, setup_id = self._import_and_activate_enb(binary=False, setup=True)
+        _binary_id, setup_id = self._import_and_select_enb(binary=False, setup=True)
         disabled_skse = {
             "ok": False,
             "state": "disabled",
@@ -265,7 +274,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             "enbseries/_locationweather.ini": b"[LOCATION]\\nRecovered=true\\n",
             "enbseries/_weatherlist.ini": b"[WEATHER]\\nRecovered=true\\n",
         }
-        _binary_id, setup_id = self._import_and_activate_enb(
+        _binary_id, setup_id = self._import_and_select_enb(
             binary=False,
             setup=True,
             setup_files={
@@ -315,7 +324,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             )
 
     def test_crash_recovery_retains_overlay_if_enb_config_backup_fails(self):
-        self._import_and_activate_enb(binary=False, setup=True)
+        self._import_and_select_enb(binary=False, setup=True)
         disabled_skse = {
             "ok": False,
             "state": "disabled",
@@ -354,13 +363,11 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         self.assertNotIn("session", result)
         self.assertEqual(result["enb_layers"], [])
 
-    def test_active_enb_inventory_failure_fails_closed_before_session_creation(self):
+    def test_invalid_enb_launch_selection_fails_closed_before_session_creation(self):
         staged, _payload = self._make_skse_layer()
         with patch.object(
-            enb_manager, "inspect_enb_manager",
-            side_effect=[
-                {"ok": False, "message": "Active ENB binary ownership could not be verified."},
-            ],
+            steam_mo2_launch, "load_enb_launch_selection",
+            side_effect=RuntimeError("ENB launch selection could not be verified."),
         ):
             context = patch.object(
                 steam_mo2_launch, "prepare_skse_virtual_layer",
@@ -368,7 +375,7 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
             )
             context.start()
             self.addCleanup(context.stop)
-            with self.assertRaisesRegex(RuntimeError, "ownership could not be verified"):
+            with self.assertRaisesRegex(RuntimeError, "ENB launch selection could not be verified"):
                 create_skse_virtual_session(
                     self.game, self.root, [sys.executable, "-c", "pass"],
                     self.install, self.prefix,
@@ -379,28 +386,62 @@ class SteamMo2LaunchVirtualLayerTests(unittest.TestCase):
         )
 
 
-    def test_stale_missing_enb_deployment_is_not_silently_treated_as_inactive(self):
-        self._import_and_activate_enb(binary=True, setup=False)
-        (self.game / "d3d11.dll").unlink()
-        staged, _payload = self._make_skse_layer()
+    def test_all_missing_legacy_enb_record_is_ignored_by_new_disabled_selection(self):
+        archive = self._archive("Legacy-ENB-preset.zip", {
+            "Preset/enbseries.ini": b"[GLOBAL]\n",
+            "Preset/enbseries/effect.fx": b"fixture effect",
+        })
+        imported = import_enb_archive(self.game, archive, "setups")
+        package_id = imported["package_id"]
+        apply_enb_package(self.game, "setups", package_id)
+        legacy_path = enb_manager._active_path(self.game, "setups")
+        legacy_record = enb_manager._read_active_record(self.game, "setups")
+        for relative in legacy_record["files"]:
+            (self.game / relative).unlink()
 
+        staged, _payload = self._make_skse_layer()
+        result = self._create(staged)
+
+        self.assertEqual(result["layer_stack"]["layer_types"], ["skse"])
+        self.assertEqual(result["enb_layers"], [])
+        self.assertTrue(legacy_path.is_file())
+        selection = enb_selection.inspect_enb_launch_selection(self.game)
+        self.assertTrue(selection["ok"], selection)
+        self.assertFalse(selection["enabled"])
+        self.assertEqual(selection["legacy"]["setups"]["status"], "stale_missing")
+
+
+    def test_physical_enb_signature_blocks_mo2_launch_with_default_disabled_selection(self):
+        (self.game / "enblocal.ini").write_text("[PROXY]\n", encoding="utf-8")
+        staged = {
+            "ok": False,
+            "state": "disabled",
+            "disabled_by_user": True,
+            "message": "SKSE was explicitly removed.",
+        }
         with patch.object(
             steam_mo2_launch, "prepare_skse_virtual_layer",
             return_value=staged,
         ):
-            with self.assertRaisesRegex(RuntimeError, "Stale Wyrd ENB active state"):
+            with self.assertRaisesRegex(RuntimeError, "already present in the physical Skyrim folder"):
                 create_skse_virtual_session(
                     self.game, self.root, [sys.executable, "-c", "pass"],
                     self.install, self.prefix,
                 )
 
-        game_key = hashlib.sha256(str(self.game.resolve()).encode()).hexdigest()[:24]
-        self.assertFalse(
-            (self.data / "virtual-deployment" / "games" / game_key / "sessions").exists()
+    def test_direct_unmodded_launch_refuses_physical_enb_signature(self):
+        (self.game / "enblocal.ini").write_text("[PROXY]\n", encoding="utf-8")
+
+        result = launch_skyrim_direct_in_skyrim_prefix(
+            self.root / "missing-proton", self.game,
+            home=self.root, steam_root_path=self.root,
         )
 
+        self.assertFalse(result["ok"])
+        self.assertIn("already present in the physical Skyrim folder", result["message"])
+
     def test_skse_and_enb_destination_collision_refuses_session(self):
-        self._import_and_activate_enb(
+        self._import_and_select_enb(
             binary=False,
             setup=True,
             setup_files={"Preset/Data/Scripts/actor.pex": b"colliding ENB setup payload"},

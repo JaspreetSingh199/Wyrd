@@ -110,3 +110,8 @@ bash -n qt-ui/install-desktop-launcher.sh
 ## License
 
 See [LICENSE](LICENSE).
+
+
+### ENB manager (V1)
+
+ENB wrapper binaries and preset archives are imported into separate Wyrd-managed libraries. Use **Use for Launch** to select one package from either library for future Wyrd-managed MO2 sessions, or **Disable ENB** to clear both selections. The files are mounted through Wyrd's private OverlayFS session; Wyrd does not copy them into Skyrim's physical folder. Direct Steam Play is not covered by this integration. ZIP is supported natively; 7z/RAR require a local 7-Zip executable. Wyrd does not download or bundle ENB archives.

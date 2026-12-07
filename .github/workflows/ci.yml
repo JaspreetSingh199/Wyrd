@@ -1,5 +1,5 @@
 name: Wyrd tests and release bundle (including MO2 environments)
-# ENB UI contract: import, apply and delete; preset changes use separate package imports.
+# ENB UI contract: archive library + explicit virtual launch selection; no physical game-folder Apply.
 
 on:
   push:
@@ -79,8 +79,15 @@ jobs:
           assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
           assert window.enb_binaries_combo is not None
           assert window.enb_setups_combo is not None
-          assert window.enb_binaries_import_button.text() == "Import Archive"
-          assert window.enb_setups_apply_button.text() == "Apply"
+          assert window.enb_binaries_import_button.text() == "Import Wrapper Archive"
+          assert window.enb_binaries_apply_button.text() == "Use for Launch"
+          assert window.enb_setups_import_button.text() == "Import Preset Archive"
+          assert window.enb_setups_apply_button.text() == "Use for Launch"
+          assert window.enb_disable_button.text() == "Disable ENB"
+          assert window.enb_launch_status is not None
+          assert not hasattr(window, "enb_setups_profile_button")
+          assert not hasattr(window, "enb_binaries_recover_button")
+          assert not hasattr(window, "enb_setups_recover_button")
 
           # Verify the visible Launch hero and live session labels.
           assert window.findChild(QFrame, "sidebarCrestArt") is not None
@@ -108,12 +115,12 @@ jobs:
               "SKSE verify": window.skse_verify_button,
               "SKSE remove": window.skse_remove_layer_button,
               "ENB binaries import": window.enb_binaries_import_button,
-              "ENB binaries apply": window.enb_binaries_apply_button,
-              "ENB binaries delete": window.enb_binaries_delete_button,
+              "ENB binaries select": window.enb_binaries_apply_button,
+              "ENB binaries remove": window.enb_binaries_delete_button,
               "ENB setups import": window.enb_setups_import_button,
-              "ENB setups profile": window.enb_setups_profile_button,
-              "ENB setups apply": window.enb_setups_apply_button,
-              "ENB setups delete": window.enb_setups_delete_button,
+              "ENB setups select": window.enb_setups_apply_button,
+              "ENB setups remove": window.enb_setups_delete_button,
+              "ENB disable": window.enb_disable_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
           assert controls["Download && Prepare"].text() == "Download && Prepare"
@@ -121,14 +128,14 @@ jobs:
           assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert controls["SKSE verify"].text() == "Refresh && Verify"
-          assert controls["ENB binaries import"].text() == "Import Archive"
-          assert controls["ENB setups apply"].text() == "Apply"
-          assert controls["ENB setups profile"].text() == "Create Profile"
-          assert not hasattr(window, "enb_binaries_update_button")
-          assert not hasattr(window, "enb_setups_update_button")
+          assert controls["ENB binaries import"].text() == "Import Wrapper Archive"
+          assert controls["ENB binaries select"].text() == "Use for Launch"
+          assert controls["ENB setups import"].text() == "Import Preset Archive"
+          assert controls["ENB setups select"].text() == "Use for Launch"
+          assert controls["ENB disable"].text() == "Disable ENB"
 
-          # An already-active package cannot be applied again; changing the
-          # selection to another imported package enables Apply immediately.
+          # An already-selected package cannot be selected again; switching
+          # to another imported package enables Use for Launch immediately.
           for prefix, kind in (("enb_binaries", "binaries"), ("enb_setups", "setups")):
               combo = getattr(window, f"{prefix}_combo")
               active_id = "a" * 32
@@ -138,12 +145,12 @@ jobs:
               window._enb_active_package_ids[kind] = active_id
               window._enb_manager_available[kind] = True
               window._set_enb_controls_enabled(prefix, True)
-              apply_button = getattr(window, f"{prefix}_apply_button")
-              assert not apply_button.isEnabled(), f"{kind} active package should not be applicable"
+              use_button = getattr(window, f"{prefix}_apply_button")
+              assert not use_button.isEnabled(), f"{kind} selected package should not be selectable again"
               combo.setCurrentIndex(1)
-              assert apply_button.isEnabled(), f"{kind} inactive package should be applicable"
+              assert use_button.isEnabled(), f"{kind} other package should be selectable"
               combo.setCurrentIndex(0)
-              assert not apply_button.isEnabled(), f"{kind} active package should be disabled again"
+              assert not use_button.isEnabled(), f"{kind} selected package should be disabled again"
 
           assert window._downgrader_stage_button.isHidden()
 

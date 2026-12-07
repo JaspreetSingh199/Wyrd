@@ -1,9 +1,13 @@
-"""Ownership-aware ENB package storage and reversible game-folder deployment.
+"""Verified ENB archive package storage and legacy deployment diagnostics.
 
-ENB archives are supplied by the user. Wyrd stores opaque files and hashes;
-it does not parse INI files, shaders or binary contents. ENB DLL ownership is
-separate from complete setup ownership.
+The current V1 UI and production launcher use enb_selection.py: packages are
+selected for Wyrd-managed MO2 OverlayFS sessions and are never physically
+applied to Skyrim. The older physical-deployment API remains as legacy code for
+migration diagnostics and regression coverage; the current UI and production
+launcher do not call it. ENB archives are user supplied and stored as opaque
+files with SHA-256 hashes.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -696,6 +700,52 @@ def inspect_enb_manager(game_path: Path, kind: str) -> dict:
             },
             "message": f"ENB package inventory stopped safely: {error}",
         }
+
+def inspect_enb_library(game_path: Path, kind: str) -> dict:
+    """List verified packages without consulting legacy physical deployment state."""
+    kind = _kind(kind)
+    try:
+        game = _game_root(game_path)
+        root = _packages_root(kind)
+        packages = []
+        if root.exists():
+            for entry in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
+                if entry.is_symlink() or not entry.is_dir():
+                    continue
+                try:
+                    record = _load_package(kind, entry.name, verify=True)
+                    packages.append({
+                        "package_id": record["package_id"],
+                        "name": record.get("name", "Unnamed ENB package"),
+                        "created_at": record.get("created_at", ""),
+                        "file_count": len(record["files"]),
+                        "total_size": sum(item["size"] for item in record["files"].values()),
+                        "package_type": record.get("package_type", "component"),
+                        "components": record.get("profile", {}).get("components", []),
+                        "state": "verified",
+                    })
+                except (EnbManagerError, OSError, ValueError) as error:
+                    packages.append({
+                        "package_id": entry.name,
+                        "name": entry.name,
+                        "file_count": 0,
+                        "total_size": 0,
+                        "state": "needs_attention",
+                        "message": str(error),
+                    })
+        return {
+            "ok": True,
+            "kind": kind,
+            "game_path": str(game),
+            "packages": packages,
+            "message": f"{sum(item.get('state') == 'verified' for item in packages)} verified package(s).",
+        }
+    except Exception as error:
+        return {
+            "ok": False, "kind": kind, "packages": [],
+            "message": f"ENB package library could not be inspected safely: {error}",
+        }
+
 
 def import_enb_archive(
     game_path: Path,

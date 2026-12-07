@@ -88,16 +88,12 @@ When adding a feature or fixing a regression, update the relevant test files and
 
 - Preset repair also matches a uniquely damaged package by the recorded preset INI SHA-256, preset filename and complete asset-name set when the re-import dialog's filename-derived display name differs from the original friendly package name. Ambiguous matches are not guessed.
 
-## ENB archive and package manager regressions
+## ENB library and virtual launch-selection regressions
 
-- \`test_enb_archives.py\` covers ZIP inventory and selected extraction; rejects path traversal, absolute/drive paths, Windows-reserved names, case collisions, symlinks/special files, encryption, compression bombs, unsupported formats and unsafe destinations; verifies CRC/integrity failure cleans only the staging directory.
-- \`test_enb_manager.py\` covers user-supplied binary and complete-setup archive import, wrapper-root cleanup, multiple top-level setup-folder selection (including the whole-archive option for sibling folders and root INIs), preview-hash binding against archive swaps, DLL separation, hash ownership, unmanaged destination conflict refusal, Apply/deactivate, Update snapshots, rollback after injected file-write failure, active-package deletion guard, modified package protection and ReShade \`dxgi.dll\` preservation.
-- \`test_enb_workers.py\` covers background operation progress, result forwarding, invalid worker result and safe exception reporting.
-- Qt smoke coverage in \`.github/workflows/ci.yml\` asserts Modding Tools order (SKSE, ReShade, ENB), ENB action controls and the unchanged five top-level application pages.
-- ENB management does not configure Proton DLL overrides or claim ENB/DXVK/ReShade compatibility. ENB EULA restrictions around automated archive extraction/processing remain a release review gate.
+- test_enb_archives.py covers ZIP inventory and selected extraction; rejects path traversal, absolute/drive paths, Windows-reserved names, case collisions, symlinks/special files, encryption, compression bombs, unsupported formats and unsafe destinations; verifies CRC/integrity failure cleans only the staging directory.
+- test_enb_manager.py retains archive/package-storage integrity coverage and legacy physical-deployment diagnostics. The V1 ENB UI no longer exposes the old physical Apply/Deactivate or component profile-builder workflow.
+- test_enb_selection.py covers default-disabled selection, independent wrapper/preset selections, clearing one slot, disabling both slots, no physical Skyrim writes, package integrity validation, legacy all-missing marker tolerance, fail-closed behaviour for old physical files that remain, and protected package removal.
+- test_enb_virtual_layer.py covers immutable, hash-verified wrapper/preset layers and collision rejection. test_steam_mo2_launch_virtual_layers.py covers production composition of selected ENB with SKSE, preset runtime-config persistence, crash recovery, stale legacy record handling, and base-only/SKSE-only paths.
+- Qt smoke coverage asserts the Modding Tools order (SKSE, ReShade, ENB), the new launch-selection controls, and the unchanged five top-level application pages.
 
-
-
-- ENB virtual-layer regressions in test_enb_virtual_layer.py: imports synthetic binary and setup ZIPs through the existing enb_manager.import_enb_archive() path, builds an optional setup profile, prepares immutable ENB binary/setup layers, adapts an existing-format SKSE layer through the common verifier, and builds one create_virtual_session_config() containing SKSE + ENB in the expected lower-layer order. It asserts the physical game directory remains unchanged. Additional tests cover layer reuse and tampering, exact game-root identity, unrecorded files, modified imported package refusal, and unreviewed cross-layer destination collisions. This is composition/config testing; it does not mount a real Skyrim folder or enable ENB in production launch yet.
-
-- `test_steam_mo2_launch_virtual_layers.py` covers the production MO2 session builder for SKSE + ENB, SKSE only, ENB only, neither enabled, unverifiable active ENB state and cross-layer collisions. It exercises the existing ENB importer and Apply API, confirms current runtime-mutable INIs are carried into ENB layers, verifies session cleanup persists only allowlisted runtime config changes into Wyrd storage for the next launch, and asserts the physical Skyrim files remain unchanged.
+ENB is enabled only for MO2 launches started by Wyrd. Direct Steam Play remains outside Wyrd's virtual launch integration. No real FUSE mount or in-game ENB compatibility test has been completed yet.

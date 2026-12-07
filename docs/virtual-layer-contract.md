@@ -31,27 +31,28 @@ package identity, and source game path all verify.
 
 ## Production MO2 launch integration
 
-The registered MO2 Skyrim launch adapter now inspects both ENB manager active
-records. Only packages explicitly active in the existing ENB manager are
-included; merely imported packages remain inactive. The adapter verifies the
-complete ordered stack and creates one OverlayFS session configuration for
-SKSE + ENB binaries + ENB setup/profile.
+The registered MO2 Skyrim launch adapter reads one Wyrd-owned per-game
+ENB launch-selection record. The record contains an optional wrapper package
+ID and an optional preset package ID. Importing a package never activates it;
+only packages explicitly selected with Use for Launch are included.
+Changing this record never writes files into the physical Skyrim directory.
 
-The existing ENB manager permits ENBSeries to rewrite four generated
-configuration files: enblocal.ini, enbseries.ini,
-enbseries/_locationweather.ini, and enbseries/_weatherlist.ini. For an active
-setup package, launch preparation first loads any verified Wyrd-owned runtime
-snapshots, falling back to the current verified physical active files only when
-no snapshot exists. Those files are included in the immutable setup layer so
-the virtual view starts with the user's latest known settings.
+The adapter verifies the selected package manifests and hashes, prepares
+immutable ENB binary and preset layers, and combines them with the optional
+SKSE layer in one ordered OverlayFS session. The direct unmodded Skyrim button
+remains base-only. ENB selections apply only to Wyrd-managed MO2 launches;
+Steam's native Play button is not virtualized by Wyrd.
 
-After all processes leave the private mount namespace and the FUSE mount is
-removed, session cleanup copies only those four explicitly allowlisted paths
-from the disposable upper into a content-addressed Wyrd-managed runtime config
-store, scoped to the exact setup package ID. The next launch reuses those
-snapshots. It never writes them back into the physical Skyrim directory. If
-writeback ownership or integrity checks fail, cleanup is deferred and the
-session directory is retained for recovery rather than discarding the data.
+The existing four runtime-mutable configuration paths remain:
+enblocal.ini, enbseries.ini, enbseries/_locationweather.ini, and
+enbseries/_weatherlist.ini. Launch preparation uses package-scoped Wyrd-owned
+snapshots when available and otherwise uses the original imported package
+contents. After all processes leave the private mount namespace and the FUSE
+mount is removed, session cleanup persists only those four allowlisted paths
+from the disposable upper into the Wyrd runtime-config store. The next launch
+reuses those snapshots. It never writes them back into the physical Skyrim
+directory. If writeback verification fails, cleanup is deferred and the
+session is retained for recovery.
 
 The supported combinations are SKSE only, ENB only (when SKSE has been
 explicitly disabled), SKSE + ENB, and neither enabled (the existing base-only
@@ -134,3 +135,56 @@ and that a fresh inventory reports the manager as inactive. The recovery
 result includes the exact state-record path for diagnosis. The GUI waits for
 the recovery worker to stop before refreshing package and active-state
 inventory, avoiding a refresh against an in-flight filesystem transaction.
+
+
+## Current ENB V1 manager design (supersedes the earlier physical Apply workflow)
+
+The ENB manager has two independent verified libraries:
+- Wrapper binaries: only root-level d3d11.dll and d3dcompiler_46e.dll.
+- Presets: the selected preset's opaque non-DLL files.
+
+The UI has one Use for Launch action per library and a single Disable ENB
+action. The selected wrapper and selected preset are saved together in
+the per-game selection.json record under Wyrd's ENB game-state directory.
+The record is separate from the old binaries.json / setups.json
+physical-deployment records.
+
+No V1 manager action copies binaries or preset files into the physical Skyrim
+folder. Import adds an immutable, hash-verified package to Wyrd's library.
+Use for Launch selects a package for the next Wyrd-managed MO2 launch. Clearing
+one library slot preserves the other; Disable ENB clears both slots but keeps
+all imported archives and runtime settings.
+
+The former profile-builder/component-overlay UI has been removed. Each
+imported preset package represents one selected archive folder/variant;
+Wyrd does not compose several presets or guess collision winners. The archive
+browser still allows the user to choose the exact folder and files. Wrapper
+DLLs remain separate from preset content.
+
+Legacy physical-deployment records are preserved read-only. If every file in a
+legacy record is absent, the new selection manager ignores that old marker and
+does not treat it as an active ENB selection. If any old managed file remains,
+is modified, or cannot be verified, new ENB selection and launch are blocked;
+Wyrd will not layer a virtual installation over a possible physical install.
+The old state files and imported package library are not automatically deleted
+or migrated.
+
+The package-scoped runtime snapshot feature remains in Wyrd storage for the
+four known generated configuration paths. No physical Skyrim settings are
+adopted or used as the new preset's initial configuration.
+
+
+The selection verifier also scans Skyrim's physical root for common ENB
+signatures (d3d11.dll, d3dcompiler_46e.dll, enblocal.ini, enbseries.ini, and
+a non-empty enbseries directory). These checks are read-only. If such files
+remain, Wyrd refuses to claim ENB is disabled or mount a virtual preset over
+them. An empty enbseries directory left behind after all owned files were
+removed is harmless and does not block the new selection. This is a
+conservative signature check, not a general forensic detector for every
+possible third-party injector.
+
+
+The Wyrd direct unmodded launch button also checks for those physical ENB
+signatures before creating a base-only session. It refuses rather than exposing
+a physical ENB install under an unmodded label. The native Steam Play button
+remains outside Wyrd's integration and is not intercepted.

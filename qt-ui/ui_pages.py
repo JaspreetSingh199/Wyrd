@@ -1288,8 +1288,8 @@ class MainWindowPagesMixin:
         reshade_scroll.setWidget(reshade_page)
         self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
 
-        # ENB is kept separate from ReShade: it has its own binary and complete
-        # setup ownership boundaries and accepts only user-selected archives.
+        # ENB is a virtual launch selection: archives stay in Wyrd's library
+        # and are mounted only for Wyrd-managed MO2 launches.
         enb_page = QWidget()
         enb_layout = QVBoxLayout(enb_page)
         enb_layout.setContentsMargins(18, 18, 18, 18)
@@ -1299,20 +1299,43 @@ class MainWindowPagesMixin:
         enb_heading.setObjectName("heading")
         enb_layout.addWidget(enb_heading)
         enb_intro = QLabel(
-            "Manage user-supplied ENB archives locally. Wyrd does not download, host or bundle ENB files. "
-            "Import stores an opaque package; Apply is a separate, confirmed operation. "
-            "This manager does not configure Proton DLL overrides or guarantee ENB/DXVK/ReShade chaining."
+            "Import ENB wrapper and preset archives into Wyrd's local library. Choose which packages "
+            "should be present in future Wyrd-managed MO2 launches. Wyrd never copies ENB files into "
+            "the physical Skyrim folder."
         )
         enb_intro.setObjectName("muted")
         enb_intro.setWordWrap(True)
         enb_layout.addWidget(enb_intro)
 
-        enb_binaries_panel = panel(
-            "MANAGE ENB FILE",
-            "Manage the ENB WrapperVersion DLLs separately from complete setups. The initial manager accepts "
-            "d3d11.dll and d3dcompiler_46e.dll only. ReShade's dxgi.dll and Wyrd's d3dcompiler_47.dll are protected."
+        enb_launch_panel = panel(
+            "ENB LAUNCH CONFIGURATION",
+            "The wrapper and preset are independent selections. Imported packages stay inactive until "
+            "you choose Use for Launch. This selection applies only to MO2 sessions started by Wyrd; "
+            "direct Steam launches are unchanged."
         )
-        self.enb_binaries_status = QLabel("ENB binaries have not been inspected.")
+        self.enb_launch_status = QLabel("ENB is disabled for Wyrd-managed MO2 launches.")
+        self.enb_launch_status.setObjectName("section")
+        self.enb_launch_status.setWordWrap(True)
+        enb_launch_panel.layout().addWidget(self.enb_launch_status)
+        enb_launch_actions = QHBoxLayout()
+        self.enb_disable_button = QPushButton("Disable ENB")
+        self.enb_disable_button.setObjectName("secondaryAction")
+        self.enb_disable_button.setToolTip(
+            "Remove both ENB package selections from future Wyrd-managed MO2 launches. Keep all imported archives."
+        )
+        self.enb_disable_button.clicked.connect(self.disable_enb_for_launch_from_page)
+        self.enb_disable_button.setEnabled(False)
+        enb_launch_actions.addWidget(self.enb_disable_button)
+        enb_launch_actions.addStretch(1)
+        enb_launch_panel.layout().addLayout(enb_launch_actions)
+        enb_layout.addWidget(enb_launch_panel)
+
+        enb_binaries_panel = panel(
+            "ENB WRAPPER BINARIES",
+            "Import the WrapperVersion archive separately. Wyrd accepts d3d11.dll and "
+            "d3dcompiler_46e.dll only. ReShade's dxgi.dll and Wyrd's d3dcompiler_47.dll are protected."
+        )
+        self.enb_binaries_status = QLabel("No wrapper archive has been imported.")
         self.enb_binaries_status.setObjectName("section")
         self.enb_binaries_status.setWordWrap(True)
         enb_binaries_panel.layout().addWidget(self.enb_binaries_status)
@@ -1325,41 +1348,36 @@ class MainWindowPagesMixin:
         )
         enb_binaries_panel.layout().addWidget(self.enb_binaries_combo)
         enb_binary_actions = QHBoxLayout()
-        self.enb_binaries_import_button = QPushButton("Import Archive")
+        self.enb_binaries_import_button = QPushButton("Import Wrapper Archive")
         self.enb_binaries_import_button.setObjectName("primaryAction")
         self.enb_binaries_import_button.clicked.connect(
             lambda: self.import_enb_archive_from_page("binaries")
         )
         self.enb_binaries_import_button.setEnabled(False)
         enb_binary_actions.addWidget(self.enb_binaries_import_button)
-        self.enb_binaries_apply_button = QPushButton("Apply")
+        self.enb_binaries_apply_button = QPushButton("Use for Launch")
         self.enb_binaries_apply_button.setObjectName("primaryAction")
-        self.enb_binaries_apply_button.clicked.connect(self.apply_enb_binaries)
+        self.enb_binaries_apply_button.clicked.connect(
+            lambda: self.use_enb_package_for_launch("binaries")
+        )
         self.enb_binaries_apply_button.setEnabled(False)
         enb_binary_actions.addWidget(self.enb_binaries_apply_button)
-        self.enb_binaries_delete_button = QPushButton("Delete")
+        self.enb_binaries_delete_button = QPushButton("Remove")
         self.enb_binaries_delete_button.setObjectName("dangerAction")
         self.enb_binaries_delete_button.clicked.connect(self.delete_enb_binaries)
         self.enb_binaries_delete_button.setEnabled(False)
         enb_binary_actions.addWidget(self.enb_binaries_delete_button)
-        self.enb_binaries_recover_button = QPushButton("Clear Stale State")
-        self.enb_binaries_recover_button.setObjectName("secondaryAction")
-        self.enb_binaries_recover_button.clicked.connect(
-            lambda: self.clear_stale_enb_state_from_page("binaries")
-        )
-        self.enb_binaries_recover_button.setVisible(False)
-        enb_binary_actions.addWidget(self.enb_binaries_recover_button)
         enb_binary_actions.addStretch(1)
         enb_binaries_panel.layout().addLayout(enb_binary_actions)
         enb_layout.addWidget(enb_binaries_panel)
 
         enb_setups_panel = panel(
-            "MANAGE ENBS",
-            "Import each base variant or optional ENB folder as a separate component, then create a named profile "
-            "from one base plus ordered overlays. Later overlays win file collisions, which are shown before the profile "
-            "is created. DLL entries are excluded and must be imported through Manage ENB File."
+            "ENB PRESETS",
+            "Import one complete preset variant at a time. Select the exact version or quality folder "
+            "inside the archive. Wyrd does not merge components or guess which files should win. "
+            "Wrapper DLLs are managed above."
         )
-        self.enb_setups_status = QLabel("Complete ENB setups have not been inspected.")
+        self.enb_setups_status = QLabel("No preset archive has been imported.")
         self.enb_setups_status.setObjectName("section")
         self.enb_setups_status.setWordWrap(True)
         enb_setups_panel.layout().addWidget(self.enb_setups_status)
@@ -1372,52 +1390,37 @@ class MainWindowPagesMixin:
         )
         enb_setups_panel.layout().addWidget(self.enb_setups_combo)
         enb_setup_actions = QHBoxLayout()
-        self.enb_setups_import_button = QPushButton("Import Archive")
+        self.enb_setups_import_button = QPushButton("Import Preset Archive")
         self.enb_setups_import_button.setObjectName("primaryAction")
         self.enb_setups_import_button.clicked.connect(
             lambda: self.import_enb_archive_from_page("setups")
         )
         self.enb_setups_import_button.setEnabled(False)
         enb_setup_actions.addWidget(self.enb_setups_import_button)
-        self.enb_setups_profile_button = QPushButton("Create Profile")
-        self.enb_setups_profile_button.setObjectName("secondaryAction")
-        self.enb_setups_profile_button.setToolTip(
-            "Compose one required base component and optional ordered overlays into a reusable ENB profile."
-        )
-        self.enb_setups_profile_button.clicked.connect(self.create_enb_profile_from_page)
-        self.enb_setups_profile_button.setEnabled(False)
-        enb_setup_actions.addWidget(self.enb_setups_profile_button)
-        self.enb_setups_apply_button = QPushButton("Apply")
+        self.enb_setups_apply_button = QPushButton("Use for Launch")
         self.enb_setups_apply_button.setObjectName("primaryAction")
-        self.enb_setups_apply_button.clicked.connect(self.apply_enb_setup)
+        self.enb_setups_apply_button.clicked.connect(
+            lambda: self.use_enb_package_for_launch("setups")
+        )
         self.enb_setups_apply_button.setEnabled(False)
         enb_setup_actions.addWidget(self.enb_setups_apply_button)
-        self.enb_setups_delete_button = QPushButton("Delete")
+        self.enb_setups_delete_button = QPushButton("Remove")
         self.enb_setups_delete_button.setObjectName("dangerAction")
         self.enb_setups_delete_button.clicked.connect(self.delete_enb_setup)
         self.enb_setups_delete_button.setEnabled(False)
         enb_setup_actions.addWidget(self.enb_setups_delete_button)
-        self.enb_setups_recover_button = QPushButton("Clear Stale State")
-        self.enb_setups_recover_button.setObjectName("secondaryAction")
-        self.enb_setups_recover_button.clicked.connect(
-            lambda: self.clear_stale_enb_state_from_page("setups")
-        )
-        self.enb_setups_recover_button.setVisible(False)
-        enb_setup_actions.addWidget(self.enb_setups_recover_button)
         enb_setup_actions.addStretch(1)
         enb_setups_panel.layout().addLayout(enb_setup_actions)
         enb_layout.addWidget(enb_setups_panel)
 
         enb_safety_panel = panel(
-            "FILE & ARCHIVE SAFETY",
-            "ZIP uses Python's built-in archive reader. 7z and RAR require a local 7-Zip executable. "
-            "Browse archive folders and select the exact files to import. High compression ratios are warnings, "
-            "not automatic rejections; per-file and total expanded-size caps, safe paths, link/special-entry checks, "
-            "and streamed extraction limits remain enforced. Imports are staged inside Wyrd first. "
-            "Apply checks ownership and collisions and retains recovery copies. "
-            "Only four known ENBSeries-generated configuration paths can be explicitly adopted after their originals "
-            "are backed up; other pre-existing game files remain protected. ENB configuration and shader contents "
-            "are not parsed or rewritten."
+            "LIBRARY & CONFIGURATION SAFETY",
+            "ZIP uses Python's built-in reader. 7z and RAR require a local 7-Zip executable. "
+            "Imports are validated and stored in Wyrd's library; unsafe paths, symlinks, special entries, "
+            "oversized files and changed archives are rejected. ENB files are mounted read-only as verified "
+            "OverlayFS lower layers for Wyrd-managed MO2 sessions. Changes to the four supported ENB runtime "
+            "configuration files are saved in Wyrd's per-preset storage after the session exits. "
+            "The physical Skyrim folder is not used as the package or settings store."
         )
         enb_layout.addWidget(enb_safety_panel)
         enb_layout.addStretch(1)
