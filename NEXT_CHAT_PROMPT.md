@@ -15,9 +15,9 @@ manager UI, immutable package library, Wyrd-owned activation state and
 production MO2 OverlayFS launch integration.
 
 Latest GitHub Actions run:
-https://github.com/JaspreetSingh199/Wyrd/actions/runs/47867379644
+https://github.com/JaspreetSingh199/Wyrd/actions/runs/47869362283
 
-Result: **300 tests passed**, Python compile checks passed, Qt application
+Result: **306 tests passed**, Python compile checks passed, Qt application
 import/window construction/paint smoke checks passed, shell syntax checks
 passed, and the source release bundle built successfully.
 
@@ -149,3 +149,17 @@ The design doc's stale "launch integration not yet complete" text has been
 replaced with the actual implementation state: production MO2 OverlayFS
 composition is implemented and CI-validated; real FUSE/in-game validation is
 still pending. Runtime config writeback remains intentionally out of V1.
+
+
+## Latest UI coverage and CI refresh (2026-12-07)
+
+- Added qt-ui/tests/test_enb_workflow.py for the consolidated Manager UI.
+- Six UI regressions pass: combined wrapper/preset table and row persistence;
+  active-stack status copy; preset requires verified wrapper; preset must be
+  disabled before wrapper; broken activation blocks mutations and exposes
+  Reset ENB Selection; missing Skyrim clears the view and disables import.
+- Updated the design doc implementation status to reflect the completed
+  production MO2 launch composition. Real FUSE and in-game validation remain
+  explicit user-side acceptance gates.
+- Latest UI-test commit: 8ad67fece9f34ff147c4ee1af47d463edee63b18.
+- Latest full CI: 306 tests passed; release bundle passed.

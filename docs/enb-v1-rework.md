@@ -179,7 +179,7 @@ wrapper/preset package library, per-game activation manifest, safe archive
 inspection and extraction, explicit activation reset, and production MO2
 OverlayFS composition with SKSE.
 
-GitHub Actions has passed the full 300-test suite, Qt import/window
+GitHub Actions has passed the full 306-test suite, Qt import/window
 construction-and-paint smoke checks, Python compile checks, shell syntax
 checks, and source release-bundle build on the current handoff commit.
 
