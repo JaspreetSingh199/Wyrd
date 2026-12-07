@@ -30,7 +30,7 @@ class VirtualDeploymentTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.base = self._directory("base")
         self.skse = self._directory("skse")
-        self.enb = self._directory("enb")
+        self.addon = self._directory("addon")
         self.upper = self._directory("upper")
         self.work = self._directory("work")
         self.mount = self._directory("mount")
@@ -43,7 +43,7 @@ class VirtualDeploymentTests(unittest.TestCase):
     def _command(self, layers=None):
         return build_fuse_overlay_command(
             self.base,
-            layers if layers is not None else [self.skse, self.enb],
+            layers if layers is not None else [self.skse, self.addon],
             self.upper,
             self.work,
             self.mount,
@@ -54,7 +54,7 @@ class VirtualDeploymentTests(unittest.TestCase):
         command = self._command()
         self.assertEqual(command[:3], ["/usr/bin/fuse-overlayfs", "-f", "-o"])
         options = command[3]
-        self.assertLess(options.index(str(self.enb)), options.index(str(self.skse)))
+        self.assertLess(options.index(str(self.addon)), options.index(str(self.skse)))
         self.assertLess(options.index(str(self.skse)), options.index(str(self.base)))
         self.assertIn(f"upperdir={self.upper}", options)
         self.assertIn(f"workdir={self.work}", options)
@@ -64,7 +64,7 @@ class VirtualDeploymentTests(unittest.TestCase):
         command = self._command([])
         self.assertIn(f"lowerdir={self.base}", command[3])
         self.assertNotIn(str(self.skse), command[3])
-        self.assertNotIn(str(self.enb), command[3])
+        self.assertNotIn(str(self.addon), command[3])
 
     def test_rejects_duplicate_layers(self):
         with self.assertRaisesRegex(VirtualDeploymentError, "more than once"):

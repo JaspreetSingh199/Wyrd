@@ -1,3 +1,64 @@
+# ENB Rework — Current Handover
+
+Repository: https://github.com/JaspreetSingh199/Wyrd
+Working branch: `v1-extension-enb-rework`
+
+The former ENB manager implementation is retired on this branch. The original
+`v1-extension-enb` branch remains untouched as a reference, but do not copy its
+physical Apply/Deactivate workflow, two-panel UI, profile builder, stale
+active-state recovery, or runtime-config writeback wholesale.
+
+The rework branch inherits the latest feature branch so SKSE OverlayFS,
+ReShade, SteamCompat, the Downgrader and other work are retained. Only the old
+ENB implementation was removed. Never modify `main`.
+
+## New V1 direction
+
+- User-supplied archives only. No ENB download, mirror or bundled preset.
+- One cohesive ENB Manager page, not the old pair of unrelated management
+  panels.
+- Keep wrapper binaries and preset payloads as distinct asset types, with
+  one active wrapper package and one active preset package at a time.
+- Import stores immutable verified packages in Wyrd data. Selecting/activating
+  a package changes Wyrd state only; it must not physically copy, replace or
+  delete files in Skyrim.
+- Active ENB assets are injected only into the existing managed MO2 OverlayFS
+  launch session. Direct unmodded launch remains base-only.
+- No profile/overlay composition in V1. One preset archive is one selectable
+  preset package. Revisit variants/profiles only after the simple path works.
+- Never overwrite existing game-root hooks or silently chain ENB with ReShade.
+  Preserve `dxgi.dll` and `d3dcompiler_47.dll`; compatibility remains
+  unproven until tested on the user's setup.
+- Keep `enblocal.ini` user-specific and outside automatic preset switching.
+  The Step Modifications ENB guide warns that it is personal machine config.
+- Preserve SKSE, ReShade, SteamCompat AppID 489830, Proton, audio, MO2,
+  version management, existing OverlayFS lifecycle, prefix and saves.
+
+## Reference / design source
+
+`docs/enb-v1-rework.md` contains the V1 behavior and UI contract. Root Builder
+is a behavior reference for managing files in the game root through MO2, but
+Wyrd deliberately keeps its one verified OverlayFS route instead of exposing
+Copy/Link/USVFS mode choices. Step Modifications' ENB guide distinguishes
+preset configuration from machine-specific `enblocal.ini`.
+
+## Required work sequence
+
+1. Finish the consolidated UI and interactions.
+2. Implement safe ZIP/7z/RAR import into immutable Wyrd-owned packages.
+3. Add a single per-game activation manifest; no physical active-state file.
+4. Prepare wrapper and preset virtual layers in the current MO2 launch adapter.
+5. Add explicit tests for import, selection, update, remove, activation,
+   fail-closed conflicts, clean launch with ENB disabled, and SKSE-only launch.
+6. Run complete CI including the Qt smoke test and release bundle.
+7. The user must perform the real OverlayFS/in-game validation. Do not claim
+   ENB compatibility before that test.
+
+Current clean-rework status: old UI and manager are being removed; no new ENB
+UI/backend is yet implemented. Continue on `v1-extension-enb-rework`.
+
+---
+
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd

@@ -31,7 +31,6 @@ from setup_workflow import SetupWorkflowMixin
 from depotdownloader_workflow import DepotDownloaderWorkflowMixin
 from reshade_workflow import ReShadeWorkflowMixin
 from skse_workflow import SkseWorkflowMixin
-from enb_workflow import EnbWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -49,7 +48,6 @@ class MainWindow(
     DepotDownloaderWorkflowMixin,
     SkseWorkflowMixin,
     ReShadeWorkflowMixin,
-    EnbWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
 ):
@@ -63,17 +61,6 @@ class MainWindow(
         self._skse_prepare_progress_dialog = None
         self._reshade_operation_worker: QThread | None = None
         self._reshade_operation_progress_dialog = None
-        self._enb_operation_worker: QThread | None = None
-        self._enb_operation_progress_dialog = None
-        self._enb_inventory_worker: QThread | None = None
-        self._enb_inventory_generation = 0
-        self._enb_inventory_refresh_pending = False
-        self._enb_active_package_ids = {"binaries": None, "setups": None}
-        self._enb_active_states = {
-            "binaries": {"status": "inactive"}, "setups": {"status": "inactive"},
-        }
-        self._enb_manager_available = {"binaries": False, "setups": False}
-        self._enb_packages = {"binaries": [], "setups": []}
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
@@ -421,8 +408,6 @@ class MainWindow(
             getattr(self, "_downgrader_apply_worker", None),
             getattr(self, "_skse_prepare_worker", None),
             getattr(self, "_reshade_operation_worker", None),
-            getattr(self, "_enb_operation_worker", None),
-            getattr(self, "_enb_inventory_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.warning(
@@ -495,13 +480,11 @@ class MainWindow(
             getattr(self, "_downgrader_apply_worker", None),
             getattr(self, "_skse_prepare_worker", None),
             getattr(self, "_reshade_operation_worker", None),
-            getattr(self, "_enb_operation_worker", None),
-            getattr(self, "_enb_inventory_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
                 self, "Background operation is running",
-                "Wait for the current download, staging, backup, version switch, SKSE, ReShade or ENB operation to finish before closing Wyrd. "
+                "Wait for the current download, staging, backup, version switch, SKSE or ReShade operation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()

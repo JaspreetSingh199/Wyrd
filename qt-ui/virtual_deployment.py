@@ -324,7 +324,7 @@ def _prepare_smoke_fixture(root: Path) -> dict[str, Path]:
     directories = {
         "base": root / "base-game",
         "skse": root / "layer-skse",
-        "enb": root / "layer-enb",
+        "addon": root / "layer-addon",
         "upper": root / "upper",
         "work": root / "work",
         "mount": root / "merged",
@@ -336,8 +336,8 @@ def _prepare_smoke_fixture(root: Path) -> dict[str, Path]:
     (directories["base"] / "base-only.txt").write_text("base-only", encoding="utf-8")
     (directories["skse"] / "skse64_loader.exe").write_bytes(b"fixture: SKSE loader layer")
     (directories["skse"] / "layer-precedence.txt").write_text("skse", encoding="utf-8")
-    (directories["enb"] / "d3d11.dll").write_bytes(b"fixture: ENB binary layer")
-    (directories["enb"] / "layer-precedence.txt").write_text("enb", encoding="utf-8")
+    (directories["addon"] / "addon-fixture.txt").write_bytes(b"fixture: additional overlay payload")
+    (directories["addon"] / "layer-precedence.txt").write_text("addon", encoding="utf-8")
     return directories
 
 
@@ -410,7 +410,7 @@ def _run_namespace_hold_worker(game_path: Path, delay: float, skse_loader_sha256
     time.sleep(max(0.0, delay))
     expected = {
         "SkyrimSE.exe": b"fixture: untouched game executable",
-        "d3d11.dll": b"fixture: ENB binary layer",
+        "addon-fixture.txt": b"fixture: additional overlay payload",
     }
     for relative, payload in expected.items():
         if (game_path / relative).read_bytes() != payload:
@@ -451,8 +451,8 @@ def _run_session_bind_smoke_worker(
         raise VirtualDeploymentError("The private session did not see the base game executable.")
     if _sha256_file(game_path / "skse64_loader.exe") != skse_loader_sha256:
         raise VirtualDeploymentError("The private session did not see the verified SKSE loader content.")
-    if (game_path / "d3d11.dll").read_bytes() != b"fixture: ENB binary layer":
-        raise VirtualDeploymentError("The private session did not see the ENB layer.")
+    if (game_path / "addon-fixture.txt").read_bytes() != b"fixture: additional overlay payload":
+        raise VirtualDeploymentError("The private session did not see the additional overlay layer.")
 
     runtime_dir = _ensure_runtime_directory(game_path)
     (runtime_dir / "launcher-helper.ini").write_text(
@@ -508,7 +508,7 @@ def _run_bind_smoke_worker(
 
         expected = {
             "SkyrimSE.exe": b"fixture: untouched game executable",
-            "d3d11.dll": b"fixture: ENB binary layer",
+            "addon-fixture.txt": b"fixture: additional overlay payload",
             "layer-precedence.txt": b"runtime override",
         }
         for relative, payload in expected.items():
@@ -563,7 +563,7 @@ def _run_smoke_worker(
         else hashlib.sha256(b"fixture: SKSE loader layer").hexdigest()
     )
     command = build_fuse_overlay_command(
-        fixture["base"], [skse_layer, fixture["enb"]],
+        fixture["base"], [skse_layer, fixture["addon"]],
         fixture["upper"], fixture["work"], fixture["mount"],
         fuse_overlayfs=fuse_overlayfs,
     )
@@ -595,9 +595,9 @@ def _run_smoke_worker(
 
         expected = {
             "SkyrimSE.exe": b"fixture: untouched game executable",
-            "d3d11.dll": b"fixture: ENB binary layer",
+            "addon-fixture.txt": b"fixture: additional overlay payload",
             "base-only.txt": b"base-only",
-            "layer-precedence.txt": b"enb",
+            "layer-precedence.txt": b"addon",
         }
         for relative, payload in expected.items():
             if (fixture["mount"] / relative).read_bytes() != payload:
@@ -624,8 +624,8 @@ def _run_smoke_worker(
             raise VirtualDeploymentError("The original game base was changed by a write through the virtual view.")
         if (fixture["skse"] / "layer-precedence.txt").read_text(encoding="utf-8") != "skse":
             raise VirtualDeploymentError("The SKSE source layer was changed by a write through the virtual view.")
-        if (fixture["enb"] / "layer-precedence.txt").read_text(encoding="utf-8") != "enb":
-            raise VirtualDeploymentError("The ENB source layer was changed by a write through the virtual view.")
+        if (fixture["addon"] / "layer-precedence.txt").read_text(encoding="utf-8") != "addon":
+            raise VirtualDeploymentError("The additional overlay source layer was changed by a write through the virtual view.")
         checks.extend(["runtime-write-to-upper", "copy-up-without-source-modification"])
 
         bind_command = [
@@ -651,8 +651,8 @@ def _run_smoke_worker(
             raise VirtualDeploymentError("The physical game base was not restored after the nested namespace exited.")
         if (fixture["skse"] / "layer-precedence.txt").read_text(encoding="utf-8") != "skse":
             raise VirtualDeploymentError("The SKSE source layer changed during the nested bind-mount test.")
-        if (fixture["enb"] / "layer-precedence.txt").read_text(encoding="utf-8") != "enb":
-            raise VirtualDeploymentError("The ENB source layer changed during the nested bind-mount test.")
+        if (fixture["addon"] / "layer-precedence.txt").read_text(encoding="utf-8") != "addon":
+            raise VirtualDeploymentError("The additional overlay source layer changed during the nested bind-mount test.")
 
         checks.append("physical-game-path-restored")
 
@@ -765,7 +765,7 @@ def _run_smoke_worker(
             supervisor_script = Path(__file__).with_name("virtual_deployment_session.py").resolve()
             session = create_virtual_session_config(
                 storage, supervisor_game["base"],
-                [skse_layer, supervisor_game["enb"]],
+                [skse_layer, supervisor_game["addon"]],
                 [
                     sys.executable, str(supervisor_script),
                     "--_session-test-launcher", str(supervisor_game["base"]), "1.5",
