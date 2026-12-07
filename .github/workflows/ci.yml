@@ -71,12 +71,17 @@ jobs:
           assert actual_pages == expected_pages, actual_pages
           assert window.environment_nav.text() == "ᚱ   Launch"
 
-          # Modding Tools keeps the runic SKSE tab first and ReShade second.
-          assert window.modding_tools_tabs.count() == 2
+          # Modding Tools keeps the runic SKSE and ReShade tabs, followed by the
+          # single consolidated ENB library page.
+          assert window.modding_tools_tabs.count() == 3
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
-          assert not hasattr(window, "enb_binaries_combo")
-          assert not hasattr(window, "enb_setups_combo")
+          assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
+          assert window.enb_library_table.columnCount() == 4
+          assert window.enb_library_table.horizontalHeaderItem(0).text() == "Type"
+          assert window.enb_library_table.horizontalHeaderItem(1).text() == "Package"
+          assert window.enb_library_table.horizontalHeaderItem(2).text() == "Files"
+          assert window.enb_library_table.horizontalHeaderItem(3).text() == "State"
 
           # Verify the visible Launch hero and live session labels.
           assert window.findChild(QFrame, "sidebarCrestArt") is not None
@@ -103,6 +108,15 @@ jobs:
               "SKSE prepare": window.skse_prepare_button,
               "SKSE verify": window.skse_verify_button,
               "SKSE remove": window.skse_remove_layer_button,
+              "ENB import wrapper": window.enb_import_wrapper_button,
+              "ENB import preset": window.enb_import_preset_button,
+              "ENB use": window.enb_use_button,
+              "ENB disable": window.enb_disable_button,
+              "ENB update": window.enb_update_button,
+              "ENB remove": window.enb_remove_button,
+              "ENB open library": window.enb_open_library_button,
+              "ENB refresh": window.enb_refresh_button,
+              "ENB reset": window.enb_reset_selection_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
           assert controls["Download && Prepare"].text() == "Download && Prepare"
@@ -110,6 +124,49 @@ jobs:
           assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert controls["SKSE verify"].text() == "Refresh && Verify"
+          assert controls["ENB import wrapper"].text() == "Import Wrapper Archive"
+          assert controls["ENB import preset"].text() == "Import Preset Archive"
+          assert controls["ENB use"].text() == "Use in MO2"
+          assert controls["ENB disable"].text() == "Disable Selected"
+          assert controls["ENB update"].text() == "Update Selected"
+          assert controls["ENB remove"].text() == "Remove Selected"
+          assert controls["ENB open library"].text() == "Open Library"
+          assert controls["ENB refresh"].text() == "Refresh Library"
+          assert controls["ENB reset"].text() == "Reset ENB Selection"
+          assert not controls["ENB reset"].isVisible()
+
+          # Library selection is type-aware: presets cannot be selected
+          # without a verified wrapper, and an active stack is disabled
+          # in dependency order (preset first, wrapper second).
+          wrapper = {
+              "package_id": "a" * 32, "package_type": "wrapper",
+              "name": "Wrapper fixture", "file_count": 2, "total_size": 10,
+              "state": "verified", "active": False,
+          }
+          preset = {
+              "package_id": "b" * 32, "package_type": "preset",
+              "name": "Preset fixture", "file_count": 3, "total_size": 20,
+              "state": "verified", "active": False,
+          }
+          window.game_state = {"found": True, "game_dir": "/tmp"}
+          window._enb_packages_by_id = {
+              wrapper["package_id"]: wrapper, preset["package_id"]: preset,
+          }
+          window._enb_active_ids = {"wrapper": None, "preset": None}
+          window._render_enb_package_table([wrapper, preset], None)
+          window._set_enb_controls_enabled()
+          assert window.enb_use_button.isEnabled()
+          assert not window.enb_disable_button.isEnabled()
+          window.enb_library_table.selectRow(1)
+          window._set_enb_controls_enabled()
+          assert not window.enb_use_button.isEnabled()
+          window._enb_active_ids["wrapper"] = wrapper["package_id"]
+          window._set_enb_controls_enabled()
+          assert window.enb_use_button.isEnabled()
+          window._enb_active_ids["preset"] = preset["package_id"]
+          window.enb_library_table.selectRow(0)
+          window._set_enb_controls_enabled()
+          assert not window.enb_disable_button.isEnabled()
           assert window._downgrader_stage_button.isHidden()
 
           # Confirm the instance list remains backed by the current MO2 widget.
@@ -118,7 +175,7 @@ jobs:
 
           window.close()
           app.processEvents()
-          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade tabs and Launch UI verified")
+          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade/ENB tabs and Launch UI verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui

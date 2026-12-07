@@ -1,3 +1,60 @@
+# ENB V1 Rework — Current Handover
+
+Repository: https://github.com/JaspreetSingh199/Wyrd
+Working branch: \`v1-extension-enb-rework\`
+Latest implementation commit at handover: UI/package-manager wiring is being committed now; confirm the branch head through GitHub before making changes.
+
+The original \`v1-extension-enb\` branch remains untouched as a historical reference. Never modify \`main\`, and do not merge or open a PR unless explicitly asked.
+
+## Completed on the rework branch
+
+- Rebased the new rework branch onto the latest ENB-branch head so all current SKSE OverlayFS, ReShade, SteamCompat, Downgrader and other changes are retained.
+- Retired the previous two-panel ENB UI, physical Apply/Deactivate manager, profile composer, game-folder active ownership records, stale physical ownership recovery, and runtime config writeback.
+- Kept the existing SKSE-only OverlayFS supervisor as the stable launch baseline.
+- Added \`docs/enb-v1-rework.md\` as the new V1 contract.
+- Added safe archive IO for ZIP/7z/RAR and immutable ENB wrapper/preset package storage.
+- Added one per-game Wyrd activation manifest. Wrapper and preset activation never writes into the physical Skyrim directory.
+- Added a single ENB Manager page: active stack summary, one package table, import wrapper, import preset, use in MO2, disable selected, update, remove, open library and refresh.
+- Preset packages cannot contain executable files. \`enblocal.ini\` is excluded; it remains user-managed.
+- Added explicit Reset ENB Selection recovery. It archives the old Wyrd activation manifest and clears only selected wrapper/preset IDs; it keeps package payloads and does not modify Skyrim files.
+- Manager tests cover immutability, archive safety, activation dependencies, update rollback retention, damaged-package disable and Wyrd-manifest reset.
+- CI had passed the cleanup baseline (337 tests + release bundle) and the backend/package commit before the UI was wired. Recheck CI after every new commit.
+
+## V1 design constraints
+
+- User-provided archives only. No ENB downloads, mirrors or bundled distributions.
+- Exactly one active wrapper and one active preset per game.
+- Wrapper imports exactly \`d3d11.dll\` and \`d3dcompiler_46e.dll\` from a \`WrapperVersion\` directory.
+- Preset imports \`enbseries.ini\` and supported files beneath \`enbseries/\`; no wrapper DLLs, executables or scripts.
+- \`enblocal.ini\` is never imported or switched.
+- Activation is only a Wyrd-owned per-game manifest. No physical Apply/Deactivate or stale game-root active file.
+- A preset requires a wrapper. Disable the preset before disabling the wrapper.
+- Direct unmodded Skyrim remains base-only.
+- Preserve SteamCompat AppID 489830, SKSE, ReShade, Proton, MO2, audio, version management, prefix and saves.
+
+## Next implementation work
+
+1. Finish/review the consolidated ENB UI and run CI.
+2. Add the ENB virtual-layer preparation module. Reverify the active package manifests and produce immutable wrapper/preset payload paths plus required overlay hashes.
+3. Extend the production MO2 adapter to layer SKSE → ENB wrapper → ENB preset in the existing private OverlayFS session. If SKSE is explicitly disabled, ENB may still use that session; if neither SKSE nor ENB is enabled, retain the existing base-only fallback.
+4. Add collision tests against SKSE paths, protected ReShade/DXVK hook files and unsafe package paths.
+5. Add production launch tests for: SKSE only, SKSE + ENB, ENB only with SKSE explicitly disabled, no ENB/SKSE, malformed activation, damaged package, and unexpected existing physical hook files.
+6. Keep the ENB payload immutable. Do not restore the old runtime-config writeback until the first real mount and in-game test is successful; document that preset runtime changes do not persist in this initial V1.
+7. Run complete CI (all tests, compile checks, Qt construction/paint smoke, shell syntax, release bundle).
+8. Ask the user to pull and perform the real FUSE/in-game validation. Never claim ENB compatibility before it passes.
+
+## Relevant files
+
+- \`qt-ui/enb_manager.py\`: immutable packages and activation manifest.
+- \`qt-ui/enb_archive_io.py\`: archive inspection and staged extraction.
+- \`qt-ui/enb_workflow.py\`: single-library Qt workflow and background operations.
+- \`qt-ui/enb_workers.py\`: ENB QThread worker.
+- \`qt-ui/ui_pages.py\`: ENB Manager page.
+- \`qt-ui/steam_mo2_launch.py\`: currently SKSE-only launch baseline; ENB integration not yet added.
+- \`qt-ui/virtual_deployment_session.py\`: current session supervisor without ENB writeback.
+- \`docs/enb-v1-rework.md\`: definitive V1 contract.
+- \`docs/virtual-layer-contract.md\`: SKSE session and future ENB extension boundary.
+
 # ENB Rework — Current Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd

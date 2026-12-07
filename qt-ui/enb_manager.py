@@ -606,6 +606,46 @@ def update_enb_package(
     }
 
 
+def reset_enb_activation_selection(game_path: Path) -> dict:
+    """Archive and clear only Wyrd's per-game activation pointers.
+
+    This is a recovery action for a malformed activation manifest or missing/
+    damaged active package. Package payloads and every Skyrim file are kept.
+    """
+    game = _game_root(game_path)
+    activation_path = _activation_path(game, create=True)
+    archive_path = None
+    if activation_path.is_symlink():
+        raise EnbManagerError("Wyrd's ENB activation manifest is a symlink; no files were changed.")
+    if activation_path.exists():
+        if not activation_path.is_file():
+            raise EnbManagerError("Wyrd's ENB activation path is not a regular file.")
+        recovery_root = _ensure_directory(
+            _game_state_root(game, create=True) / "recovery" / "activation"
+        )
+        archive_path = recovery_root / f"activation-{uuid.uuid4().hex}.json.corrupt"
+        raw = activation_path.read_bytes()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(archive_path, flags, 0o600)
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(raw)
+            output.flush()
+            os.fsync(output.fileno())
+    _write_json_atomic(activation_path, _default_activation(game))
+    verified = _read_activation(game)
+    if verified.get("wrapper_package_id") or verified.get("preset_package_id"):
+        raise EnbManagerError("The ENB activation reset did not verify; package selection remains blocked.")
+    return {
+        "ok": True,
+        "archive_path": str(archive_path) if archive_path else None,
+        "message": (
+            "Cleared Wyrd's wrapper and preset selections. Imported packages were kept. "
+            "No Skyrim files, MO2 files, prefix data or saves were changed."
+            + (f" Previous activation manifest archived at: {archive_path}" if archive_path else "")
+        ),
+    }
+
+
 def remove_enb_package(game_path: Path, package_id: str) -> dict:
     """Remove one verified inactive package from Wyrd's library only."""
     game = _game_root(game_path)
@@ -641,10 +681,27 @@ def inspect_enb_manager(game_path: Path) -> dict:
                     "state": "verified",
                 })
             except Exception as error:
+                package_type = "unknown"
+                package_name = entry.name
+                try:
+                    # Keep a damaged active row identifiable so the user can
+                    # disable its Wyrd selection without trusting its payload.
+                    raw_manifest = _read_json(entry / "manifest.json", "ENB package manifest")
+                    if (
+                        raw_manifest.get("managed_by") == PACKAGE_MARKER
+                        and raw_manifest.get("schema") == SCHEMA
+                        and raw_manifest.get("package_id") == entry.name
+                        and raw_manifest.get("game_path") == str(game)
+                        and raw_manifest.get("package_type") in PACKAGE_TYPES
+                    ):
+                        package_type = raw_manifest["package_type"]
+                        package_name = str(raw_manifest.get("name") or entry.name)[:120]
+                except Exception:
+                    pass
                 packages.append({
                     "package_id": entry.name,
-                    "package_type": "unknown",
-                    "name": entry.name,
+                    "package_type": package_type,
+                    "name": package_name,
                     "file_count": 0,
                     "total_size": 0,
                     "state": "needs_attention",

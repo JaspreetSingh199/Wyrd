@@ -88,6 +88,10 @@ When adding a feature or fixing a regression, update the relevant test files and
 
 - Preset repair also matches a uniquely damaged package by the recorded preset INI SHA-256, preset filename and complete asset-name set when the re-import dialog's filename-derived display name differs from the original friendly package name. Ambiguous matches are not guessed.
 
-## ENB rework
+## ENB V1 package manager regressions
 
-The previous ENB manager implementation has been retired on `v1-extension-enb-rework`. New ENB backend, UI and regression coverage will be added against the simplified design in `docs/enb-v1-rework.md`. Do not restore the retired tests or physical Apply/Deactivate workflow.
+- `test_enb_archive_io.py` covers path traversal, Windows-invalid/reserved names, symlinks, special/encrypted entries, case collisions, archive listing limits, compression-ratio warnings, safe streamed extraction, CRC failures, 7-Zip listing behavior and unsupported formats.
+- `test_enb_manager.py` covers wrapper/preset root discovery, immutable package import, SHA-256 verification, per-game activation, preset/wrapper dependency order, update with previous revision retention, safe inactive removal, damaged active-package disable, and reset of a malformed Wyrd activation manifest.
+- `test_enb_workers.py` covers progress forwarding and safe error/result handling.
+- The Qt smoke test verifies the consolidated ENB page, its four-column library, action labels, package selection behavior and dependency-ordered disable state.
+- The manager must never write to the physical Skyrim folder. Active selection is held in one per-game Wyrd activation manifest and is reverified before the managed MO2 OverlayFS launch.

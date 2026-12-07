@@ -19,6 +19,7 @@ from enb_manager import (
     inspect_enb_manager,
     package_library_path,
     remove_enb_package,
+    reset_enb_activation_selection,
     set_active_enb_package,
     update_enb_package,
 )
@@ -241,6 +242,7 @@ class EnbManagerTests(unittest.TestCase):
         self.assertEqual(inventory["activation"]["wrapper_package_id"], imported["package_id"])
         row = next(item for item in inventory["packages"] if item["package_id"] == imported["package_id"])
         self.assertTrue(row["active"])
+        self.assertEqual(row["package_type"], "wrapper")
         self.assertEqual(row["state"], "needs_attention")
 
         # Disabling is a Wyrd-state-only operation and must remain possible
@@ -289,6 +291,29 @@ class EnbManagerTests(unittest.TestCase):
                 expected_archive_sha256=preview["archive_sha256"],
             )
         self.assertEqual(inspect_enb_manager(self.game)["packages"], [])
+        self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
+
+
+    def test_reset_selection_archives_corrupt_manifest_and_keeps_packages(self):
+        imported = self._import(self._wrapper_archive(), "wrapper")
+        state_path = enb_manager._activation_path(self.game, create=True)
+        malformed = b"{not valid json"
+        state_path.write_bytes(malformed)
+
+        inventory = inspect_enb_manager(self.game)
+        self.assertFalse(inventory["ok"])
+        self.assertIn("activation manifest", inventory["activation_error"])
+
+        result = reset_enb_activation_selection(self.game)
+        self.assertTrue(result["ok"], result)
+        archive_path = Path(result["archive_path"])
+        self.assertEqual(archive_path.read_bytes(), malformed)
+        self.assertTrue(state_path.is_file())
+        activation = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertIsNone(activation["wrapper_package_id"])
+        self.assertIsNone(activation["preset_package_id"])
+        self.assertTrue(enb_manager._package_path(self.game, imported["package_id"]).is_dir())
+        self.assertTrue(inspect_enb_manager(self.game)["ok"])
         self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
 
     def test_invalid_activation_manifest_blocks_changes_and_is_not_overwritten(self):

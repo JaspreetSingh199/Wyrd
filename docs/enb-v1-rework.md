@@ -169,3 +169,19 @@ physical Skyrim directory.
 - Mod Organizer 2 Root Builder — reference for managing game-root files as
   launch-scoped assets, with automatic build/clear lifecycle:
   https://github.com/Kezyma/ModOrganizer-Plugins/blob/main/docs/rootbuilder.md
+
+
+## Implementation status
+
+The clean branch now contains:
+- The single ENB Manager page with one active-stack summary and one wrapper/preset library table.
+- Background import/update/remove/selection workflows.
+- The immutable package library and per-game activation manifest.
+- ZIP/7z/RAR archive inspection and bounded, staged extraction.
+- Explicit Reset ENB Selection recovery for a malformed activation manifest or broken selected package. The old manifest is archived; package payloads are retained.
+- Regression coverage for the package manager and Qt page.
+
+Not yet complete:
+- The current MO2 launch adapter still uses the SKSE-only OverlayFS session. ENB package selection is not yet injected into a live launch.
+- No real FUSE mount/in-game ENB validation has been performed.
+- Runtime writes to preset configuration are not persisted in V1 yet. \`enblocal.ini\` remains excluded and user-managed.
