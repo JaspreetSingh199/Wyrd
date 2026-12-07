@@ -389,7 +389,7 @@ class LaunchWorkflowMixin:
         if result.get("ok"):
             self._update_launch_loader(
                 "Launching MO2…",
-                "The SKSE OverlayFS supervisor has started; MO2 and its Run button now share the mounted game view.",
+                "The private OverlayFS supervisor has started; MO2 and its Run button now share the mounted game view, including selected ENB layers.",
             )
             self._start_mo2_launch_wait(pending)
             self.launch_session.wrapper_pid = result.get("pid")

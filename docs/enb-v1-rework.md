@@ -99,17 +99,18 @@ physical file untouched.
   re-verifies every active package before building layers.
 - Layer order is SKSE, ENB wrapper, then ENB preset.
 - A preset package cannot provide DLLs, so it cannot replace the wrapper layer.
-- Destination collisions, unknown/unsafe package paths, package hash changes,
-  unexpected physical hook files or unsupported layer combinations fail
-  closed before a session starts.
+- Destination collisions with SKSE, case variants, symlinks, existing physical
+  game files, dxgi.dll proxies and protected hooks fail closed before a
+  session starts. Package hashes and exact payload inventories are reverified.
+- If a physical dxgi.dll proxy or an enabled Wyrd ReShade proxy is detected,
+  ENB launch is blocked. Wyrd does not guess ENB/ReShade chaining.
 - The direct unmodded Skyrim launch remains base-only.
 - SteamCompat AppID 489830, Proton environment, XAudio2 behavior, MO2 instance
   and profile handling remain unchanged.
 - Wyrd never edits Steam launch options, the AppID prefix, saves, global
   Vulkan layers, DXVK files or the physical game directory.
 - ReShade's `dxgi.dll` and Wyrd's `d3dcompiler_47.dll` remain protected.
-  Wyrd does not claim ENB/ReShade chaining or ENB/DXVK compatibility without
-  a separate test.
+  Wyrd does not claim ENB/DXVK compatibility without a separate in-game test.
 
 ## Configuration persistence
 
@@ -185,3 +186,16 @@ Not yet complete:
 - The current MO2 launch adapter still uses the SKSE-only OverlayFS session. ENB package selection is not yet injected into a live launch.
 - No real FUSE mount/in-game ENB validation has been performed.
 - Runtime writes to preset configuration are not persisted in V1 yet. \`enblocal.ini\` remains excluded and user-managed.
+
+
+## Launch integration implementation
+
+The production MO2 adapter now resolves selected packages through `prepare_enb_virtual_layers` and composes them in the existing private session:
+
+1. SKSE (when prepared and not explicitly disabled)
+2. ENB wrapper (when selected)
+3. ENB preset (when selected)
+
+The layers are passed together to the same `create_virtual_session_config` call. Every SKSE and ENB file hash is pinned in `required_overlay_files` and verified inside the mounted session before MO2/Proton begins. ENB-only is supported only after the user has explicitly disabled SKSE. If neither SKSE nor ENB is selected, the existing base-only session path remains unchanged.
+
+The launch builder also refuses an ENB stack that would shadow any existing physical game-root file or collide with an SKSE destination. An existing physical `dxgi.dll` proxy blocks ENB launch because chaining is not verified. No physical Skyrim files are created, copied, removed or rewritten.

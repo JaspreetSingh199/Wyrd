@@ -95,3 +95,9 @@ When adding a feature or fixing a regression, update the relevant test files and
 - `test_enb_workers.py` covers progress forwarding and safe error/result handling.
 - The Qt smoke test verifies the consolidated ENB page, its four-column library, action labels, package selection behavior and dependency-ordered disable state.
 - The manager must never write to the physical Skyrim folder. Active selection is held in one per-game Wyrd activation manifest and is reverified before the managed MO2 OverlayFS launch.
+
+
+## ENB virtual-layer regressions
+
+- `test_enb_virtual_layer.py` covers verified wrapper→preset ordering, exact required hashes, inactive-library behavior, tampered package refusal, SKSE destination collisions, existing physical destination refusal, case-insensitive file collisions and symlinked destination parents.
+- `test_steam_mo2_launch_enb.py` covers one-session SKSE + ENB composition, SKSE-only behavior, ENB-only launch after explicit SKSE disable, base-only fallback when nothing is selected, explicit SKSE-loader refusal after removal, failed SKSE preparation, and fail-closed ReShade/DXGI proxy detection.

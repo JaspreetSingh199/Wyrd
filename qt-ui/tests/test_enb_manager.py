@@ -254,6 +254,12 @@ class EnbManagerTests(unittest.TestCase):
         self.assertIsNone(cleared["activation"]["wrapper_package_id"])
         self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
 
+    def test_windows_reserved_and_ambiguous_paths_are_rejected(self):
+        for value in ("CON.ini", "NUL", "folder/COM1.txt", "trailing./file.fx", "folder//effect.fx"):
+            with self.subTest(value=value):
+                with self.assertRaises(EnbManagerError):
+                    enb_manager._safe_relative(value)
+
     def test_bad_wrapper_missing_required_dll_is_rejected_at_preview(self):
         archive = self._archive("Incomplete-wrapper.zip", {
             "WrapperVersion/d3d11.dll": b"only one binary",

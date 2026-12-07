@@ -135,6 +135,12 @@ def _safe_relative(value: str) -> str:
         raise EnbManagerError(f"Drive-qualified ENB package path is not allowed: {value!r}")
     if any(any(char in part for char in '<>:"|?*') for part in parts):
         raise EnbManagerError(f"Windows-invalid ENB package path: {value!r}")
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+    for part in parts:
+        if part != part.rstrip(" .") or not part.rstrip(" ."):
+            raise EnbManagerError(f"Windows-invalid ENB package path component: {part!r}")
+        if part.split(".", 1)[0].upper() in reserved:
+            raise EnbManagerError(f"Windows-reserved ENB package path component: {part!r}")
     return PurePosixPath(*parts).as_posix()
 
 
