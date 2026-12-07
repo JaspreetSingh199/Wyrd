@@ -38,7 +38,7 @@ class EnbOperationWorkerTests(unittest.TestCase):
             def isRunning(self):
                 return self.running
 
-        class FakeWindow:
+        class FakeWindow(enb_workflow.EnbWorkflowMixin):
             _enb_operation_worker = FakeWorker()
 
             def __init__(self):

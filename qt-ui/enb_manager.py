@@ -493,7 +493,8 @@ def _diagnose_active_state(game: Path, kind: str) -> dict:
         if recoverable:
             message = (
                 f"Stale Wyrd ENB active state: all {file_count} recorded game files are missing. "
-                "Clear Stale State to archive the old ownership record; packages and backups will be kept."
+                "Clear Stale State to archive the old ownership record; packages and backups will be kept. "
+                f"State record: {_active_path(game, kind)}"
             )
             status = "stale_missing"
         else:

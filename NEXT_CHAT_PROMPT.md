@@ -3596,3 +3596,6 @@ Follow-up UI ordering hardening:
 - The result includes the full active-state record path. If a concurrent process recreates the pointer, the operation reports failure rather than success.
 - ENB inventory refresh is deferred until the filesystem-operation QThread has stopped, polling briefly if needed. This prevents the UI from displaying a pre-recovery inventory captured while the worker is still completing.
 - New tests cover the post-recovery inactive check and delayed refresh helper.
+
+
+The first UI-refresh regression run failed because the fake window in the test did not inherit EnbWorkflowMixin, so the scheduled bound method was missing from the test double. The fixture now inherits the mixin. Also added the absolute state-record path directly to stale diagnostics so the launch error itself identifies the exact setup state file.
