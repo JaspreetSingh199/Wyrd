@@ -186,3 +186,37 @@ Important remaining validation:
 4. Test create profile -> add nothing -> close folder -> confirm empty folder/profile cleanup.
 5. Verify no physical Skyrim, AppID 489830 prefix or saves are changed.
 
+
+
+## ENB folder-profile implementation update (2026-12-10, latest)
+
+Source branch: `v1-extension-enb-rework`
+Last source-code commit before this handoff note: `655cbb0c7952ea71f7629796df76c5fd73484c2a`
+
+The user clarified the destructive behavior: deleting a profile must delete its folder and contents, but only after an explicit confirmation warning that this permanently deletes all files inside that profile. Do not delete any other path.
+
+Implemented on the branch:
+- Replaced the ENB preset-archive UI with a folder-profile manager. Wrapper archive import/verification remains.
+- Multiple named profiles: create, rename, select, disable, open folder and delete.
+- Profiles are stored in Wyrd-managed per-game folders with a separate Wyrd-owned JSON index. Profile content is opaque; no extraction, classification, extension filtering or rewriting.
+- Launch preparation hashes regular files for OverlayFS integrity, rejects symlinks, unreadable directories, unsafe relative paths and case-insensitive collisions, checks SKSE/wrapper/profile collisions, and keeps the existing physical Skyrim destination protection.
+- Selected profile is added after the wrapper in the same disposable OverlayFS session as SKSE. Legacy archive presets remain supported for existing activation manifests but cannot be combined with a new folder profile; the UI exposes an explicit reset path for legacy selections.
+- Wrapper cannot be disabled while a profile or legacy preset remains active.
+- Deleting the last profile prunes only empty Wyrd-created profile/state directories. Empty new profiles are also cleaned up after a tracked Dolphin process closes without files being added.
+- Dolphin is launched directly with `QProcess` and `--new-window`; Wyrd blocks its own close while that directly launched process is alive. Other file-manager fallbacks are launcher-only and do not trigger automatic empty-folder deletion.
+- Regression tests cover profile CRUD, profile deletion/empty-directory cleanup, wrapper dependency, legacy-preset migration guard, opaque arbitrary files, symlink/case-collision rejection and combined launch order.
+
+Validation:
+- No local test execution was available in this connector session.
+- GitHub Actions run for source commit `655cbb0c7952ea71f7629796df76c5fd73484c2a`: queued at handoff time, run ID `48601643252`.
+- Do not claim CI passes until the latest branch-head run completes. Many per-commit Actions runs are queued because the connector updated files through individual contents commits.
+- Real CachyOS/Dolphin process-lifetime validation and real FUSE/in-game validation are still pending.
+
+Next steps:
+1. Wait for/check GitHub Actions on the latest branch head and fix any regression immediately.
+2. Inspect the complete diff for accidental UI/activation regressions.
+3. User test on CachyOS: create profile, add actual ENB files, close Dolphin, select profile, launch MO2/Skyrim, verify virtual view and session cleanup.
+4. Test an empty new profile and confirm its folder is pruned only after Dolphin closes.
+5. Verify physical Skyrim, Steam AppID 489830 prefix and saves remain untouched.
+6. Keep working only on `v1-extension-enb-rework`; never touch `main`, and do not merge/open a PR unless explicitly requested.
+
