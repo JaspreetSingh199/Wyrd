@@ -188,7 +188,11 @@ class EnbWorkflowMixin:
         self.enb_profile_create_button.setEnabled(found and not busy)
         self.enb_profile_rename_button.setEnabled(bool(found and profile and not busy))
         self.enb_profile_delete_button.setEnabled(bool(found and profile and not profile_active and not busy))
-        self.enb_profile_select_button.setEnabled(bool(found and profile and not profile_active and not broken and not busy))
+        active_wrapper = self._enb_packages_by_id.get(active_ids.get("wrapper"))
+        wrapper_ready = bool(active_wrapper and active_wrapper.get("state") == "verified")
+        self.enb_profile_select_button.setEnabled(bool(found and profile and wrapper_ready and not profile_active and not broken and not busy))
+        if profile and not wrapper_ready:
+            self.enb_profile_select_button.setToolTip("Import and select a verified ENB wrapper before enabling a profile.")
         self.enb_profile_disable_button.setEnabled(bool(found and active_ids.get("profile") and not busy))
         self.enb_profile_open_button.setEnabled(bool(found and profile and not busy))
         self.enb_reset_selection_button.setEnabled(bool(found and broken and not busy))
@@ -504,6 +508,7 @@ class EnbWorkflowMixin:
             return
         process = QProcess(self)
         self._enb_folder_process = process
+        self._enb_folder_process_tracks_window = command[0] != shutil.which("xdg-open")
         process.finished.connect(self._on_enb_folder_process_finished)
         process.errorOccurred.connect(lambda _error: self.enb_library_status.setText("Could not start the file manager."))
         process.start(command[0], command[1])
@@ -514,8 +519,11 @@ class EnbWorkflowMixin:
         if process is self._enb_folder_process:
             self._enb_folder_process = None
         pending_id = getattr(self, "_enb_pending_empty_profile_cleanup_id", None)
+        tracks_window = bool(getattr(self, "_enb_folder_process_tracks_window", False))
+        self._enb_folder_process_tracks_window = False
         if pending_id:
             self._enb_pending_empty_profile_cleanup_id = None
+        if pending_id and tracks_window:
             profile = getattr(self, "_enb_profiles_by_id", {}).get(pending_id)
             if profile:
                 folder = Path(profile["path"])
