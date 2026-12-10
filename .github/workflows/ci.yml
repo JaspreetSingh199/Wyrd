@@ -119,44 +119,39 @@ jobs:
           assert controls["Switch version"].text() == "Switch version"
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert controls["SKSE verify"].text() == "Refresh && Verify"
-          assert controls["ENB import wrapper"].text() == "Import Wrapper Archive"
+          assert controls["ENB import wrapper"].text() == "Import / Update Wrapper"
           assert controls["ENB wrapper toggle"].text() == "Enable Wrapper"
           assert controls["ENB profile toggle"].text() == "Use in MO2"
           assert controls["ENB reset"].text() == "Reset ENB Selection"
           assert not controls["ENB reset"].isVisible()
 
-          # Library selection is type-aware: presets cannot be selected
-          # without a verified wrapper, and an active stack is disabled
-          # in dependency order (preset first, wrapper second).
+          # The wrapper is one logical option; profiles are selected from the table.
           wrapper = {
               "package_id": "a" * 32, "package_type": "wrapper",
               "name": "Wrapper fixture", "file_count": 2, "total_size": 10,
-              "state": "verified", "active": False,
+              "created_at": "2026-01-01", "state": "verified", "active": False,
           }
-          preset = {
-              "package_id": "b" * 32, "package_type": "preset",
-              "name": "Preset fixture", "file_count": 3, "total_size": 20,
-              "state": "verified", "active": False,
+          profile = {
+              "profile_id": "b" * 32, "name": "Profile fixture",
+              "path": "/tmp/profile", "active": False,
           }
           window.game_state = {"found": True, "game_dir": "/tmp"}
-          window._enb_packages_by_id = {
-              wrapper["package_id"]: wrapper, preset["package_id"]: preset,
-          }
-          window._enb_active_ids = {"wrapper": None, "preset": None}
-          window._render_enb_package_table([wrapper, preset], None)
+          window._enb_packages_by_id = {wrapper["package_id"]: wrapper}
+          window._enb_profiles_by_id = {profile["profile_id"]: profile}
+          window._enb_active_ids = {"wrapper": None, "preset": None, "profile": None}
+          window._render_enb_package_table([wrapper], None)
+          window._render_enb_profiles([profile])
           window._set_enb_controls_enabled()
-          assert window.enb_use_button.isEnabled()
-          assert not window.enb_disable_button.isEnabled()
-          window.enb_library_table.selectRow(1)
-          window._set_enb_controls_enabled()
-          assert not window.enb_use_button.isEnabled()
+          assert window.enb_wrapper_toggle_button.isEnabled()
+          assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
+          assert not window.enb_profile_toggle_button.isEnabled()
           window._enb_active_ids["wrapper"] = wrapper["package_id"]
           window._set_enb_controls_enabled()
-          assert window.enb_use_button.isEnabled()
-          window._enb_active_ids["preset"] = preset["package_id"]
-          window.enb_library_table.selectRow(0)
+          assert window.enb_profile_toggle_button.isEnabled()
+          window._enb_active_ids["profile"] = profile["profile_id"]
           window._set_enb_controls_enabled()
-          assert not window.enb_disable_button.isEnabled()
+          assert window.enb_wrapper_toggle_button.isEnabled() is False
+          assert window.enb_profile_toggle_button.text() == "Disable Profile"
           assert window._downgrader_stage_button.isHidden()
 
           # Confirm the instance list remains backed by the current MO2 widget.
