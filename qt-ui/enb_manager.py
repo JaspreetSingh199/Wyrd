@@ -854,6 +854,8 @@ def rename_enb_profile(game_path: Path, profile_id: str, name: str) -> dict:
 def set_active_enb_profile(game_path: Path, profile_id: str | None) -> dict:
     game = _game_root(game_path); state = _read_activation(game, verify_packages=False); profile = None
     if profile_id is not None:
+        if state.get("preset_package_id"):
+            raise EnbManagerError("Clear the legacy archive preset before selecting a folder profile.")
         profile = _load_enb_profile(game, profile_id); wrapper_id = state.get("wrapper_package_id")
         if not wrapper_id: raise EnbManagerError("Select an ENB wrapper before enabling a profile.")
         if _load_package(game, wrapper_id).get("package_type") != "wrapper":
