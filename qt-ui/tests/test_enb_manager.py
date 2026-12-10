@@ -22,6 +22,8 @@ from enb_manager import (
     reset_enb_activation_selection,
     set_active_enb_package,
     update_enb_package,
+    create_enb_profile, rename_enb_profile, set_active_enb_profile,
+    delete_enb_profile, inspect_enb_profiles,
 )
 
 
@@ -337,6 +339,36 @@ class EnbManagerTests(unittest.TestCase):
             set_active_enb_package(self.game, "wrapper", wrapper["package_id"])
         self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), original)
         self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
+
+
+    def test_profile_crud_and_activation_preserve_user_files(self):
+        wrapper = self._import(self._wrapper_archive(), "wrapper")
+        set_active_enb_package(self.game, "wrapper", wrapper["package_id"])
+        created = create_enb_profile(self.game, "Nolvus")
+        profile_path = Path(created["path"])
+        (profile_path / "enbseries").mkdir()
+        (profile_path / "enbseries.ini").write_text("[GLOBAL]\\n")
+        (profile_path / "enbseries" / "effect.fx").write_bytes(b"opaque user data")
+        before = {p.relative_to(profile_path).as_posix(): p.read_bytes() for p in profile_path.rglob("*") if p.is_file()}
+        rename_enb_profile(self.game, created["profile_id"], "Nolvus Ultra")
+        set_active_enb_profile(self.game, created["profile_id"])
+        listed = inspect_enb_profiles(self.game)
+        self.assertEqual(listed["active_profile_id"], created["profile_id"])
+        self.assertTrue(listed["profiles"][0]["active"])
+        self.assertEqual(before, {p.relative_to(profile_path).as_posix(): p.read_bytes() for p in profile_path.rglob("*") if p.is_file()})
+        with self.assertRaisesRegex(EnbManagerError, "Disable the active ENB profile"):
+            delete_enb_profile(self.game, created["profile_id"])
+        set_active_enb_profile(self.game, None)
+        self.assertTrue(delete_enb_profile(self.game, created["profile_id"])["ok"])
+        self.assertFalse(profile_path.exists())
+        self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
+
+    def test_profile_requires_wrapper_and_duplicate_names_are_rejected(self):
+        profile = create_enb_profile(self.game, "My Profile")
+        with self.assertRaisesRegex(EnbManagerError, "Select an ENB wrapper"):
+            set_active_enb_profile(self.game, profile["profile_id"])
+        with self.assertRaisesRegex(EnbManagerError, "already exists"):
+            create_enb_profile(self.game, "my profile")
 
 
 if __name__ == "__main__":
