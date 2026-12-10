@@ -197,5 +197,19 @@ class EnbVirtualLayerTests(unittest.TestCase):
             prepare_enb_virtual_layers(self.game)
 
 
+    def test_profile_linux_filename_with_backslash_is_refused(self):
+        wrapper = self._import(self._archive("wrapper.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+            "WrapperVersion/d3dcompiler_46e.dll": b"ENB compiler",
+        }), "wrapper")
+        set_active_enb_package(self.game, "wrapper", wrapper)
+        profile = create_enb_profile(self.game, "Backslash")
+        profile_path = Path(profile["path"])
+        (profile_path / "bad\\name.ini").write_bytes(b"unsafe path")
+        set_active_enb_profile(self.game, profile["profile_id"])
+        with self.assertRaisesRegex(EnbVirtualLayerError, "POSIX separators"):
+            prepare_enb_virtual_layers(self.game)
+
+
 if __name__ == "__main__":
     unittest.main()
