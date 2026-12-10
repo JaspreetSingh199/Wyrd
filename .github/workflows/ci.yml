@@ -77,11 +77,12 @@ jobs:
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
           assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
-          assert window.enb_library_table.columnCount() == 4
-          assert window.enb_library_table.horizontalHeaderItem(0).text() == "Type"
-          assert window.enb_library_table.horizontalHeaderItem(1).text() == "Package"
-          assert window.enb_library_table.horizontalHeaderItem(2).text() == "Files"
-          assert window.enb_library_table.horizontalHeaderItem(3).text() == "State"
+          assert window.enb_profiles_table.columnCount() == 3
+          assert window.enb_profiles_table.horizontalHeaderItem(0).text() == "Profile"
+          assert window.enb_profiles_table.horizontalHeaderItem(1).text() == "Files"
+          assert window.enb_profiles_table.horizontalHeaderItem(2).text() == "State"
+          assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
+          assert window.enb_profile_toggle_button.text() == "Use in MO2"
 
           # Verify the visible Launch hero and live session labels.
           assert window.findChild(QFrame, "sidebarCrestArt") is not None
@@ -109,13 +110,8 @@ jobs:
               "SKSE verify": window.skse_verify_button,
               "SKSE remove": window.skse_remove_layer_button,
               "ENB import wrapper": window.enb_import_wrapper_button,
-              "ENB import preset": window.enb_import_preset_button,
-              "ENB use": window.enb_use_button,
-              "ENB disable": window.enb_disable_button,
-              "ENB update": window.enb_update_button,
-              "ENB remove": window.enb_remove_button,
-              "ENB open library": window.enb_open_library_button,
-              "ENB refresh": window.enb_refresh_button,
+              "ENB wrapper toggle": window.enb_wrapper_toggle_button,
+              "ENB profile toggle": window.enb_profile_toggle_button,
               "ENB reset": window.enb_reset_selection_button,
           }
           assert all(isValid(control) for control in controls.values()), controls
@@ -125,13 +121,8 @@ jobs:
           assert controls["Protect Manifest"].text() == "Protect Manifest"
           assert controls["SKSE verify"].text() == "Refresh && Verify"
           assert controls["ENB import wrapper"].text() == "Import Wrapper Archive"
-          assert controls["ENB import preset"].text() == "Import Preset Archive"
-          assert controls["ENB use"].text() == "Use in MO2"
-          assert controls["ENB disable"].text() == "Disable Selected"
-          assert controls["ENB update"].text() == "Update Selected"
-          assert controls["ENB remove"].text() == "Remove Selected"
-          assert controls["ENB open library"].text() == "Open Library"
-          assert controls["ENB refresh"].text() == "Refresh Library"
+          assert controls["ENB wrapper toggle"].text() == "Enable Wrapper"
+          assert controls["ENB profile toggle"].text() == "Use in MO2"
           assert controls["ENB reset"].text() == "Reset ENB Selection"
           assert not controls["ENB reset"].isVisible()
 
