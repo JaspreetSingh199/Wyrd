@@ -553,7 +553,7 @@ class EnbWorkflowMixin:
         self._enb_folder_process_tracks_window = False
         if pending_id:
             self._enb_pending_empty_profile_cleanup_id = None
-        if pending_id and tracks_window:
+        if pending_id and tracks_window and _exit_code == 0:
             profile = getattr(self, "_enb_profiles_by_id", {}).get(pending_id)
             if profile:
                 folder = Path(profile["path"])
@@ -563,6 +563,8 @@ class EnbWorkflowMixin:
                         self.enb_library_status.setText("Removed the empty ENB profile folder; no files were added.")
                 except Exception as error:
                     self.enb_library_status.setText(f"Could not clean up the empty profile folder: {error}")
+        if pending_id and tracks_window and _exit_code != 0:
+            self.enb_library_status.setText("File manager exited with an error; the empty profile folder was kept.")
         self.refresh_enb_manager_state()
 
     def open_enb_library(self) -> None:
