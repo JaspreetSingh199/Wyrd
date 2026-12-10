@@ -220,3 +220,13 @@ Next steps:
 5. Verify physical Skyrim, Steam AppID 489830 prefix and saves remain untouched.
 6. Keep working only on `v1-extension-enb-rework`; never touch `main`, and do not merge/open a PR unless explicitly requested.
 
+
+
+### Final review notes (latest source commit: 2026-12-10)
+
+- Latest source-code commit before this note: `fc54da29e85fe09acc5d4be0f306d62ece67d026`.
+- Added validation for case-insensitive directory collisions and file-vs-directory path conflicts inside profile folders; non-portable Linux filenames containing literal backslashes are rejected.
+- Managed ENB state, package and profile storage paths now reject symlinked ancestors on reads.
+- Profile folder storage prunes only empty Wyrd-created directories after the final empty profile is deleted.
+- Legacy preset layer type remains `enb-preset` for compatibility with existing launch diagnostics/tests; new profile layer type is `enb-profile`.
+- Latest source commit's Actions run: `48601890530` (queued at the time this note was written). No pass/fail result is available yet.
