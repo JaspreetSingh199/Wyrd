@@ -230,3 +230,60 @@ Next steps:
 - Profile folder storage prunes only empty Wyrd-created directories after the final empty profile is deleted.
 - Legacy preset layer type remains `enb-preset` for compatibility with existing launch diagnostics/tests; new profile layer type is `enb-profile`.
 - Latest source commit's Actions run: `48601890530` (queued at the time this note was written). No pass/fail result is available yet.
+
+## ENB UI simplification and session-safety follow-up (2026-12-11)
+
+Working branch remains `v1-extension-enb-rework`. Do not modify `main`,
+merge, or open a PR unless explicitly asked.
+
+Latest implementation changes:
+- Reworked the ENB page around a single logical wrapper control and a
+  table-driven list of named ENB profiles.
+- Wrapper archives are no longer presented as multiple user-selectable
+  versions. Importing a replacement updates the selected/current library
+  package through the existing immutable revision flow; prior package data
+  remains retained by the library implementation.
+- Wrapper enable/disable is one contextual button. It is blocked while an
+  ENB profile is active.
+- Profiles are shown in a two-column table (name and state). Profile actions
+  are reduced to Create, Open Folder, Rename, Use/Disable, and Delete.
+- The old wrapper package table remains hidden as an internal selection model
+  for compatibility with the package library methods; it is not part of the
+  visible ENB page.
+- Updated `test_enb_workflow.py` for the new table and contextual controls.
+- Updated the CI Qt smoke test to stop asserting removed archive-preset
+  controls and to exercise the new wrapper/profile control states.
+
+Overlay session safety:
+- The launch and SKSE-removal warnings shown by the user are the existing
+  fail-closed guard: the session supervisor found live processes in the
+  recorded Wyrd mount namespace.
+- Do not force-unmount or delete a session while MO2/Skyrim processes still
+  own that namespace. Doing so can break the live game or corrupt its view.
+- User should close MO2 and Skyrim normally, then retry the launch/SKSE action;
+  stale-session recovery will verify process exit and unmount before deleting
+  Wyrd's session directory. Existing tests explicitly verify that live
+  namespace processes block recovery and are not signalled.
+- No physical Skyrim files, Steam AppID 489830 prefix or saves are touched.
+
+Validation status at handoff:
+- The previous branch-head CI run failed in the Qt construction smoke test
+  because its assertions still expected old wrapper/preset table labels and
+  the removed preset archive control. This has been updated alongside the UI.
+- A new CI run must be checked after the latest handoff commit. Do not claim
+  green until the tests job completes.
+- No local test execution was performed in this connector session.
+- Real CachyOS/Dolphin folder-window lifecycle and actual FUSE/in-game ENB
+  validation remain pending.
+
+Next session:
+1. Check CI for the latest branch HEAD; fix any failures before asking for
+   user-side testing.
+2. Confirm the ENB table shows profiles, only one wrapper control is visible,
+   and the contextual buttons enable/disable correctly.
+3. Import/update one user-supplied ENB wrapper archive; enable it; create a
+   profile, add the user's files, select it, then validate the launch stack.
+4. Recheck normal MO2/Skyrim exit and automatic OverlayFS cleanup.
+5. If the overlay warning reappears, close MO2/Skyrim normally first and
+   inspect the session diagnostics; never force-kill unrelated Proton/Steam
+   processes or manually delete session state.
