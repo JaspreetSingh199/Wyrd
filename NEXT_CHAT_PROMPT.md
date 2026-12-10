@@ -287,3 +287,21 @@ Next session:
 5. If the overlay warning reappears, close MO2/Skyrim normally first and
    inspect the session diagnostics; never force-kill unrelated Proton/Steam
    processes or manually delete session state.
+
+## UI simplification validation update (2026-12-11)
+
+- Latest source/test commit: `ca1a84f1aa478510ca4811b54c137cc972fdf708`.
+- GitHub Actions run: https://github.com/JaspreetSingh199/Wyrd/actions/runs/48620448986
+- Result: **tests job passed; release-bundle job passed**.
+- The run includes the updated Qt construction/paint smoke test and the full
+  314-test suite.
+- The single failure in the preceding run was a stale expected layer label in
+  `test_steam_mo2_launch_enb.py`: folder profiles correctly produce
+  `enb-profile`, while legacy archive presets retain `enb-preset`. The
+  regression assertion now expects `enb-profile` for the folder-profile
+  scenario. The latest run is green.
+- No local test run or real FUSE/in-game validation was performed.
+
+For tomorrow's test, pull `v1-extension-enb-rework` at or after
+`ca1a84f1aa478510ca4811b54c137cc972fdf708`. The latest handoff-only commit
+will be newer; check its CI run before treating that exact head as validated.
