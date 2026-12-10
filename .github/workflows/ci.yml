@@ -77,10 +77,9 @@ jobs:
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
           assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
-          assert window.enb_profiles_table.columnCount() == 3
+          assert window.enb_profiles_table.columnCount() == 2
           assert window.enb_profiles_table.horizontalHeaderItem(0).text() == "Profile"
-          assert window.enb_profiles_table.horizontalHeaderItem(1).text() == "Files"
-          assert window.enb_profiles_table.horizontalHeaderItem(2).text() == "State"
+          assert window.enb_profiles_table.horizontalHeaderItem(1).text() == "State"
           assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
           assert window.enb_profile_toggle_button.text() == "Use in MO2"
 
