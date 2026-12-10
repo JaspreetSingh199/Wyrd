@@ -180,5 +180,22 @@ class EnbVirtualLayerTests(unittest.TestCase):
             prepare_enb_virtual_layers(self.game)
 
 
+    def test_profile_case_colliding_directories_are_refused(self):
+        wrapper = self._import(self._archive("wrapper.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+            "WrapperVersion/d3dcompiler_46e.dll": b"ENB compiler",
+        }), "wrapper")
+        set_active_enb_package(self.game, "wrapper", wrapper)
+        profile = create_enb_profile(self.game, "Directory collision")
+        profile_path = Path(profile["path"])
+        (profile_path / "Textures").mkdir()
+        (profile_path / "textures").mkdir()
+        (profile_path / "Textures" / "a.bin").write_bytes(b"a")
+        (profile_path / "textures" / "b.bin").write_bytes(b"b")
+        set_active_enb_profile(self.game, profile["profile_id"])
+        with self.assertRaisesRegex(EnbVirtualLayerError, "case-insensitive path/type collisions"):
+            prepare_enb_virtual_layers(self.game)
+
+
 if __name__ == "__main__":
     unittest.main()
