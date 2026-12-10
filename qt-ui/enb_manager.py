@@ -98,7 +98,12 @@ def _game_key(game: Path) -> str:
 
 def _game_state_root(game: Path, *, create: bool = False) -> Path:
     root = managed_paths()["root"] / "enb-v1" / "games" / _game_key(game)
-    return _ensure_directory(root) if create else root
+    if create:
+        return _ensure_directory(root)
+    for ancestor in (root, *root.parents):
+        if ancestor.is_symlink():
+            raise EnbManagerError(f"Wyrd ENB state path contains a symlink: {ancestor}")
+    return root
 
 
 def _packages_root(game: Path, *, create: bool = False) -> Path:
