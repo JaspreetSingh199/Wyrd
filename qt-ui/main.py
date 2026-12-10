@@ -68,8 +68,11 @@ class MainWindow(
         self._enb_operation_result: dict | None = None
         self._enb_operation_on_success = None
         self._enb_inventory: dict | None = None
-        self._enb_active_ids = {"wrapper": None, "preset": None}
+        self._enb_active_ids = {"wrapper": None, "preset": None, "profile": None}
         self._enb_packages_by_id: dict = {}
+        self._enb_profiles_by_id: dict = {}
+        self._enb_folder_process = None
+        self._enb_pending_empty_profile_cleanup_id = None
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
