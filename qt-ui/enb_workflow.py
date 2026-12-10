@@ -32,12 +32,13 @@ class EnbWorkflowMixin:
             self.enb_preset_active_label.setText("Profile: Not selected")
             self.enb_library_status.setText("Refresh the environment scan before managing ENB.")
             self.enb_library_table.setRowCount(0)
-            self.enb_profile_combo.clear()
+            self.enb_profiles_table.setRowCount(0)
+            self.enb_wrapper_status.setText("Wrapper: Not installed")
             self.enb_reset_selection_button.setVisible(False)
             self._set_enb_controls_enabled()
             return
 
-        selected_id = self._selected_enb_package_id()
+        selected_id = self._enb_active_ids.get("wrapper") if getattr(self, "_enb_active_ids", None) else None
         game = Path(self.game_state["game_dir"])
         try:
             inventory = inspect_enb_manager(game)
@@ -94,7 +95,13 @@ class EnbWorkflowMixin:
                     break
         table.blockSignals(False)
         if table.currentRow() < 0 and table.rowCount():
-            table.selectRow(0)
+            verified_packages = [item for item in packages if item.get("state") == "verified"]
+            chosen = max(verified_packages, key=lambda item: item.get("created_at", "")) if verified_packages else packages[0]
+            for row in range(table.rowCount()):
+                item = table.item(row, 0)
+                if item is not None and item.data(Qt.ItemDataRole.UserRole) == chosen.get("package_id"):
+                    table.selectRow(row)
+                    break
         verified = sum(item.get("state") == "verified" for item in packages)
         attention = len(packages) - verified
         detail = f"{verified} verified wrapper(s) in the Wyrd library."
@@ -105,18 +112,28 @@ class EnbWorkflowMixin:
         self.enb_library_status.setText(detail)
 
     def _render_enb_profiles(self, profiles: list[dict]) -> None:
-        combo = self.enb_profile_combo
-        previous = combo.currentData()
+        table = self.enb_profiles_table
+        previous = self._selected_enb_profile()
+        previous_id = previous.get("profile_id") if previous else None
         active_id = self._enb_active_ids.get("profile")
-        combo.blockSignals(True)
-        combo.clear()
+        table.blockSignals(True)
+        table.setRowCount(0)
         for profile in profiles:
-            label = profile["name"] + ("  (active)" if profile["profile_id"] == active_id else "")
-            combo.addItem(label, profile["profile_id"])
-        target = previous if previous in self._enb_profiles_by_id else active_id
-        index = combo.findData(target) if target else -1
-        combo.setCurrentIndex(index if index >= 0 else (0 if combo.count() else -1))
-        combo.blockSignals(False)
+            row = table.rowCount()
+            table.insertRow(row)
+            state = "Active for next launch" if profile["profile_id"] == active_id else "Available"
+            values = [profile["name"], str(profile.get("file_count", 0)), state]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if column == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, profile["profile_id"])
+                table.setItem(row, column, item)
+            if profile["profile_id"] == previous_id or (previous_id is None and profile["profile_id"] == active_id):
+                table.selectRow(row)
+        table.blockSignals(False)
+        if table.currentRow() < 0 and table.rowCount():
+            table.selectRow(0)
 
     def _render_enb_active_stack(self, inventory: dict) -> None:
         wrapper_id = self._enb_active_ids.get("wrapper")
@@ -125,6 +142,11 @@ class EnbWorkflowMixin:
         profile = self._enb_profiles_by_id.get(profile_id) if profile_id else None
         self.enb_wrapper_active_label.setText(
             "Wrapper: " + (wrapper.get("name", "Needs attention") if wrapper else "Not selected")
+        )
+        self.enb_wrapper_status.setText(
+            ("Enabled: " if wrapper else "Available: ") +
+            (wrapper.get("name", "Needs attention") if wrapper else
+             (self._selected_enb_package() or {}).get("name", "Not installed"))
         )
         self.enb_preset_active_label.setText(
             "Profile: " + (profile.get("name", "Needs attention") if profile else "Not selected")
@@ -175,7 +197,11 @@ class EnbWorkflowMixin:
         return item.get("package_id") if item else None
 
     def _selected_enb_profile(self) -> dict | None:
-        profile_id = self.enb_profile_combo.currentData()
+        table = getattr(self, "enb_profiles_table", None)
+        if table is None or table.currentRow() < 0:
+            return None
+        item = table.item(table.currentRow(), 0)
+        profile_id = item.data(Qt.ItemDataRole.UserRole) if item else None
         return getattr(self, "_enb_profiles_by_id", {}).get(profile_id) if profile_id else None
 
     def _set_enb_controls_enabled(self) -> None:
@@ -187,30 +213,29 @@ class EnbWorkflowMixin:
         active_ids = getattr(self, "_enb_active_ids", {})
         package_active = bool(package and package.get("package_id") == active_ids.get("wrapper"))
         profile_active = bool(profile and profile.get("profile_id") == active_ids.get("profile"))
-        verified = bool(package and package.get("state") == "verified")
         broken = bool((getattr(self, "_enb_inventory", None) or {}).get("activation_error"))
-        self.enb_import_wrapper_button.setEnabled(found and not busy)
-        self.enb_refresh_button.setEnabled(found and not busy)
-        self.enb_open_library_button.setEnabled(found and not busy)
-        self.enb_use_button.setEnabled(bool(verified and not package_active and not broken and not busy))
-        self.enb_disable_button.setEnabled(bool(package_active and not active_ids.get("profile") and not active_ids.get("preset") and not busy))
-        self.enb_update_button.setEnabled(bool(verified and not broken and not busy))
-        self.enb_remove_button.setEnabled(bool(verified and not package_active and not broken and not busy))
+        wrapper_ready = bool(package and package.get("state") == "verified")
+        legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
+        self.enb_import_wrapper_button.setEnabled(found and not busy and not broken)
+        self.enb_wrapper_toggle_button.setEnabled(found and wrapper_ready and not busy and not broken
+                                                   and (package_active or not active_ids.get("profile")))
+        self.enb_wrapper_toggle_button.setText("Disable Wrapper" if package_active else "Enable Wrapper")
         self.enb_profile_create_button.setEnabled(found and not busy)
         self.enb_profile_rename_button.setEnabled(bool(found and profile and not busy))
         self.enb_profile_delete_button.setEnabled(bool(found and profile and not profile_active and not busy))
-        active_wrapper = self._enb_packages_by_id.get(active_ids.get("wrapper"))
-        wrapper_ready = bool(active_wrapper and active_wrapper.get("state") == "verified")
-        legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
-        self.enb_profile_select_button.setEnabled(bool(found and profile and wrapper_ready and not profile_active and not legacy_selected and not broken and not busy))
-        if profile and legacy_selected:
-            self.enb_profile_select_button.setToolTip("Reset the legacy archive preset selection before enabling a folder profile.")
-        elif profile and not wrapper_ready:
-            self.enb_profile_select_button.setToolTip("Import and select a verified ENB wrapper before enabling a profile.")
-        self.enb_profile_disable_button.setEnabled(bool(found and active_ids.get("profile") and not busy))
+        can_enable_profile = bool(found and profile and wrapper_ready and package_active
+                                  and not profile_active and not legacy_selected and not broken and not busy)
+        can_disable_profile = bool(found and profile_active and not busy)
+        self.enb_profile_toggle_button.setEnabled(can_enable_profile or can_disable_profile)
+        self.enb_profile_toggle_button.setText("Disable Profile" if profile_active else "Use in MO2")
         self.enb_profile_open_button.setEnabled(bool(found and profile and not busy))
-        legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
         self.enb_reset_selection_button.setEnabled(bool(found and (broken or legacy_selected) and not busy))
+        self.enb_refresh_button.setEnabled(found and not busy)
+        self.enb_open_library_button.setEnabled(found and not busy)
+        self.enb_use_button.setEnabled(False)
+        self.enb_disable_button.setEnabled(False)
+        self.enb_update_button.setEnabled(False)
+        self.enb_remove_button.setEnabled(False)
 
     def _on_enb_package_selection_changed(self) -> None:
         self._set_enb_controls_enabled()
@@ -234,7 +259,7 @@ class EnbWorkflowMixin:
             "enb_update_button", "enb_remove_button", "enb_open_library_button",
             "enb_refresh_button", "enb_reset_selection_button", "enb_profile_create_button",
             "enb_profile_rename_button", "enb_profile_delete_button", "enb_profile_select_button",
-            "enb_profile_disable_button", "enb_profile_open_button",
+            "enb_profile_disable_button", "enb_profile_open_button", "enb_wrapper_toggle_button", "enb_profile_toggle_button",
         ):
             button = getattr(self, name, None)
             if button is not None:
@@ -355,6 +380,15 @@ class EnbWorkflowMixin:
             game, archive, "wrapper", selected_root=candidate["root"],
             expected_archive_sha256=preview["archive_sha256"], progress_callback=progress))
 
+    def toggle_enb_wrapper_from_page(self) -> None:
+        package = self._selected_enb_package()
+        if not package:
+            return
+        if package.get("package_id") == self._enb_active_ids.get("wrapper"):
+            self.disable_selected_enb_package()
+        else:
+            self.use_selected_enb_package()
+
     def use_selected_enb_package(self) -> None:
         package = self._selected_enb_package()
         if package:
@@ -443,7 +477,11 @@ class EnbWorkflowMixin:
             return
         self._enb_pending_empty_profile_cleanup_id = result["profile_id"]
         self.refresh_enb_manager_state()
-        self.enb_profile_combo.setCurrentIndex(self.enb_profile_combo.findData(result["profile_id"]))
+        for row in range(self.enb_profiles_table.rowCount()):
+            item = self.enb_profiles_table.item(row, 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == result["profile_id"]:
+                self.enb_profiles_table.selectRow(row)
+                break
         self.open_selected_enb_profile_folder()
 
     def rename_enb_profile_from_page(self) -> None:
@@ -459,27 +497,32 @@ class EnbWorkflowMixin:
         except Exception as error:
             QMessageBox.warning(self, "Rename ENB profile", str(error))
 
-    def select_enb_profile_from_page(self) -> None:
+    def toggle_selected_enb_profile(self) -> None:
         profile = self._selected_enb_profile()
         if not profile:
             return
-        if QMessageBox.question(self, "Select ENB profile",
+        active = profile["profile_id"] == self._enb_active_ids.get("profile")
+        action = "Disable" if active else "Use"
+        if not active and QMessageBox.question(
+            self, "Select ENB profile",
             f"Use '{profile['name']}' in the next Wyrd-managed MO2 launch?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
             return
         try:
-            set_active_enb_profile(Path(self.game_state["game_dir"]), profile["profile_id"])
+            set_active_enb_profile(Path(self.game_state["game_dir"]), None if active else profile["profile_id"])
             self.refresh_enb_manager_state()
         except Exception as error:
-            QMessageBox.warning(self, "Select ENB profile", str(error))
+            QMessageBox.warning(self, f"{action} ENB profile", str(error))
+
+    def select_enb_profile_from_page(self) -> None:
+        self.toggle_selected_enb_profile()
 
     def disable_enb_profile_from_page(self) -> None:
-        try:
-            set_active_enb_profile(Path(self.game_state["game_dir"]), None)
-            self.refresh_enb_manager_state()
-        except Exception as error:
-            QMessageBox.warning(self, "Disable ENB profile", str(error))
+        profile = self._selected_enb_profile()
+        if profile and profile["profile_id"] == self._enb_active_ids.get("profile"):
+            self.toggle_selected_enb_profile()
 
     def delete_enb_profile_from_page(self) -> None:
         profile = self._selected_enb_profile()
