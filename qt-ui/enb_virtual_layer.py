@@ -18,6 +18,8 @@ _PROTECTED_DESTINATIONS = {"dxgi.dll", "d3dcompiler_47.dll"}
 
 
 def _relative_destination(value: str) -> str:
+    if not isinstance(value, str) or "\\" in value:
+        raise EnbVirtualLayerError("ENB virtual-layer paths must use safe POSIX separators.")
     try:
         return enb_manager._safe_relative(value)
     except Exception as error:
