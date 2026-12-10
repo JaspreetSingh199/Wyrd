@@ -162,7 +162,7 @@ class SteamMo2LaunchEnbTests(unittest.TestCase):
         self.assertTrue(result["disabled"])
         self.assertTrue(result["skse_disabled"])
         self.assertIn("session", result)
-        self.assertEqual(result["layer_order"], ["enb-wrapper", "enb-preset"])
+        self.assertEqual(result["layer_order"], ["enb-wrapper", "enb-profile"])
         self.assertEqual(create_session.call_args.args[2], enb["payload_paths"])
 
     def test_no_selected_enb_and_explicit_skse_removal_returns_base_only_fallback(self):
