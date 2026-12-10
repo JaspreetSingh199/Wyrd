@@ -534,15 +534,20 @@ class EnbWorkflowMixin:
         )
 
     def _on_enb_folder_process_error(self, _error) -> None:
+        process = self.sender()
         self._enb_folder_process = None
         self._enb_folder_process_tracks_window = False
         self._enb_pending_empty_profile_cleanup_id = None
+        if process is not None:
+            process.deleteLater()
         self.enb_library_status.setText("Could not start the file manager; the profile folder was kept.")
 
     def _on_enb_folder_process_finished(self, _exit_code: int, _exit_status) -> None:
         process = self.sender()
         if process is self._enb_folder_process:
             self._enb_folder_process = None
+        if process is not None:
+            process.deleteLater()
         pending_id = getattr(self, "_enb_pending_empty_profile_cleanup_id", None)
         tracks_window = bool(getattr(self, "_enb_folder_process_tracks_window", False))
         self._enb_folder_process_tracks_window = False
