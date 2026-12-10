@@ -1447,7 +1447,7 @@ class MainWindowPagesMixin:
             "Profile contents are mounted as supplied. Wyrd checks safe paths, regular files, hashes, symlinks and destination "
             "collisions needed for the virtual game view; it does not classify file types or edit content. "
             "Deleting a profile permanently deletes its folder only after confirmation. Empty folders created by a new profile "
-            "are removed automatically if you close the folder without adding anything.",
+            "are removed automatically after a clean close of a directly launched Dolphin window; other launchers cannot be monitored.",
         )
         enb_layout.addWidget(enb_safety_panel)
         enb_layout.addStretch(1)
