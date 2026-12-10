@@ -108,7 +108,12 @@ def _game_state_root(game: Path, *, create: bool = False) -> Path:
 
 def _packages_root(game: Path, *, create: bool = False) -> Path:
     root = _game_state_root(game, create=create) / "packages"
-    return _ensure_directory(root) if create else root
+    if create:
+        return _ensure_directory(root)
+    for ancestor in (root, *root.parents):
+        if ancestor.is_symlink():
+            raise EnbManagerError(f"Wyrd ENB package storage contains a symlink: {ancestor}")
+    return root
 
 
 def package_library_path(game_path: Path) -> Path:
