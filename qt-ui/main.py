@@ -400,7 +400,7 @@ class MainWindow(
     def reset_wyrd_preferences(self) -> None:
         """Restore defaults now and leave first-run onboarding for the next app launch."""
         folder_process = getattr(self, "_enb_folder_process", None)
-        if folder_process is not None and folder_process.state() != folder_process.ProcessState.NotRunning:
+        if folder_process is not None and getattr(self, "_enb_folder_process_tracks_window", False) and folder_process.state() != folder_process.ProcessState.NotRunning:
             QMessageBox.information(
                 self, "File manager is open",
                 "Close the ENB profile folder before closing Wyrd so its folder session can finish cleanly."
