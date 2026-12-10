@@ -399,14 +399,6 @@ class MainWindow(
 
     def reset_wyrd_preferences(self) -> None:
         """Restore defaults now and leave first-run onboarding for the next app launch."""
-        folder_process = getattr(self, "_enb_folder_process", None)
-        if folder_process is not None and getattr(self, "_enb_folder_process_tracks_window", False) and folder_process.state() != folder_process.ProcessState.NotRunning:
-            QMessageBox.information(
-                self, "File manager is open",
-                "Close the ENB profile folder before closing Wyrd so its folder session can finish cleanly."
-            )
-            event.ignore()
-            return
         if self.worker and self.worker.isRunning():
             QMessageBox.warning(self, "Reset Wyrd Settings", "Wait for the current task to finish first.")
             return
@@ -487,6 +479,14 @@ class MainWindow(
         mo2_steam_timer = getattr(self, "_mo2_steam_wait_timer", None)
         if mo2_steam_timer is not None:
             mo2_steam_timer.stop()
+        folder_process = getattr(self, "_enb_folder_process", None)
+        if folder_process is not None and getattr(self, "_enb_folder_process_tracks_window", False) and folder_process.state() != folder_process.ProcessState.NotRunning:
+            QMessageBox.information(
+                self, "File manager is open",
+                "Close the ENB profile folder before closing Wyrd so its folder session can finish cleanly."
+            )
+            event.ignore()
+            return
         if self.worker and self.worker.isRunning():
             QMessageBox.information(
                 self, "Setup is running",
