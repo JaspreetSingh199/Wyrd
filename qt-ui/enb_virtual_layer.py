@@ -1,6 +1,9 @@
-"""Build verified immutable ENB lower layers for Wyrd's existing MO2 OverlayFS."""
+"""Prepare verified ENB wrapper and opaque user-profile OverlayFS layers."""
 from __future__ import annotations
 
+import hashlib
+import os
+import stat
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
@@ -8,7 +11,7 @@ import enb_manager
 
 
 class EnbVirtualLayerError(RuntimeError):
-    """An ENB package cannot safely be exposed in the virtual game view."""
+    """An ENB package/profile cannot safely be exposed in the virtual game view."""
 
 
 _PROTECTED_DESTINATIONS = {"dxgi.dll", "d3dcompiler_47.dll"}
@@ -22,14 +25,13 @@ def _relative_destination(value: str) -> str:
 
 
 def _check_physical_destination(game: Path, relative: str) -> None:
-    """Refuse to shadow any existing physical target or traverse a symlink."""
+    """Refuse to shadow physical targets or traverse symlinks."""
     target = game
     parts = PurePosixPath(relative).parts
     for index, part in enumerate(parts):
         if target.is_symlink():
             raise EnbVirtualLayerError(f"ENB destination parent is a symlink: {target}")
         if not target.exists():
-            # Once a parent is absent, none of the remaining path can exist.
             return
         if not target.is_dir():
             raise EnbVirtualLayerError(f"ENB destination parent is not a directory: {target}")
@@ -38,9 +40,7 @@ def _check_physical_destination(game: Path, relative: str) -> None:
         except OSError as error:
             raise EnbVirtualLayerError(f"Could not inspect ENB destination parent {target}: {error}") from error
         if matches and part not in matches:
-            raise EnbVirtualLayerError(
-                f"ENB destination has a case-insensitive collision: {matches[0]} conflicts with {part}"
-            )
+            raise EnbVirtualLayerError(f"ENB destination has a case-insensitive collision: {matches[0]} conflicts with {part}")
         target = target / part
         if target.is_symlink():
             raise EnbVirtualLayerError(f"ENB destination is a symlink and will not be shadowed: {relative}")
@@ -54,22 +54,49 @@ def _check_physical_destination(game: Path, relative: str) -> None:
             )
 
 
-def prepare_enb_virtual_layers(
-    game_path: Path,
-    *,
-    reserved_destinations: Iterable[str] = (),
-) -> dict:
-    """Resolve the active Wyrd wrapper and preset to immutable verified payloads.
+def _profile_inventory(profile_path: Path) -> dict[str, dict]:
+    """Hash regular files for overlay integrity without interpreting their contents."""
+    files: dict[str, dict] = {}
+    seen: dict[str, str] = {}
+    root = profile_path.resolve(strict=True)
+    if profile_path.is_symlink() or not profile_path.is_dir():
+        raise EnbVirtualLayerError("The selected ENB profile folder is missing or unsafe.")
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+        current_path = Path(current)
+        for name in list(directories):
+            child = current_path / name
+            if child.is_symlink() or not child.is_dir():
+                raise EnbVirtualLayerError(f"ENB profile contains an unsafe directory entry: {child}")
+        for name in filenames:
+            source = current_path / name
+            if source.is_symlink():
+                raise EnbVirtualLayerError(f"ENB profile contains a symlink: {source.relative_to(root)}")
+            try:
+                mode = source.lstat().st_mode
+            except OSError as error:
+                raise EnbVirtualLayerError(f"Could not inspect ENB profile file {source}: {error}") from error
+            if not stat.S_ISREG(mode):
+                raise EnbVirtualLayerError(f"ENB profile contains a non-regular file: {source.relative_to(root)}")
+            relative = _relative_destination(source.relative_to(root).as_posix())
+            key = relative.casefold()
+            if key in seen:
+                raise EnbVirtualLayerError(f"ENB profile contains case-insensitive path collisions: {seen[key]} and {relative}")
+            seen[key] = relative
+            digest = hashlib.sha256()
+            try:
+                with source.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                files[relative] = {"sha256": digest.hexdigest(), "size": source.stat().st_size}
+            except OSError as error:
+                raise EnbVirtualLayerError(f"Could not read ENB profile file {relative}: {error}") from error
+    return files
 
-    The returned layers are in low-to-high precedence order: wrapper, then
-    preset. The caller prepends SKSE when present. No file is copied into,
-    removed from or modified inside the physical Skyrim directory.
-    """
+
+def prepare_enb_virtual_layers(game_path: Path, *, reserved_destinations: Iterable[str] = ()) -> dict:
+    """Resolve wrapper, legacy preset and selected opaque profile, low-to-high precedence."""
     try:
         game = enb_manager._game_root(game_path)
-        # Revalidate the complete managed storage path, including all parent
-        # components, before reading package and activation records.
-        enb_manager._packages_root(game, create=True)
         activation = enb_manager._read_activation(game, verify_packages=False)
     except Exception as error:
         raise EnbVirtualLayerError(f"Could not verify Wyrd's ENB activation state: {error}") from error
@@ -77,25 +104,22 @@ def prepare_enb_virtual_layers(
     selected = []
     wrapper_id = activation.get("wrapper_package_id")
     preset_id = activation.get("preset_package_id")
-    if preset_id and not wrapper_id:
-        raise EnbVirtualLayerError("An ENB preset is selected without its required wrapper.")
+    profile_id = activation.get("profile_id")
+    if (preset_id or profile_id) and not wrapper_id:
+        raise EnbVirtualLayerError("An ENB preset/profile is selected without its required wrapper.")
 
     for package_type, package_id, layer_type in (
         ("wrapper", wrapper_id, "enb-wrapper"),
-        ("preset", preset_id, "enb-preset"),
+        ("preset", preset_id, "enb-preset-legacy"),
     ):
         if not package_id:
             continue
         try:
             package = enb_manager._load_package(game, package_id)
         except Exception as error:
-            raise EnbVirtualLayerError(
-                f"The active ENB {package_type} package failed verification: {error}"
-            ) from error
+            raise EnbVirtualLayerError(f"The active ENB {package_type} package failed verification: {error}") from error
         if package.get("package_type") != package_type:
-            raise EnbVirtualLayerError(
-                f"The selected ENB package is not a {package_type} package."
-            )
+            raise EnbVirtualLayerError(f"The selected ENB package is not a {package_type} package.")
         payload = Path(package["payload_path"]).resolve(strict=True)
         try:
             payload.relative_to(game)
@@ -106,33 +130,41 @@ def prepare_enb_virtual_layers(
         files = {}
         for relative, record in sorted(package["files"].items()):
             destination = _relative_destination(relative)
-            key = destination.casefold()
-            if key in _PROTECTED_DESTINATIONS:
+            if destination.casefold() in _PROTECTED_DESTINATIONS:
                 raise EnbVirtualLayerError(f"ENB packages may not replace protected hook files: {destination}")
             files[destination] = dict(record)
         selected.append({
-            "layer_type": layer_type,
-            "package_type": package_type,
-            "package_id": package_id,
+            "layer_type": layer_type, "package_id": package_id,
             "package_name": package.get("name", package_id),
-            "payload_path": payload,
-            "files": files,
+            "payload_path": payload, "files": files,
         })
 
+    if profile_id:
+        try:
+            profile = enb_manager._load_enb_profile(game, profile_id)
+            files = _profile_inventory(profile["path"])
+        except Exception as error:
+            raise EnbVirtualLayerError(f"The active ENB profile failed safety verification: {error}") from error
+        if files:
+            selected.append({
+                "layer_type": "enb-profile", "profile_id": profile_id,
+                "profile_name": profile["name"], "package_name": profile["name"],
+                "payload_path": profile["path"], "files": files,
+            })
+
     seen = {str(item).casefold(): str(item) for item in reserved_destinations}
-    package_destinations = set()
+    destinations = set()
     required_overlay_files = {}
     for layer in selected:
         for relative, record in layer["files"].items():
             key = relative.casefold()
             if key in seen:
                 raise EnbVirtualLayerError(
-                    f"ENB destination collides with an existing virtual layer: {relative} "
-                    f"(already supplied as {seen[key]})."
+                    f"ENB destination collides with an existing virtual layer: {relative} (already supplied as {seen[key]})."
                 )
-            if key in package_destinations:
-                raise EnbVirtualLayerError(f"ENB wrapper/preset destination collision: {relative}")
-            package_destinations.add(key)
+            if key in destinations:
+                raise EnbVirtualLayerError(f"ENB wrapper/preset/profile destination collision: {relative}")
+            destinations.add(key)
             _check_physical_destination(game, relative)
             required_overlay_files[relative] = record["sha256"]
             seen[key] = relative
@@ -142,8 +174,6 @@ def prepare_enb_virtual_layers(
         "payload_paths": [item["payload_path"] for item in selected],
         "required_overlay_files": required_overlay_files,
         "layer_types": [item["layer_type"] for item in selected],
-        "message": (
-            f"Verified {len(selected)} active ENB layer(s) for the next MO2 launch."
-            if selected else "No ENB packages are selected."
-        ),
+        "message": f"Verified {len(selected)} active ENB layer(s) for the next MO2 launch."
+        if selected else "No ENB wrapper/profile is selected.",
     }
