@@ -201,7 +201,10 @@ class EnbWorkflowMixin:
         self.enb_profile_delete_button.setEnabled(bool(found and profile and not profile_active and not busy))
         active_wrapper = self._enb_packages_by_id.get(active_ids.get("wrapper"))
         wrapper_ready = bool(active_wrapper and active_wrapper.get("state") == "verified")
-        self.enb_profile_select_button.setEnabled(bool(found and profile and wrapper_ready and not profile_active and not broken and not busy))
+        legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
+        self.enb_profile_select_button.setEnabled(bool(found and profile and wrapper_ready and not profile_active and not legacy_selected and not broken and not busy))
+        if profile and legacy_selected:
+            self.enb_profile_select_button.setToolTip("Reset the legacy archive preset selection before enabling a folder profile.")
         if profile and not wrapper_ready:
             self.enb_profile_select_button.setToolTip("Import and select a verified ENB wrapper before enabling a profile.")
         self.enb_profile_disable_button.setEnabled(bool(found and active_ids.get("profile") and not busy))
