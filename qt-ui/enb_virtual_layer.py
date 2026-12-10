@@ -55,12 +55,24 @@ def _check_physical_destination(game: Path, relative: str) -> None:
 
 
 def _profile_inventory(profile_path: Path) -> dict[str, dict]:
-    """Hash regular files for overlay integrity without interpreting their contents."""
+    """Hash regular files and validate all paths without interpreting file contents."""
     files: dict[str, dict] = {}
-    seen: dict[str, str] = {}
+    seen: dict[str, tuple[str, str]] = {}
     root = profile_path.resolve(strict=True)
     if profile_path.is_symlink() or not profile_path.is_dir():
         raise EnbVirtualLayerError("The selected ENB profile folder is missing or unsafe.")
+
+    def register(relative_path: str, entry_type: str) -> str:
+        relative = _relative_destination(relative_path)
+        key = relative.casefold()
+        existing = seen.get(key)
+        if existing and (existing[0] != relative or existing[1] != entry_type):
+            raise EnbVirtualLayerError(
+                f"ENB profile contains case-insensitive path/type collisions: {existing[0]} and {relative}"
+            )
+        seen[key] = (relative, entry_type)
+        return relative
+
     def fail_walk(error):
         raise EnbVirtualLayerError(f"Could not inspect ENB profile directory: {error}")
 
@@ -70,6 +82,7 @@ def _profile_inventory(profile_path: Path) -> dict[str, dict]:
             child = current_path / name
             if child.is_symlink() or not child.is_dir():
                 raise EnbVirtualLayerError(f"ENB profile contains an unsafe directory entry: {child}")
+            register(child.relative_to(root).as_posix(), "directory")
         for name in filenames:
             source = current_path / name
             if source.is_symlink():
@@ -80,11 +93,7 @@ def _profile_inventory(profile_path: Path) -> dict[str, dict]:
                 raise EnbVirtualLayerError(f"Could not inspect ENB profile file {source}: {error}") from error
             if not stat.S_ISREG(mode):
                 raise EnbVirtualLayerError(f"ENB profile contains a non-regular file: {source.relative_to(root)}")
-            relative = _relative_destination(source.relative_to(root).as_posix())
-            key = relative.casefold()
-            if key in seen:
-                raise EnbVirtualLayerError(f"ENB profile contains case-insensitive path collisions: {seen[key]} and {relative}")
-            seen[key] = relative
+            relative = register(source.relative_to(root).as_posix(), "file")
             digest = hashlib.sha256()
             try:
                 with source.open("rb") as stream:
@@ -93,8 +102,13 @@ def _profile_inventory(profile_path: Path) -> dict[str, dict]:
                 files[relative] = {"sha256": digest.hexdigest(), "size": source.stat().st_size}
             except OSError as error:
                 raise EnbVirtualLayerError(f"Could not read ENB profile file {relative}: {error}") from error
-    return files
 
+    file_keys = {path.casefold() for path in files}
+    for key in file_keys:
+        prefix = key + "/"
+        if any(other.startswith(prefix) for other in seen):
+            raise EnbVirtualLayerError(f"ENB profile path is both a file and a parent directory: {seen[key][0]}")
+    return files
 
 def prepare_enb_virtual_layers(game_path: Path, *, reserved_destinations: Iterable[str] = ()) -> dict:
     """Resolve wrapper, legacy preset and selected opaque profile, low-to-high precedence."""
