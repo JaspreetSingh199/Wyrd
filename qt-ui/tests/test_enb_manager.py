@@ -384,5 +384,15 @@ class EnbManagerTests(unittest.TestCase):
         self.assertFalse((self.data / "enb-v1").exists())
 
 
+    def test_legacy_archive_preset_must_be_cleared_before_folder_profile(self):
+        wrapper = self._import(self._wrapper_archive(), "wrapper")
+        preset = self._import(self._preset_archive(), "preset")
+        set_active_enb_package(self.game, "wrapper", wrapper["package_id"])
+        set_active_enb_package(self.game, "preset", preset["package_id"])
+        profile = create_enb_profile(self.game, "New folder profile")
+        with self.assertRaisesRegex(EnbManagerError, "legacy archive preset"):
+            set_active_enb_profile(self.game, profile["profile_id"])
+
+
 if __name__ == "__main__":
     unittest.main()
