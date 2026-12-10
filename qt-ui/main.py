@@ -472,13 +472,6 @@ class MainWindow(
         self.progress_label.setText("Wyrd settings reset. Default settings restored.")
 
     def closeEvent(self, event) -> None:
-        self._stop_launch_monitor("application is closing")
-        self._game_watch_timer.stop()
-        self._mo2_session_timer.stop()
-        self._session_ui_timer.stop()
-        mo2_steam_timer = getattr(self, "_mo2_steam_wait_timer", None)
-        if mo2_steam_timer is not None:
-            mo2_steam_timer.stop()
         folder_process = getattr(self, "_enb_folder_process", None)
         if folder_process is not None and getattr(self, "_enb_folder_process_tracks_window", False) and folder_process.state() != folder_process.ProcessState.NotRunning:
             QMessageBox.information(
@@ -487,6 +480,13 @@ class MainWindow(
             )
             event.ignore()
             return
+        self._stop_launch_monitor("application is closing")
+        self._game_watch_timer.stop()
+        self._mo2_session_timer.stop()
+        self._session_ui_timer.stop()
+        mo2_steam_timer = getattr(self, "_mo2_steam_wait_timer", None)
+        if mo2_steam_timer is not None:
+            mo2_steam_timer.stop()
         if self.worker and self.worker.isRunning():
             QMessageBox.information(
                 self, "Setup is running",
