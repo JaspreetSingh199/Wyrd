@@ -119,7 +119,7 @@ class EnbWorkflowMixin:
             row = table.rowCount()
             table.insertRow(row)
             state = "Active for next launch" if profile["profile_id"] == active_id else "Available"
-            values = [profile["name"], str(profile.get("file_count", 0)), state]
+            values = [profile["name"], state]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
