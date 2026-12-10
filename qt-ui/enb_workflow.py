@@ -87,21 +87,18 @@ class EnbWorkflowMixin:
                     item.setData(Qt.ItemDataRole.UserRole, package.get("package_id"))
                     item.setData(Qt.ItemDataRole.UserRole + 1, "wrapper")
                 table.setItem(row, column, item)
-        if selected_id:
+        verified_packages = [item for item in packages if item.get("state") == "verified"]
+        chosen_id = selected_id if any(item.get("package_id") == selected_id for item in packages) else (
+            max(verified_packages, key=lambda item: item.get("created_at", "")).get("package_id")
+            if verified_packages else (packages[0].get("package_id") if packages else None)
+        )
+        if chosen_id:
             for row in range(table.rowCount()):
                 item = table.item(row, 0)
-                if item is not None and item.data(Qt.ItemDataRole.UserRole) == selected_id:
+                if item is not None and item.data(Qt.ItemDataRole.UserRole) == chosen_id:
                     table.selectRow(row)
                     break
         table.blockSignals(False)
-        if table.currentRow() < 0 and table.rowCount():
-            verified_packages = [item for item in packages if item.get("state") == "verified"]
-            chosen = max(verified_packages, key=lambda item: item.get("created_at", "")) if verified_packages else packages[0]
-            for row in range(table.rowCount()):
-                item = table.item(row, 0)
-                if item is not None and item.data(Qt.ItemDataRole.UserRole) == chosen.get("package_id"):
-                    table.selectRow(row)
-                    break
         verified = sum(item.get("state") == "verified" for item in packages)
         attention = len(packages) - verified
         detail = f"{verified} verified wrapper(s) in the Wyrd library."
@@ -230,12 +227,6 @@ class EnbWorkflowMixin:
         self.enb_profile_toggle_button.setText("Disable Profile" if profile_active else "Use in MO2")
         self.enb_profile_open_button.setEnabled(bool(found and profile and not busy))
         self.enb_reset_selection_button.setEnabled(bool(found and (broken or legacy_selected) and not busy))
-        self.enb_refresh_button.setEnabled(found and not busy)
-        self.enb_open_library_button.setEnabled(found and not busy)
-        self.enb_use_button.setEnabled(False)
-        self.enb_disable_button.setEnabled(False)
-        self.enb_update_button.setEnabled(False)
-        self.enb_remove_button.setEnabled(False)
 
     def _on_enb_package_selection_changed(self) -> None:
         self._set_enb_controls_enabled()
