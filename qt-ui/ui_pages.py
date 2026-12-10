@@ -1376,9 +1376,9 @@ class MainWindowPagesMixin:
             "ENB PROFILES",
             "Each row is a separate profile folder. Create a profile, open its folder and add the author's files exactly as supplied.",
         )
-        self.enb_profiles_table = QTableWidget(0, 3)
+        self.enb_profiles_table = QTableWidget(0, 2)
         self.enb_profiles_table.setObjectName("enbProfilesTable")
-        self.enb_profiles_table.setHorizontalHeaderLabels(["Profile", "Files", "State"])
+        self.enb_profiles_table.setHorizontalHeaderLabels(["Profile", "State"])
         self.enb_profiles_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.enb_profiles_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.enb_profiles_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -1387,7 +1387,6 @@ class MainWindowPagesMixin:
         self.enb_profiles_table.verticalHeader().setVisible(False)
         self.enb_profiles_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.enb_profiles_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.enb_profiles_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.enb_profiles_table.setMinimumHeight(190)
         self.enb_profiles_table.itemSelectionChanged.connect(self._on_enb_profile_selection_changed)
         enb_profiles_panel.layout().addWidget(self.enb_profiles_table)
