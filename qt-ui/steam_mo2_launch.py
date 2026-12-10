@@ -373,7 +373,7 @@ def create_skse_virtual_session(
 ) -> dict:
     """Build one private OverlayFS session containing SKSE and selected ENB assets.
 
-    Layer precedence from low to high is SKSE, ENB wrapper, then ENB preset.
+    Layer precedence from low to high is SKSE, ENB wrapper, then ENB profile.
     MO2 is launched inside the resulting session so its own Run button,
     executable dropdown and shortcuts inherit the exact same game view.
     """
@@ -455,7 +455,8 @@ def create_skse_virtual_session(
     enb_layers = [
         {
             "layer_type": item["layer_type"],
-            "package_id": item["package_id"],
+            "package_id": item.get("package_id"),
+            "profile_id": item.get("profile_id"),
             "package_name": item["package_name"],
             "file_count": len(item["files"]),
             "payload_path": str(item["payload_path"]),
