@@ -768,7 +768,12 @@ _PROFILE_INDEX_MARKER = "Wyrd-ENB-Profiles"
 
 def _profiles_root(game: Path, *, create: bool = False) -> Path:
     root = _game_state_root(game, create=create) / "profiles"
-    return _ensure_directory(root) if create else root
+    if create:
+        return _ensure_directory(root)
+    for ancestor in (root, *root.parents):
+        if ancestor.is_symlink():
+            raise EnbManagerError(f"Wyrd ENB profile storage contains a symlink: {ancestor}")
+    return root
 
 def _profile_index_path(game: Path, *, create: bool = False) -> Path:
     return _game_state_root(game, create=create) / "profiles.json"
@@ -871,6 +876,9 @@ def delete_enb_profile(game_path: Path, profile_id: str) -> dict:
 
 def inspect_enb_profiles(game_path: Path) -> dict:
     game = _game_root(game_path); index = _read_profile_index(game); activation = _read_activation(game, verify_packages=False)
+    active_id = activation.get("profile_id")
+    if active_id is not None:
+        _load_enb_profile(game, active_id)
     profiles = []
     for item in sorted(index["profiles"], key=lambda entry: entry["name"].casefold()):
         profile = _load_enb_profile(game, item["profile_id"])
