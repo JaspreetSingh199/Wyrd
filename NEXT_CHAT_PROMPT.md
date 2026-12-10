@@ -163,3 +163,26 @@ still pending. Runtime config writeback remains intentionally out of V1.
   explicit user-side acceptance gates.
 - Latest UI-test commit: 8ad67fece9f34ff147c4ee1af47d463edee63b18.
 - Latest full CI: 306 tests passed; release bundle passed.
+
+
+## ENB folder-profile implementation (2026-12-10)
+
+Current branch: `v1-extension-enb-rework`
+
+Latest implementation work:
+- Added Wyrd-managed ENB profile registry and separate per-profile content folders.
+- Profiles support create, rename, select, disable and delete. Deletion is blocked while active and the UI asks for explicit confirmation warning that all files in that profile folder will be permanently deleted.
+- Profile content is opaque: no archive import, classification, extension filtering or content rewriting. Launch preparation only inventories regular files for hashes, validates safe relative paths, rejects symlinks/case collisions and protects existing physical Skyrim destinations.
+- The selected profile is appended after the wrapper in the same disposable MO2 OverlayFS lower-layer stack. Legacy imported preset packages remain readable as a compatibility layer, but new UI no longer offers preset archive import.
+- New empty profile folders are intended to be cleaned up after the monitored file-manager process exits without added content. Direct file-manager process monitoring is used where supported; `xdg-open` fallback only tracks its launcher process and does not trigger automatic empty-folder deletion.
+- Wyrd blocks its own close while a directly tracked profile file-manager process is still running.
+- Regression tests added for profile CRUD, wrapper requirement, opaque arbitrary files, symlink/case-collision refusal and launch layer composition.
+- UI workflow now has wrapper management plus named profile controls; no local test run has been performed from this connector session.
+
+Important remaining validation:
+1. Review latest CI result for the profile changes.
+2. Verify Dolphin process lifetime behavior on the user's KDE/CachyOS desktop; `QProcess` only proves the launched process lifetime, not an unrelated pre-existing file-manager window.
+3. Test create profile -> add files -> close folder -> select profile -> launch MO2 -> verify OverlayFS view -> exit cleanup.
+4. Test create profile -> add nothing -> close folder -> confirm empty folder/profile cleanup.
+5. Verify no physical Skyrim, AppID 489830 prefix or saves are changed.
+
