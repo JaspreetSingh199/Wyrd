@@ -135,6 +135,17 @@ class EnbWorkflowMixin:
             self.enb_stack_details.setText(error)
             self.enb_reset_selection_button.setVisible(True)
             return
+        legacy_preset_id = (inventory.get("activation") or {}).get("preset_package_id")
+        legacy_preset = self._enb_packages_by_id.get(legacy_preset_id) if legacy_preset_id else None
+        if legacy_preset:
+            self.enb_preset_active_label.setText("Legacy preset: " + legacy_preset.get("name", "Needs attention"))
+            self.enb_stack_status.setText("A legacy archive preset is still selected")
+            self.enb_stack_details.setText(
+                "This preset came from the previous archive-based workflow. Reset ENB Selection to clear the legacy selection; "
+                "that also clears the wrapper selection but keeps imported packages and profile folders."
+            )
+            self.enb_reset_selection_button.setVisible(True)
+            return
         self.enb_reset_selection_button.setVisible(False)
         if wrapper and wrapper.get("state") != "verified":
             self.enb_stack_status.setText("Selected ENB wrapper needs attention")
@@ -195,7 +206,8 @@ class EnbWorkflowMixin:
             self.enb_profile_select_button.setToolTip("Import and select a verified ENB wrapper before enabling a profile.")
         self.enb_profile_disable_button.setEnabled(bool(found and active_ids.get("profile") and not busy))
         self.enb_profile_open_button.setEnabled(bool(found and profile and not busy))
-        self.enb_reset_selection_button.setEnabled(bool(found and broken and not busy))
+        legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
+        self.enb_reset_selection_button.setEnabled(bool(found and (broken or legacy_selected) and not busy))
 
     def _on_enb_package_selection_changed(self) -> None:
         self._set_enb_controls_enabled()
@@ -566,7 +578,7 @@ class EnbWorkflowMixin:
 
     def reset_enb_selection_from_page(self) -> None:
         inventory = getattr(self, "_enb_inventory", None) or {}
-        if not inventory.get("activation_error"):
+        if not inventory.get("activation_error") and not (inventory.get("activation") or {}).get("preset_package_id"):
             return
         if QMessageBox.question(self, "Reset ENB selection",
             "Reset Wyrd's wrapper, legacy preset and profile selections? Imported wrapper packages and profile folders will be kept.",
