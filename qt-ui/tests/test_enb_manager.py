@@ -320,6 +320,7 @@ class EnbManagerTests(unittest.TestCase):
         activation = json.loads(state_path.read_text(encoding="utf-8"))
         self.assertIsNone(activation["wrapper_package_id"])
         self.assertIsNone(activation["preset_package_id"])
+        self.assertIsNone(activation["profile_id"])
         self.assertTrue(enb_manager._package_path(self.game, imported["package_id"]).is_dir())
         self.assertTrue(inspect_enb_manager(self.game)["ok"])
         self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
@@ -352,6 +353,8 @@ class EnbManagerTests(unittest.TestCase):
         before = {p.relative_to(profile_path).as_posix(): p.read_bytes() for p in profile_path.rglob("*") if p.is_file()}
         rename_enb_profile(self.game, created["profile_id"], "Nolvus Ultra")
         set_active_enb_profile(self.game, created["profile_id"])
+        with self.assertRaisesRegex(EnbManagerError, "Disable the active ENB preset/profile"):
+            set_active_enb_package(self.game, "wrapper", None)
         listed = inspect_enb_profiles(self.game)
         self.assertEqual(listed["active_profile_id"], created["profile_id"])
         self.assertTrue(listed["profiles"][0]["active"])
