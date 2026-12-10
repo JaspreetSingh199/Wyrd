@@ -61,7 +61,10 @@ def _profile_inventory(profile_path: Path) -> dict[str, dict]:
     root = profile_path.resolve(strict=True)
     if profile_path.is_symlink() or not profile_path.is_dir():
         raise EnbVirtualLayerError("The selected ENB profile folder is missing or unsafe.")
-    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
+    def fail_walk(error):
+        raise EnbVirtualLayerError(f"Could not inspect ENB profile directory: {error}")
+
+    for current, directories, filenames in os.walk(root, topdown=True, onerror=fail_walk, followlinks=False):
         current_path = Path(current)
         for name in list(directories):
             child = current_path / name
