@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import enb_manager
-from enb_manager import import_enb_package, inspect_enb_import_archive, set_active_enb_package
+from enb_manager import import_enb_package, inspect_enb_import_archive, set_active_enb_package, create_enb_profile, set_active_enb_profile
 from enb_virtual_layer import EnbVirtualLayerError, prepare_enb_virtual_layers
 
 
@@ -137,6 +137,45 @@ class EnbVirtualLayerTests(unittest.TestCase):
         outside = self.root / "outside"
         outside.mkdir()
         (self.game / "enbseries").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(EnbVirtualLayerError, "symlink"):
+            prepare_enb_virtual_layers(self.game)
+
+
+    def test_selected_profile_is_mounted_as_opaque_folder_after_wrapper(self):
+        wrapper = self._import(self._archive("wrapper.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+            "WrapperVersion/d3dcompiler_46e.dll": b"ENB compiler",
+        }), "wrapper")
+        set_active_enb_package(self.game, "wrapper", wrapper)
+        profile = create_enb_profile(self.game, "Custom")
+        profile_path = Path(profile["path"])
+        (profile_path / "arbitrary.folder").mkdir()
+        (profile_path / "arbitrary.folder" / "custom.anything").write_bytes(b"not classified")
+        (profile_path / "enblocal.ini").write_text("user supplied")
+        set_active_enb_profile(self.game, profile["profile_id"])
+        result = prepare_enb_virtual_layers(self.game)
+        self.assertEqual(result["layer_types"], ["enb-wrapper", "enb-profile"])
+        self.assertEqual(result["layers"][-1]["profile_id"], profile["profile_id"])
+        self.assertEqual(set(result["layers"][-1]["files"]), {"arbitrary.folder/custom.anything", "enblocal.ini"})
+        self.assertEqual((profile_path / "enblocal.ini").read_text(), "user supplied")
+
+    def test_profile_symlinks_and_case_collisions_fail_closed(self):
+        wrapper = self._import(self._archive("wrapper.zip", {
+            "WrapperVersion/d3d11.dll": b"ENB wrapper",
+            "WrapperVersion/d3dcompiler_46e.dll": b"ENB compiler",
+        }), "wrapper")
+        set_active_enb_package(self.game, "wrapper", wrapper)
+        profile = create_enb_profile(self.game, "Unsafe")
+        profile_path = Path(profile["path"])
+        (profile_path / "effect.fx").write_bytes(b"one")
+        (profile_path / "EFFECT.FX").write_bytes(b"two")
+        set_active_enb_profile(self.game, profile["profile_id"])
+        with self.assertRaisesRegex(EnbVirtualLayerError, "case-insensitive"):
+            prepare_enb_virtual_layers(self.game)
+        (profile_path / "EFFECT.FX").unlink()
+        outside = self.root / "outside.fx"
+        outside.write_bytes(b"outside")
+        (profile_path / "linked.fx").symlink_to(outside)
         with self.assertRaisesRegex(EnbVirtualLayerError, "symlink"):
             prepare_enb_virtual_layers(self.game)
 
