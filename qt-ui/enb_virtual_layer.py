@@ -129,7 +129,7 @@ def prepare_enb_virtual_layers(game_path: Path, *, reserved_destinations: Iterab
 
     for package_type, package_id, layer_type in (
         ("wrapper", wrapper_id, "enb-wrapper"),
-        ("preset", preset_id, "enb-preset-legacy"),
+        ("preset", preset_id, "enb-preset"),
     ):
         if not package_id:
             continue
