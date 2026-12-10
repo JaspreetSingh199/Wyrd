@@ -512,7 +512,11 @@ class EnbWorkflowMixin:
         process.finished.connect(self._on_enb_folder_process_finished)
         process.errorOccurred.connect(lambda _error: self.enb_library_status.setText("Could not start the file manager."))
         process.start(command[0], command[1])
-        self.enb_library_status.setText("Opened ENB profile folder. Close the file-manager window to finish this session.")
+        self.enb_library_status.setText(
+            "Opened ENB profile folder. Close the file-manager window to finish this session."
+            if self._enb_folder_process_tracks_window else
+            "Opened the folder through the system launcher; Wyrd cannot observe when that file-manager window closes."
+        )
 
     def _on_enb_folder_process_finished(self, _exit_code: int, _exit_status) -> None:
         process = self.sender()
