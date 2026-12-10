@@ -193,7 +193,7 @@ class EnbWorkflowMixin:
         self.enb_refresh_button.setEnabled(found and not busy)
         self.enb_open_library_button.setEnabled(found and not busy)
         self.enb_use_button.setEnabled(bool(verified and not package_active and not broken and not busy))
-        self.enb_disable_button.setEnabled(bool(package_active and not active_ids.get("profile") and not busy))
+        self.enb_disable_button.setEnabled(bool(package_active and not active_ids.get("profile") and not active_ids.get("preset") and not busy))
         self.enb_update_button.setEnabled(bool(verified and not broken and not busy))
         self.enb_remove_button.setEnabled(bool(verified and not package_active and not broken and not busy))
         self.enb_profile_create_button.setEnabled(found and not busy)
@@ -205,7 +205,7 @@ class EnbWorkflowMixin:
         self.enb_profile_select_button.setEnabled(bool(found and profile and wrapper_ready and not profile_active and not legacy_selected and not broken and not busy))
         if profile and legacy_selected:
             self.enb_profile_select_button.setToolTip("Reset the legacy archive preset selection before enabling a folder profile.")
-        if profile and not wrapper_ready:
+        elif profile and not wrapper_ready:
             self.enb_profile_select_button.setToolTip("Import and select a verified ENB wrapper before enabling a profile.")
         self.enb_profile_disable_button.setEnabled(bool(found and active_ids.get("profile") and not busy))
         self.enb_profile_open_button.setEnabled(bool(found and profile and not busy))
