@@ -556,10 +556,12 @@ def set_active_enb_package(game_path: Path, package_type: str, package_id: str |
         preset = _load_package(game, state["preset_package_id"])
         if preset["package_type"] != "preset":
             raise EnbManagerError("Disable the active ENB preset before switching its wrapper.")
-    if package_type == "wrapper" and package_id is None and state.get("preset_package_id"):
+    if package_type == "wrapper" and package_id is None and (
+        state.get("preset_package_id") or state.get("profile_id")
+    ):
         raise EnbManagerError(
-            "Disable the active ENB preset before disabling its wrapper. "
-            "Wyrd will not leave a preset selected without its wrapper."
+            "Disable the active ENB preset/profile before disabling its wrapper. "
+            "Wyrd will not leave a profile selected without its wrapper."
         )
     state[f"{package_type}_package_id"] = package_id
     state["updated_at"] = _utc_now()
@@ -645,13 +647,13 @@ def reset_enb_activation_selection(game_path: Path) -> dict:
             os.fsync(output.fileno())
     _write_json_atomic(activation_path, _default_activation(game))
     verified = _read_activation(game)
-    if verified.get("wrapper_package_id") or verified.get("preset_package_id"):
-        raise EnbManagerError("The ENB activation reset did not verify; package selection remains blocked.")
+    if verified.get("wrapper_package_id") or verified.get("preset_package_id") or verified.get("profile_id"):
+        raise EnbManagerError("The ENB activation reset did not verify; package/profile selection remains blocked.")
     return {
         "ok": True,
         "archive_path": str(archive_path) if archive_path else None,
         "message": (
-            "Cleared Wyrd's wrapper and preset selections. Imported packages were kept. "
+            "Cleared Wyrd's wrapper, legacy preset and profile selections. Imported packages and profile folders were kept. "
             "No Skyrim files, MO2 files, prefix data or saves were changed."
             + (f" Previous activation manifest archived at: {archive_path}" if archive_path else "")
         ),
