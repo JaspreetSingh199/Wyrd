@@ -374,5 +374,15 @@ class EnbManagerTests(unittest.TestCase):
             create_enb_profile(self.game, "my profile")
 
 
+    def test_deleting_last_empty_profile_prunes_its_empty_wyrd_directories(self):
+        profile = create_enb_profile(self.game, "Temporary")
+        profile_path = Path(profile["path"])
+        self.assertTrue(profile_path.is_dir())
+        delete_enb_profile(self.game, profile["profile_id"])
+        self.assertFalse(profile_path.exists())
+        self.assertFalse(profile_path.parent.exists())
+        self.assertFalse((self.data / "enb-v1").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
