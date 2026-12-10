@@ -187,6 +187,7 @@ def _default_activation(game: Path) -> dict:
         "game_path": str(game),
         "wrapper_package_id": None,
         "preset_package_id": None,
+        "profile_id": None,
         "updated_at": None,
     }
 
@@ -215,6 +216,11 @@ def _read_activation(game: Path, *, verify_packages: bool = True) -> dict:
                     raise EnbManagerError(f"The active ENB {package_type} pointer references the wrong package type.")
     if record.get("preset_package_id") and not record.get("wrapper_package_id"):
         raise EnbManagerError("An ENB preset is selected without its required wrapper package.")
+    profile_id = record.get("profile_id")
+    if profile_id is not None and (
+        not isinstance(profile_id, str) or not re.fullmatch(r"[a-f0-9]{32}", profile_id)
+    ):
+        raise EnbManagerError("The active ENB profile identifier is invalid.")
     return record
 
 
@@ -754,3 +760,117 @@ def inspect_enb_manager(game_path: Path) -> dict:
             f"ENB activation needs attention: {activation_error}"
         ),
     }
+
+_PROFILE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+_PROFILE_INDEX_MARKER = "Wyrd-ENB-Profiles"
+
+def _profiles_root(game: Path, *, create: bool = False) -> Path:
+    root = _game_state_root(game, create=create) / "profiles"
+    return _ensure_directory(root) if create else root
+
+def _profile_index_path(game: Path, *, create: bool = False) -> Path:
+    return _game_state_root(game, create=create) / "profiles.json"
+
+def _profile_name(value: str) -> str:
+    if not isinstance(value, str):
+        raise EnbManagerError("Enter a profile name.")
+    name = " ".join(value.split())
+    if not name or len(name) > 80 or any(ord(char) < 32 for char in name):
+        raise EnbManagerError("Profile names must contain 1–80 printable characters.")
+    return name
+
+def _read_profile_index(game: Path) -> dict:
+    path = _profile_index_path(game)
+    if path.is_symlink():
+        raise EnbManagerError("Wyrd's ENB profile index is a symlink.")
+    if not path.exists():
+        return {"managed_by": _PROFILE_INDEX_MARKER, "schema": 1, "game_path": str(game), "profiles": []}
+    index = _read_json(path, "ENB profile index")
+    if index.get("managed_by") != _PROFILE_INDEX_MARKER or index.get("schema") != 1 or index.get("game_path") != str(game) or not isinstance(index.get("profiles"), list):
+        raise EnbManagerError("Wyrd's ENB profile index is invalid or belongs to another game.")
+    ids, names = set(), set()
+    for item in index["profiles"]:
+        if not isinstance(item, dict):
+            raise EnbManagerError("Wyrd's ENB profile index contains an invalid entry.")
+        pid = item.get("profile_id")
+        name = _profile_name(item.get("name"))
+        if not isinstance(pid, str) or not _PROFILE_ID_RE.fullmatch(pid) or pid in ids or name.casefold() in names:
+            raise EnbManagerError("Wyrd's ENB profile index contains invalid or duplicate profiles.")
+        ids.add(pid); names.add(name.casefold())
+    return index
+
+def _profile_path(game: Path, profile_id: str) -> Path:
+    if not isinstance(profile_id, str) or not _PROFILE_ID_RE.fullmatch(profile_id):
+        raise EnbManagerError("The ENB profile identifier is invalid.")
+    root = _profiles_root(game)
+    path = root / profile_id
+    if path.is_symlink() or not path.is_dir():
+        raise EnbManagerError("The ENB profile folder is missing or unsafe.")
+    resolved_root, resolved = root.resolve(strict=True), path.resolve(strict=True)
+    try:
+        resolved.relative_to(resolved_root)
+    except ValueError as error:
+        raise EnbManagerError("The ENB profile folder resolves outside Wyrd's profile storage.") from error
+    return resolved
+
+def _load_enb_profile(game: Path, profile_id: str) -> dict:
+    index = _read_profile_index(game)
+    item = next((entry for entry in index["profiles"] if entry["profile_id"] == profile_id), None)
+    if item is None:
+        raise EnbManagerError("The selected ENB profile is not registered with Wyrd.")
+    return {"profile_id": profile_id, "name": item["name"], "path": _profile_path(game, profile_id), "created_at": item.get("created_at")}
+
+def create_enb_profile(game_path: Path, name: str) -> dict:
+    game = _game_root(game_path); name = _profile_name(name); index = _read_profile_index(game)
+    if any(item["name"].casefold() == name.casefold() for item in index["profiles"]):
+        raise EnbManagerError("An ENB profile with that name already exists.")
+    root = _profiles_root(game, create=True); profile_id = uuid.uuid4().hex; folder = root / profile_id
+    folder.mkdir(mode=0o700)
+    index["profiles"].append({"profile_id": profile_id, "name": name, "created_at": _utc_now()})
+    try:
+        _write_json_atomic(_profile_index_path(game, create=True), index)
+    except Exception:
+        folder.rmdir(); raise
+    return {"ok": True, "profile_id": profile_id, "name": name, "path": folder, "message": f"Created ENB profile '{name}'. Add the author's files to its folder."}
+
+def rename_enb_profile(game_path: Path, profile_id: str, name: str) -> dict:
+    game = _game_root(game_path); name = _profile_name(name); index = _read_profile_index(game)
+    item = next((entry for entry in index["profiles"] if entry["profile_id"] == profile_id), None)
+    if item is None: raise EnbManagerError("The ENB profile no longer exists.")
+    if any(entry["profile_id"] != profile_id and entry["name"].casefold() == name.casefold() for entry in index["profiles"]):
+        raise EnbManagerError("An ENB profile with that name already exists.")
+    _profile_path(game, profile_id); item["name"] = name
+    _write_json_atomic(_profile_index_path(game, create=True), index)
+    return {"ok": True, "profile_id": profile_id, "name": name, "message": f"Renamed ENB profile to '{name}'. Its files were not changed."}
+
+def set_active_enb_profile(game_path: Path, profile_id: str | None) -> dict:
+    game = _game_root(game_path); state = _read_activation(game, verify_packages=False); profile = None
+    if profile_id is not None:
+        profile = _load_enb_profile(game, profile_id); wrapper_id = state.get("wrapper_package_id")
+        if not wrapper_id: raise EnbManagerError("Select an ENB wrapper before enabling a profile.")
+        if _load_package(game, wrapper_id).get("package_type") != "wrapper":
+            raise EnbManagerError("The active ENB wrapper pointer is invalid.")
+    state["profile_id"] = profile_id; state["updated_at"] = _utc_now()
+    _write_json_atomic(_activation_path(game, create=True), state)
+    return {"ok": True, "profile_id": profile_id, "message": f"ENB profile '{profile['name']}' selected for the next Wyrd-managed MO2 launch." if profile else "ENB profile disabled for the next Wyrd-managed MO2 launch."}
+
+def delete_enb_profile(game_path: Path, profile_id: str) -> dict:
+    game = _game_root(game_path); state = _read_activation(game, verify_packages=False)
+    if state.get("profile_id") == profile_id: raise EnbManagerError("Disable the active ENB profile before deleting it.")
+    profile = _load_enb_profile(game, profile_id); index = _read_profile_index(game)
+    folder = profile["path"]; root = _profiles_root(game).resolve(strict=True); tombstone = root / f".deleting-{uuid.uuid4().hex}"
+    os.replace(folder, tombstone)
+    index["profiles"] = [item for item in index["profiles"] if item["profile_id"] != profile_id]
+    try: _write_json_atomic(_profile_index_path(game, create=True), index)
+    except Exception:
+        os.replace(tombstone, folder); raise
+    shutil.rmtree(tombstone)
+    return {"ok": True, "message": f"Deleted ENB profile '{profile['name']}' and its folder contents."}
+
+def inspect_enb_profiles(game_path: Path) -> dict:
+    game = _game_root(game_path); index = _read_profile_index(game); activation = _read_activation(game, verify_packages=False)
+    profiles = []
+    for item in sorted(index["profiles"], key=lambda entry: entry["name"].casefold()):
+        profile = _load_enb_profile(game, item["profile_id"])
+        profiles.append({"profile_id": profile["profile_id"], "name": profile["name"], "path": str(profile["path"]), "active": profile["profile_id"] == activation.get("profile_id"), "created_at": profile.get("created_at")})
+    return {"ok": True, "profiles": profiles, "active_profile_id": activation.get("profile_id")}
