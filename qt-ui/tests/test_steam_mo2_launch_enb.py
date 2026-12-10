@@ -76,7 +76,7 @@ class SteamMo2LaunchEnbTests(unittest.TestCase):
                     "files": {"d3d11.dll": {"sha256": "d" * 64, "size": 7}},
                 },
                 {
-                    "layer_type": "enb-preset",
+                    "layer_type": "enb-profile",
                     "package_id": "e" * 32,
                     "package_name": "Preset",
                     "payload_path": preset,
@@ -88,7 +88,7 @@ class SteamMo2LaunchEnbTests(unittest.TestCase):
                 "d3d11.dll": "d" * 64,
                 "enbseries.ini": "e" * 64,
             },
-            "layer_types": ["enb-wrapper", "enb-preset"],
+            "layer_types": ["enb-wrapper", "enb-profile"],
         }
 
     def _create(self, staged, enb, *, require_skse=False):
@@ -123,7 +123,7 @@ class SteamMo2LaunchEnbTests(unittest.TestCase):
         self.assertFalse(result["disabled"])
         self.assertEqual(
             result["layer_order"],
-            ["skse", "enb-wrapper", "enb-preset"],
+            ["skse", "enb-wrapper", "enb-profile"],
         )
         args = create_session.call_args.args
         self.assertEqual(args[2], [skse_payload, *enb["payload_paths"]])
