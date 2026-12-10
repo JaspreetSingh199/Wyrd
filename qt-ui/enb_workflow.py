@@ -215,7 +215,7 @@ class EnbWorkflowMixin:
         legacy_selected = bool((getattr(self, "_enb_inventory", None) or {}).get("activation", {}).get("preset_package_id"))
         self.enb_import_wrapper_button.setEnabled(found and not busy and not broken)
         self.enb_wrapper_toggle_button.setEnabled(found and wrapper_ready and not busy and not broken
-                                                   and (package_active or not active_ids.get("profile")))
+                                                   and not active_ids.get("profile"))
         self.enb_wrapper_toggle_button.setText("Disable Wrapper" if package_active else "Enable Wrapper")
         self.enb_profile_create_button.setEnabled(found and not busy)
         self.enb_profile_rename_button.setEnabled(bool(found and profile and not busy))
@@ -367,9 +367,15 @@ class EnbWorkflowMixin:
                                 QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
         game = Path(self.game_state["game_dir"])
-        self._start_enb_operation("Importing ENB wrapper", lambda progress: import_enb_package(
-            game, archive, "wrapper", selected_root=candidate["root"],
-            expected_archive_sha256=preview["archive_sha256"], progress_callback=progress))
+        existing = self._selected_enb_package()
+        if existing and existing.get("state") == "verified":
+            self._start_enb_operation("Updating ENB wrapper", lambda progress: update_enb_package(
+                game, existing["package_id"], archive, selected_root=candidate["root"],
+                expected_archive_sha256=preview["archive_sha256"], progress_callback=progress))
+        else:
+            self._start_enb_operation("Importing ENB wrapper", lambda progress: import_enb_package(
+                game, archive, "wrapper", selected_root=candidate["root"],
+                expected_archive_sha256=preview["archive_sha256"], progress_callback=progress))
 
     def toggle_enb_wrapper_from_page(self) -> None:
         package = self._selected_enb_package()
