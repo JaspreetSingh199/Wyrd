@@ -508,15 +508,21 @@ class EnbWorkflowMixin:
             return
         process = QProcess(self)
         self._enb_folder_process = process
-        self._enb_folder_process_tracks_window = command[0] != shutil.which("xdg-open")
+        self._enb_folder_process_tracks_window = Path(command[0]).name == "dolphin"
         process.finished.connect(self._on_enb_folder_process_finished)
-        process.errorOccurred.connect(lambda _error: self.enb_library_status.setText("Could not start the file manager."))
+        process.errorOccurred.connect(self._on_enb_folder_process_error)
         process.start(command[0], command[1])
         self.enb_library_status.setText(
             "Opened ENB profile folder. Close the file-manager window to finish this session."
             if self._enb_folder_process_tracks_window else
             "Opened the folder through the system launcher; Wyrd cannot observe when that file-manager window closes."
         )
+
+    def _on_enb_folder_process_error(self, _error) -> None:
+        self._enb_folder_process = None
+        self._enb_folder_process_tracks_window = False
+        self._enb_pending_empty_profile_cleanup_id = None
+        self.enb_library_status.setText("Could not start the file manager; the profile folder was kept.")
 
     def _on_enb_folder_process_finished(self, _exit_code: int, _exit_status) -> None:
         process = self.sender()
@@ -542,10 +548,15 @@ class EnbWorkflowMixin:
     def open_enb_library(self) -> None:
         if not self.game_state.get("found"):
             return
+        active_process = getattr(self, "_enb_folder_process", None)
+        if active_process is not None and active_process.state() != QProcess.ProcessState.NotRunning:
+            QMessageBox.information(self, "ENB folder", "Close the currently opened ENB folder first.")
+            return
         path = package_library_path(Path(self.game_state["game_dir"]))
         # The wrapper library is opened through the same monitored child-process path.
         process = QProcess(self)
         self._enb_folder_process = process
+        self._enb_folder_process_tracks_window = False
         process.finished.connect(self._on_enb_folder_process_finished)
         program = shutil.which("xdg-open")
         if not program:
