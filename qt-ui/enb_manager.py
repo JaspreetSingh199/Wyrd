@@ -677,7 +677,7 @@ def remove_enb_package(game_path: Path, package_id: str) -> dict:
 def inspect_enb_manager(game_path: Path) -> dict:
     """Return package inventory and verified per-game ENB activation selection."""
     game = _game_root(game_path)
-    packages_root = _packages_root(game, create=True)
+    packages_root = _packages_root(game, create=False)
     packages = []
     if packages_root.exists():
         for entry in sorted(packages_root.iterdir(), key=lambda item: item.name.casefold()):
@@ -787,6 +787,7 @@ def _profile_name(value: str) -> str:
     return name
 
 def _read_profile_index(game: Path) -> dict:
+    _profiles_root(game, create=False)  # Validate managed ancestors without creating them.
     path = _profile_index_path(game)
     if path.is_symlink():
         raise EnbManagerError("Wyrd's ENB profile index is a symlink.")
@@ -872,6 +873,27 @@ def delete_enb_profile(game_path: Path, profile_id: str) -> dict:
     except Exception:
         os.replace(tombstone, folder); raise
     shutil.rmtree(tombstone)
+    if not index["profiles"]:
+        index_path = _profile_index_path(game)
+        if index_path.exists() and not index_path.is_symlink():
+            index_path.unlink()
+        profiles_root = _profiles_root(game)
+        try:
+            profiles_root.rmdir()
+        except OSError:
+            pass
+        state_root = _game_state_root(game)
+        try:
+            (state_root / "packages").rmdir()
+        except OSError:
+            pass
+        try:
+            state_root.rmdir()
+            games_root = state_root.parent
+            games_root.rmdir()
+            games_root.parent.rmdir()
+        except OSError:
+            pass
     return {"ok": True, "message": f"Deleted ENB profile '{profile['name']}' and its folder contents."}
 
 def inspect_enb_profiles(game_path: Path) -> dict:
