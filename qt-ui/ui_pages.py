@@ -842,6 +842,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_restore_manifest_button.clicked.connect(self._restore_skyrim_manifest)
         tools_row.addWidget(self._downgrader_restore_manifest_button)
+        self._downgrader_restore_manifest_button.hide()
 
         self._downgrader_catalog_deactivate_button = QPushButton("Try Catalog Workaround")
         self._downgrader_catalog_deactivate_button.setObjectName("secondaryAction")
@@ -860,6 +861,7 @@ class MainWindowPagesMixin:
         )
         self._downgrader_catalog_restore_button.clicked.connect(self._restore_content_catalog)
         tools_row.addWidget(self._downgrader_catalog_restore_button)
+        self._downgrader_catalog_restore_button.hide()
         downloader_layout.addLayout(tools_row)
 
         downgrader_layout.addWidget(downloader_panel)
