@@ -374,11 +374,9 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
                 pass
     if game is not None:
         results.extend(_manifest_inventory(game))
-        results.extend(_compiler_inventory())
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
-    else:
-        results.extend(_compiler_inventory(allow_restore=game is not None))
+    results.extend(_compiler_inventory(allow_restore=game is not None))
     results.extend(_catalog_inventory())
     return sorted(results, key=lambda item: float(item.get("modified_at") or 0), reverse=True)
 
