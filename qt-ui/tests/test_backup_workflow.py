@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backup_workflow import BackupManagerWorkflowMixin
+from backup_workflow import BackupManagerWorkflowMixin, _BackupInventoryWorker
 
 
 class BackupWorkflowTests(unittest.TestCase):
@@ -21,7 +21,8 @@ class BackupWorkflowTests(unittest.TestCase):
 
     def test_backup_manager_exposes_inventory_and_delegates_game_restore_to_verified_workflow(self):
         source = inspect.getsource(BackupManagerWorkflowMixin)
-        self.assertIn("discover_wyrd_backups", source)
+        worker_source = inspect.getsource(_BackupInventoryWorker.run)
+        self.assertIn("discover_wyrd_backups", worker_source)
         self.assertIn("self._restore_skyrim_backup()", source)
         self.assertIn("self._delete_selected_skyrim_backup()", source)
         self.assertIn("delete_restored_catalog_backup", source)
