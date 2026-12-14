@@ -347,24 +347,51 @@ class EnbManagerTests(unittest.TestCase):
         set_active_enb_package(self.game, "wrapper", wrapper["package_id"])
         created = create_enb_profile(self.game, "Nolvus")
         profile_path = Path(created["path"])
+        self.assertEqual(profile_path.name, "Nolvus")
         (profile_path / "enbseries").mkdir()
         (profile_path / "enbseries.ini").write_text("[GLOBAL]\\n")
         (profile_path / "enbseries" / "effect.fx").write_bytes(b"opaque user data")
         before = {p.relative_to(profile_path).as_posix(): p.read_bytes() for p in profile_path.rglob("*") if p.is_file()}
-        rename_enb_profile(self.game, created["profile_id"], "Nolvus Ultra")
+        renamed = rename_enb_profile(self.game, created["profile_id"], "Nolvus Ultra")
+        renamed_path = Path(renamed["path"])
+        self.assertEqual(renamed_path.name, "Nolvus Ultra")
+        self.assertFalse(profile_path.exists())
+        self.assertEqual(before, {p.relative_to(renamed_path).as_posix(): p.read_bytes() for p in renamed_path.rglob("*") if p.is_file()})
         set_active_enb_profile(self.game, created["profile_id"])
         with self.assertRaisesRegex(EnbManagerError, "Disable the active ENB preset/profile"):
             set_active_enb_package(self.game, "wrapper", None)
         listed = inspect_enb_profiles(self.game)
         self.assertEqual(listed["active_profile_id"], created["profile_id"])
         self.assertTrue(listed["profiles"][0]["active"])
-        self.assertEqual(before, {p.relative_to(profile_path).as_posix(): p.read_bytes() for p in profile_path.rglob("*") if p.is_file()})
+        self.assertEqual(before, {p.relative_to(renamed_path).as_posix(): p.read_bytes() for p in renamed_path.rglob("*") if p.is_file()})
         with self.assertRaisesRegex(EnbManagerError, "Disable the active ENB profile"):
             delete_enb_profile(self.game, created["profile_id"])
         set_active_enb_profile(self.game, None)
         self.assertTrue(delete_enb_profile(self.game, created["profile_id"])["ok"])
-        self.assertFalse(profile_path.exists())
+        self.assertFalse(renamed_path.exists())
         self.assertEqual(self._game_file_inventory(self.game), self.original_game_files)
+
+    def test_legacy_id_folder_migrates_to_entry_name_without_changing_contents(self):
+        created = create_enb_profile(self.game, "Rudy - Default")
+        named_path = Path(created["path"])
+        payload = named_path / "enblocal.ini"
+        payload.write_text("[PROXY]\\nEnableProxyLibrary=false\\n", encoding="utf-8")
+        legacy_path = named_path.parent / created["profile_id"]
+        named_path.rename(legacy_path)
+
+        inventory = inspect_enb_profiles(self.game)
+
+        self.assertEqual(inventory["profiles"][0]["name"], "Rudy - Default")
+        self.assertEqual(Path(inventory["profiles"][0]["path"]), named_path)
+        self.assertTrue(named_path.is_dir())
+        self.assertFalse(legacy_path.exists())
+        self.assertEqual((named_path / "enblocal.ini").read_text(encoding="utf-8"), "[PROXY]\\nEnableProxyLibrary=false\\n")
+
+    def test_profile_names_must_be_safe_single_folder_names(self):
+        for name in ("../escape", "nested/name", r"nested\\name", ".hidden", "CON"):
+            with self.subTest(name=name):
+                with self.assertRaises(EnbManagerError):
+                    create_enb_profile(self.game, name)
 
     def test_profile_requires_wrapper_and_duplicate_names_are_rejected(self):
         profile = create_enb_profile(self.game, "My Profile")
