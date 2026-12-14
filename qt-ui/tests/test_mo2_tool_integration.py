@@ -310,6 +310,97 @@ class Mo2ToolLaunchTests(unittest.TestCase):
             self.assertTrue(popen.call_args.kwargs["env"]["WYRD_LAUNCH_ID"])
             self.assertEqual(result["wrapper_pid"], 9876)
 
+    def test_launch_fails_closed_when_process_scans_are_unavailable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            prefix = root / "prefix"
+            (prefix / "pfx/drive_c/users").mkdir(parents=True)
+            install = root / "MO2"
+            install.mkdir()
+            (install / "ModOrganizer.exe").write_bytes(b"MO2")
+            game = root / "Skyrim"
+            game.mkdir()
+            proton = root / "Proton"
+            proton.mkdir()
+            (proton / "proton").write_text("#!/bin/sh\\n", encoding="utf-8")
+            steam = root / "Steam"
+            steam.mkdir()
+            binary = root / "Pandora.exe"
+            binary.write_bytes(b"Pandora")
+            instance = {"name": "Portable", "path": str(install)}
+            expected = {
+                "title": "Pandora Behaviour Engine", "binary": str(binary),
+                "tool_name": "Pandora", "tool_id": "pandora", "run_allowed": True,
+            }
+            live = {"ok": True, "instance": instance, "entries": [expected]}
+
+            scan_failures = (
+                ("detect_skyrim_processes", {"ok": False, "processes": []}, "could not verify whether Skyrim"),
+                ("detect_mo2_processes", {"ok": False, "processes": []}, "refusing to risk starting a second MO2"),
+                ("detect_mo2_tool_processes", {"ok": False, "processes": []}, "could not verify whether this generator"),
+            )
+            for scanner, failure, message in scan_failures:
+                with self.subTest(scanner=scanner):
+                    patches = [
+                        patch.object(tools, "inspect_proton_build", return_value={"ok": True}),
+                        patch.object(tools, "inspect_mo2_tool_entries", return_value=live),
+                        patch.object(tools, "detect_skyrim_processes", return_value={"ok": True, "processes": []}),
+                        patch.object(tools, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
+                        patch.object(tools, "detect_mo2_tool_processes", return_value={"ok": True, "processes": []}),
+                        patch("mo2_tool_integration.subprocess.Popen") as popen,
+                    ]
+                    selected_patch = next(p for p in patches if scanner in str(p))
+                    selected_patch.stop()
+                    replacement = patch.object(tools, scanner, return_value=failure)
+                    patches.append(replacement)
+                    with patches[0], patches[1], patches[2], patches[3], patches[4], replacement, patches[5]:
+                        result = tools.launch_mo2_tool(
+                            instance, expected, prefix, install, game, proton, steam_root_path=steam
+                        )
+                    self.assertFalse(result["ok"])
+                    self.assertIn(message, result["message"])
+                    popen.assert_not_called()
+
+    def test_launch_refuses_when_a_different_mo2_instance_is_open(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            prefix = root / "prefix"
+            (prefix / "pfx/drive_c/users").mkdir(parents=True)
+            install = root / "MO2"
+            install.mkdir()
+            (install / "ModOrganizer.exe").write_bytes(b"MO2")
+            game = root / "Skyrim"
+            game.mkdir()
+            proton = root / "Proton"
+            proton.mkdir()
+            (proton / "proton").write_text("#!/bin/sh\\n", encoding="utf-8")
+            steam = root / "Steam"
+            steam.mkdir()
+            binary = root / "Pandora.exe"
+            binary.write_bytes(b"Pandora")
+            instance = {"name": "Portable", "path": str(install)}
+            expected = {
+                "title": "Pandora Behaviour Engine", "binary": str(binary),
+                "tool_name": "Pandora", "tool_id": "pandora", "run_allowed": True,
+            }
+            live = {"ok": True, "instance": instance, "entries": [expected]}
+            with (
+                patch.object(tools, "inspect_proton_build", return_value={"ok": True}),
+                patch.object(tools, "inspect_mo2_tool_entries", return_value=live),
+                patch.object(tools, "detect_skyrim_processes", return_value={"ok": True, "processes": []}),
+                patch.object(tools, "detect_mo2_processes", return_value={
+                    "ok": True, "processes": [{"pid": 99, "start_time": 999, "command": ["ModOrganizer.exe", "--instance", "Other"]}]
+                }),
+                patch.object(tools, "detect_mo2_tool_processes", return_value={"ok": True, "processes": []}),
+                patch("mo2_tool_integration.subprocess.Popen") as popen,
+            ):
+                result = tools.launch_mo2_tool(
+                    instance, expected, prefix, install, game, proton, steam_root_path=steam
+                )
+            self.assertFalse(result["ok"])
+            self.assertIn("cannot prove it is the selected instance", result["message"])
+            popen.assert_not_called()
+
     def test_launch_refuses_if_the_same_tool_is_already_running(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -232,22 +232,6 @@ class Mo2ToolWorkflowMixin:
         self.mo2_tool_run_status.setText(result["message"])
         self._log(result["message"] + f" Log: {result.get('log_path')}")
         self._set_mo2_tool_controls_enabled(False)
-        self._refresh_mo2_tool_run_buttons()
-
-    def _refresh_mo2_tool_run_buttons(self) -> None:
-        table = getattr(self, "mo2_tool_entries_table", None)
-        if table is None:
-            return
-        session = getattr(self, "_mo2_tool_session", None) or {}
-        active = session.get("state") in {"launching", "running"}
-        for row in range(table.rowCount()):
-            button = table.cellWidget(row, 4)
-            if button is None:
-                continue
-            item = table.item(row, 3)
-            allowed = bool(item and item.data(256) is True)
-            # The row's action is rebuilt by inventory refresh after a session ends.
-            button.setEnabled(not active and button.toolTip().find("blocked") < 0 and allowed)
 
     def _set_mo2_tool_controls_enabled(self, enabled: bool) -> None:
         if hasattr(self, "mo2_tools_refresh_button"):

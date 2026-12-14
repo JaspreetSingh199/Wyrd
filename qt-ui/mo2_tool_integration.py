@@ -488,15 +488,25 @@ def launch_mo2_tool(
         return {"ok": False, "message": selected.get("reason") or "The selected MO2 tool entry is not safe to run."}
 
     game_processes = detect_skyrim_processes(prefix)
+    if not game_processes.get("ok"):
+        return {
+            "ok": False,
+            "message": "Wyrd could not verify whether Skyrim/SKSE is running; generator launch was refused.",
+        }
     active_game = [
         item for item in game_processes.get("processes", [])
         if item.get("prefix_attributed")
-    ] if game_processes.get("ok") else []
+    ]
     if active_game:
         return {"ok": False, "message": "Close Skyrim/SKSE before running a generator in this MO2 prefix."}
 
     mo2_scan = detect_mo2_processes(prefix)
-    running_mo2 = mo2_scan.get("processes", []) if mo2_scan.get("ok") else []
+    if not mo2_scan.get("ok"):
+        return {
+            "ok": False,
+            "message": "Wyrd could not inspect MO2 processes in this prefix; refusing to risk starting a second MO2 instance.",
+        }
+    running_mo2 = mo2_scan.get("processes", [])
     if len(running_mo2) > 1:
         return {"ok": False, "message": "More than one MO2 process is active in this prefix; the target instance is ambiguous."}
     mo2_pid = mo2_start_time = None
@@ -517,7 +527,12 @@ def launch_mo2_tool(
     duplicate = detect_mo2_tool_processes(
         selected["binary"], prefix, include_existing=True
     )
-    if duplicate.get("ok") and duplicate.get("processes"):
+    if not duplicate.get("ok"):
+        return {
+            "ok": False,
+            "message": "Wyrd could not verify whether this generator is already running; launch was refused.",
+        }
+    if duplicate.get("processes"):
         return {"ok": False, "message": "This tool is already running in the selected MO2 prefix; wait for it to exit before starting another run."}
 
     steam_root = Path(steam_root_path).expanduser() if steam_root_path else None

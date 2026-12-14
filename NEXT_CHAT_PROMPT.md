@@ -832,12 +832,18 @@ Implemented:
 - Existing MO2 process forwarding is allowed only when `/proc` proves the already-open process is the selected instance. Multiple or mismatched MO2 processes fail closed.
 - Launch refuses while Skyrim/SKSE or the same generator is already running. Wyrd never edits MO2's executable list or tool files.
 
-Validation still required:
-1. CI and regression tests must pass before the user pulls.
-2. On CachyOS, register Pandora, BodySlide/Outfit Studio, TexGen and DynDOLOD in MO2, then refresh the new page.
-3. Test one harmless registered executable/probe first, then verify that it sees a file from an enabled test mod through USVFS.
-4. Test with MO2 closed and with the selected instance already open. Confirm an unrelated open instance is refused.
-5. Test process exit reporting and generator output folders. Wyrd reports process exit only; it does not claim successful generation or auto-enable output mods.
-6. Physical Skyrim, AppID 489830 prefix, saves, MO2 INI files and generator installations must remain untouched by Wyrd.
+Validation status (2026-12-14):
+- Latest branch head at handoff: `ee3f094a059e99e82718c5687bcb115302e97d31`.
+- GitHub Actions run `49339330176` passed: Qt application import/construction/paint, compile checks, all 345 tests, shell syntax checks and release bundle.
+- New regression coverage includes disabled MO2 source mods, unsafe Pandora output destinations, TexGen staging path rules, process-token/ancestry attribution, MO2 CLI invocation and fail-closed process-scan handling.
 
-No local Proton/VFS execution was performed during this connector session. Real USVFS inheritance remains a user-side acceptance test.
+User-side validation still required:
+1. Pull the branch on CachyOS and open Modding Tools → MO2 Tools. Confirm the selected Skyrim instance/profile appears.
+2. Add the real Pandora, BodySlide/Outfit Studio, TexGen and DynDOLOD executable registrations manually in MO2. Wyrd never edits MO2's INI.
+3. Click Refresh & Verify. Review any blocked reasons and warnings before running.
+4. Test a harmless registered probe first, then prove that it can read a marker file supplied by an enabled test mod through USVFS.
+5. Test with the selected MO2 instance closed and already open. Confirm unrelated instances are refused.
+6. Test process exit reporting and tool output locations. Wyrd reports process exit only; it does not claim successful generation or auto-enable output mods.
+7. Confirm physical Skyrim, AppID 489830 prefix, saves, MO2 INI files, tool installs and generated outputs remain untouched unless the user/tool explicitly writes them.
+
+No local Proton/VFS execution was possible in this connector session. The MO2 CLI forwarding contract, USVFS inheritance and real generator runs remain CachyOS acceptance tests.
