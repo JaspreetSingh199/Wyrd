@@ -1358,7 +1358,6 @@ class MainWindowPagesMixin:
         self.reshade_preset_status = QLabel("No imported presets")
         self.reshade_preset_status.setObjectName("muted")
         self.reshade_preset_status.setWordWrap(True)
-        reshade_preset_panel.layout().addLayout(managed_preset_row)
         reshade_preset_panel.layout().addWidget(self.reshade_preset_status)
         reshade_layout.addWidget(reshade_preset_panel)
 
@@ -1383,7 +1382,21 @@ class MainWindowPagesMixin:
         reshade_layout.addWidget(self.reshade_safety_disclosure)
         reshade_layout.addStretch(1)
 
-g(13)
+        reshade_scroll = QScrollArea()
+        reshade_scroll.setWidgetResizable(True)
+        reshade_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        reshade_scroll.setWidget(reshade_page)
+        self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
+
+        # ENB V1 keeps one logical wrapper and user-managed named profile folders.
+        # The wrapper actions live in the launch summary; the profile panel switches
+        # between a first-use empty state and the regular table/actions.
+        enb_page = QWidget()
+        enb_layout = QVBoxLayout(enb_page)
+        enb_layout.setContentsMargins(18, 18, 18, 18)
+        enb_layout.setSpacing(13)
 
         enb_stack_panel = panel(
             "NEXT MO2 LAUNCH",

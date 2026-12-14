@@ -689,3 +689,9 @@ Review correction before CI:
   assertion.
 - Corrected the ENB folder dialog unit-test fixture to populate the workflow's
   internal profile index.
+
+ReShade page registration correction:
+- Restored the ReShade scroll area and tab registration after the page layout
+  rewrite, and removed the obsolete preset-row layout reference. The previous
+  generated block replacement had clipped this tail; the next CI run validates
+  the import and tab construction again.
