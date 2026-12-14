@@ -226,7 +226,7 @@ def _compiler_inventory(*, allow_restore: bool) -> list[dict]:
 
     referenced = None
     results = []
-    original = manifest.get("original", {}) if manifest_valid else {}
+    original = manifest.get("original", {}) if isinstance(manifest, dict) and manifest_valid else {}
     backup_value = original.get("backup_path") if isinstance(original, dict) else None
     if backup_value:
         try:
