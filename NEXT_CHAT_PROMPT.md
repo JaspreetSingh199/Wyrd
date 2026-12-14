@@ -722,3 +722,10 @@ Validation:
 - On CachyOS, create a new empty ENB profile, open its folder, and close Wyrd:
   Wyrd should close without the old dialog, and the empty profile should be
   cleaned up. Repeat after adding a file: the profile and file must remain.
+
+Shutdown cleanup safety refinement:
+- The shutdown cleanup helper now skips profile IDs whose tracked file-manager
+  process is still running. This prevents deleting an empty directory while
+  the user may still be preparing to copy files into it.
+- Only already-finished tracked setup windows can trigger empty-folder cleanup.
+  Populated folders and folders with still-open file managers are both kept.

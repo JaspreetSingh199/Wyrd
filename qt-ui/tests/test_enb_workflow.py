@@ -280,6 +280,8 @@ class EnbWorkflowUiTests(unittest.TestCase):
             populated_folder = root / "PopulatedPreset"
             empty_folder.mkdir()
             populated_folder.mkdir()
+            open_folder = root / "StillOpen"
+            open_folder.mkdir()
             (populated_folder / "enbseries.ini").write_text("[GLOBAL]\n", encoding="utf-8")
 
             w = self._window()
@@ -288,20 +290,28 @@ class EnbWorkflowUiTests(unittest.TestCase):
             profiles = [
                 {"profile_id": "empty-id", "name": "EmptyPreset", "path": str(empty_folder)},
                 {"profile_id": "populated-id", "name": "PopulatedPreset", "path": str(populated_folder)},
+                {"profile_id": "still-open-id", "name": "StillOpen", "path": str(open_folder)},
             ]
 
             class FakeProcess:
-                def __init__(self, tracked, profile_id):
+                def __init__(self, tracked, profile_id, *, running=False):
                     self.values = {
                         "wyrd_tracks_enb_window": tracked,
                         "wyrd_enb_cleanup_profile_id": profile_id,
                     }
+                    self._running = running
                 def property(self, key):
                     return self.values.get(key)
+                def state(self):
+                    return (
+                        enb_workflow.QProcess.ProcessState.Running
+                        if self._running else enb_workflow.QProcess.ProcessState.NotRunning
+                    )
 
             w._enb_folder_processes = [
                 FakeProcess(True, "empty-id"),
                 FakeProcess(True, "populated-id"),
+                FakeProcess(True, "still-open-id", running=True),
                 FakeProcess(True, ""),  # Existing profile opened manually.
                 FakeProcess(False, "untracked-id"),
             ]
@@ -322,6 +332,7 @@ class EnbWorkflowUiTests(unittest.TestCase):
             self.assertFalse(empty_folder.exists())
             self.assertTrue(populated_folder.is_dir())
             self.assertTrue((populated_folder / "enbseries.ini").is_file())
+            self.assertTrue(open_folder.is_dir())
 
     def test_shutdown_cleanup_fails_closed_when_profile_inventory_cannot_be_verified(self):
         from tempfile import TemporaryDirectory

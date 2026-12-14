@@ -651,15 +651,25 @@ class EnbWorkflowMixin:
             return
 
         pending_ids = set()
+        open_ids = set()
         for process in list(getattr(self, "_enb_folder_processes", [])):
             try:
                 if not process.property("wyrd_tracks_enb_window"):
                     continue
                 profile_id = str(process.property("wyrd_enb_cleanup_profile_id") or "")
+                if not profile_id:
+                    continue
+                if process.state() != QProcess.ProcessState.NotRunning:
+                    open_ids.add(profile_id)
+                else:
+                    pending_ids.add(profile_id)
             except RuntimeError:
                 continue
-            if profile_id:
-                pending_ids.add(profile_id)
+
+        for profile_id in sorted(open_ids):
+            self._log(
+                f"ENB profile {profile_id} was left in place because its file-manager window is still open."
+            )
 
         if not pending_ids:
             return
