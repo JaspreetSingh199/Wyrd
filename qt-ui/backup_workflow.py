@@ -80,6 +80,9 @@ class BackupManagerWorkflowMixin:
         self._backup_inventory_refresh_pending = False
         table.setEnabled(False)
         self.backup_refresh_button.setEnabled(False)
+        self.backup_open_button.setEnabled(False)
+        self.backup_restore_button.setEnabled(False)
+        self.backup_delete_button.setEnabled(False)
         self.backup_inventory_status.setText(
             "Scanning Wyrd recovery folders and calculating backup sizes…"
         )
