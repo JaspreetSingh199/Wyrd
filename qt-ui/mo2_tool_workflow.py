@@ -179,11 +179,15 @@ class Mo2ToolWorkflowMixin:
         button.setObjectName("secondaryAction" if not entry.get("run_allowed") else "primaryAction")
         button.setMinimumWidth(76)
         button.setEnabled(bool(entry.get("run_allowed")) and not disabled)
-        button.setToolTip(
-            entry.get("reason") or
-            "; ".join(entry.get("warnings") or []) or
+        tooltip = (
             "Run this registered executable through MO2's Run command and USVFS."
+            if entry.get("run_allowed") else entry.get("reason") or "This entry is not verified."
         )
+        warnings = "; ".join(entry.get("warnings") or [])
+        if entry.get("run_allowed") and warnings:
+            tooltip += "\n\nReview: " + warnings
+        button.setToolTip(tooltip)
+        button.setProperty("mo2ToolRunnable", bool(entry.get("run_allowed")))
         button.clicked.connect(
             lambda _checked=False, selected=dict(entry): self.run_mo2_tool_entry(selected)
         )
@@ -257,9 +261,7 @@ class Mo2ToolWorkflowMixin:
             for row in range(table.rowCount()):
                 button = table.cellWidget(row, 4)
                 if button is not None:
-                    button.setEnabled(bool(enabled) and button.toolTip().startswith("Run this") or (
-                        bool(enabled) and button.objectName() == "primaryAction"
-                    ))
+                    button.setEnabled(bool(enabled) and bool(button.property("mo2ToolRunnable")))
 
     def _poll_mo2_tool_status(self) -> None:
         session = getattr(self, "_mo2_tool_session", None)
@@ -306,6 +308,7 @@ class Mo2ToolWorkflowMixin:
         processes = found.get("processes", []) if found.get("ok") else []
         if processes:
             session["process_seen"] = True
+            session["last_seen_at"] = time.monotonic()
             session["processes"] = processes
             session["state"] = "running"
             pids = ", ".join(str(item["pid"]) for item in processes)
@@ -316,12 +319,17 @@ class Mo2ToolWorkflowMixin:
             self.mo2_tool_run_status.setText(message)
             self._set_mo2_tool_controls_enabled(False)
             return
+        if session.get("process_seen"):
+            self.mo2_tool_run_status.setText(
+                f"Checking whether {session['tool_name']} has exited…"
+            )
+            return
 
         wrapper = launch_process_status(
             int(session["wrapper_pid"]), session.get("wrapper_start_time")
         )
         elapsed = time.monotonic() - float(session.get("started_at") or time.monotonic())
-        if session.get("process_seen"):
+        if session.get("process_seen") and time.monotonic() - float(session.get("last_seen_at") or 0) >= 5:
             session["state"] = "exited"
             message = (
                 f"{session['tool_name']} process exited. Wyrd cannot infer generator success from process exit; "

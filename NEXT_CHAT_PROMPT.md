@@ -818,3 +818,26 @@ Next:
    and copy fit the existing Nordic UI.
 3. Continue R&D Stage 0: verify the exact MO2 2.5.2 CLI run contract, then
    prove USVFS inheritance before wiring any launch actions.
+
+
+## MO2 generator integration — first implementation (2026-12-14)
+
+Working branch: `v1-extension-mo2-tool-integration`. Do not modify `main`.
+
+Implemented:
+- Added `qt-ui/mo2_tool_integration.py`: read-only live MO2 instance reinspection, generator identification, executable path validation, selected-profile/modlist checks, Pandora dedicated output validation, TexGen/DynDOLOD `-sse`, `-d`, and external `-o` staging checks, plus MO2 CLI launch.
+- Added `qt-ui/mo2_tool_workflow.py`: separate generator session state and process attribution. It does not reuse Skyrim's `LaunchSession` or mark a generator as Skyrim.
+- MO2 Tools now has a selected Skyrim instance/profile picker, Open selected MO2, Refresh & Verify, a registered generator table, and per-entry Run actions.
+- Run invokes `ModOrganizer.exe --instance <name> run --executable <registered title>` through Proton. The registered executable's MO2 arguments and USVFS remain MO2-owned.
+- Existing MO2 process forwarding is allowed only when `/proc` proves the already-open process is the selected instance. Multiple or mismatched MO2 processes fail closed.
+- Launch refuses while Skyrim/SKSE or the same generator is already running. Wyrd never edits MO2's executable list or tool files.
+
+Validation still required:
+1. CI and regression tests must pass before the user pulls.
+2. On CachyOS, register Pandora, BodySlide/Outfit Studio, TexGen and DynDOLOD in MO2, then refresh the new page.
+3. Test one harmless registered executable/probe first, then verify that it sees a file from an enabled test mod through USVFS.
+4. Test with MO2 closed and with the selected instance already open. Confirm an unrelated open instance is refused.
+5. Test process exit reporting and generator output folders. Wyrd reports process exit only; it does not claim successful generation or auto-enable output mods.
+6. Physical Skyrim, AppID 489830 prefix, saves, MO2 INI files and generator installations must remain untouched by Wyrd.
+
+No local Proton/VFS execution was performed during this connector session. Real USVFS inheritance remains a user-side acceptance test.

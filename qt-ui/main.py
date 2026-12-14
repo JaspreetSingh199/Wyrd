@@ -22,6 +22,7 @@ from ui_pages import MainWindowPagesMixin
 from ui_artwork import ArtworkFrame
 from launch_workflow import LaunchWorkflowMixin
 from registered_executable_workflow import RegisteredExecutableWorkflowMixin
+from mo2_tool_workflow import Mo2ToolWorkflowMixin
 from launch_preflight_workflow import LaunchPreflightWorkflowMixin
 from process_workflow import ProcessMonitorWorkflowMixin
 from environment_workflow import EnvironmentWorkflowMixin
@@ -40,6 +41,7 @@ from proton_runtime import managed_paths
 class MainWindow(
     LaunchWorkflowMixin,
     RegisteredExecutableWorkflowMixin,
+    Mo2ToolWorkflowMixin,
     LaunchPreflightWorkflowMixin,
     ProcessMonitorWorkflowMixin,
     LogsWorkflowMixin,
@@ -88,6 +90,10 @@ class MainWindow(
         self._launch_monitor = QTimer(self)
         self._launch_monitor.setInterval(self._launch_poll_interval_ms)
         self._launch_monitor.timeout.connect(self._poll_launch_status)
+        self._mo2_tool_session: dict | None = None
+        self._mo2_tool_monitor = QTimer(self)
+        self._mo2_tool_monitor.setInterval(1500)
+        self._mo2_tool_monitor.timeout.connect(self._poll_mo2_tool_status)
         self._game_watch_timer = QTimer(self)
         self._game_watch_timer.setInterval(self._launch_poll_interval_ms)
         self._game_watch_timer.timeout.connect(self._revalidate_detected_game_processes)
@@ -476,6 +482,8 @@ class MainWindow(
 
     def closeEvent(self, event) -> None:
         self._stop_launch_monitor("application is closing")
+        # The generator runs independently of Wyrd; stop UI polling without signalling the tool.
+        self._mo2_tool_monitor.stop()
         self._game_watch_timer.stop()
         self._mo2_session_timer.stop()
         self._session_ui_timer.stop()

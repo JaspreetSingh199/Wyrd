@@ -194,6 +194,8 @@ class SkseWorkflowMixin:
             self.refresh_reshade_detection()
         elif current == 2:
             self.refresh_enb_manager_state()
+        elif current == 3:
+            self._refresh_mo2_tool_instance_picker()
 
     def prepare_skse_from_page(self) -> None:
         """Download and extract SKSE into Wyrd storage; never install into Skyrim."""

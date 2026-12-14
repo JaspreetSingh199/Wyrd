@@ -1601,12 +1601,50 @@ class MainWindowPagesMixin:
         )
         mo2_tools_intro.setObjectName("mo2ManagedToolsIntro")
         mo2_tools_intro_status = QLabel(
-            "Tool registration and launch integration are being built. No MO2 settings or tool files are changed here yet."
+            "Refresh this page after adding entries in MO2's Executables editor. Wyrd verifies registered tools and launches them through MO2; it never edits the executable list."
         )
         mo2_tools_intro_status.setObjectName("muted")
         mo2_tools_intro_status.setWordWrap(True)
         mo2_tools_intro.layout().addWidget(mo2_tools_intro_status)
         mo2_tools_layout.addWidget(mo2_tools_intro)
+
+        mo2_tools_context_panel = panel(
+            "SELECTED MO2 INSTANCE",
+            "Choose the Skyrim instance whose executable registrations and active profile should be checked."
+        )
+        context_row = QHBoxLayout()
+        context_row.setSpacing(9)
+        context_row.addWidget(QLabel("Instance"))
+        self.mo2_tools_instance_combo = QComboBox()
+        self.mo2_tools_instance_combo.setObjectName("mo2ToolsInstanceCombo")
+        self.mo2_tools_instance_combo.setMinimumWidth(300)
+        self.mo2_tools_instance_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        context_row.addWidget(self.mo2_tools_instance_combo, 1)
+        self.mo2_tools_open_button = QPushButton("Open selected MO2")
+        self.mo2_tools_open_button.setObjectName("secondaryAction")
+        self.mo2_tools_open_button.clicked.connect(self.open_selected_mo2_tools_instance)
+        context_row.addWidget(self.mo2_tools_open_button)
+        self.mo2_tools_refresh_button = QPushButton("Refresh && Verify")
+        self.mo2_tools_refresh_button.setObjectName("primaryAction")
+        self.mo2_tools_refresh_button.clicked.connect(self.refresh_mo2_tool_inventory)
+        context_row.addWidget(self.mo2_tools_refresh_button)
+        mo2_tools_context_panel.layout().addLayout(context_row)
+
+        self.mo2_tools_profile_label = QLabel("Selected profile: awaiting MO2 discovery.")
+        self.mo2_tools_profile_label.setObjectName("muted")
+        mo2_tools_context_panel.layout().addWidget(self.mo2_tools_profile_label)
+        self.mo2_tools_context_status = QLabel(
+            "Select a discovered Skyrim MO2 instance, then refresh to inspect registered tools."
+        )
+        self.mo2_tools_context_status.setObjectName("muted")
+        self.mo2_tools_context_status.setWordWrap(True)
+        mo2_tools_context_panel.layout().addWidget(self.mo2_tools_context_status)
+        self.mo2_tool_run_status = QLabel("No generator has been launched in this session.")
+        self.mo2_tool_run_status.setObjectName("toolStatusSecondary")
+        self.mo2_tool_run_status.setWordWrap(True)
+        mo2_tools_context_panel.layout().addWidget(self.mo2_tool_run_status)
+        self.mo2_tools_instance_combo.currentIndexChanged.connect(self.refresh_mo2_tool_inventory)
+        mo2_tools_layout.addWidget(mo2_tools_context_panel)
 
         mo2_tool_grid = QGridLayout()
         mo2_tool_grid.setHorizontalSpacing(13)
@@ -1628,6 +1666,7 @@ class MainWindowPagesMixin:
         pandora_panel.layout().addWidget(pandora_detail)
         pandora_state = QLabel("MO2 executable registration required")
         pandora_state.setObjectName("toolStatusSecondary")
+        self.mo2_tool_pandora_state = pandora_state
         pandora_panel.layout().addWidget(pandora_state)
         mo2_tool_grid.addWidget(pandora_panel, 0, 0)
 
@@ -1646,6 +1685,7 @@ class MainWindowPagesMixin:
         bodyslide_panel.layout().addWidget(bodyslide_detail)
         bodyslide_state = QLabel("MO2 executable registration required")
         bodyslide_state.setObjectName("toolStatusSecondary")
+        self.mo2_tool_bodyslide_state = bodyslide_state
         bodyslide_panel.layout().addWidget(bodyslide_state)
         mo2_tool_grid.addWidget(bodyslide_panel, 0, 1)
 
@@ -1664,10 +1704,37 @@ class MainWindowPagesMixin:
         dyndolod_panel.layout().addWidget(dyndolod_detail)
         dyndolod_state = QLabel("MO2 executable registration required")
         dyndolod_state.setObjectName("toolStatusSecondary")
+        self.mo2_tool_dyndolod_state = dyndolod_state
         dyndolod_panel.layout().addWidget(dyndolod_state)
         mo2_tool_grid.addWidget(dyndolod_panel, 1, 0, 1, 2)
 
         mo2_tools_layout.addLayout(mo2_tool_grid)
+
+        mo2_tool_entries_panel = panel(
+            "REGISTERED GENERATORS",
+            "Only recognized generator executables registered in this MO2 instance are listed. "
+            "A Run action always invokes MO2's registered-executable command so MO2 supplies USVFS."
+        )
+        self.mo2_tool_entries_table = QTableWidget(0, 5)
+        self.mo2_tool_entries_table.setObjectName("mo2ToolEntriesTable")
+        self.mo2_tool_entries_table.setHorizontalHeaderLabels(
+            ["Tool", "MO2 executable title", "Binary", "Verification", "Action"]
+        )
+        self.mo2_tool_entries_table.verticalHeader().setVisible(False)
+        self.mo2_tool_entries_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.mo2_tool_entries_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.mo2_tool_entries_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.mo2_tool_entries_table.setWordWrap(False)
+        self.mo2_tool_entries_table.setMinimumHeight(190)
+        self.mo2_tool_entries_table.setAlternatingRowColors(True)
+        tool_header = self.mo2_tool_entries_table.horizontalHeader()
+        tool_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        tool_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        tool_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        tool_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        tool_header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        mo2_tool_entries_panel.layout().addWidget(self.mo2_tool_entries_table)
+        mo2_tools_layout.addWidget(mo2_tool_entries_panel)
         mo2_tools_layout.addStretch(1)
 
         mo2_tools_scroll = QScrollArea()
