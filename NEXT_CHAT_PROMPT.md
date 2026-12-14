@@ -733,3 +733,64 @@ Shutdown cleanup safety refinement:
 CI fixture fix:
 - The fail-closed inventory test's fake file-manager process now exposes the
   QProcess state used by shutdown cleanup.
+
+## MO2 Tool Integration R&D (2026-12-14)
+
+A new research branch was created from the ENB rework branch:
+- Branch: v1-extension-mo2-tool-integration
+- Base commit: 7078b3b157ab4d3c2d772448d9c616a3e50c8670
+- No production code, MO2 INI, game files, Steam prefix or mod data has been changed.
+
+Research document:
+- docs/research/MO2-TOOL-INTEGRATION-RD.md
+
+Decision:
+- Pandora, BodySlide/Outfit Studio and DynDOLOD 3/TexGen should be registered as
+  MO2 executables and run through MO2's VFS.
+- Wyrd owns discovery, recipe guidance, read-only verification, prerequisite
+  checks, safe output plans and diagnostics.
+- MO2 remains authoritative for mod installation, profile/load order, tool
+  registration and USVFS. Do not build another VFS or write MO2 executable
+  configuration in the first iteration.
+
+Key tool findings:
+- Pandora: install as an MO2 mod; create Pandora Output; use explicit -o
+  because its README warns against relying on MO2's generic output redirect.
+  --tesv is for alternate/multiple game roots.
+- BodySlide: install as a mod; add BodySlide/Outfit Studio from MO2's Data
+  view; set the active Skyrim Data path and a dedicated BodySlide Output mod in
+  BodySlide's own settings.
+- DynDOLOD/TexGen: standalone tool install, MO2 executable registrations,
+  -sse, -d and -o; output path must be external staging, not game/Data,
+  SteamApps, or any mod-manager folder. Run TexGen, install its output mod,
+  then run DynDOLOD and install its output mod.
+
+Current Wyrd code map:
+- mo2_instances.py already parses executable title, binary, arguments and
+  working directory read-only.
+- mo2_targets.py is intentionally game/SKSE-specific; do not loosen it.
+  Add a separate generic tool resolver.
+- registered_executable_workflow.py is a candidate but must be audited:
+  it uses the shared LaunchSession/process monitor, and Skyrim AppID 489830
+  currently takes a Skyrim-specific detection path.
+- MO2's upstream run command supports configured executable names and declares
+  forwarding to the primary MO2 process. This must be validated against
+  Wyrd's exact installed MO2 release and Proton before use.
+- mo2-storage-architecture.md currently defines Wyrd's MO2 discovery as
+  read-only. Keep the initial approach as "configure inside MO2, then Wyrd
+  verifies"; no automatic INI writer yet.
+
+Next R&D steps:
+1. Verify the exact MO2 2.5.2 command-line source contract (including whether
+   the run command and primary-process forwarding behavior match current
+   master).
+2. Prove VFS inheritance using a benign test executable and marker file from
+   an enabled MO2 mod, first with MO2 closed and then with it already open.
+3. Design tool-specific process tracking so generator runs are not mistaken
+   for Skyrim/SKSE launch sessions.
+4. Implement Pandora as the first prototype only after the above tests pass.
+5. Then BodySlide; DynDOLOD/TexGen last due separate staging and output import.
+
+ENB remains feature-complete; actual in-game runtime visual confirmation is
+still a separate pending validation. No production code has been changed in
+this R&D phase.
