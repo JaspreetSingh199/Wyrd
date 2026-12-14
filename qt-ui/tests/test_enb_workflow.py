@@ -157,6 +157,16 @@ class EnbWorkflowUiTests(unittest.TestCase):
         self.assertTrue(w.enb_reset_selection_button.visible)
         self.assertTrue(w.enb_reset_selection_button.enabled)
 
+    def test_opening_multiple_enb_profile_folders_is_allowed_and_tracked_independently(self):
+        import inspect
+        source = inspect.getsource(EnbWorkflowMixin.open_selected_enb_profile_folder)
+        self.assertNotIn("Close the currently opened ENB profile folder first", source)
+        self.assertIn("self._enb_folder_processes", source)
+        self.assertIn("wyrd_enb_cleanup_profile_id", source)
+        finished = inspect.getsource(EnbWorkflowMixin._on_enb_folder_process_finished)
+        self.assertIn("process.property(\"wyrd_enb_cleanup_profile_id\")", finished)
+        self.assertIn("process.property(\"wyrd_tracks_enb_window\")", finished)
+
     def test_missing_skyrim_clears_tables_and_disables_profile_controls(self):
         w = self._window()
         w.game_state = {"found": False}
