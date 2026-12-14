@@ -988,6 +988,7 @@ class MainWindowPagesMixin:
         self.backup_inventory_status.setObjectName("muted")
         self.backup_inventory_status.setWordWrap(True)
         backup_manager_panel.layout().addWidget(self.backup_inventory_status)
+        downgrader_layout.addWidget(backup_manager_panel)
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)

@@ -650,3 +650,8 @@ CI correction for Backup Manager relocation:
 - The first run exposed a missing QTableWidget import in the embedded Qt smoke
   script. The placement assertion now uses the existing widget's runtime type;
   application code is unchanged by this correction.
+
+Backup Manager layout attachment correction:
+- Attached the relocated Backup Manager panel to the Version Manager layout
+  after moving its construction block. This ensures it is actually visible
+  there rather than merely constructed.
