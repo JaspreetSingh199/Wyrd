@@ -1,0 +1,37 @@
+"""Regression checks for the central Troubleshooting backup UI wiring."""
+from __future__ import annotations
+
+import inspect
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from backup_workflow import BackupManagerWorkflowMixin
+
+
+class BackupWorkflowTests(unittest.TestCase):
+    def test_manifest_restore_clears_protection_for_entire_live_manifest_path(self):
+        source = inspect.getsource(BackupManagerWorkflowMixin._restore_manifest_backup_item)
+        self.assertIn("restored_manifest", source)
+        self.assertIn("recorded_manifest.resolve(strict=False) == restored_manifest.resolve(strict=False)", source)
+        self.assertIn('protection["active"] = False', source)
+        self.assertIn('protection["restored_from_backup"] = str(backup)', source)
+
+    def test_backup_manager_exposes_inventory_and_delegates_game_restore_to_verified_workflow(self):
+        source = inspect.getsource(BackupManagerWorkflowMixin)
+        self.assertIn("discover_wyrd_backups", source)
+        self.assertIn("self._restore_skyrim_backup()", source)
+        self.assertIn("self._delete_selected_skyrim_backup()", source)
+        self.assertIn("delete_restored_catalog_backup", source)
+        self.assertIn("delete_manifest_backup", source)
+        self.assertIn("delete_enb_revision", source)
+
+    def test_file_backups_open_their_containing_managed_folder(self):
+        source = inspect.getsource(BackupManagerWorkflowMixin.open_selected_backup_folder)
+        self.assertIn('item.get("folder_path") or item["path"]', source)
+
+
+if __name__ == "__main__":
+    unittest.main()
