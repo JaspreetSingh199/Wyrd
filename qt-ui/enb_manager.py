@@ -817,11 +817,36 @@ def _read_profile_index(game: Path) -> dict:
         ids.add(pid); names.add(name.casefold())
     return index
 
-def _profile_path(game: Path, profile_id: str) -> Path:
+def _profile_folder_name(value: str) -> str:
+    """Validate a display name as one portable, human-readable folder name."""
+    name = _profile_name(value)
+    invalid = set('/\\<>:"|?*')
+    if name in {".", ".."} or name.startswith(".") or name.endswith((".", " ")) or any(char in invalid for char in name):
+        raise EnbManagerError("Profile names must be valid folder names: no path separators, reserved characters or leading dots.")
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+    if name.split(".", 1)[0].upper() in reserved:
+        raise EnbManagerError("That profile name is reserved by Windows and cannot be used as a portable folder name.")
+    return name
+
+
+def _profile_path(game: Path, profile_id: str, *, name: str | None = None) -> Path:
     if not isinstance(profile_id, str) or not _PROFILE_ID_RE.fullmatch(profile_id):
         raise EnbManagerError("The ENB profile identifier is invalid.")
     root = _profiles_root(game)
-    path = root / profile_id
+    legacy_path = root / profile_id
+    try:
+        folder_name = _profile_folder_name(name) if name is not None else None
+    except EnbManagerError:
+        # Older profile names could contain characters unsuitable for folder names.
+        # Keep those legacy profiles accessible until renamed to a portable name.
+        folder_name = None
+    named_path = root / folder_name if folder_name else None
+    if named_path is not None and named_path != legacy_path and named_path.exists():
+        if legacy_path.exists() or legacy_path.is_symlink():
+            raise EnbManagerError(f"Both legacy and named folders exist for ENB profile '{name}'. Resolve the duplicate before continuing.")
+        path = named_path
+    else:
+        path = legacy_path
     if path.is_symlink() or not path.is_dir():
         raise EnbManagerError("The ENB profile folder is missing or unsafe.")
     resolved_root, resolved = root.resolve(strict=True), path.resolve(strict=True)
@@ -829,37 +854,81 @@ def _profile_path(game: Path, profile_id: str) -> Path:
         resolved.relative_to(resolved_root)
     except ValueError as error:
         raise EnbManagerError("The ENB profile folder resolves outside Wyrd's profile storage.") from error
+    if named_path is not None and path == legacy_path and named_path != legacy_path:
+        if named_path.exists() or named_path.is_symlink():
+            raise EnbManagerError(f"Cannot migrate profile '{name}': its named folder already exists. Nothing was overwritten.")
+        # Migrate only the directory entry. User files and subdirectories are untouched.
+        try:
+            os.replace(legacy_path, named_path)
+        except OSError as error:
+            raise EnbManagerError(f"Could not rename the legacy ENB profile folder to '{name}': {error}") from error
+        resolved = named_path.resolve(strict=True)
     return resolved
+
 
 def _load_enb_profile(game: Path, profile_id: str) -> dict:
     index = _read_profile_index(game)
     item = next((entry for entry in index["profiles"] if entry["profile_id"] == profile_id), None)
     if item is None:
         raise EnbManagerError("The selected ENB profile is not registered with Wyrd.")
-    return {"profile_id": profile_id, "name": item["name"], "path": _profile_path(game, profile_id), "created_at": item.get("created_at")}
+    return {
+        "profile_id": profile_id, "name": item["name"],
+        "path": _profile_path(game, profile_id, name=item["name"]),
+        "created_at": item.get("created_at"),
+    }
+
 
 def create_enb_profile(game_path: Path, name: str) -> dict:
-    game = _game_root(game_path); name = _profile_name(name); index = _read_profile_index(game)
+    game = _game_root(game_path); name = _profile_folder_name(name); index = _read_profile_index(game)
     if any(item["name"].casefold() == name.casefold() for item in index["profiles"]):
         raise EnbManagerError("An ENB profile with that name already exists.")
-    root = _profiles_root(game, create=True); profile_id = uuid.uuid4().hex; folder = root / profile_id
+    root = _profiles_root(game, create=True)
+    if any(entry.name.casefold() == name.casefold() for entry in root.iterdir()):
+        raise EnbManagerError("A folder with that ENB profile name already exists in Wyrd's profile storage.")
+    profile_id = uuid.uuid4().hex; folder = root / name
     folder.mkdir(mode=0o700)
     index["profiles"].append({"profile_id": profile_id, "name": name, "created_at": _utc_now()})
     try:
         _write_json_atomic(_profile_index_path(game, create=True), index)
     except Exception:
         folder.rmdir(); raise
-    return {"ok": True, "profile_id": profile_id, "name": name, "path": folder, "message": f"Created ENB profile '{name}'. Add the author's files to its folder."}
+    return {
+        "ok": True, "profile_id": profile_id, "name": name, "path": folder,
+        "message": f"Created ENB profile '{name}'. Add the author's files to its folder.",
+    }
+
 
 def rename_enb_profile(game_path: Path, profile_id: str, name: str) -> dict:
-    game = _game_root(game_path); name = _profile_name(name); index = _read_profile_index(game)
+    game = _game_root(game_path); name = _profile_folder_name(name); index = _read_profile_index(game)
     item = next((entry for entry in index["profiles"] if entry["profile_id"] == profile_id), None)
     if item is None: raise EnbManagerError("The ENB profile no longer exists.")
     if any(entry["profile_id"] != profile_id and entry["name"].casefold() == name.casefold() for entry in index["profiles"]):
         raise EnbManagerError("An ENB profile with that name already exists.")
-    _profile_path(game, profile_id); item["name"] = name
-    _write_json_atomic(_profile_index_path(game, create=True), index)
-    return {"ok": True, "profile_id": profile_id, "name": name, "message": f"Renamed ENB profile to '{name}'. Its files were not changed."}
+    profile = _load_enb_profile(game, profile_id)
+    source = Path(profile["path"])
+    root = _profiles_root(game).resolve(strict=True)
+    target = root / name
+    if source != target:
+        for entry in root.iterdir():
+            if entry != source and entry.name.casefold() == name.casefold():
+                raise EnbManagerError("A folder with that ENB profile name already exists in Wyrd's profile storage.")
+        if target.exists() or target.is_symlink():
+            raise EnbManagerError("The destination ENB profile folder already exists; no files were moved.")
+        os.replace(source, target)
+    old_name = item["name"]
+    item["name"] = name
+    try:
+        _write_json_atomic(_profile_index_path(game, create=True), index)
+    except Exception:
+        item["name"] = old_name
+        if source != target and target.exists() and not source.exists():
+            os.replace(target, source)
+        raise
+    return {
+        "ok": True, "profile_id": profile_id, "name": name, "path": str(target),
+        "message": f"Renamed ENB profile to '{name}'. Its files were kept in the renamed folder.",
+    }
+
 
 def set_active_enb_profile(game_path: Path, profile_id: str | None) -> dict:
     game = _game_root(game_path); state = _read_activation(game, verify_packages=False); profile = None
