@@ -219,6 +219,10 @@ class BackupManagerWorkflowMixin:
             return
 
         errors = []
+        restored_manifest = (
+            Path(self.game_state["game_dir"]).expanduser().resolve(strict=True)
+            .parent.parent / "appmanifest_489830.acf"
+        )
         try:
             jobs = list_managed_jobs()
         except Exception as error:
@@ -227,16 +231,23 @@ class BackupManagerWorkflowMixin:
         for job in jobs:
             record = job.get("record") if isinstance(job, dict) else None
             protection = record.get("steam_manifest_protection") if isinstance(record, dict) else None
-            if not isinstance(protection, dict) or not protection.get("backup_directory"):
+            if not isinstance(protection, dict) or not protection.get("active"):
                 continue
             try:
-                same_backup = Path(str(protection["backup_directory"])).expanduser().resolve(strict=True) == backup.resolve(strict=True)
-            except (OSError, RuntimeError):
-                same_backup = False
-            if not same_backup:
+                recorded_manifest = Path(str(protection.get("manifest_path", ""))).expanduser()
+                same_manifest = bool(
+                    protection.get("manifest_path")
+                    and recorded_manifest.resolve(strict=False) == restored_manifest.resolve(strict=False)
+                )
+            except (OSError, RuntimeError, ValueError):
+                same_manifest = False
+            if not same_manifest:
                 continue
+            # Restoring any original ACF for this live path ends update protection
+            # for that path, even if another saved job references a different copy.
             protection["active"] = False
             protection["restored_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            protection["restored_from_backup"] = str(backup)
             try:
                 write_job_record(Path(job["job_directory"]), record)
                 current_job = getattr(self, "_downgrade_job_directory", None)
