@@ -508,11 +508,12 @@ class MainWindow(
             getattr(self, "_downgrader_apply_worker", None),
             getattr(self, "_skse_prepare_worker", None),
             getattr(self, "_reshade_operation_worker", None),
+            getattr(self, "_backup_inventory_worker", None),
         )
         if any(worker is not None and worker.isRunning() for worker in downgrader_workers):
             QMessageBox.information(
                 self, "Background operation is running",
-                "Wait for the current download, staging, backup, version switch, SKSE, ReShade or ENB operation to finish before closing Wyrd. "
+                "Wait for the current download, staging, backup inventory scan, version switch, SKSE, ReShade or ENB operation to finish before closing Wyrd. "
                 "Wyrd will not terminate Steam, MO2 or Skyrim."
             )
             event.ignore()
