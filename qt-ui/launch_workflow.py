@@ -358,9 +358,20 @@ class LaunchWorkflowMixin:
             return
 
         self._log("Steam is ready. " + game_check.get("message", "Skyrim launch context verified."))
-        self.progress_label.setText("Steam is ready; Skyrim verified. Starting MO2…")
-        self._update_launch_loader("Starting MO2…", "Steam is ready and Skyrim's installation and prefix are verified.")
-        self._start_modded_skyrim_after_steam(pending)
+        self.progress_label.setText("Steam is ready; checking Skyrim's registry path before MO2…")
+        self._update_launch_loader(
+            "Checking Skyrim's game location…",
+            "Verifying Bethesda's Installed Path before opening MO2.",
+        )
+        # Apply the same explicit Bethesda Installed Path check used by the
+        # standalone Open MO2 action. A missing or mismatched value must be
+        # offered for repair before MO2 is started through any Wyrd launch path.
+        # Declining the prompt safely cancels this launch.
+        self.ensure_skyrim_registry(
+            on_success=lambda launch=pending: QTimer.singleShot(
+                0, lambda: self._start_modded_skyrim_after_steam(launch),
+            )
+        )
 
     def _start_modded_skyrim_after_steam(self, pending: dict) -> None:
         """Start the existing MO2 -> Proton -> Skyrim SteamCompat chain."""
