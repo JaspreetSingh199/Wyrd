@@ -97,7 +97,7 @@ jobs:
           assert window.skse_runtime_panel.objectName() == "skseRuntimePanel"
           assert window.skse_how_it_works.objectName() == "skseHowItWorks"
           assert window.reshade_runtime_panel.objectName() == "reshadeRuntimePanel"
-          assert window.reshade_shader_panel.layout().indexOf(window.reshade_shader_config_button) >= 0
+          assert window.reshade_shader_actions.indexOf(window.reshade_shader_config_button) >= 0
           assert window.reshade_presets_panel.objectName() == "reshadePresetsPanel"
           assert window.reshade_safety_disclosure.objectName() == "reshadeSafetyDisclosure"
           assert window.reshade_preset_combo.minimumWidth() == 220

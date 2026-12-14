@@ -1204,6 +1204,7 @@ class MainWindowPagesMixin:
         self.reshade_shader_panel = reshade_shader_panel
         shader_actions = QHBoxLayout()
         shader_actions.setSpacing(9)
+        self.reshade_shader_actions = shader_actions
         self.reshade_shader_install_button = QPushButton("Install Default Shaders")
         self.reshade_shader_install_button.setObjectName("primaryAction")
         self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)

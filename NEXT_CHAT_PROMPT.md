@@ -695,3 +695,7 @@ ReShade page registration correction:
   rewrite, and removed the obsolete preset-row layout reference. The previous
   generated block replacement had clipped this tail; the next CI run validates
   the import and tab construction again.
+
+Qt smoke assertion correction:
+- Exposed the ReShade shader action row and check Configure Search Paths in
+  that nested row layout (rather than the parent panel layout).
