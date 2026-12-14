@@ -543,3 +543,28 @@ without an in-game comparison.
 6. Test restore only with a backup intentionally selected for recovery.
 7. No game files, Steam AppID 489830 prefix, saves, MO2 instance data or user
    profile contents should be modified by these inventory operations.
+
+## ENB feature status clarification (2026-12-14)
+
+User considers the ENB manager implementation feature-complete. Proper in-game
+validation is still pending, specifically confirming that the intended ENB
+files are actually loaded and applied by the game.
+
+The user clarified that the ENB file-explorer/game-view check is positive:
+the correct files are showing as applied in the explorer. Treat this as
+evidence that the profile/overlay file path is delivering the expected files
+to the game view. Do not reopen the ENB manager design or add more file
+verification plumbing without a concrete failure from runtime testing.
+
+Next ENB work should be validation only:
+- Launch with a known selected ENB profile and verify intended files appear in
+  the game view.
+- Confirm ENB runtime actually loads and the expected preset effects are
+  visible in-game.
+- Compare with ENB disabled to isolate any issue.
+- Only implement a fix if a specific incorrect/missing file or runtime issue
+  is observed.
+
+Current conclusion: ENB manager is considered done; implementation confidence
+is positive from the explorer check, but final runtime correctness is not yet
+confirmed by an in-game test.
