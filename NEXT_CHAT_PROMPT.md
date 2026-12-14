@@ -794,3 +794,27 @@ Next R&D steps:
 ENB remains feature-complete; actual in-game runtime visual confirmation is
 still a separate pending validation. No production code has been changed in
 this R&D phase.
+
+
+## MO2 Tools UI foundation (2026-12-14)
+
+A fourth tab was added to Modding Tools:
+- Tab: `ᛗ MO2 TOOLS`.
+- It groups Pandora Behaviour Engine+, BodySlide / Outfit Studio, and
+  DynDOLOD 3 / TexGen in one workspace because all three are intended to be
+  configured and launched through MO2.
+- The page explains that MO2 owns executable registration and USVFS execution;
+  Wyrd will own setup guidance and read-only verification.
+- Each tool has a concise installation/output recipe. The UI explicitly says
+  registration/launch integration is not implemented yet.
+- This is presentation-only. No MO2 INI, tool files, mod data, game files,
+  prefix or saves are changed.
+- CI's Qt construction/paint smoke test now expects four Modding Tools tabs
+  and checks all three MO2 tool cards.
+
+Next:
+1. Run/check CI for the latest branch head.
+2. Review the new page at normal and smaller window sizes; confirm card spacing
+   and copy fit the existing Nordic UI.
+3. Continue R&D Stage 0: verify the exact MO2 2.5.2 CLI run contract, then
+   prove USVFS inheritance before wiring any launch actions.

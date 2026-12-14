@@ -1011,8 +1011,8 @@ class MainWindowPagesMixin:
 
 
 
-        # Modding Tools is a small workspace with one focused tab per tool.
-        # Keep SKSE first and ReShade second; each tool owns its own scroll area.
+        # Modding Tools keeps Wyrd-managed runtime tools separate from the
+        # remaining utilities, which are configured and launched through MO2.
         modding_tools_page = QWidget()
         modding_tools_layout = QVBoxLayout(modding_tools_page)
         modding_tools_layout.setContentsMargins(0, 0, 0, 0)
@@ -1585,6 +1585,98 @@ class MainWindowPagesMixin:
         enb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         enb_scroll.setWidget(enb_page)
         self.modding_tools_tabs.addTab(enb_scroll, "ᛖ   ENB")
+
+        # MO2-managed generators live together: Wyrd guides and verifies their
+        # registrations, while MO2 remains responsible for USVFS execution.
+        mo2_tools_page = QWidget()
+        mo2_tools_layout = QVBoxLayout(mo2_tools_page)
+        mo2_tools_layout.setContentsMargins(18, 18, 18, 18)
+        mo2_tools_layout.setSpacing(13)
+
+        mo2_tools_intro = panel(
+            "MO2-MANAGED TOOLS",
+            "Configure these tools in the selected Mod Organizer 2 instance and launch them through MO2. "
+            "That keeps their access to enabled mods inside MO2's virtual filesystem. Wyrd will provide "
+            "tool-specific setup guidance and verification here; it will not replace MO2's tool or mod management."
+        )
+        mo2_tools_intro.setObjectName("mo2ManagedToolsIntro")
+        mo2_tools_intro_status = QLabel(
+            "Tool registration and launch integration are being built. No MO2 settings or tool files are changed here yet."
+        )
+        mo2_tools_intro_status.setObjectName("muted")
+        mo2_tools_intro_status.setWordWrap(True)
+        mo2_tools_intro.layout().addWidget(mo2_tools_intro_status)
+        mo2_tools_layout.addWidget(mo2_tools_intro)
+
+        mo2_tool_grid = QGridLayout()
+        mo2_tool_grid.setHorizontalSpacing(13)
+        mo2_tool_grid.setVerticalSpacing(13)
+        mo2_tool_grid.setColumnStretch(0, 1)
+        mo2_tool_grid.setColumnStretch(1, 1)
+
+        pandora_panel = panel(
+            "PANDORA BEHAVIOUR ENGINE+",
+            "Behaviour generation from the active MO2 mod set."
+        )
+        pandora_panel.setObjectName("mo2ToolPandora")
+        pandora_detail = QLabel(
+            "Install Pandora as an MO2 mod, register its executable in MO2, and direct generated files "
+            "to a dedicated Pandora Output mod using Pandora's explicit -o argument."
+        )
+        pandora_detail.setObjectName("muted")
+        pandora_detail.setWordWrap(True)
+        pandora_panel.layout().addWidget(pandora_detail)
+        pandora_state = QLabel("MO2 executable registration required")
+        pandora_state.setObjectName("toolStatusSecondary")
+        pandora_panel.layout().addWidget(pandora_state)
+        mo2_tool_grid.addWidget(pandora_panel, 0, 0)
+
+        bodyslide_panel = panel(
+            "BODysLIDE / OUTFIT STUDIO",
+            "Build body and outfit meshes using the active MO2 profile."
+        )
+        bodyslide_panel.setObjectName("mo2ToolBodySlide")
+        bodyslide_detail = QLabel(
+            "Install BodySlide through MO2 and register BodySlide x64 and, if needed, Outfit Studio "
+            "from MO2's Data view. Configure its game Data path and a dedicated BodySlide Output mod "
+            "inside BodySlide."
+        )
+        bodyslide_detail.setObjectName("muted")
+        bodyslide_detail.setWordWrap(True)
+        bodyslide_panel.layout().addWidget(bodyslide_detail)
+        bodyslide_state = QLabel("MO2 executable registration required")
+        bodyslide_state.setObjectName("toolStatusSecondary")
+        bodyslide_panel.layout().addWidget(bodyslide_state)
+        mo2_tool_grid.addWidget(bodyslide_panel, 0, 1)
+
+        dyndolod_panel = panel(
+            "DYNDOLOD 3 / TEXGEN",
+            "Generate LOD assets from the active MO2 virtual Data view."
+        )
+        dyndolod_panel.setObjectName("mo2ToolDynDOLOD")
+        dyndolod_detail = QLabel(
+            "Keep the standalone tools outside Skyrim and MO2 storage, then register TexGen and DynDOLOD "
+            "separately in MO2. Generate into a dedicated external staging folder; install each finished "
+            "output as its own MO2 mod. Run TexGen before DynDOLOD."
+        )
+        dyndolod_detail.setObjectName("muted")
+        dyndolod_detail.setWordWrap(True)
+        dyndolod_panel.layout().addWidget(dyndolod_detail)
+        dyndolod_state = QLabel("MO2 executable registration required")
+        dyndolod_state.setObjectName("toolStatusSecondary")
+        dyndolod_panel.layout().addWidget(dyndolod_state)
+        mo2_tool_grid.addWidget(dyndolod_panel, 1, 0, 1, 2)
+
+        mo2_tools_layout.addLayout(mo2_tool_grid)
+        mo2_tools_layout.addStretch(1)
+
+        mo2_tools_scroll = QScrollArea()
+        mo2_tools_scroll.setWidgetResizable(True)
+        mo2_tools_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        mo2_tools_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        mo2_tools_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        mo2_tools_scroll.setWidget(mo2_tools_page)
+        self.modding_tools_tabs.addTab(mo2_tools_scroll, "ᛗ   MO2 TOOLS")
 
         modding_tools_layout.addWidget(self.modding_tools_tabs)
         self.tabs.addTab(modding_tools_page, "MODDING TOOLS")

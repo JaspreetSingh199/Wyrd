@@ -71,13 +71,18 @@ jobs:
           assert actual_pages == expected_pages, actual_pages
           assert window.environment_nav.text() == "ᚱ   Launch"
 
-          # Modding Tools keeps the runic SKSE and ReShade tabs, followed by the
-          # single consolidated ENB library page.
-          assert window.modding_tools_tabs.count() == 3
+          # Modding Tools keeps Wyrd-managed SKSE/ReShade/ENB tabs separate
+          # from the utilities configured and launched through MO2.
+          assert window.modding_tools_tabs.count() == 4
           assert "QTabWidget#moddingToolsTabs::pane" in main.STYLE
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
           assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
+          assert window.modding_tools_tabs.tabText(3) == "ᛗ   MO2 TOOLS"
+          assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ManagedToolsIntro") is not None
+          assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolPandora") is not None
+          assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolBodySlide") is not None
+          assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolDynDOLOD") is not None
           tool_tab_bar = window.modding_tools_tabs.tabBar()
           tool_tab_widths = [tool_tab_bar.tabRect(index).width()
                              for index in range(tool_tab_bar.count())]
@@ -202,7 +207,7 @@ jobs:
 
           window.close()
           app.processEvents()
-          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade/ENB tabs and Launch UI verified")
+          print("Current Wyrd pages, Version Manager actions, SKSE/ReShade/ENB/MO2 Tools tabs and Launch UI verified")
           PY
       - name: Python compile checks
         run: python3 -m compileall -q qt-ui
