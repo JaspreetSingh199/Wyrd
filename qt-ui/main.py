@@ -32,6 +32,7 @@ from depotdownloader_workflow import DepotDownloaderWorkflowMixin
 from reshade_workflow import ReShadeWorkflowMixin
 from skse_workflow import SkseWorkflowMixin
 from enb_workflow import EnbWorkflowMixin
+from backup_workflow import BackupManagerWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -50,6 +51,7 @@ class MainWindow(
     SkseWorkflowMixin,
     ReShadeWorkflowMixin,
     EnbWorkflowMixin,
+    BackupManagerWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
 ):
@@ -287,6 +289,7 @@ class MainWindow(
         self.logs_nav.setChecked(index == 2)
         if index == 1:
             self.refresh_reshade_maintenance_panel()
+            self.refresh_backup_inventory()
         if index == 3:
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
