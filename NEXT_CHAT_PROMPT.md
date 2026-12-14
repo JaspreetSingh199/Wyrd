@@ -608,3 +608,19 @@ Next:
   use/delete. No changes to physical Skyrim files, AppID 489830 prefix or
   saves are intended.
 5. Continue with the pending in-game ENB validation separately.
+
+## ENB header removal and even modding-tool tabs (2026-12-14)
+
+- Removed the ENB hero/header card (title, subtitle, rune and decorative artwork).
+  The Next MO2 Launch card is now the first ENB content, with consistent
+  18px page margins.
+- Made the SKSE / ReShade / ENB tab bar use equal-width tabs across the
+  available horizontal space, avoiding the short left-clustered tab row.
+- Removed unused stylesheet rules for the deleted ENB hero.
+- Updated the Qt CI smoke test to assert the ENB hero is absent and the three
+  modding-tool tabs have equal widths.
+- No ENB backend, wrapper, profile, OverlayFS, or launch behavior changed.
+
+Validation:
+- Check CI for the latest branch head before asking the user to pull.
+- No local desktop/CachyOS layout validation was performed in this connector session.

@@ -77,6 +77,13 @@ jobs:
           assert window.modding_tools_tabs.tabText(0) == "ᚨ   SKSE"
           assert window.modding_tools_tabs.tabText(1) == "ᛊ   ReShade"
           assert window.modding_tools_tabs.tabText(2) == "ᛖ   ENB"
+          tool_tab_bar = window.modding_tools_tabs.tabBar()
+          tool_tab_widths = [tool_tab_bar.tabRect(index).width()
+                             for index in range(tool_tab_bar.count())]
+          assert tool_tab_bar.expanding()
+          assert max(tool_tab_widths) - min(tool_tab_widths) <= 1, tool_tab_widths
+          assert window.findChild(QLabel, "enbHeroTitle") is None
+          assert window.findChild(QFrame, "enbHeroBanner") is None
           assert window.enb_profiles_table.columnCount() == 2
           assert window.enb_profiles_table.horizontalHeaderItem(0).text() == "Profile"
           assert window.enb_profiles_table.horizontalHeaderItem(1).text() == "State"

@@ -6,7 +6,7 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
     QPushButton, QToolButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
-    QTabWidget, QSizePolicy, QProgressBar, QTableWidget, QTableWidgetItem,
+    QTabWidget, QTabBar, QSizePolicy, QProgressBar, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QStackedWidget,
 )
 from mo2_library_dialog import Mo2LibraryDialog
@@ -37,6 +37,21 @@ class _LoginQrOverlayHost(QFrame):
         self.qr_overlay.setGeometry(self.rect())
         if self.qr_overlay.isVisible():
             self.qr_overlay.raise_()
+
+
+class _EvenTabBar(QTabBar):
+    """Give a small tool-tab row equal-width tabs across its available width."""
+
+    def tabSizeHint(self, index):
+        hint = QTabBar.tabSizeHint(self, index)
+        count = self.count()
+        if count > 1:
+            common_width = max(
+                QTabBar.tabSizeHint(self, tab_index).width()
+                for tab_index in range(count)
+            )
+            hint.setWidth(common_width)
+        return hint
 
 
 class _AnimatedDisclosure(QWidget):
@@ -993,6 +1008,11 @@ class MainWindowPagesMixin:
         self.modding_tools_tabs = QTabWidget()
         self.modding_tools_tabs.setDocumentMode(True)
         self.modding_tools_tabs.setObjectName("moddingToolsTabs")
+        self.modding_tools_tabs.setTabBar(_EvenTabBar())
+        self.modding_tools_tabs.tabBar().setExpanding(True)
+        self.modding_tools_tabs.tabBar().setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
 
         skse_page = QWidget()
         skse_layout = QVBoxLayout(skse_page)
@@ -1351,34 +1371,8 @@ class MainWindowPagesMixin:
         # between a first-use empty state and the regular table/actions.
         enb_page = QWidget()
         enb_layout = QVBoxLayout(enb_page)
-        enb_layout.setContentsMargins(18, 16, 18, 18)
+        enb_layout.setContentsMargins(18, 18, 18, 18)
         enb_layout.setSpacing(13)
-
-        enb_hero = QFrame()
-        enb_hero.setObjectName("enbHeroBanner")
-        enb_hero_layout = QHBoxLayout(enb_hero)
-        enb_hero_layout.setContentsMargins(18, 12, 14, 12)
-        enb_hero_layout.setSpacing(16)
-        enb_hero_rune = QLabel("ᛖ")
-        enb_hero_rune.setObjectName("enbHeroRune")
-        enb_hero_rune.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        enb_hero_rune.setFixedWidth(52)
-        enb_hero_layout.addWidget(enb_hero_rune)
-        enb_hero_copy = QVBoxLayout()
-        enb_hero_copy.setSpacing(4)
-        enb_heading = QLabel("ENB MANAGER")
-        enb_heading.setObjectName("enbHeroTitle")
-        enb_hero_copy.addWidget(enb_heading)
-        enb_intro = QLabel("Apply and manage ENB profiles for Skyrim Special Edition.")
-        enb_intro.setObjectName("enbHeroSubtitle")
-        enb_intro.setWordWrap(True)
-        enb_hero_copy.addWidget(enb_intro)
-        enb_hero_layout.addLayout(enb_hero_copy, 1)
-        enb_hero_artwork = ArtworkFrame("azura_night_hero.jpg", fit="cover")
-        enb_hero_artwork.setObjectName("enbHeroArtwork")
-        enb_hero_artwork.setFixedSize(236, 104)
-        enb_hero_layout.addWidget(enb_hero_artwork)
-        enb_layout.addWidget(enb_hero)
 
         enb_stack_panel = panel(
             "NEXT MO2 LAUNCH",
