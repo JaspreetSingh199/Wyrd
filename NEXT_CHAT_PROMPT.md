@@ -645,3 +645,8 @@ Validation:
 - Check tests and release-bundle jobs for the new branch head.
 - On CachyOS, confirm no parent border around SKSE / ReShade / ENB, and confirm
   Backup Manager appears in Version Manager and refreshes on entry.
+
+CI correction for Backup Manager relocation:
+- The first run exposed a missing QTableWidget import in the embedded Qt smoke
+  script. The placement assertion now uses the existing widget's runtime type;
+  application code is unchanged by this correction.
