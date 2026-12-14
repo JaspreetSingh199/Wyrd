@@ -305,3 +305,49 @@ Next session:
 For tomorrow's test, pull `v1-extension-enb-rework` at or after
 `ca1a84f1aa478510ca4811b54c137cc972fdf708`. The latest handoff-only commit
 will be newer; check its CI run before treating that exact head as validated.
+
+## Unmodded launch popup and Skyrim detection correction (2026-12-14)
+
+Working branch remains `v1-extension-enb-rework`. Do not touch `main`,
+merge or open a PR unless explicitly asked.
+
+Changes:
+- Removed the post-success informational QMessageBox from the direct unmodded
+  Skyrim launch flow. The pre-launch confirmation remains, as do Steam-not-ready
+  and launch-failure warnings. A successful launch now logs its result and
+  updates the status label without an extra acknowledgement dialog.
+- Corrected startup game-path precedence in `environment_workflow.py`:
+  a fresh successful Steam AppID 489830 manifest scan is authoritative.
+  The saved Wyrd game path is used only if Steam discovery fails, and the
+  fallback path is canonicalized before storing it in runtime state.
+- `skyrim_detection.py` itself was checked against the pre-ENB baseline
+  commit `fc54da29e85fe09acc5d4be0f306d62ece67d026` and is unchanged
+  (same blob SHA). The detector's Steam root/library/manifest algorithm was
+  not rewritten. Existing tests cover default and alternate Steam libraries.
+- This specifically prevents a stale saved path or a symlink-spelling
+  difference from overriding a fresh valid Steam detection.
+
+Commits:
+- `6b127775b88ee1960b3b1a127ecdd6e5ad673406` — remove unmodded launch
+  success popup.
+- `8a97101df0494e4b32eb9f99c83375387842b030` — prefer fresh Steam
+  detection over saved-path fallback.
+
+Validation:
+- The exact success popup is absent from `start_skyrim_direct()`.
+- Static source inspection confirms live Steam detection wins and saved path
+  is fallback-only.
+- CI for the latest branch head must be checked before asking the user to pull.
+- No local test run or actual desktop launch was performed in this session.
+- No physical Skyrim files, AppID 489830 prefix, saves, or detection manifests
+  were modified.
+
+Next:
+1. Check latest GitHub Actions run for this branch head.
+2. If green, ask user to pull and verify Skyrim appears in the Launch page.
+3. Verify the displayed detected path is the actual Steam library install.
+4. Launch unmodded Skyrim: retain the initial confirmation, but no success
+   popup should appear after the launch request is accepted.
+5. If detection still fails, collect the Wyrd startup log's Steam roots checked,
+   the appmanifest_489830.acf location and detected game path before changing
+   the detector itself.
