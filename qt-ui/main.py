@@ -475,18 +475,6 @@ class MainWindow(
         self.progress_label.setText("Wyrd settings reset. Default settings restored.")
 
     def closeEvent(self, event) -> None:
-        folder_processes = list(getattr(self, "_enb_folder_processes", []))
-        if any(
-            process.property("wyrd_tracks_enb_window")
-            and process.state() != process.ProcessState.NotRunning
-            for process in folder_processes
-        ):
-            QMessageBox.information(
-                self, "File manager is open",
-                "Close the ENB profile folder windows before closing Wyrd so empty-profile cleanup can finish."
-            )
-            event.ignore()
-            return
         self._stop_launch_monitor("application is closing")
         self._game_watch_timer.stop()
         self._mo2_session_timer.stop()
@@ -518,6 +506,10 @@ class MainWindow(
             )
             event.ignore()
             return
+        # File-manager windows must not block application shutdown. Resolve
+        # only temporary profile folders created by this session; empty ones
+        # are removed and any folder containing user files is preserved.
+        self.cleanup_pending_enb_profile_folders()
         event.accept()
 
 

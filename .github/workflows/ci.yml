@@ -104,6 +104,10 @@ jobs:
           assert window.enb_wrapper_toggle_button.parentWidget() is window.enb_stack_panel
           assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
           assert window.enb_profile_toggle_button.text() == "Use in MO2"
+          import inspect
+          close_source = inspect.getsource(window.closeEvent)
+          assert "File manager is open" not in close_source
+          assert "cleanup_pending_enb_profile_folders" in close_source
 
           # The central Backup Manager lives on Version Manager, in the
           # former Recovery & Restore area, not Troubleshooting.

@@ -699,3 +699,26 @@ ReShade page registration correction:
 Qt smoke assertion correction:
 - Exposed the ReShade shader action row and check Configure Search Paths in
   that nested row layout (rather than the parent panel layout).
+
+## ENB profile-folder shutdown cleanup fix (2026-12-14)
+
+- Removed the modal "File manager is open" shutdown blocker. Wyrd can close
+  normally while a tracked ENB profile folder window is open.
+- Before accepting shutdown, Wyrd inspects only profile IDs associated with
+  the create-and-open workflow (cleanup ID on tracked Dolphin windows). It
+  deletes a profile only if the manager inventory validates its path and the
+  folder is still empty.
+- Any profile folder containing a file or subfolder is preserved. Existing
+  profiles opened manually are not marked for cleanup and are not considered.
+- Cleanup is best-effort and fail-closed: unreadable inventory, unsafe paths,
+  filesystem errors or manager deletion errors are logged and do not block
+  application shutdown or trigger deletion.
+- Added regression tests for empty-only deletion and inventory-failure safety,
+  plus a Qt smoke assertion that the blocking dialog is gone and cleanup is
+  connected to closeEvent.
+
+Validation:
+- Check CI on the new branch head.
+- On CachyOS, create a new empty ENB profile, open its folder, and close Wyrd:
+  Wyrd should close without the old dialog, and the empty profile should be
+  cleaned up. Repeat after adding a file: the profile and file must remain.

@@ -271,6 +271,86 @@ class EnbWorkflowUiTests(unittest.TestCase):
 
         self.assertEqual(events, [])
 
+    def test_shutdown_cleanup_removes_only_empty_new_profile_folders(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            empty_folder = root / "EmptyPreset"
+            populated_folder = root / "PopulatedPreset"
+            empty_folder.mkdir()
+            populated_folder.mkdir()
+            (populated_folder / "enbseries.ini").write_text("[GLOBAL]\n", encoding="utf-8")
+
+            w = self._window()
+            w.game_state = {"found": True, "game_dir": str(root / "game")}
+            w._log = Mock()
+            profiles = [
+                {"profile_id": "empty-id", "name": "EmptyPreset", "path": str(empty_folder)},
+                {"profile_id": "populated-id", "name": "PopulatedPreset", "path": str(populated_folder)},
+            ]
+
+            class FakeProcess:
+                def __init__(self, tracked, profile_id):
+                    self.values = {
+                        "wyrd_tracks_enb_window": tracked,
+                        "wyrd_enb_cleanup_profile_id": profile_id,
+                    }
+                def property(self, key):
+                    return self.values.get(key)
+
+            w._enb_folder_processes = [
+                FakeProcess(True, "empty-id"),
+                FakeProcess(True, "populated-id"),
+                FakeProcess(True, ""),  # Existing profile opened manually.
+                FakeProcess(False, "untracked-id"),
+            ]
+
+            def delete_profile(_game, profile_id):
+                self.assertEqual(profile_id, "empty-id")
+                empty_folder.rmdir()
+                return {"message": "Removed empty ENB profile 'EmptyPreset'."}
+
+            with (
+                patch.object(enb_workflow, "inspect_enb_profiles",
+                             return_value={"profiles": profiles}),
+                patch.object(enb_workflow, "delete_enb_profile", side_effect=delete_profile) as delete,
+            ):
+                EnbWorkflowMixin.cleanup_pending_enb_profile_folders(w)
+
+            delete.assert_called_once()
+            self.assertFalse(empty_folder.exists())
+            self.assertTrue(populated_folder.is_dir())
+            self.assertTrue((populated_folder / "enbseries.ini").is_file())
+
+    def test_shutdown_cleanup_fails_closed_when_profile_inventory_cannot_be_verified(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary) / "EmptyPreset"
+            folder.mkdir()
+            w = self._window()
+            w.game_state = {"found": True, "game_dir": str(Path(temporary) / "game")}
+            w._log = Mock()
+
+            class FakeProcess:
+                def property(self, key):
+                    return {
+                        "wyrd_tracks_enb_window": True,
+                        "wyrd_enb_cleanup_profile_id": "empty-id",
+                    }.get(key)
+
+            w._enb_folder_processes = [FakeProcess()]
+            with (
+                patch.object(enb_workflow, "inspect_enb_profiles",
+                             side_effect=RuntimeError("invalid profile index")),
+                patch.object(enb_workflow, "delete_enb_profile") as delete,
+            ):
+                EnbWorkflowMixin.cleanup_pending_enb_profile_folders(w)
+
+            delete.assert_not_called()
+            self.assertTrue(folder.is_dir())
+
     def test_missing_skyrim_clears_tables_and_disables_profile_controls(self):
         w = self._window()
         w.game_state = {"found": False}

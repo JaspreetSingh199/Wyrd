@@ -640,6 +640,61 @@ class EnbWorkflowMixin:
             self.enb_library_status.setText("File manager exited with an error; the empty profile folder was kept.")
         self.refresh_enb_manager_state()
 
+    def cleanup_pending_enb_profile_folders(self) -> None:
+        """Clean only newly-created setup folders that are still empty at shutdown.
+
+        Populated folders are retained. Existing profiles opened manually are not
+        marked for cleanup and are never considered here.
+        """
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        if not game_path:
+            return
+
+        pending_ids = set()
+        for process in list(getattr(self, "_enb_folder_processes", [])):
+            try:
+                if not process.property("wyrd_tracks_enb_window"):
+                    continue
+                profile_id = str(process.property("wyrd_enb_cleanup_profile_id") or "")
+            except RuntimeError:
+                continue
+            if profile_id:
+                pending_ids.add(profile_id)
+
+        if not pending_ids:
+            return
+
+        game = Path(game_path)
+        try:
+            profiles = {
+                item["profile_id"]: item
+                for item in inspect_enb_profiles(game).get("profiles", [])
+            }
+        except Exception as error:
+            self._log(f"ENB shutdown cleanup skipped; profile inventory could not be verified: {error}")
+            return
+
+        for profile_id in sorted(pending_ids):
+            profile = profiles.get(profile_id)
+            if not profile:
+                continue
+            folder = Path(profile["path"])
+            try:
+                # inspect_enb_profiles resolves and validates the managed path;
+                # retain an additional no-symlink/directory check before scanning.
+                if folder.is_symlink() or not folder.is_dir():
+                    self._log(f"ENB profile '{profile['name']}' was kept; its folder is not a safe directory.")
+                    continue
+                if next(folder.iterdir(), None) is not None:
+                    self._log(f"ENB profile '{profile['name']}' contains files; keeping it during shutdown.")
+                    continue
+                result = delete_enb_profile(game, profile_id)
+                self._log(result.get("message", f"Removed empty ENB profile '{profile['name']}'."))
+            except Exception as error:
+                # Shutdown must not be blocked by optional cleanup. The profile
+                # remains available for inspection on the next Wyrd launch.
+                self._log(f"Could not clean up empty ENB profile '{profile['name']}': {error}")
+
     def open_enb_library(self) -> None:
         if not self.game_state.get("found"):
             return
