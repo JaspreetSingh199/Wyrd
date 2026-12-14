@@ -79,7 +79,7 @@ class BackupManagerTests(unittest.TestCase):
 
     def test_manifest_backup_is_listed_and_verified(self):
         backup = self._manifest_backup()
-        with patch.object(backup_manager, "list_managed_jobs", return_value=[]):
+        with patch("depotdownloader.list_managed_jobs", return_value=[]):
             entries = backup_manager.discover_wyrd_backups(self.game)
 
         manifest_entries = [item for item in entries if item["kind"] == "manifest"]
@@ -100,7 +100,7 @@ class BackupManagerTests(unittest.TestCase):
                 }
             },
         }]
-        with patch.object(backup_manager, "list_managed_jobs", return_value=jobs):
+        with patch("depotdownloader.list_managed_jobs", return_value=jobs):
             entries = backup_manager.discover_wyrd_backups(self.game)
             self.assertFalse(next(item for item in entries if item["kind"] == "manifest")["can_delete"])
             with self.assertRaisesRegex(RuntimeError, "active Steam update protection"):
@@ -108,7 +108,7 @@ class BackupManagerTests(unittest.TestCase):
 
     def test_inactive_manifest_backup_can_be_deleted_after_revalidation(self):
         backup = self._manifest_backup()
-        with patch.object(backup_manager, "list_managed_jobs", return_value=[]):
+        with patch("depotdownloader.list_managed_jobs", return_value=[]):
             result = backup_manager.delete_manifest_backup(self.game, backup)
         self.assertTrue(result["ok"])
         self.assertFalse(backup.exists())
