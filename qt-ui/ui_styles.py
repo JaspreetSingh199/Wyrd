@@ -222,7 +222,8 @@ QPushButton#infoButton {
 }
 QPushButton#infoButton:hover { background: rgba(178,154,109,38); color: #fff0ce; }
 
-QTabWidget#mainTabs::pane, QTabWidget#logsTabs::pane { border: none; background: transparent; padding: 0; }
+QTabWidget#mainTabs::pane, QTabWidget#logsTabs::pane,
+QTabWidget#moddingToolsTabs::pane { border: none; background: transparent; padding: 0; }
 QTabWidget::pane { border: 1px solid #53636c; background: #172831; border-radius: 6px; padding: 8px; }
 QTabBar::tab {
     background: #1d2d35; color: #b9b9b0; border: 1px solid #586871;

@@ -289,10 +289,10 @@ class MainWindow(
         self.logs_nav.setChecked(index == 2)
         if index == 1:
             self.refresh_reshade_maintenance_panel()
-            self.refresh_backup_inventory()
         if index == 3:
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
+            self.refresh_backup_inventory()
         if index == 4:
             self._refresh_modding_tools_tab()
         if index == 2:

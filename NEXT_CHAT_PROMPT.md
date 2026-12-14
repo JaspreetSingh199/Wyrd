@@ -624,3 +624,24 @@ Next:
 Validation:
 - Check CI for the latest branch head before asking the user to pull.
 - No local desktop/CachyOS layout validation was performed in this connector session.
+
+## Modding Tools parent-card removal and Backup Manager relocation (2026-12-14)
+
+- Removed the shared QTabWidget pane border/background/padding for
+  moddingToolsTabs only. SKSE, ReShade and ENB keep their own panels and
+  cards; the tabs no longer sit inside an extra parent card.
+- Moved the full central Backup Manager table and Refresh / Open Folder /
+  Restore / Delete actions from Troubleshooting back to Version Manager,
+  below the saved-downloads/staging tools in the former Recovery & Restore
+  area. The old per-game restore widgets remain hidden only to preserve their
+  existing workflow-handler references; the central manager is the visible UI.
+- Backup inventory now refreshes when Version Manager opens. Troubleshooting
+  still refreshes ReShade maintenance and no longer triggers a backup scan.
+- Updated Qt CI smoke checks for the transparent Modding Tools pane and
+  Backup Manager's Version Manager placement.
+- No backup data or Skyrim/Steam files were changed by this UI relocation.
+
+Validation:
+- Check tests and release-bundle jobs for the new branch head.
+- On CachyOS, confirm no parent border around SKSE / ReShade / ENB, and confirm
+  Backup Manager appears in Version Manager and refreshes on entry.
