@@ -33,7 +33,7 @@ class EnbWorkflowMixin:
             self.enb_library_status.setText("Refresh the environment scan before managing ENB.")
             self.enb_library_table.setRowCount(0)
             self.enb_profiles_table.setRowCount(0)
-            self.enb_wrapper_status.setText("Wrapper: Not installed")
+            self.enb_profiles_stack.setCurrentIndex(0)
             self.enb_reset_selection_button.setVisible(False)
             self._set_enb_controls_enabled()
             return
@@ -99,13 +99,16 @@ class EnbWorkflowMixin:
                     table.selectRow(row)
                     break
         table.blockSignals(False)
-        verified = sum(item.get("state") == "verified" for item in packages)
-        attention = len(packages) - verified
-        detail = f"{verified} verified wrapper(s) in the Wyrd library."
-        if attention:
-            detail += f" {attention} wrapper(s) need attention and cannot be selected."
+
+        chosen_package = next(
+            (item for item in packages if item.get("package_id") == chosen_id), None
+        )
         if not packages:
-            detail = "No ENB wrapper imported yet. Import the author's wrapper archive."
+            detail = "No ENB wrapper imported. Import a wrapper archive to get started."
+        elif not chosen_package or chosen_package.get("state") != "verified":
+            detail = "The current wrapper needs attention and cannot be enabled."
+        else:
+            detail = "The current wrapper is verified and ready for the next launch."
         self.enb_library_status.setText(detail)
 
     def _render_enb_profiles(self, profiles: list[dict]) -> None:
@@ -131,26 +134,30 @@ class EnbWorkflowMixin:
         table.blockSignals(False)
         if table.currentRow() < 0 and table.rowCount():
             table.selectRow(0)
+        self.enb_profiles_stack.setCurrentIndex(1 if profiles else 0)
 
     def _render_enb_active_stack(self, inventory: dict) -> None:
         wrapper_id = self._enb_active_ids.get("wrapper")
         profile_id = self._enb_active_ids.get("profile")
         wrapper = self._enb_packages_by_id.get(wrapper_id) if wrapper_id else None
         profile = self._enb_profiles_by_id.get(profile_id) if profile_id else None
-        self.enb_wrapper_active_label.setText(
-            "Wrapper: " + (wrapper.get("name", "Needs attention") if wrapper else "Not selected")
-        )
-        self.enb_wrapper_status.setText(
-            ("Enabled: " if wrapper else "Available: ") +
-            (wrapper.get("name", "Needs attention") if wrapper else
-             (self._selected_enb_package() or {}).get("name", "Not installed"))
-        )
+        available_wrapper = self._selected_enb_package()
+        if wrapper:
+            wrapper_label = "Wrapper: " + wrapper.get("name", "Needs attention")
+        elif available_wrapper and available_wrapper.get("state") == "verified":
+            wrapper_label = "Wrapper available: " + available_wrapper.get("name", "Unknown wrapper")
+        elif available_wrapper:
+            wrapper_label = "Wrapper needs attention"
+        else:
+            wrapper_label = "Wrapper: Not installed"
+        self.enb_wrapper_active_label.setText(wrapper_label)
         self.enb_preset_active_label.setText(
             "Profile: " + (profile.get("name", "Needs attention") if profile else "Not selected")
         )
+
         error = inventory.get("activation_error")
         if error:
-            self.enb_stack_status.setText("ENB selection needs attention")
+            self.enb_stack_status.setText("ENB: Needs Attention")
             self.enb_stack_details.setText(error)
             self.enb_reset_selection_button.setVisible(True)
             return
@@ -158,29 +165,36 @@ class EnbWorkflowMixin:
         legacy_preset = self._enb_packages_by_id.get(legacy_preset_id) if legacy_preset_id else None
         if legacy_preset:
             self.enb_preset_active_label.setText("Legacy preset: " + legacy_preset.get("name", "Needs attention"))
-            self.enb_stack_status.setText("A legacy archive preset is still selected")
+            self.enb_stack_status.setText("ENB: Legacy Preset Selected")
             self.enb_stack_details.setText(
-                "This preset came from the previous archive-based workflow. Reset ENB Selection to clear the legacy selection; "
-                "that also clears the wrapper selection but keeps imported packages and profile folders."
+                "This preset uses the previous archive-based workflow. Reset ENB Selection to clear the legacy "
+                "selection; imported packages and profile folders will be kept."
             )
             self.enb_reset_selection_button.setVisible(True)
             return
         self.enb_reset_selection_button.setVisible(False)
         if wrapper and wrapper.get("state") != "verified":
-            self.enb_stack_status.setText("Selected ENB wrapper needs attention")
-            self.enb_stack_details.setText("The wrapper failed verification. Disable it before launching Skyrim.")
+            self.enb_stack_status.setText("ENB: Wrapper Needs Attention")
+            self.enb_stack_details.setText("The selected wrapper failed verification. Disable it before launching Skyrim.")
         elif profile and not wrapper:
-            self.enb_stack_status.setText("ENB profile selection is incomplete")
-            self.enb_stack_details.setText("A wrapper is required before an ENB profile can be used.")
+            self.enb_stack_status.setText("ENB: Incomplete Setup")
+            self.enb_stack_details.setText("A verified wrapper is required before an ENB profile can be used.")
         elif wrapper and profile:
-            self.enb_stack_status.setText("Configured for the next Wyrd-managed MO2 launch")
-            self.enb_stack_details.setText("The wrapper and selected profile will be exposed through the disposable OverlayFS session. Runtime ENB behavior is not yet confirmed.")
+            self.enb_stack_status.setText("ENB: Configured for Next Launch")
+            self.enb_stack_details.setText(
+                "The wrapper and selected profile will be exposed through the disposable OverlayFS session. "
+                "Runtime ENB behavior still needs in-game validation."
+            )
         elif wrapper:
-            self.enb_stack_status.setText("Wrapper selected; no profile selected")
-            self.enb_stack_details.setText("Choose a profile to add its folder contents to the next managed MO2 session.")
+            self.enb_stack_status.setText("ENB: Wrapper Enabled")
+            self.enb_stack_details.setText(
+                "The wrapper will be exposed in the next managed MO2 session. Choose a profile to add its files."
+            )
         else:
-            self.enb_stack_status.setText("No ENB wrapper selected")
-            self.enb_stack_details.setText("The next MO2 launch will use the existing SKSE/base-game OverlayFS path without ENB.")
+            self.enb_stack_status.setText("ENB: Not Active")
+            self.enb_stack_details.setText(
+                "Skyrim will launch through the existing SKSE/base-game OverlayFS path without ENB."
+            )
 
     def _selected_enb_package(self) -> dict | None:
         table = getattr(self, "enb_library_table", None)
@@ -218,6 +232,7 @@ class EnbWorkflowMixin:
                                                    and not active_ids.get("profile"))
         self.enb_wrapper_toggle_button.setText("Disable Wrapper" if package_active else "Enable Wrapper")
         self.enb_profile_create_button.setEnabled(found and not busy)
+        self.enb_profile_empty_create_button.setEnabled(found and not busy)
         self.enb_profile_rename_button.setEnabled(bool(found and profile and not busy))
         self.enb_profile_delete_button.setEnabled(bool(found and profile and not profile_active and not busy))
         can_enable_profile = bool(found and profile and wrapper_ready and package_active
@@ -249,7 +264,7 @@ class EnbWorkflowMixin:
             "enb_import_wrapper_button", "enb_use_button", "enb_disable_button",
             "enb_update_button", "enb_remove_button", "enb_open_library_button",
             "enb_refresh_button", "enb_reset_selection_button", "enb_profile_create_button",
-            "enb_profile_rename_button", "enb_profile_delete_button", "enb_profile_select_button",
+            "enb_profile_empty_create_button", "enb_profile_rename_button", "enb_profile_delete_button", "enb_profile_select_button",
             "enb_profile_disable_button", "enb_profile_open_button", "enb_wrapper_toggle_button", "enb_profile_toggle_button",
         ):
             button = getattr(self, name, None)

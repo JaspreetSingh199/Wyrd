@@ -568,3 +568,43 @@ Next ENB work should be validation only:
 Current conclusion: ENB manager is considered done; implementation confidence
 is positive from the explorer check, but final runtime correctness is not yet
 confirmed by an in-game test.
+
+## ENB Manager visual redesign (2026-12-14)
+
+Implemented on branch v1-extension-enb-rework:
+- Removed the "N verified wrapper(s) in the Wyrd library" count line. The
+  UI presents one logical current wrapper; retained immutable revisions remain
+  internal and are not exposed as choices or counts.
+- Reworked the page with a compact Nordic hero header and existing bundled
+  Azura night artwork.
+- Moved Import / Update Wrapper and Enable / Disable Wrapper into the
+  Next MO2 Launch card. Existing wrapper package selection, verification,
+  activation, reset and import workflows remain in place.
+- Rebuilt ENB Profiles as a stacked empty/list experience. With no profiles,
+  users see a centered "No ENB Profiles Yet" state and a Create Profile action.
+  Once profiles exist, the existing table and Open Folder / Rename / Use in
+  MO2 / Delete controls are shown.
+- Replaced the always-visible long safety panel with a collapsed How It Works
+  disclosure that explains profile folder usage, OverlayFS projection and
+  physical game-folder safety.
+- Added workflow regression tests for the empty-state stack and removal of the
+  wrapper count line; updated the Qt main-window CI smoke test to check the
+  new layout and preserve wrapper/profile control behavior.
+
+Validation:
+- No local Qt run or CachyOS UI validation was performed in this connector
+  session. GitHub Actions must be checked for the new branch head before
+  asking the user to pull.
+- ENB runtime behavior still needs the user's in-game validation; the UI
+  redesign does not change the OverlayFS or ENB deployment backend.
+
+Next:
+1. Check CI for this commit and fix any failures.
+2. Pull v1-extension-enb-rework after the tests and release-bundle jobs pass.
+3. Inspect the ENB page at normal and smaller window sizes; confirm the wrapper
+  actions stay in Next MO2 Launch, the empty state shows Create Profile, and
+  the populated profile list keeps all existing actions.
+4. Re-test wrapper import/update/enable/disable and profile create/open/rename/
+  use/delete. No changes to physical Skyrim files, AppID 489830 prefix or
+  saves are intended.
+5. Continue with the pending in-game ENB validation separately.

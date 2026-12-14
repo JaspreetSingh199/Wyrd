@@ -337,6 +337,45 @@ QLabel#interactionOverlayTitle {
     font-size: 21px; font-weight: 700; padding: 2px 0;
 }
 QLabel#interactionOverlayDetail { color: #d0c9b9; font-size: 13px; padding: 2px 8px; }
+
+QFrame#enbHeroBanner {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #172831, stop:1 #101b21);
+    border: 1px solid #64747a; border-radius: 7px;
+}
+QLabel#enbHeroRune {
+    color: #c8ad78; font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 42px; font-weight: 700;
+}
+QLabel#enbHeroTitle {
+    color: #f0e6d4; font-size: 27px; font-weight: 700;
+}
+QLabel#enbHeroSubtitle { color: #c9c5b9; font-size: 13px; }
+QFrame#enbHeroArtwork { border: 1px solid #806f50; border-radius: 5px; }
+QFrame#enbLaunchPanel {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #1b3039, stop:1 #14242c);
+    border: 1px solid #9b835b; border-radius: 7px;
+}
+QLabel#enbLaunchStatus {
+    color: #ecd6a7; font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 18px; font-weight: 700; padding: 2px 0;
+}
+QLabel#enbStackItem {
+    color: #e5d8bd; font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 15px; font-weight: 700;
+}
+QFrame#enbEmptyState {
+    background: #111d24; border: 1px solid #44555d; border-radius: 7px;
+}
+QLabel#enbEmptyGlyph { color: #b79b67; font-size: 43px; }
+QLabel#enbEmptyTitle {
+    color: #eee4d0; font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 20px; font-weight: 700;
+}
+QLabel#enbEmptyText { color: #b8b7ac; font-size: 13px; }
+QWidget#enbHowItWorksContent {
+    background: #182831; border: 1px solid #586972; border-radius: 6px;
+}
+QLabel#enbHowItWorksText { color: #c9c5b9; padding: 2px 5px; }
 """
 
 

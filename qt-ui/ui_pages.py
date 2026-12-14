@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
     QPushButton, QToolButton, QVBoxLayout, QGridLayout, QWidget, QScrollArea,
     QTabWidget, QSizePolicy, QProgressBar, QTableWidget, QTableWidgetItem,
-    QHeaderView, QAbstractItemView,
+    QHeaderView, QAbstractItemView, QStackedWidget,
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
@@ -1346,80 +1346,102 @@ class MainWindowPagesMixin:
         reshade_scroll.setWidget(reshade_page)
         self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
 
-        # ENB V1 uses one coherent library. Import and activation stay in
-        # Wyrd storage; the selected packages are projected only in MO2's
-        # existing per-launch OverlayFS session.
+        # ENB V1 keeps one logical wrapper and user-managed named profile folders.
+        # The wrapper actions live in the launch summary; the profile panel switches
+        # between a first-use empty state and the regular table/actions.
         enb_page = QWidget()
         enb_layout = QVBoxLayout(enb_page)
-        enb_layout.setContentsMargins(18, 18, 18, 18)
-        enb_layout.setSpacing(14)
+        enb_layout.setContentsMargins(18, 16, 18, 18)
+        enb_layout.setSpacing(13)
 
+        enb_hero = QFrame()
+        enb_hero.setObjectName("enbHeroBanner")
+        enb_hero_layout = QHBoxLayout(enb_hero)
+        enb_hero_layout.setContentsMargins(18, 12, 14, 12)
+        enb_hero_layout.setSpacing(16)
+        enb_hero_rune = QLabel("ᛖ")
+        enb_hero_rune.setObjectName("enbHeroRune")
+        enb_hero_rune.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        enb_hero_rune.setFixedWidth(52)
+        enb_hero_layout.addWidget(enb_hero_rune)
+        enb_hero_copy = QVBoxLayout()
+        enb_hero_copy.setSpacing(4)
         enb_heading = QLabel("ENB MANAGER")
-        enb_heading.setObjectName("heading")
-        enb_layout.addWidget(enb_heading)
-        enb_intro = QLabel(
-            "Manage the ENB wrapper and any number of named profiles. Profiles are ordinary folders: "
-            "drop the author's files into them exactly as supplied. Wyrd does not inspect, unpack or edit profile contents."
-        )
-        enb_intro.setObjectName("muted")
+        enb_heading.setObjectName("enbHeroTitle")
+        enb_hero_copy.addWidget(enb_heading)
+        enb_intro = QLabel("Apply and manage ENB profiles for Skyrim Special Edition.")
+        enb_intro.setObjectName("enbHeroSubtitle")
         enb_intro.setWordWrap(True)
-        enb_layout.addWidget(enb_intro)
+        enb_hero_copy.addWidget(enb_intro)
+        enb_hero_layout.addLayout(enb_hero_copy, 1)
+        enb_hero_artwork = ArtworkFrame("azura_night_hero.jpg", fit="cover")
+        enb_hero_artwork.setObjectName("enbHeroArtwork")
+        enb_hero_artwork.setFixedSize(236, 104)
+        enb_hero_layout.addWidget(enb_hero_artwork)
+        enb_layout.addWidget(enb_hero)
 
         enb_stack_panel = panel(
-            "ACTIVE ENB STACK",
+            "NEXT MO2 LAUNCH",
             "The wrapper and selected profile are exposed only in Wyrd-managed MO2 OverlayFS sessions. "
             "The physical Skyrim folder is never modified by these controls.",
         )
-        self.enb_stack_status = QLabel("Waiting for Skyrim detection")
-        self.enb_stack_status.setObjectName("section")
+        enb_stack_panel.setObjectName("enbLaunchPanel")
+        self.enb_stack_panel = enb_stack_panel
+        enb_stack_panel.layout().setSpacing(9)
+        self.enb_stack_status = QLabel("ENB: Not Active")
+        self.enb_stack_status.setObjectName("enbLaunchStatus")
         self.enb_stack_status.setWordWrap(True)
         enb_stack_panel.layout().addWidget(self.enb_stack_status)
+
         enb_stack_row = QHBoxLayout()
-        self.enb_wrapper_active_label = QLabel("Wrapper: Not selected")
-        self.enb_wrapper_active_label.setObjectName("section")
+        enb_stack_row.setSpacing(22)
+        self.enb_wrapper_active_label = QLabel("Wrapper: Not installed")
+        self.enb_wrapper_active_label.setObjectName("enbStackItem")
         self.enb_preset_active_label = QLabel("Profile: Not selected")
-        self.enb_preset_active_label.setObjectName("section")
+        self.enb_preset_active_label.setObjectName("enbStackItem")
         enb_stack_row.addWidget(self.enb_wrapper_active_label, 1)
         enb_stack_row.addWidget(self.enb_preset_active_label, 1)
         enb_stack_panel.layout().addLayout(enb_stack_row)
+
         self.enb_stack_details = QLabel("Refresh the Launch environment to inspect ENB state.")
         self.enb_stack_details.setObjectName("muted")
         self.enb_stack_details.setWordWrap(True)
         enb_stack_panel.layout().addWidget(self.enb_stack_details)
+
+        enb_wrapper_actions = QHBoxLayout()
+        enb_wrapper_actions.setSpacing(9)
+        self.enb_import_wrapper_button = QPushButton("Import / Update Wrapper")
+        self.enb_import_wrapper_button.setObjectName("primaryAction")
+        self.enb_import_wrapper_button.setToolTip(
+            "Import an ENB wrapper archive or replace the current wrapper."
+        )
+        self.enb_import_wrapper_button.clicked.connect(self.import_enb_wrapper_from_page)
+        self.enb_import_wrapper_button.setEnabled(False)
+        enb_wrapper_actions.addWidget(self.enb_import_wrapper_button)
+        self.enb_wrapper_toggle_button = QPushButton("Enable Wrapper")
+        self.enb_wrapper_toggle_button.setObjectName("secondaryAction")
+        self.enb_wrapper_toggle_button.setToolTip(
+            "Enable or disable the current wrapper for the next Wyrd-managed MO2 launch."
+        )
+        self.enb_wrapper_toggle_button.clicked.connect(self.toggle_enb_wrapper_from_page)
+        self.enb_wrapper_toggle_button.setEnabled(False)
+        enb_wrapper_actions.addWidget(self.enb_wrapper_toggle_button)
+        enb_wrapper_actions.addStretch(1)
+        enb_stack_panel.layout().addLayout(enb_wrapper_actions)
+
         self.enb_reset_selection_button = QPushButton("Reset ENB Selection")
         self.enb_reset_selection_button.setObjectName("secondaryAction")
         self.enb_reset_selection_button.clicked.connect(self.reset_enb_selection_from_page)
         self.enb_reset_selection_button.setVisible(False)
         enb_stack_panel.layout().addWidget(self.enb_reset_selection_button)
-        enb_layout.addWidget(enb_stack_panel)
 
-        enb_wrapper_panel = panel(
-            "ENB WRAPPER",
-            "Wyrd uses one wrapper for the next managed launch. Importing another archive updates the available wrapper; "
-            "wrapper releases are not separate choices. Only the two wrapper DLLs are stored in Wyrd's library.",
-        )
-        self.enb_wrapper_status = QLabel("Wrapper: Not installed")
-        self.enb_wrapper_status.setObjectName("section")
-        enb_wrapper_panel.layout().addWidget(self.enb_wrapper_status)
-        wrapper_row = QHBoxLayout()
-        self.enb_import_wrapper_button = QPushButton("Import / Update Wrapper")
-        self.enb_import_wrapper_button.setObjectName("primaryAction")
-        self.enb_import_wrapper_button.clicked.connect(self.import_enb_wrapper_from_page)
-        self.enb_import_wrapper_button.setEnabled(False)
-        wrapper_row.addWidget(self.enb_import_wrapper_button)
-        self.enb_wrapper_toggle_button = QPushButton("Enable Wrapper")
-        self.enb_wrapper_toggle_button.setObjectName("secondaryAction")
-        self.enb_wrapper_toggle_button.clicked.connect(self.toggle_enb_wrapper_from_page)
-        self.enb_wrapper_toggle_button.setEnabled(False)
-        wrapper_row.addWidget(self.enb_wrapper_toggle_button)
-        wrapper_row.addStretch(1)
-        enb_wrapper_panel.layout().addLayout(wrapper_row)
-        self.enb_library_status = QLabel("Import an ENB wrapper archive to begin.")
+        self.enb_library_status = QLabel("Import a wrapper archive to make ENB available.")
         self.enb_library_status.setObjectName("muted")
         self.enb_library_status.setWordWrap(True)
-        enb_wrapper_panel.layout().addWidget(self.enb_library_status)
-        # Retain the package table as an internal selection model for legacy
-        # package operations; users now see one logical wrapper control.
+        enb_stack_panel.layout().addWidget(self.enb_library_status)
+
+        # Kept as an internal package-selection model. The user sees one logical
+        # wrapper; retained immutable revisions are not exposed as choices/counts.
         self.enb_library_table = QTableWidget(0, 4)
         self.enb_library_table.setObjectName("enbLibraryTableInternal")
         self.enb_library_table.setHorizontalHeaderLabels(["Type", "Wrapper", "Files", "State"])
@@ -1427,12 +1449,49 @@ class MainWindowPagesMixin:
         self.enb_library_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.enb_library_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.enb_library_table.setVisible(False)
-        enb_layout.addWidget(enb_wrapper_panel)
+        enb_layout.addWidget(enb_stack_panel)
 
         enb_profiles_panel = panel(
             "ENB PROFILES",
-            "Each row is a separate profile folder. Create a profile, open its folder and add the author's files exactly as supplied.",
+            "Create a profile and add the author's ENB files and folders exactly as supplied.",
         )
+        enb_profiles_panel.setObjectName("enbProfilesPanel")
+        self.enb_profiles_stack = QStackedWidget()
+        self.enb_profiles_stack.setObjectName("enbProfilesStack")
+
+        enb_empty_page = QFrame()
+        enb_empty_page.setObjectName("enbEmptyState")
+        enb_empty_layout = QVBoxLayout(enb_empty_page)
+        enb_empty_layout.setContentsMargins(18, 22, 18, 22)
+        enb_empty_layout.setSpacing(8)
+        enb_empty_layout.addStretch(1)
+        enb_empty_icon = QLabel("◇")
+        enb_empty_icon.setObjectName("enbEmptyGlyph")
+        enb_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        enb_empty_layout.addWidget(enb_empty_icon)
+        enb_empty_title = QLabel("No ENB Profiles Yet")
+        enb_empty_title.setObjectName("enbEmptyTitle")
+        enb_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        enb_empty_layout.addWidget(enb_empty_title)
+        enb_empty_detail = QLabel("Create a profile to get started.")
+        enb_empty_detail.setObjectName("enbEmptyText")
+        enb_empty_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        enb_empty_layout.addWidget(enb_empty_detail)
+        self.enb_profile_empty_create_button = QPushButton("+  Create Profile")
+        self.enb_profile_empty_create_button.setObjectName("primaryAction")
+        self.enb_profile_empty_create_button.setMinimumWidth(190)
+        self.enb_profile_empty_create_button.clicked.connect(self.create_enb_profile_from_page)
+        enb_empty_layout.addWidget(
+            self.enb_profile_empty_create_button, 0, Qt.AlignmentFlag.AlignHCenter
+        )
+        enb_empty_layout.addStretch(1)
+        self.enb_profiles_stack.addWidget(enb_empty_page)
+
+        enb_profiles_list_page = QWidget()
+        enb_profiles_list_page.setObjectName("enbProfilesListPage")
+        enb_profiles_list_layout = QVBoxLayout(enb_profiles_list_page)
+        enb_profiles_list_layout.setContentsMargins(0, 0, 0, 0)
+        enb_profiles_list_layout.setSpacing(9)
         self.enb_profiles_table = QTableWidget(0, 2)
         self.enb_profiles_table.setObjectName("enbProfilesTable")
         self.enb_profiles_table.setHorizontalHeaderLabels(["Profile", "State"])
@@ -1444,11 +1503,14 @@ class MainWindowPagesMixin:
         self.enb_profiles_table.verticalHeader().setVisible(False)
         self.enb_profiles_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.enb_profiles_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.enb_profiles_table.setMinimumHeight(190)
+        self.enb_profiles_table.setMinimumHeight(150)
+        self.enb_profiles_table.setMaximumHeight(250)
         self.enb_profiles_table.itemSelectionChanged.connect(self._on_enb_profile_selection_changed)
-        enb_profiles_panel.layout().addWidget(self.enb_profiles_table)
+        enb_profiles_list_layout.addWidget(self.enb_profiles_table)
+
         profile_row = QHBoxLayout()
-        self.enb_profile_create_button = QPushButton("Create")
+        profile_row.setSpacing(9)
+        self.enb_profile_create_button = QPushButton("Create Profile")
         self.enb_profile_create_button.setObjectName("primaryAction")
         self.enb_profile_create_button.clicked.connect(self.create_enb_profile_from_page)
         profile_row.addWidget(self.enb_profile_create_button)
@@ -1468,17 +1530,30 @@ class MainWindowPagesMixin:
         self.enb_profile_delete_button.setObjectName("dangerAction")
         self.enb_profile_delete_button.clicked.connect(self.delete_enb_profile_from_page)
         profile_row.addWidget(self.enb_profile_delete_button)
-        enb_profiles_panel.layout().addLayout(profile_row)
-        enb_layout.addWidget(enb_profiles_panel)
+        enb_profiles_list_layout.addLayout(profile_row)
+        self.enb_profiles_stack.addWidget(enb_profiles_list_page)
+        self.enb_profiles_stack.setCurrentIndex(0)
+        enb_profiles_panel.layout().addWidget(self.enb_profiles_stack)
+        enb_layout.addWidget(enb_profiles_panel, 1)
 
-        enb_safety_panel = panel(
-            "PROFILE & FILE SAFETY",
-            "Profile contents are mounted as supplied. Wyrd checks safe paths, regular files, hashes, symlinks and destination "
-            "collisions needed for the virtual game view; it does not classify file types or edit content. "
-            "Deleting a profile permanently deletes its folder only after confirmation. Empty folders created by a new profile "
-            "are removed automatically after a clean close of a directly launched Dolphin window; other launchers cannot be monitored.",
-        )
-        enb_layout.addWidget(enb_safety_panel)
+        enb_how_content = QWidget()
+        enb_how_content.setObjectName("enbHowItWorksContent")
+        enb_how_layout = QVBoxLayout(enb_how_content)
+        enb_how_layout.setContentsMargins(12, 9, 12, 9)
+        enb_how_layout.setSpacing(7)
+        for detail in (
+            "1. Create a profile, then open its folder.",
+            "2. Add the preset's files and subfolders exactly as supplied by its author.",
+            "3. Select Use in MO2. Wyrd exposes the wrapper and profile through a temporary OverlayFS session.",
+            "The profile contents are not inspected or edited, and the physical Skyrim folder remains untouched.",
+        ):
+            line = QLabel(detail)
+            line.setObjectName("enbHowItWorksText")
+            line.setWordWrap(True)
+            enb_how_layout.addWidget(line)
+        self.enb_how_it_works = _AnimatedDisclosure("How It Works", enb_how_content)
+        self.enb_how_it_works.setObjectName("enbHowItWorks")
+        enb_layout.addWidget(self.enb_how_it_works)
         enb_layout.addStretch(1)
 
         enb_scroll = QScrollArea()

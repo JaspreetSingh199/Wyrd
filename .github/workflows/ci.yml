@@ -80,6 +80,11 @@ jobs:
           assert window.enb_profiles_table.columnCount() == 2
           assert window.enb_profiles_table.horizontalHeaderItem(0).text() == "Profile"
           assert window.enb_profiles_table.horizontalHeaderItem(1).text() == "State"
+          assert window.enb_profiles_stack.count() == 2
+          assert window.enb_profiles_stack.currentIndex() == 0
+          assert window.enb_profile_empty_create_button.text() == "+  Create Profile"
+          assert window.enb_how_it_works.objectName() == "enbHowItWorks"
+          assert window.enb_wrapper_toggle_button.parentWidget() is window.enb_stack_panel
           assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
           assert window.enb_profile_toggle_button.text() == "Use in MO2"
 
@@ -153,6 +158,8 @@ jobs:
           window._render_enb_package_table([wrapper], None)
           window._render_enb_profiles([profile])
           window._set_enb_controls_enabled()
+          assert "verified wrapper(s)" not in window.enb_library_status.text().lower()
+          assert window.enb_profiles_stack.currentIndex() == 1
           assert window.enb_wrapper_toggle_button.isEnabled()
           assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
           assert not window.enb_profile_toggle_button.isEnabled()

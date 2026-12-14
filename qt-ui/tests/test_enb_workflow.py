@@ -41,6 +41,15 @@ class FakeTableItem:
     def data(self, role): return self._data.get(role)
 
 
+class FakeStack:
+    def __init__(self):
+        self.index = 0
+        self.count_value = 2
+    def setCurrentIndex(self, value): self.index = int(value)
+    def currentIndex(self): return self.index
+    def count(self): return self.count_value
+
+
 class FakeTable:
     def __init__(self):
         self.rows = []
@@ -78,16 +87,18 @@ class EnbWorkflowUiTests(unittest.TestCase):
         w._enb_profiles_by_id = {}
         w.enb_library_table = FakeTable()
         w.enb_profiles_table = FakeTable()
+        w.enb_profiles_stack = FakeStack()
         for name in (
             "enb_library_status", "enb_stack_status", "enb_stack_details",
-            "enb_wrapper_active_label", "enb_preset_active_label", "enb_wrapper_status",
+            "enb_wrapper_active_label", "enb_preset_active_label",
         ):
             setattr(w, name, FakeLabel())
         for name in (
             "enb_import_wrapper_button", "enb_wrapper_toggle_button",
             "enb_profile_create_button", "enb_profile_open_button",
             "enb_profile_rename_button", "enb_profile_toggle_button",
-            "enb_profile_delete_button", "enb_reset_selection_button",
+            "enb_profile_delete_button", "enb_profile_empty_create_button",
+            "enb_reset_selection_button",
         ):
             setattr(w, name, FakeButton())
         w._enb_operation_worker = None
@@ -111,6 +122,8 @@ class EnbWorkflowUiTests(unittest.TestCase):
         self.assertEqual(w._selected_enb_package()["package_id"], "wrapper-id")
         self.assertTrue(w.enb_wrapper_toggle_button.enabled)
         self.assertEqual(w.enb_wrapper_toggle_button.text_value, "Enable Wrapper")
+        self.assertIn("verified and ready", w.enb_library_status.value.lower())
+        self.assertNotIn("verified wrapper(s)", w.enb_library_status.value.lower())
 
     def test_profile_table_preserves_selection_and_marks_active_profile(self):
         w = self._window()
@@ -123,6 +136,15 @@ class EnbWorkflowUiTests(unittest.TestCase):
         self.assertEqual(w._selected_enb_profile()["profile_id"], "profile-id")
         self.assertEqual(w.enb_profiles_table.item(0, 1).text, "Active for next launch")
         self.assertFalse(w.enb_profiles_table.signals_blocked)
+        self.assertEqual(w.enb_profiles_stack.currentIndex(), 1)
+
+    def test_empty_profiles_show_the_create_profile_state(self):
+        w = self._window()
+        with patch.object(enb_workflow, "QTableWidgetItem", FakeTableItem):
+            EnbWorkflowMixin._render_enb_profiles(w, [])
+        self.assertEqual(w.enb_profiles_stack.currentIndex(), 0)
+        EnbWorkflowMixin._set_enb_controls_enabled(w)
+        self.assertTrue(w.enb_profile_empty_create_button.enabled)
 
     def test_profile_cannot_be_enabled_without_selected_verified_wrapper(self):
         w = self._window()
