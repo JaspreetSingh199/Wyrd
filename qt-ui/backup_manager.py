@@ -401,8 +401,18 @@ def delete_orphaned_compiler_backup(backup_file: Path) -> dict:
     if manifest_path.exists():
         if not manifest_path.is_file():
             raise RuntimeError("Compiler ownership manifest is unsafe; backup deletion is blocked.")
-        metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
-        original = metadata.get("original", {}) if isinstance(metadata, dict) else {}
+        try:
+            metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise RuntimeError("Compiler ownership manifest is unreadable; backup deletion is blocked.") from error
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("schema_version") != 1
+            or metadata.get("app_id") != "489830"
+            or metadata.get("managed_by") != "Wyrd"
+        ):
+            raise RuntimeError("Compiler ownership manifest is invalid; backup deletion is blocked.")
+        original = metadata.get("original", {})
         referenced = original.get("backup_path") if isinstance(original, dict) else None
         if referenced and Path(str(referenced)).expanduser().resolve(strict=False) == resolved:
             raise RuntimeError("This compiler backup is still required by ReShade's rollback record.")
