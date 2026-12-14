@@ -100,6 +100,18 @@ class SkyrimRegistryAliasRegressionTests(unittest.TestCase):
             self.assertIn("did not start Proton", result["message"])
             run.assert_not_called()
 
+    def test_modded_skyrim_mo2_launch_checks_registry_before_starting_mo2(self):
+        import inspect
+        from launch_workflow import LaunchWorkflowMixin
+
+        source = inspect.getsource(LaunchWorkflowMixin._poll_steam_before_modded_launch)
+        self.assertIn("self.ensure_skyrim_registry(", source)
+        self.assertIn("on_success=lambda launch=pending", source)
+        self.assertLess(
+            source.index("self.ensure_skyrim_registry("),
+            source.index("self._start_modded_skyrim_after_steam("),
+        )
+
     def test_environment_readiness_does_not_start_registry_repair_worker(self):
         from environment_workflow import EnvironmentWorkflowMixin
         import inspect
