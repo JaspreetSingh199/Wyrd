@@ -401,3 +401,41 @@ Next validation:
 4. Confirm the prompt appears before MO2 in both paths; choose No and verify
    MO2 does not launch. Choose Yes only when intentionally testing repair.
 5. With a correct path, confirm both paths continue without a prompt.
+
+## ENB profile folder UX: allow multiple open folders (2026-12-14)
+
+User confirmed the folder-profile approach works with both individual file
+insertion and nested folder insertion. The screenshot shows a profile folder
+containing an `enbseries/` directory, a nested `Data/meshes/sky/atmosphere.nif`
+tree, and `enbseries.ini` / `enblocal.ini`. This validates that profile
+contents are handled as supplied, including folder trees.
+
+User then showed the blocking message:
+"Close the currently opened ENB profile folder first."
+They asked to remove this restriction.
+
+Changes on `v1-extension-enb-rework`:
+- Removed the one-folder-at-a-time guard. Users can open another ENB profile
+  folder (or the ENB library) while a previous file-manager window is open.
+- Replaced single global cleanup state with per-QProcess properties:
+  `wyrd_tracks_enb_window` and `wyrd_enb_cleanup_profile_id`.
+  This keeps empty-profile cleanup associated with the correct newly-created
+  profile even when several folder windows coexist.
+- Track all file-manager QProcess instances in `_enb_folder_processes`.
+  Wyrd still refuses to close while a directly tracked Dolphin window is open,
+  so clean empty-folder cleanup can complete.
+- File-manager errors keep the new profile folder; only a successful tracked
+  Dolphin exit removes a still-empty newly-created profile.
+- Added regression coverage asserting multiple folder windows are permitted
+  and cleanup metadata is process-specific.
+
+Commits:
+- `91b1b7c9367de3cbf6085c597c0a9f17f3435d60` — allow multiple ENB profile
+  folder windows and per-process cleanup tracking.
+- `d83705032e1ce0a95e6eaa57095de670a3b1d895` — track all open folder windows
+  when handling Wyrd shutdown.
+- `b650a6837219ae2aca1255d3f877dede16371e10` — add regression test.
+
+No local tests or desktop validation were run. Check CI on the latest branch
+head before pulling. Do not touch `main`, Steam AppID 489830 prefix/saves,
+or physical Skyrim files.
