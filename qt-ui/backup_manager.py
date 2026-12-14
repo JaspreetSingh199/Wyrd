@@ -342,6 +342,47 @@ def _enb_state_archive_inventory(game: Path) -> list[dict]:
     return results
 
 
+def _active_pre_apply_backup_paths() -> set[str] | None:
+    """Return backups still required by a staged job; None means inspection failed."""
+    try:
+        from depotdownloader import list_managed_jobs
+        jobs = list_managed_jobs()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    protected: set[str] = set()
+    for job in jobs:
+        record = job.get("record") if isinstance(job, dict) else None
+        if not isinstance(record, dict) or record.get("status") != "staged":
+            continue
+        backup = record.get("pre_apply_backup")
+        value = backup.get("directory") if isinstance(backup, dict) else None
+        if not value:
+            continue
+        try:
+            protected.add(str(Path(str(value)).expanduser().resolve(strict=False)))
+        except (OSError, RuntimeError, ValueError):
+            # An unreadable backup reference makes the record's target
+            # uncertain; the inventory will conservatively protect all game
+            # backups when the managed-job scan itself cannot be trusted.
+            return None
+    return protected
+
+
+def game_backup_deletion_block_reason(backup_directory: Path) -> str | None:
+    """Revalidate that a game backup is not required by a staged install job."""
+    protected = _active_pre_apply_backup_paths()
+    if protected is None:
+        return "Wyrd could not verify saved job references. Game-backup deletion is disabled."
+    candidate = Path(backup_directory).expanduser()
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        return f"The selected Skyrim backup is no longer available: {error}"
+    if str(resolved) in protected:
+        return "This verified pre-Apply backup is still required by a staged Skyrim version switch."
+    return None
+
+
 def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
     """Build the central backup inventory without creating or changing storage."""
     results: list[dict] = []
@@ -352,23 +393,33 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
             game = candidate.resolve(strict=True)
             try:
                 from depotdownloader import discover_game_backups
+                protected_paths = _active_pre_apply_backup_paths()
                 for item in discover_game_backups(game):
                     path = Path(item["path"]).expanduser()
                     if path.is_symlink() or not path.is_dir() or path.parent.resolve(strict=True) != game.parent.resolve(strict=True):
                         continue
+                    resolved_path = path.resolve(strict=True)
+                    is_protected = (
+                        protected_paths is None or str(resolved_path) in protected_paths
+                    )
+                    state = f"{item.get('kind', 'Wyrd game backup')} · Skyrim {item.get('version', 'unknown')}"
+                    if protected_paths is None:
+                        state += " · job references unavailable; protected"
+                    elif is_protected:
+                        state += " · required by staged version switch"
                     results.append({
                         "kind": "game",
                         "label": "Skyrim installation",
                         "name": path.name,
-                        "path": str(path.resolve(strict=True)),
-                        "file_path": str(path.resolve(strict=True)),
-                        "state": f"{item.get('kind', 'Wyrd game backup')} · Skyrim {item.get('version', 'unknown')}",
+                        "path": str(resolved_path),
+                        "file_path": str(resolved_path),
+                        "state": state,
                         "version": item.get("version"),
                         "created_at": None,
                         "size_bytes": _path_size_without_following_links(path),
                         "modified_at": path.stat().st_mtime,
                         "can_restore": True,
-                        "can_delete": True,
+                        "can_delete": not is_protected,
                     })
             except (OSError, RuntimeError, ValueError):
                 pass
