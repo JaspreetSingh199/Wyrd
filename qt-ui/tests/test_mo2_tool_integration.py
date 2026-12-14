@@ -56,7 +56,13 @@ class Mo2ToolFixture(unittest.TestCase):
         self.output_mod = self.mods / "Pandora Output"
         self.output_mod.mkdir()
 
-    def win(self, path: Path, drive: str = "C") -> str:
+    def win(self, path: Path, drive: str | None = None) -> str:
+        if drive is None:
+            try:
+                path.relative_to(self.drive_c)
+                drive = "C"
+            except ValueError:
+                drive = "Z"
         root = self.drive_c if drive.upper() == "C" else self.root
         relative = path.relative_to(root)
         return drive.upper() + ":\\" + str(relative).replace("/", "\\")

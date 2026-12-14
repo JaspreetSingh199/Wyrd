@@ -252,6 +252,9 @@ class Mo2ToolWorkflowMixin:
     def _set_mo2_tool_controls_enabled(self, enabled: bool) -> None:
         if hasattr(self, "mo2_tools_refresh_button"):
             self.mo2_tools_refresh_button.setEnabled(bool(enabled))
+        combo = getattr(self, "mo2_tools_instance_combo", None)
+        if combo is not None:
+            combo.setEnabled(bool(enabled) and combo.count() > 0)
         if hasattr(self, "mo2_tools_open_button"):
             self.mo2_tools_open_button.setEnabled(
                 bool(enabled) and self._selected_mo2_tools_instance() is not None
@@ -289,6 +292,17 @@ class Mo2ToolWorkflowMixin:
                     mo2_start = processes[0].get("start_time")
                     session["mo2_pid"] = mo2_pid
                     session["mo2_start_time"] = mo2_start
+                else:
+                    session["state"] = "failed"
+                    session["message"] = (
+                        "The MO2 process that appeared is not the selected instance; "
+                        "tool process attribution was stopped."
+                    )
+                    self.mo2_tool_run_status.setText(session["message"])
+                    self._mo2_tool_monitor.stop()
+                    self._set_mo2_tool_controls_enabled(True)
+                    self._log(session["message"])
+                    return
             elif len(processes) > 1:
                 session["state"] = "failed"
                 session["message"] = "Multiple MO2 processes appeared; generator process attribution is ambiguous."
@@ -305,7 +319,13 @@ class Mo2ToolWorkflowMixin:
             ancestor_start_time=mo2_start,
             min_start_time=session.get("started_after_ticks"),
         )
-        processes = found.get("processes", []) if found.get("ok") else []
+        if not found.get("ok"):
+            self.mo2_tool_run_status.setText(
+                "Wyrd cannot currently inspect /proc to verify the generator process. "
+                "It will not assume that the tool has exited."
+            )
+            return
+        processes = found.get("processes", [])
         if processes:
             session["process_seen"] = True
             session["last_seen_at"] = time.monotonic()

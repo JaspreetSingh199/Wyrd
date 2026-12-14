@@ -271,10 +271,10 @@ def verify_mo2_tool_entry(
     working_directory = str(entry.get("working_directory") or "").strip()
     if working_directory:
         resolved_working = _resolve_windows_path(working_directory, prefix, game)
-        if resolved_working is None or not resolved_working.is_dir():
+        if _windows_path_has_symlink(working_directory, prefix):
+            reasons.append("MO2's Start in directory contains a symlink.")
+        elif resolved_working is None or not resolved_working.is_dir():
             warnings.append("MO2's Start in directory could not be resolved by Wyrd; review it in MO2 before running.")
-        elif resolved_working.is_symlink():
-            reasons.append("MO2's Start in directory is a symlink.")
 
     argument_reasons, argument_warnings = _validate_generator_arguments(
         tool_id, str(entry.get("arguments") or ""), prefix, game, mods_root, source_mod
