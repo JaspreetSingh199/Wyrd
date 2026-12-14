@@ -29,7 +29,7 @@ from reshade_installer import inspect_reshade_installation
 from reshade_presets import inspect_preset_packages
 from reshade_shaders import add_default_uimask_texture, inspect_shader_pack
 from reshade_compiler import (
-    inspect_native_compiler, install_native_compiler, restore_previous_compiler,
+    inspect_native_compiler, install_native_compiler,
 )
 
 
@@ -155,12 +155,7 @@ class ReShadeMaintenancePanel(QWidget):
             "Install Microsoft D3DCompiler 47",
             "Fixes unsupported fastopt shader compilation on Proton. Downloads a pinned x64 DLL, verifies its hash and architecture, backs up the existing system32 entry, and installs it into Skyrim's existing AppID 489830 prefix. Close Skyrim and Steam first.",
         )
-        self._add_task(
-            tasks_layout,
-            "restore_compiler",
-            "Restore previous D3DCompiler",
-            "Rolls back only Wyrd's verified compiler installation and restores the exact previous file or symlink. Enabled only when a verified Wyrd backup is available.",
-        )
+        # Compiler rollback is centralized in Troubleshooting's Backup Manager.
         layout.addWidget(tasks_frame)
 
         progress_header = QHBoxLayout()
@@ -385,22 +380,6 @@ class ReShadeMaintenancePanel(QWidget):
         self._set_task_status(
             "install_compiler", compiler_status_label, compiler_status_style
         )
-        compiler_restore_available = (
-            compiler_state == "managed_installed" and compiler.get("rollback_available", False)
-        )
-        self._configure_task(
-            "restore_compiler",
-            compiler_restore_available,
-            "Restore Wyrd's previous compiler backup." if compiler_restore_available
-            else "No Wyrd-managed compiler backup is available.",
-            default=False,
-        )
-        self._set_task_status(
-            "restore_compiler",
-            "ROLLBACK READY" if compiler_restore_available else "NO BACKUP",
-            "attention" if compiler_restore_available else "muted",
-        )
-
         self._scan_state = {
             "runtime": runtime,
             "shaders": shaders,
@@ -446,14 +425,7 @@ class ReShadeMaintenancePanel(QWidget):
             ))
 
         install_compiler = self._checkboxes["install_compiler"].isChecked()
-        restore_compiler = self._checkboxes["restore_compiler"].isChecked()
-        if install_compiler and restore_compiler:
-            QMessageBox.warning(
-                self, "Choose one compiler action",
-                "Install and restore cannot run in the same maintenance pass.",
-            )
-            return
-        if install_compiler or restore_compiler:
+        if install_compiler:
             answer = QMessageBox.warning(
                 self,
                 "Modify Skyrim's Proton prefix",
@@ -461,7 +433,7 @@ class ReShadeMaintenancePanel(QWidget):
                 "d3dcompiler_47.dll. Any existing file or symlink is backed up before replacement. "
                 "The download is SHA-256 pinned and checked as a 64-bit PE DLL.\n\n"
                 "Close Skyrim and Steam completely before continuing. This does not reset or "
-                "recreate the prefix. You can restore the previous compiler from this panel. Continue?",
+                "recreate the prefix. You can restore the previous compiler from Troubleshooting Backup Manager. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -474,13 +446,6 @@ class ReShadeMaintenancePanel(QWidget):
                 "Installing Microsoft D3DCompiler 47",
                 lambda progress: install_native_compiler(game, progress),
             ))
-        if restore_compiler:
-            jobs.append((
-                "restore_compiler",
-                "Restoring the previous D3DCompiler",
-                lambda progress: (progress(70, "Restoring the verified backup"), restore_previous_compiler(game))[1],
-            ))
-
         if not jobs:
             QMessageBox.information(
                 self, "Nothing selected",
