@@ -6,16 +6,20 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QTableWidgetItem
 
 from backup_manager import (
+    delete_enb_revision,
+    delete_enb_state_archive,
     delete_manifest_backup,
+    delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
     discover_wyrd_backups,
 )
 from content_catalog_recovery import restore_catalog
 from depotdownloader import list_managed_jobs, write_job_record
 from steam_manifest_patcher import restore_original_skyrim_manifest
+from reshade_compiler import restore_previous_compiler
 
 
 class BackupManagerWorkflowMixin:
@@ -111,7 +115,7 @@ class BackupManagerWorkflowMixin:
         item = self._selected_backup_item()
         if not item:
             return
-        path = Path(item["path"])
+        path = Path(item.get("folder_path") or item["path"])
         if path.is_dir() and not path.is_symlink():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         else:
@@ -145,6 +149,36 @@ class BackupManagerWorkflowMixin:
         if kind == "catalog":
             self._restore_catalog_backup_item(item)
             return
+        if kind == "compiler":
+            self._restore_compiler_backup_item(item)
+            return
+
+    def _restore_compiler_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring its previous compiler.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring the previous compiler.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Restore previous D3DCompiler",
+            "Restore the exact previous d3dcompiler_47.dll file or symlink into Skyrim's existing AppID 489830 Proton prefix? "
+            "Wyrd verifies that the currently installed compiler is still the one it owns. No other prefix files are changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        result = restore_previous_compiler(Path(self.game_state["game_dir"]))
+        if not result.get("ok"):
+            QMessageBox.warning(self, "Compiler restore failed", result.get("message", "The previous compiler could not be restored."))
+        else:
+            self._log("Restored the previous D3DCompiler from Wyrd's ReShade maintenance backup.")
+            QMessageBox.information(self, "Previous compiler restored", result.get("message", "Previous compiler restored."))
+            self.refresh_reshade_maintenance_panel()
+        self.refresh_backup_inventory()
 
     def _require_backup_quiescence(self, title: str, detail: str) -> bool:
         from downgrade_preflight import inspect_downgrade_quiescence
@@ -272,6 +306,92 @@ class BackupManagerWorkflowMixin:
         if kind == "catalog":
             self._delete_catalog_backup_item(item)
             return
+        if kind == "compiler_orphan":
+            self._delete_orphaned_compiler_backup(item)
+            return
+        if kind == "enb_revision":
+            self._delete_enb_revision_backup(item)
+            return
+        if kind == "enb_state":
+            self._delete_enb_state_archive(item)
+            return
+
+    def _delete_orphaned_compiler_backup(self, item: dict) -> None:
+        answer = QMessageBox.warning(
+            self, "Delete unreferenced compiler backup?",
+            f"Delete this unreferenced ReShade compiler backup?
+
+{item['path']}
+
+"
+            "Wyrd has confirmed that no current compiler rollback record points to this file.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_orphaned_compiler_backup(Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "Compiler backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted unreferenced ReShade compiler backup: {Path(result['removed_path']).name}")
+        QMessageBox.information(self, "Backup deleted", f"Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.")
+        self.refresh_backup_inventory()
+
+    def _delete_enb_revision_backup(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete inactive ENB revision?",
+            f"Delete this inactive ENB library revision?
+
+{item['name']}
+{item['path']}
+
+"
+            "Only this verified inactive package is removed. The active wrapper, ENB profiles and Skyrim files are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_enb_revision(Path(self.game_state["game_dir"]), str(item["package_id"]))
+        except Exception as error:
+            QMessageBox.warning(self, "ENB revision deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(result.get("message", "Removed inactive ENB revision."))
+        self.refresh_enb_manager_state()
+        self.refresh_backup_inventory()
+
+    def _delete_enb_state_archive(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete archived ENB state?",
+            f"Delete this archived corrupt ENB activation manifest?
+
+{item['path']}
+
+"
+            "This archive is retained for inspection only; Wyrd cannot automatically restore it as valid state.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_enb_state_archive(Path(self.game_state["game_dir"]), Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "ENB state archive deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted ENB activation archive: {Path(result['removed_path']).name}")
+        QMessageBox.information(self, "Backup deleted", f"Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.")
+        self.refresh_backup_inventory()
 
     def _delete_manifest_backup_item(self, item: dict) -> None:
         answer = QMessageBox.warning(
