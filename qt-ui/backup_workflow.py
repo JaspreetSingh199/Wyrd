@@ -319,11 +319,7 @@ class BackupManagerWorkflowMixin:
     def _delete_orphaned_compiler_backup(self, item: dict) -> None:
         answer = QMessageBox.warning(
             self, "Delete unreferenced compiler backup?",
-            f"Delete this unreferenced ReShade compiler backup?
-
-{item['path']}
-
-"
+            f"Delete this unreferenced ReShade compiler backup?\n\n{item['path']}\n\n"
             "Wyrd has confirmed that no current compiler rollback record points to this file.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -345,12 +341,7 @@ class BackupManagerWorkflowMixin:
             return
         answer = QMessageBox.warning(
             self, "Delete inactive ENB revision?",
-            f"Delete this inactive ENB library revision?
-
-{item['name']}
-{item['path']}
-
-"
+            f"Delete this inactive ENB library revision?\n\n{item['name']}\n{item['path']}\n\n"
             "Only this verified inactive package is removed. The active wrapper, ENB profiles and Skyrim files are untouched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -372,11 +363,7 @@ class BackupManagerWorkflowMixin:
             return
         answer = QMessageBox.warning(
             self, "Delete archived ENB state?",
-            f"Delete this archived corrupt ENB activation manifest?
-
-{item['path']}
-
-"
+            f"Delete this archived corrupt ENB activation manifest?\n\n{item['path']}\n\n"
             "This archive is retained for inspection only; Wyrd cannot automatically restore it as valid state.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
