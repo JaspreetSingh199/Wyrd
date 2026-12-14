@@ -341,19 +341,20 @@ class Mo2ToolLaunchTests(unittest.TestCase):
             )
             for scanner, failure, message in scan_failures:
                 with self.subTest(scanner=scanner):
-                    patches = [
+                    scan_results = {
+                        "detect_skyrim_processes": {"ok": True, "processes": []},
+                        "detect_mo2_processes": {"ok": True, "processes": []},
+                        "detect_mo2_tool_processes": {"ok": True, "processes": []},
+                    }
+                    scan_results[scanner] = failure
+                    with (
                         patch.object(tools, "inspect_proton_build", return_value={"ok": True}),
                         patch.object(tools, "inspect_mo2_tool_entries", return_value=live),
-                        patch.object(tools, "detect_skyrim_processes", return_value={"ok": True, "processes": []}),
-                        patch.object(tools, "detect_mo2_processes", return_value={"ok": True, "processes": []}),
-                        patch.object(tools, "detect_mo2_tool_processes", return_value={"ok": True, "processes": []}),
+                        patch.object(tools, "detect_skyrim_processes", return_value=scan_results["detect_skyrim_processes"]),
+                        patch.object(tools, "detect_mo2_processes", return_value=scan_results["detect_mo2_processes"]),
+                        patch.object(tools, "detect_mo2_tool_processes", return_value=scan_results["detect_mo2_tool_processes"]),
                         patch("mo2_tool_integration.subprocess.Popen") as popen,
-                    ]
-                    selected_patch = next(p for p in patches if scanner in str(p))
-                    selected_patch.stop()
-                    replacement = patch.object(tools, scanner, return_value=failure)
-                    patches.append(replacement)
-                    with patches[0], patches[1], patches[2], patches[3], patches[4], replacement, patches[5]:
+                    ):
                         result = tools.launch_mo2_tool(
                             instance, expected, prefix, install, game, proton, steam_root_path=steam
                         )
