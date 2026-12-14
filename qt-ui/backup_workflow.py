@@ -135,17 +135,14 @@ class BackupManagerWorkflowMixin:
                 table.selectRow(row)
         table.blockSignals(False)
         total = sum(int(item.get("size_bytes", 0)) for item in inventory)
-        protected = sum(
-            1 for item in inventory
-            if not item.get("can_delete") and item.get("kind") != "game"
-        )
+        protected = sum(1 for item in inventory if not item.get("can_delete"))
         self.backup_inventory_status.setText(
             f"{len(inventory)} persistent recovery item(s) · "
             f"{self._format_backup_size(total)} total · "
             f"{protected} protected or requiring attention. "
             "Temporary rollback files are intentionally excluded while an operation is in progress."
             if inventory else
-            "No Wyrd-managed persistent backups were found for the detected Skyrim installation."
+            "No Wyrd-managed persistent backups were found."
         )
 
     def _on_backup_inventory_scan_finished(self, worker) -> None:
