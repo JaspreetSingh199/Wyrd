@@ -1,0 +1,142 @@
+"""Tests for the central persistent Wyrd backup inventory."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import backup_manager
+
+
+class BackupManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.data = self.root / "data" / "wyrd"
+        self.data.mkdir(parents=True)
+        self.game = (
+            self.root / "SteamLibrary" / "steamapps" / "common"
+            / "Skyrim Special Edition"
+        )
+        self.game.mkdir(parents=True)
+        (self.game / "SkyrimSE.exe").write_bytes(b"fixture")
+        self.manifest = self.game.parent.parent / "appmanifest_489830.acf"
+        self.manifest.write_text("live manifest", encoding="utf-8")
+        os.chmod(self.manifest, 0o644)
+        self.managed_patch = patch(
+            "backup_manager.managed_paths",
+            return_value={"root": self.data},
+        )
+        self.managed_patch.start()
+        self.addCleanup(self.managed_patch.stop)
+
+    def _manifest_backup(self):
+        root = self.data / "downgrader" / "manifest-backups"
+        backup = root / "backup-one"
+        backup.mkdir(parents=True)
+        payload = b"original manifest bytes"
+        backup_file = backup / self.manifest.name
+        backup_file.write_bytes(payload)
+        metadata = {
+            "schema_version": 1,
+            "app_id": "489830",
+            "manifest_path": str(self.manifest),
+            "original_mode": 0o644,
+            "original_sha256": hashlib.sha256(payload).hexdigest(),
+            "backup_file": str(backup_file),
+            "created_at": "2026-12-14T10:00:00+00:00",
+        }
+        (backup / "backup.json").write_text(json.dumps(metadata), encoding="utf-8")
+        return backup
+
+    def _catalog_transaction(self, status="deactivated"):
+        transaction = self.data / "downgrader" / "content-catalog-recovery" / "transaction-one"
+        transaction.mkdir(parents=True)
+        payload = b"original ContentCatalog"
+        backup = transaction / "ContentCatalog.txt.original"
+        backup.write_bytes(payload)
+        journal = {
+            "schema_version": 1,
+            "original_path": str(self.game / "Data" / "ContentCatalog.txt"),
+            "inactive_path": str(self.game / "Data" / "ContentCatalog.txt.wyrd-disabled"),
+            "backup_path": str(backup),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "mode": 0o644,
+            "size_bytes": len(payload),
+            "created_at": "2026-12-14T10:00:00+00:00",
+            "status": status,
+        }
+        (transaction / "transaction.json").write_text(json.dumps(journal), encoding="utf-8")
+        return transaction
+
+    def test_manifest_backup_is_listed_and_verified(self):
+        backup = self._manifest_backup()
+        with patch.object(backup_manager, "list_managed_jobs", return_value=[]):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+
+        manifest_entries = [item for item in entries if item["kind"] == "manifest"]
+        self.assertEqual(len(manifest_entries), 1)
+        self.assertEqual(Path(manifest_entries[0]["path"]), backup)
+        self.assertTrue(manifest_entries[0]["can_restore"])
+        self.assertTrue(manifest_entries[0]["can_delete"])
+
+    def test_active_manifest_backup_is_protected_from_deletion(self):
+        backup = self._manifest_backup()
+        jobs = [{
+            "job_directory": str(self.root / "job"),
+            "record": {
+                "steam_manifest_protection": {
+                    "active": True,
+                    "backup_directory": str(backup),
+                    "manifest_path": str(self.manifest),
+                }
+            },
+        }]
+        with patch.object(backup_manager, "list_managed_jobs", return_value=jobs):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+            self.assertFalse(next(item for item in entries if item["kind"] == "manifest")["can_delete"])
+            with self.assertRaisesRegex(RuntimeError, "active Steam update protection"):
+                backup_manager.delete_manifest_backup(self.game, backup)
+
+    def test_inactive_manifest_backup_can_be_deleted_after_revalidation(self):
+        backup = self._manifest_backup()
+        with patch.object(backup_manager, "list_managed_jobs", return_value=[]):
+            result = backup_manager.delete_manifest_backup(self.game, backup)
+        self.assertTrue(result["ok"])
+        self.assertFalse(backup.exists())
+
+    def test_deactivated_catalog_is_restorable_but_not_deletable(self):
+        self._catalog_transaction("deactivated")
+        entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "catalog")
+        self.assertTrue(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
+    def test_only_restored_catalog_recovery_can_be_deleted(self):
+        transaction = self._catalog_transaction("deactivated")
+        with self.assertRaisesRegex(RuntimeError, "Only a fully restored"):
+            backup_manager.delete_restored_catalog_backup(transaction)
+
+        journal_path = transaction / "transaction.json"
+        journal = json.loads(journal_path.read_text(encoding="utf-8"))
+        journal["status"] = "restored"
+        journal_path.write_text(json.dumps(journal), encoding="utf-8")
+        entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "catalog")
+        self.assertFalse(item["can_restore"])
+        self.assertTrue(item["can_delete"])
+        result = backup_manager.delete_restored_catalog_backup(transaction)
+        self.assertTrue(result["ok"])
+        self.assertFalse(transaction.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
