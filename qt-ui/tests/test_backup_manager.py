@@ -138,6 +138,37 @@ class BackupManagerTests(unittest.TestCase):
             backup_manager.delete_orphaned_compiler_backup(backup)
         self.assertTrue(backup.is_file())
 
+    def test_staged_job_pre_apply_backup_is_protected_from_deletion(self):
+        backup = self.game.parent / "Skyrim Special Edition (Wyrd pre-Apply backup 20261214)"
+        backup.mkdir()
+        (backup / "SkyrimSE.exe").write_bytes(b"fixture backup")
+        jobs = [{
+            "job_directory": str(self.root / "job"),
+            "record": {
+                "status": "staged",
+                "pre_apply_backup": {"directory": str(backup), "sha256": "a" * 64},
+            },
+        }]
+        with (
+            patch("depotdownloader.list_managed_jobs", return_value=jobs),
+            patch(
+                "depotdownloader.discover_game_backups",
+                return_value=[{
+                    "path": str(backup),
+                    "kind": "Pre-Apply backup",
+                    "version": "1.6.1170.0",
+                }],
+            ),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+            item = next(entry for entry in entries if entry["kind"] == "game")
+            self.assertFalse(item["can_delete"])
+            self.assertIn("required by staged version switch", item["state"])
+            self.assertIn(
+                "required by a staged Skyrim version switch",
+                backup_manager.game_backup_deletion_block_reason(backup),
+            )
+
     def test_deactivated_catalog_is_restorable_but_not_deletable(self):
         self._catalog_transaction("deactivated")
         entries = backup_manager.discover_wyrd_backups(self.game)
