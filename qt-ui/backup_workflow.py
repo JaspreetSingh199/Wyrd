@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox, QTableWidgetItem
 from backup_manager import (
     delete_enb_revision,
     delete_enb_state_archive,
+    delete_displaced_catalog_backup,
     delete_manifest_backup,
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
@@ -375,6 +376,9 @@ class BackupManagerWorkflowMixin:
         if kind == "catalog":
             self._delete_catalog_backup_item(item)
             return
+        if kind == "catalog_displaced":
+            self._delete_displaced_catalog_backup(item)
+            return
         if kind == "compiler_orphan":
             self._delete_orphaned_compiler_backup(item)
             return
@@ -470,6 +474,30 @@ class BackupManagerWorkflowMixin:
         QMessageBox.information(
             self, "Backup deleted",
             f"Deleted the manifest recovery copy. Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.",
+        )
+        self.refresh_backup_inventory()
+
+    def _delete_displaced_catalog_backup(self, item: dict) -> None:
+        answer = QMessageBox.warning(
+            self, "Delete displaced ContentCatalog copy?",
+            f"Delete this displaced regenerated ContentCatalog copy?\n\n{item['path']}\n\n"
+            "This is not the original catalog backup; it is a regenerated catalog retained when the original was restored. "
+            "Inspect it before deleting. The live ContentCatalog and original recovery backups are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_displaced_catalog_backup(Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "ContentCatalog copy deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted displaced ContentCatalog copy: {Path(result['removed_path']).name}")
+        QMessageBox.information(
+            self, "Backup deleted",
+            f"Deleted the displaced catalog copy. Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.",
         )
         self.refresh_backup_inventory()
 
