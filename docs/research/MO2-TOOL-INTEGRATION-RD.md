@@ -1,6 +1,6 @@
 # MO2 Tool Integration R&D
 
-**Status:** Research and design only  
+**Status:** Initial implementation committed; real Proton/USVFS acceptance testing pending  
 **Branch:** v1-extension-mo2-tool-integration  
 **Research date:** 2026-12-14  
 **Scope:** Skyrim Special Edition through the user's existing MO2 instance and Proton prefix
@@ -226,6 +226,23 @@ No background discovery across arbitrary drives. Use the selected instance's ver
 - Run TexGen, install/enable its output mod, then run DynDOLOD and install/enable its output mod.
 - Verify no generated files are written to physical game Data, SteamApps, the MO2 program folder or MO2 mod storage during generation.
 
+## Initial implementation status (2026-12-14)
+
+The first implementation is now present on `v1-extension-mo2-tool-integration`:
+
+- `qt-ui/mo2_tool_integration.py` performs read-only live MO2 executable inspection, supported-tool classification, selected-profile/source-mod checks, safe output validation, MO2-native command launch and process attribution.
+- `qt-ui/mo2_tool_workflow.py` provides the separate UI/session workflow. Tool processes do not reuse Skyrim's `LaunchSession`.
+- `qt-ui/ui_pages.py` exposes instance/profile selection, Refresh & Verify, a registered-generator table and Run controls in the MO2 TOOLS tab.
+- MO2's INI is never written by this feature. Users create/edit registrations with MO2's own Executables editor.
+- Runs invoke `ModOrganizer.exe --instance <name> run --executable <title>` through Proton. Wyrd does not execute the generator binary directly.
+- Process inspection failures, multiple MO2 processes, a mismatched open instance, active Skyrim/SKSE or an already-running generator block launch.
+- Pandora requires an explicit `-o` output path to a dedicated top-level output mod. TexGen/DynDOLOD require `-sse`, a validated Skyrim `-d` path, and an existing external `-o` staging folder. BodySlide's own Game Data Path and Output Path settings remain user-managed.
+
+CI evidence for source commit `bca1afffa22308b9875c014a80590ffecefe178b`:
+- GitHub Actions run `49340066601` passed.
+- Qt application import/construction/paint, Python compile checks, 347 unit tests, shell syntax checks and source release bundle all passed.
+
+This does **not** prove real MO2 CLI forwarding, USVFS inheritance, tool runtime compatibility or successful generator output. Those still require a real CachyOS/Proton test. In particular, the process ancestry strategy for the already-open MO2 case must be confirmed on the user's actual MO2 2.5.2 build.
 ## Open questions / explicit non-goals
 
 - Exact MO2 release-tag behavior for run --executable and forwarding to an already-open primary.
@@ -260,4 +277,4 @@ Not in this R&D scope:
 - [Linux Mod Organizer](https://www.nexusmods.com/site/mods/2002)
 
 ---
-This document records research and proposed validation. It does not claim that any of these generators have been run successfully under Wyrd's current MO2/Proton environment.
+This document records the research, initial implementation and remaining validation. It does not claim that any of these generators have been run successfully under Wyrd's current MO2/Proton environment.

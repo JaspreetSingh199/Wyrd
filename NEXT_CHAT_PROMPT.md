@@ -833,9 +833,9 @@ Implemented:
 - Launch refuses while Skyrim/SKSE or the same generator is already running. Wyrd never edits MO2's executable list or tool files.
 
 Validation status (2026-12-14):
-- Latest branch head at handoff: `ee3f094a059e99e82718c5687bcb115302e97d31`.
-- GitHub Actions run `49339330176` passed: Qt application import/construction/paint, compile checks, all 345 tests, shell syntax checks and release bundle.
-- New regression coverage includes disabled MO2 source mods, unsafe Pandora output destinations, TexGen staging path rules, process-token/ancestry attribution, MO2 CLI invocation and fail-closed process-scan handling.
+- Latest source-code commit: `bca1afffa22308b9875c014a80590ffecefe178b`.
+- GitHub Actions run `49340066601` passed: Qt application import/construction/paint, compile checks, all 347 tests, shell syntax checks and release bundle.
+- New regression coverage includes disabled MO2 source mods, unsafe Pandora output destinations, TexGen staging path rules, process-token/ancestry attribution, MO2 CLI invocation, fail-closed process-scan handling and refusal when a different MO2 instance is already open.
 
 User-side validation still required:
 1. Pull the branch on CachyOS and open Modding Tools → MO2 Tools. Confirm the selected Skyrim instance/profile appears.
