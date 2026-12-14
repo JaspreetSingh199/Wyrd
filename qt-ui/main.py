@@ -72,7 +72,7 @@ class MainWindow(
         self._enb_packages_by_id: dict = {}
         self._enb_profiles_by_id: dict = {}
         self._enb_folder_process = None
-        self._enb_pending_empty_profile_cleanup_id = None
+        self._enb_folder_processes = []
         self.game_state: dict = {"found": False}
         self.proton_builds: list[dict] = []
         self.mo2_state: dict = {"installed": False}
@@ -472,11 +472,15 @@ class MainWindow(
         self.progress_label.setText("Wyrd settings reset. Default settings restored.")
 
     def closeEvent(self, event) -> None:
-        folder_process = getattr(self, "_enb_folder_process", None)
-        if folder_process is not None and getattr(self, "_enb_folder_process_tracks_window", False) and folder_process.state() != folder_process.ProcessState.NotRunning:
+        folder_processes = list(getattr(self, "_enb_folder_processes", []))
+        if any(
+            process.property("wyrd_tracks_enb_window")
+            and process.state() != process.ProcessState.NotRunning
+            for process in folder_processes
+        ):
             QMessageBox.information(
                 self, "File manager is open",
-                "Close the ENB profile folder before closing Wyrd so its folder session can finish cleanly."
+                "Close the ENB profile folder windows before closing Wyrd so empty-profile cleanup can finish."
             )
             event.ignore()
             return
