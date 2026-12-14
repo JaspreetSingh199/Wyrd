@@ -235,13 +235,16 @@ class EnvironmentWorkflowMixin:
         self._set_scan_progress(12, "Scanning Steam libraries for Skyrim Special Edition…")
         self.game_state = detect_skyrim()
         saved_game = self._saved_settings.get("game_path")
-        if saved_game and Path(saved_game).is_dir():
-            detected_game = self.game_state.get("game_dir")
-            if not self.game_state.get("found") or detected_game != saved_game:
-                self.game_state = {
-                    **self.game_state, "found": True,
-                    "game_dir": saved_game, "library": "saved Wyrd selection",
-                }
+        # A fresh Steam AppID 489830 manifest detection is authoritative.
+        # Use the saved path only as a fallback when Steam discovery cannot
+        # currently find the installation; never override a live result just
+        # because a saved path uses a different symlink spelling.
+        if not self.game_state.get("found") and saved_game and Path(saved_game).is_dir():
+            self.game_state = {
+                **self.game_state, "found": True,
+                "game_dir": str(Path(saved_game).expanduser().resolve()),
+                "library": "saved Wyrd selection",
+            }
         self._update_precheck(
             0, "Skyrim installation", bool(self.game_state.get("found")),
             self.game_state.get("game_dir", "Skyrim Special Edition was not detected."),
