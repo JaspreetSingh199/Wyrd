@@ -683,3 +683,9 @@ Backup Manager layout attachment correction:
 Validation:
 - Check CI for the new branch head before asking the user to pull.
 - No local CachyOS desktop rendering or ENB runtime validation was performed.
+
+Review correction before CI:
+- Exposed the ReShade preset panel as a MainWindow attribute for the Qt smoke
+  assertion.
+- Corrected the ENB folder dialog unit-test fixture to populate the workflow's
+  internal profile index.

@@ -1282,6 +1282,7 @@ class MainWindowPagesMixin:
             "and its bundled shader/texture folders. Close Skyrim before applying, then relaunch it."
         )
         reshade_preset_panel.setObjectName("reshadePresetsPanel")
+        self.reshade_presets_panel = reshade_preset_panel
         preset_actions = QHBoxLayout()
         preset_actions.setSpacing(9)
         import_preset_button = QPushButton("Import Preset (.ini / .zip)")

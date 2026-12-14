@@ -208,7 +208,7 @@ class EnbWorkflowUiTests(unittest.TestCase):
 
         w = self._window()
         profile = self._profile()
-        w.enb_profiles_by_id = {"profile-id": profile}
+        w._enb_profiles_by_id = {"profile-id": profile}
         w.enb_profiles_table.rows = [[FakeTableItem("Nolvus")]]
         w.enb_profiles_table.rows[0][0].setData(Qt.ItemDataRole.UserRole, "profile-id")
         w.enb_profiles_table.selected_row = 0
