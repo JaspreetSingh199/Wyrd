@@ -351,6 +351,11 @@ QLabel#enbHeroTitle {
 }
 QLabel#enbHeroSubtitle { color: #c9c5b9; font-size: 13px; }
 QFrame#enbHeroArtwork { border: 1px solid #806f50; border-radius: 5px; }
+QFrame#enbProfilesPanel {
+    background: #182831; border: 1px solid #586972; border-radius: 7px;
+}
+QStackedWidget#enbProfilesStack { background: transparent; border: none; }
+QWidget#enbProfilesListPage { background: transparent; }
 QFrame#enbLaunchPanel {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #1b3039, stop:1 #14242c);
     border: 1px solid #9b835b; border-radius: 7px;
