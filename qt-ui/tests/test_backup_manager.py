@@ -169,6 +169,20 @@ class BackupManagerTests(unittest.TestCase):
                 backup_manager.game_backup_deletion_block_reason(backup),
             )
 
+    def test_displaced_regenerated_catalog_copy_is_listed_and_can_be_deleted(self):
+        root = self.data / "downgrader" / "content-catalog-recovery"
+        root.mkdir(parents=True)
+        backup = root / "regenerated-20261214T080102123456Z.txt"
+        backup.write_bytes(b"regenerated catalog")
+        entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "catalog_displaced")
+        self.assertEqual(Path(item["path"]), backup)
+        self.assertFalse(item["can_restore"])
+        self.assertTrue(item["can_delete"])
+        result = backup_manager.delete_displaced_catalog_backup(backup)
+        self.assertTrue(result["ok"])
+        self.assertFalse(backup.exists())
+
     def test_deactivated_catalog_is_restorable_but_not_deletable(self):
         self._catalog_transaction("deactivated")
         entries = backup_manager.discover_wyrd_backups(self.game)
