@@ -439,3 +439,107 @@ Commits:
 No local tests or desktop validation were run. Check CI on the latest branch
 head before pulling. Do not touch `main`, Steam AppID 489830 prefix/saves,
 or physical Skyrim files.
+
+## ENB named folders and central backup manager (2026-12-14)
+
+User confirmed the ENB config file is visible in MO2's file explorer. This
+confirms that the selected profile file reaches MO2's virtual game view; do
+not add more INI verification plumbing or treat visual differences as proven
+without an in-game comparison.
+
+### ENB profile folder names
+- New profile folders are stored as `profiles/<entry name>/` rather than
+  `profiles/<random profile id>/`.
+- Internal 32-character `profile_id` is unchanged and remains the activation
+  and OverlayFS reference, so the storage rename does not change profile
+  identity.
+- Existing legacy ID-named folders are migrated to their display name on the
+  next profile inspection/load. Migration uses a same-filesystem directory
+  rename only; user files and nested folders are not copied or rewritten.
+- Rename in the UI now renames the underlying folder and index entry together,
+  with a best-effort rollback if the index write fails.
+- Folder names are validated as safe portable single path components. Invalid
+  legacy names remain accessible by their old ID folder until the user renames
+  them to a valid name. Ambiguous duplicate ID/name folders fail closed.
+- Added regression coverage for name-matched creation, physical folder rename,
+  unchanged nested files, legacy migration and unsafe folder-name rejection.
+
+### Central Backup Manager in Troubleshooting
+- Added `qt-ui/backup_manager.py` for a read-only inventory and guarded cleanup
+  operations, plus `qt-ui/backup_workflow.py` for the Qt UI.
+- The Troubleshooting page now contains one table with type, name, modified
+  time, size and state, plus Refresh / Open Folder / Restore / Delete actions.
+- Large folder-size scans run in a QThread, not on the UI thread. Actions are
+  disabled while scanning; another refresh requested during a scan is queued.
+  Wyrd waits for the scan worker before closing the application.
+- Inventory currently includes:
+  - Wyrd Skyrim game backups (pre-Apply, Wyrd backup and before-restore).
+  - Original Steam AppID 489830 appmanifest backups, with metadata/SHA-256 and
+    active update-protection state.
+  - ContentCatalog original transaction backups and displaced regenerated
+    catalogs retained during restore.
+  - ReShade's previous D3DCompiler 47 rollback copy and unreferenced copies.
+  - Inactive ENB wrapper/package revisions retained by wrapper updates.
+  - Archived corrupt ENB activation manifests.
+- Restore/delete delegates to existing subsystem operations wherever possible.
+  Skyrim game restore and delete continue using their existing validation and
+  confirmation routes. Manifest, ContentCatalog and ReShade compiler restore
+  retain their owner-specific checks. ENB inactive revisions are removed only
+  through `remove_enb_package`, which refuses active packages.
+- Backups still required by active Steam manifest protection are protected.
+  Game backups referenced by a currently staged job's `pre_apply_backup`
+  record are also protected from deletion. The Delete path re-reads job
+  references immediately before invoking the existing game-backup deletion
+  handler. If job references cannot be inspected, game-backup deletion fails
+  closed.
+- ContentCatalog transactions in prepared/deactivated state are restorable but
+  not deletable. Only restored, hash-verified original transactions can be
+  deleted. Displaced regenerated catalogs are listed separately and can only
+  be deleted by a restricted Wyrd filename/path check; they are not presented
+  as automatic restore points.
+- ReShade compiler rollback has been moved out of the ReShade maintenance task
+  checklist and into Backup Manager to avoid duplicate restore controls.
+- Existing version-manager restore panel and duplicate manifest/Catalog restore
+  buttons are hidden; backup creation/protection operations remain in their
+  appropriate version-management workflows.
+- Nothing has been deleted, renamed or moved in the user's Wyrd data by this
+  implementation; it only changes future profile-folder naming/migration when
+  the manager next inspects profiles and provides the UI to manage backups.
+
+### Tests / CI
+- Added `qt-ui/tests/test_backup_manager.py` covering manifest backup
+  verification and protection, inactive manifest deletion, ContentCatalog
+  lifecycle, staged pre-Apply protection, compiler orphan cleanup and
+  displaced catalog cleanup.
+- Added `qt-ui/tests/test_backup_workflow.py` for Troubleshooting wiring and
+  backup action delegation.
+- Updated `test_enb_manager.py` with named-folder and legacy migration tests.
+- Updated the Qt construction smoke test to assert the Troubleshooting backup
+  table and controls.
+- Successful pre-final runs:
+  - `49242743382` — tests and release bundle passed for commit
+    `ca313ead`.
+  - `49242840625` — tests and release bundle passed for commit
+    `16b9941d`.
+  - `49243164995` — tests and release bundle passed for commit
+    `c538a9bf`.
+  - `49243137100` — tests and release bundle passed for commit
+    `868c9a67`.
+  - `49243077414` — tests and release bundle passed for commit
+    `cbf52b89`.
+- Latest additional workflow assertion commit `bdeba2fa` has a queued CI run;
+  verify its completion before asking the user to pull.
+- No local test run or CachyOS application run was performed in this session.
+
+### Tomorrow / next validation
+1. Check CI for the latest branch head and pull only after both jobs pass.
+2. Open ENB Manager and refresh profiles; verify the existing random-ID folder
+   migrated to the entry name, and verify all profile files/subfolders remain.
+3. Create, rename and open a new profile; confirm its folder name exactly
+   matches the entry name.
+4. Open Troubleshooting > Backup Manager. Confirm inventory, sizes and
+   protected states. Do not delete any backup until its purpose is clear.
+5. Confirm a staged job's required pre-Apply backup cannot be deleted.
+6. Test restore only with a backup intentionally selected for recovery.
+7. No game files, Steam AppID 489830 prefix, saves, MO2 instance data or user
+   profile contents should be modified by these inventory operations.
