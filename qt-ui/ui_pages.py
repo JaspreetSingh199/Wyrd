@@ -1632,7 +1632,7 @@ class MainWindowPagesMixin:
         mo2_tool_grid.addWidget(pandora_panel, 0, 0)
 
         bodyslide_panel = panel(
-            "BODysLIDE / OUTFIT STUDIO",
+            "BODYSLIDE / OUTFIT STUDIO",
             "Build body and outfit meshes using the active MO2 profile."
         )
         bodyslide_panel.setObjectName("mo2ToolBodySlide")
