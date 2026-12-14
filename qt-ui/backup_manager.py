@@ -194,7 +194,46 @@ def _catalog_inventory() -> list[dict]:
             "can_restore": can_restore,
             "can_delete": can_delete,
         })
+    for candidate in sorted(resolved_root.iterdir(), key=lambda item: item.name.casefold(), reverse=True):
+        if (
+            candidate.is_symlink()
+            or not candidate.is_file()
+            or not re.fullmatch(r"regenerated-\d{8}T\d{12}Z\.txt", candidate.name)
+        ):
+            continue
+        results.append({
+            "kind": "catalog_displaced",
+            "label": "ContentCatalog",
+            "name": candidate.name,
+            "path": str(candidate.resolve(strict=True)),
+            "folder_path": str(resolved_root),
+            "state": "Displaced regenerated catalog · inspect before deleting",
+            "created_at": None,
+            "size_bytes": candidate.stat().st_size,
+            "modified_at": candidate.stat().st_mtime,
+            "can_restore": False,
+            "can_delete": True,
+        })
     return results
+
+
+def delete_displaced_catalog_backup(backup_file: Path) -> dict:
+    """Delete only a direct Wyrd-owned regenerated ContentCatalog recovery file."""
+    root = _safe_managed_directory(
+        managed_paths()["root"] / "downgrader" / "content-catalog-recovery",
+        "ContentCatalog recovery storage",
+    )
+    if root is None:
+        raise RuntimeError("ContentCatalog recovery storage is missing.")
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The displaced ContentCatalog backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != root or not re.fullmatch(r"regenerated-\d{8}T\d{12}Z\.txt", resolved.name):
+        raise RuntimeError("The selected file is not a recognized displaced Wyrd ContentCatalog backup.")
+    reclaimed = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
 
 
 def _compiler_inventory(*, allow_restore: bool) -> list[dict]:
