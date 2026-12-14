@@ -655,3 +655,31 @@ Backup Manager layout attachment correction:
 - Attached the relocated Backup Manager panel to the Version Manager layout
   after moving its construction block. This ensures it is actually visible
   there rather than merely constructed.
+
+## SKSE / ReShade visual pass and ENB profile onboarding (2026-12-14)
+
+- Reworked SKSE to use an ENB-style runtime-first accented card with a stronger
+  status line and a two-column action grid. Removed the redundant large page
+  heading/intro and moved long deployment details into a compact disclosure.
+- Reworked ReShade to use a runtime-first accented card, clearer Shader Effects
+  and Presets cards, and a collapsed Installation Safety disclosure. Removed
+  duplicate page heading/intro.
+- Fixed the missing visible Configure Search Paths action in the Shader Effects
+  row.
+- Split ReShade preset selection and management actions into separate rows.
+  Preset actions now use a two-column grid, avoiding the clipped single-row
+  layout in the user's screenshot.
+- ENB How It Works now opens expanded by default. Its instructions explicitly
+  tell users to extract the author's preset archive, copy the extracted files
+  and subfolders while keeping their structure, keep wrapper DLLs out of the
+  profile folder, and then select Use in MO2.
+- Opening a profile folder now displays an OK-only instruction dialog first.
+  The file manager is launched only after OK; dismissing the dialog leaves the
+  file manager unopened. This applies to both newly-created and existing
+  profile folders.
+- Added regression tests for prompt-before-open ordering and prompt dismissal,
+  plus CI checks for the new page controls and expanded ENB help state.
+
+Validation:
+- Check CI for the new branch head before asking the user to pull.
+- No local CachyOS desktop rendering or ENB runtime validation was performed.

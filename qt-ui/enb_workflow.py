@@ -573,6 +573,21 @@ class EnbWorkflowMixin:
         if not command:
             QMessageBox.warning(self, "Open ENB profile", "No supported file-manager launcher was found.")
             return
+        result = QMessageBox.information(
+            self,
+            "Add files to ENB profile",
+            f"The '{profile['name']}' profile folder is ready.\n\n"
+            "1. Extract the ENB preset archive first.\n"
+            "2. Copy the extracted files and subfolders into the folder that opens. Keep the author's folder structure.\n"
+            "3. Do not add the ENB wrapper DLLs here; import those separately with Import / Update Wrapper.\n\n"
+            "Wyrd will use the profile contents as supplied and will not edit them. "
+            "When you return to Wyrd, select Use in MO2 to include this profile in the next managed launch.\n\n"
+            "Click OK to open the profile folder.",
+            QMessageBox.StandardButton.Ok,
+        )
+        if result != QMessageBox.StandardButton.Ok:
+            return
+
         process = QProcess(self)
         tracks_window = Path(command[0]).name == "dolphin"
         process.setProperty("wyrd_tracks_enb_window", tracks_window)

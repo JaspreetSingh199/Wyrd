@@ -57,10 +57,12 @@ class _EvenTabBar(QTabBar):
 class _AnimatedDisclosure(QWidget):
     """Full-width, animated disclosure row for secondary page content."""
 
-    def __init__(self, title: str, content: QWidget, parent=None) -> None:
+    def __init__(
+        self, title: str, content: QWidget, parent=None, *, expanded: bool = False
+    ) -> None:
         super().__init__(parent)
         self._content = content
-        self._expanded = False
+        self._expanded = bool(expanded)
         self._animation = QPropertyAnimation(content, b"maximumHeight", self)
         self._animation.setDuration(180)
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -84,17 +86,26 @@ class _AnimatedDisclosure(QWidget):
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setText(title)
         self.button.setCheckable(True)
-        self.button.setChecked(False)
+        self.button.setChecked(self._expanded)
         self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.button.setArrowType(Qt.ArrowType.RightArrow)
+        self.button.setArrowType(
+            Qt.ArrowType.DownArrow if self._expanded else Qt.ArrowType.RightArrow
+        )
         self.button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.button.setFixedHeight(38)
         self.button.clicked.connect(self.set_expanded)
         layout.addWidget(self.button)
 
-        content.setMaximumHeight(0)
-        content.hide()
+        if self._expanded:
+            content.setMaximumHeight(16777215)
+            content.show()
+        else:
+            content.setMaximumHeight(0)
+            content.hide()
         layout.addWidget(content)
+
+    def is_expanded(self) -> bool:
+        return self._expanded
 
     def set_expanded(self, expanded: bool) -> None:
         self._expanded = bool(expanded)
@@ -1018,28 +1029,18 @@ class MainWindowPagesMixin:
         skse_page = QWidget()
         skse_layout = QVBoxLayout(skse_page)
         skse_layout.setContentsMargins(18, 18, 18, 18)
-        skse_layout.setSpacing(14)
-
-        skse_heading = QLabel("ᚨ  SKYRIM SCRIPT EXTENDER")
-        skse_heading.setObjectName("heading")
-        skse_layout.addWidget(skse_heading)
-        skse_intro = QLabel(
-            "SKSE (Skyrim Script Extender) is an optional foundation used by some mods; many mods do not need it. "
-            "Wyrd downloads and extracts the matching build into its own storage, then exposes it through a private "
-            "OverlayFS mount only for the launch. The physical Skyrim directory is left untouched. "
-            "Configure skse64_loader.exe as an MO2 executable. Removing SKSE in Wyrd also removes only matching entries for this exact Skyrim installation after backing up the affected ModOrganizer.ini; add the executable again in MO2 after preparing SKSE again."
-        )
-        skse_intro.setObjectName("muted")
-        skse_intro.setWordWrap(True)
-        skse_layout.addWidget(skse_intro)
+        skse_layout.setSpacing(13)
 
         skse_runtime_panel = panel(
             "SKSE RUNTIME",
-            "Wyrd keeps the verified loader, runtime DLL and compiled base scripts in a versioned virtual layer. "
-            "Third-party SKSE plugins and Address Library remain ordinary MO2 mods."
+            "Prepare the build that matches Skyrim's detected runtime. Wyrd stores SKSE separately and exposes "
+            "its loader, runtime DLL and base scripts through a private OverlayFS session. Third-party plugins "
+            "and Address Library remain ordinary MO2 mods.",
         )
+        skse_runtime_panel.setObjectName("skseRuntimePanel")
+        self.skse_runtime_panel = skse_runtime_panel
         self.skse_status_label = QLabel("SKSE has not been inspected")
-        self.skse_status_label.setObjectName("section")
+        self.skse_status_label.setObjectName("toolStatusPrimary")
         self.skse_status_label.setWordWrap(True)
         skse_runtime_panel.layout().addWidget(self.skse_status_label)
         self.skse_details_label = QLabel(
@@ -1049,16 +1050,18 @@ class MainWindowPagesMixin:
         self.skse_details_label.setWordWrap(True)
         skse_runtime_panel.layout().addWidget(self.skse_details_label)
 
-        skse_actions = QHBoxLayout()
-        skse_actions.setSpacing(8)
+        skse_actions = QGridLayout()
+        skse_actions.setHorizontalSpacing(9)
+        skse_actions.setVerticalSpacing(9)
         self.skse_prepare_button = QPushButton("Download && Extract SKSE")
         self.skse_prepare_button.setObjectName("primaryAction")
         self.skse_prepare_button.setToolTip(
-            "Download the matching official SKSE archive, verify and extract it into Wyrd storage, then mount it through OverlayFS only for the launch. No physical Skyrim files are changed."
+            "Download the matching official SKSE archive, verify and extract it into Wyrd storage, "
+            "then mount it through OverlayFS only for the launch. No physical Skyrim files are changed."
         )
         self.skse_prepare_button.clicked.connect(self.prepare_skse_from_page)
         self.skse_prepare_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_prepare_button)
+        skse_actions.addWidget(self.skse_prepare_button, 0, 0)
 
         self.skse_download_button = QPushButton("Get SKSE from Nexus")
         self.skse_download_button.setObjectName("secondaryAction")
@@ -1068,58 +1071,65 @@ class MainWindowPagesMixin:
         )
         self.skse_download_button.clicked.connect(self.open_skse_download_page)
         self.skse_download_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_download_button)
+        skse_actions.addWidget(self.skse_download_button, 0, 1)
 
         self.skse_verify_button = QPushButton("Refresh && Verify")
         self.skse_verify_button.setObjectName("secondaryAction")
         self.skse_verify_button.setToolTip(
             "Refresh Skyrim detection and MO2 launch targets, then verify the prepared SKSE archive layer, "
-            "runtime identity and every payload file hash. MO2 executable entries are changed only by the explicit Remove SKSE action, which backs up the configuration and removes exact-game SKSE loader paths."
+            "runtime identity and every payload file hash."
         )
         self.skse_verify_button.clicked.connect(self.verify_skse_from_page)
         self.skse_verify_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_verify_button)
-
+        skse_actions.addWidget(self.skse_verify_button, 1, 0)
 
         self.skse_remove_layer_button = QPushButton("Remove SKSE")
         self.skse_remove_layer_button.setObjectName("dangerAction")
         self.skse_remove_layer_button.setToolTip(
-            "Remove Wyrd's verified SKSE virtual layer and matching stale MO2 executable entries. Wyrd backs up each affected ModOrganizer.ini and preserves unrelated MO2 entries and physical Skyrim files."
+            "Remove Wyrd's verified SKSE virtual layer and matching stale MO2 executable entries. "
+            "Wyrd backs up each affected ModOrganizer.ini and preserves unrelated entries and physical Skyrim files."
         )
         self.skse_remove_layer_button.clicked.connect(self.remove_skse_layer_from_page)
         self.skse_remove_layer_button.setEnabled(False)
-        skse_actions.addWidget(self.skse_remove_layer_button)
-        skse_actions.addStretch(1)
+        skse_actions.addWidget(self.skse_remove_layer_button, 1, 1)
+        skse_actions.setColumnStretch(0, 1)
+        skse_actions.setColumnStretch(1, 1)
+        skse_runtime_panel.layout().addLayout(skse_actions)
 
-        skse_controls_layout = QVBoxLayout()
-        skse_controls_layout.setContentsMargins(0, 0, 0, 0)
-        skse_controls_layout.setSpacing(7)
-        skse_controls_layout.addLayout(skse_actions)
         self.skse_remove_hint = QLabel(
-            "MO2 may show a blank executable selector after SKSE is removed. "
-            "Select any other executable in MO2 to restore it."
+            "After removing SKSE, MO2 may show a blank executable selector. "
+            "Select another executable in MO2 to restore it."
         )
         self.skse_remove_hint.setObjectName("muted")
         self.skse_remove_hint.setWordWrap(True)
-        skse_controls_layout.addWidget(self.skse_remove_hint)
-        skse_runtime_panel.layout().addLayout(skse_controls_layout)
+        skse_runtime_panel.layout().addWidget(self.skse_remove_hint)
         skse_layout.addWidget(skse_runtime_panel)
 
-        skse_safety_panel = panel(
-            "DEPLOYMENT BOUNDARIES",
-            "Wyrd downloads and extracts the matching SKSE archive into its own storage, verifies the archive and every payload file, "
-            "then exposes the loader, runtime DLL and base scripts through a private OverlayFS mount for the launch only. "
-            "Nothing is installed into, removed from, or overwritten in the physical Skyrim directory. "
-            "Third-party SKSE plugins and Address Library remain ordinary MO2 mods. "
-            "MO2 and Skyrim must be closed before preparing or removing the virtual layer. "
-            "The existing Steam AppID 489830 prefix, selected Proton runtime, Steam settings and saves are not modified. "
-            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish an archive SHA-256; Wyrd validates "
-            "the official HTTPS source, 7-Zip CRC integrity, x64 PE files, exact runtime DLL name and a local SHA-256 inventory. "
-            "The catalogue includes Steam 1.5.97.0 (SKSE 2.0.20), Steam 1.6.640.0 (SKSE 2.2.3), "
-            "Steam 1.6.1170.0 (SKSE 2.2.6), and GOG 1.6.1179.0 (SKSE 2.2.6). "
-            "GOG is catalogued but not runtime-tested. Steam 1.7.104 (SKSE 2.3.1) currently requires a user-provided archive."
+        skse_how_content = QWidget()
+        skse_how_content.setObjectName("skseHowItWorksContent")
+        skse_how_layout = QVBoxLayout(skse_how_content)
+        skse_how_layout.setContentsMargins(12, 9, 12, 9)
+        skse_how_layout.setSpacing(7)
+        skse_how_text = QLabel(
+            "Wyrd downloads and verifies the matching official SKSE archive, then keeps the loader, runtime DLL "
+            "and base scripts in its own versioned storage. They are mounted into a private OverlayFS session "
+            "only for a Wyrd-managed launch. Nothing is installed into, removed from or overwritten in the "
+            "physical Skyrim directory. MO2 and Skyrim must be closed before preparing or removing the layer. "
+            "The existing Steam AppID 489830 prefix, Proton selection and saves are not reset or modified. "
+            "A system 7-Zip command (7zz or 7z) is required. SKSE does not publish an archive SHA-256; Wyrd "
+            "validates the official HTTPS source, 7-Zip CRC integrity, x64 PE files, exact runtime DLL name "
+            "and a local SHA-256 inventory. Steam 1.5.97.0, 1.6.640.0 and 1.6.1170.0 builds are catalogued; "
+            "GOG 1.6.1179.0 is catalogued but not runtime-tested. Steam 1.7.104 currently requires a "
+            "user-provided archive."
         )
-        skse_layout.addWidget(skse_safety_panel)
+        skse_how_text.setObjectName("toolHowItWorksText")
+        skse_how_text.setWordWrap(True)
+        skse_how_layout.addWidget(skse_how_text)
+        self.skse_how_it_works = _AnimatedDisclosure(
+            "How It Works", skse_how_content
+        )
+        self.skse_how_it_works.setObjectName("skseHowItWorks")
+        skse_layout.addWidget(self.skse_how_it_works)
         skse_layout.addStretch(1)
 
         skse_scroll = QScrollArea()
@@ -1133,26 +1143,17 @@ class MainWindowPagesMixin:
         reshade_page = QWidget()
         reshade_layout = QVBoxLayout(reshade_page)
         reshade_layout.setContentsMargins(18, 18, 18, 18)
-        reshade_layout.setSpacing(14)
-
-        reshade_heading = QLabel("RESHADE")
-        reshade_heading.setObjectName("heading")
-        reshade_layout.addWidget(reshade_heading)
-        reshade_intro = QLabel(
-            "The runtime makes the ReShade overlay work in Skyrim. Standard is enough for ordinary ReShade presets; "
-            "use the add-on build only when Community Shaders or a specific add-on requires it."
-        )
-        reshade_intro.setObjectName("muted")
-        reshade_intro.setWordWrap(True)
-        reshade_layout.addWidget(reshade_intro)
+        reshade_layout.setSpacing(13)
 
         reshade_runtime_panel = panel(
             "RESHADE RUNTIME",
             "Installs the ReShade overlay inside Skyrim. Wyrd verifies the official download and will not replace an "
             "unmanaged dxgi.dll. The add-on build is only for integrations that explicitly need add-on support."
         )
+        reshade_runtime_panel.setObjectName("reshadeRuntimePanel")
+        self.reshade_runtime_panel = reshade_runtime_panel
         self.reshade_status_label = QLabel("Not inspected")
-        self.reshade_status_label.setObjectName("section")
+        self.reshade_status_label.setObjectName("toolStatusPrimary")
         self.reshade_status_label.setWordWrap(True)
         reshade_runtime_panel.layout().addWidget(self.reshade_status_label)
         self.reshade_details_label = QLabel(
@@ -1200,7 +1201,9 @@ class MainWindowPagesMixin:
         self.reshade_shader_status.setObjectName("muted")
         self.reshade_shader_status.setWordWrap(True)
         reshade_shader_panel.layout().addWidget(self.reshade_shader_status)
+        self.reshade_shader_panel = reshade_shader_panel
         shader_actions = QHBoxLayout()
+        shader_actions.setSpacing(9)
         self.reshade_shader_install_button = QPushButton("Install Default Shaders")
         self.reshade_shader_install_button.setObjectName("primaryAction")
         self.reshade_shader_install_button.clicked.connect(self.install_reshade_shaders)
@@ -1227,6 +1230,7 @@ class MainWindowPagesMixin:
         self.reshade_shader_config_button.setToolTip(
             "Adds Wyrd's Shaders and Textures folders to ReShade.ini without removing your existing paths."
         )
+        shader_actions.addWidget(self.reshade_shader_config_button)
         shader_actions.addStretch(1)
         reshade_shader_panel.layout().addLayout(shader_actions)
 
@@ -1277,7 +1281,9 @@ class MainWindowPagesMixin:
             "library, select it below, then click Apply to ReShade. Wyrd updates ReShade.ini to point at the preset "
             "and its bundled shader/texture folders. Close Skyrim before applying, then relaunch it."
         )
+        reshade_preset_panel.setObjectName("reshadePresetsPanel")
         preset_actions = QHBoxLayout()
+        preset_actions.setSpacing(9)
         import_preset_button = QPushButton("Import Preset (.ini / .zip)")
         import_preset_button.setObjectName("primaryAction")
         import_preset_button.setToolTip(
@@ -1293,23 +1299,33 @@ class MainWindowPagesMixin:
         preset_actions.addStretch(1)
         reshade_preset_panel.layout().addLayout(preset_actions)
 
-        managed_preset_row = QHBoxLayout()
+        preset_select_row = QHBoxLayout()
+        preset_select_row.setSpacing(9)
         managed_preset_label = QLabel("Imported preset")
         managed_preset_label.setObjectName("muted")
-        managed_preset_row.addWidget(managed_preset_label)
+        preset_select_row.addWidget(managed_preset_label)
         self.reshade_preset_combo = QComboBox()
-        self.reshade_preset_combo.setMinimumWidth(260)
+        self.reshade_preset_combo.setMinimumWidth(220)
+        self.reshade_preset_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self.reshade_preset_combo.setEnabled(False)
         style_combo_popup(self.reshade_preset_combo)
         self.reshade_preset_combo.currentIndexChanged.connect(
             lambda _index: self._update_reshade_preset_summary()
         )
-        managed_preset_row.addWidget(self.reshade_preset_combo, 1)
+        preset_select_row.addWidget(self.reshade_preset_combo, 1)
+        reshade_preset_panel.layout().addLayout(preset_select_row)
+
+        preset_manage_actions = QGridLayout()
+        preset_manage_actions.setHorizontalSpacing(9)
+        preset_manage_actions.setVerticalSpacing(9)
         self.reshade_preset_check_button = QPushButton("Check Requirements")
         self.reshade_preset_check_button.setObjectName("secondaryAction")
         self.reshade_preset_check_button.clicked.connect(self.check_reshade_preset_dependencies)
         self.reshade_preset_check_button.setEnabled(False)
-        managed_preset_row.addWidget(self.reshade_preset_check_button)
+        preset_manage_actions.addWidget(self.reshade_preset_check_button, 0, 0)
+
         self.reshade_preset_apply_button = QPushButton("Apply to ReShade")
         self.reshade_preset_apply_button.setObjectName("primaryAction")
         self.reshade_preset_apply_button.setToolTip(
@@ -1318,12 +1334,14 @@ class MainWindowPagesMixin:
         )
         self.reshade_preset_apply_button.clicked.connect(self.apply_reshade_preset_package)
         self.reshade_preset_apply_button.setEnabled(False)
-        managed_preset_row.addWidget(self.reshade_preset_apply_button)
+        preset_manage_actions.addWidget(self.reshade_preset_apply_button, 0, 1)
+
         self.reshade_preset_open_button = QPushButton("Open Preset Folder")
         self.reshade_preset_open_button.setObjectName("secondaryAction")
         self.reshade_preset_open_button.clicked.connect(self.open_reshade_preset_package)
         self.reshade_preset_open_button.setEnabled(False)
-        managed_preset_row.addWidget(self.reshade_preset_open_button)
+        preset_manage_actions.addWidget(self.reshade_preset_open_button, 1, 0)
+
         self.reshade_preset_remove_button = QPushButton("Remove Preset")
         self.reshade_preset_remove_button.setObjectName("dangerAction")
         self.reshade_preset_remove_button.setToolTip(
@@ -1331,16 +1349,10 @@ class MainWindowPagesMixin:
         )
         self.reshade_preset_remove_button.clicked.connect(self.remove_reshade_preset_package)
         self.reshade_preset_remove_button.setEnabled(False)
-        managed_preset_row.addWidget(self.reshade_preset_remove_button)
-
-        # Compact, consistently sized actions that stay aligned on one row.
-        for button, width in (
-            (self.reshade_preset_check_button, 150),
-            (self.reshade_preset_apply_button, 140),
-            (self.reshade_preset_open_button, 148),
-            (self.reshade_preset_remove_button, 112),
-        ):
-            button.setFixedSize(width, 38)
+        preset_manage_actions.addWidget(self.reshade_preset_remove_button, 1, 1)
+        preset_manage_actions.setColumnStretch(0, 1)
+        preset_manage_actions.setColumnStretch(1, 1)
+        reshade_preset_panel.layout().addLayout(preset_manage_actions)
 
         self.reshade_preset_status = QLabel("No imported presets")
         self.reshade_preset_status.setObjectName("muted")
@@ -1349,31 +1361,28 @@ class MainWindowPagesMixin:
         reshade_preset_panel.layout().addWidget(self.reshade_preset_status)
         reshade_layout.addWidget(reshade_preset_panel)
 
-        reshade_safety_panel = panel(
-            "INSTALLATION SAFETY",
+        reshade_safety_content = QWidget()
+        reshade_safety_content.setObjectName("reshadeSafetyContent")
+        reshade_safety_layout = QVBoxLayout(reshade_safety_content)
+        reshade_safety_layout.setContentsMargins(12, 9, 12, 9)
+        reshade_safety_text = QLabel(
             "Wyrd installs only when dxgi.dll is absent and removes it only while its content hash matches "
-            "Wyrd's record. Existing hook files are never overwritten. The AppID 489830 prefix and "
-            "global Vulkan layers are not modified. ReShade activation is applied at the existing "
-            "SteamCompat launch boundary and preserves other DLL overrides."
+            "Wyrd's record. Existing hook files are never overwritten. The AppID 489830 prefix and global "
+            "Vulkan layers are not modified. ReShade activation is applied at the existing SteamCompat "
+            "launch boundary and preserves other DLL overrides. Standard ReShade is enough for ordinary "
+            "presets; use the add-on build only when Community Shaders or a specific add-on requires it."
         )
-        reshade_layout.addWidget(reshade_safety_panel)
+        reshade_safety_text.setObjectName("toolHowItWorksText")
+        reshade_safety_text.setWordWrap(True)
+        reshade_safety_layout.addWidget(reshade_safety_text)
+        self.reshade_safety_disclosure = _AnimatedDisclosure(
+            "Installation Safety", reshade_safety_content
+        )
+        self.reshade_safety_disclosure.setObjectName("reshadeSafetyDisclosure")
+        reshade_layout.addWidget(self.reshade_safety_disclosure)
         reshade_layout.addStretch(1)
 
-        reshade_scroll = QScrollArea()
-        reshade_scroll.setWidgetResizable(True)
-        reshade_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        reshade_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        reshade_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        reshade_scroll.setWidget(reshade_page)
-        self.modding_tools_tabs.addTab(reshade_scroll, "ᛊ   ReShade")
-
-        # ENB V1 keeps one logical wrapper and user-managed named profile folders.
-        # The wrapper actions live in the launch summary; the profile panel switches
-        # between a first-use empty state and the regular table/actions.
-        enb_page = QWidget()
-        enb_layout = QVBoxLayout(enb_page)
-        enb_layout.setContentsMargins(18, 18, 18, 18)
-        enb_layout.setSpacing(13)
+g(13)
 
         enb_stack_panel = panel(
             "NEXT MO2 LAUNCH",
@@ -1538,15 +1547,18 @@ class MainWindowPagesMixin:
         enb_how_layout.setSpacing(7)
         for detail in (
             "1. Create a profile, then open its folder.",
-            "2. Add the preset's files and subfolders exactly as supplied by its author.",
-            "3. Select Use in MO2. Wyrd exposes the wrapper and profile through a temporary OverlayFS session.",
-            "The profile contents are not inspected or edited, and the physical Skyrim folder remains untouched.",
+            "2. Extract the preset archive, then copy its files and subfolders into the open profile folder. Keep the author's folder structure.",
+            "3. Do not add the wrapper DLLs here; import those separately with Import / Update Wrapper.",
+            "4. Return to Wyrd and select Use in MO2. The wrapper and profile are exposed through a temporary OverlayFS session.",
+            "Wyrd uses the profile contents as supplied and does not edit them. The physical Skyrim folder remains untouched.",
         ):
             line = QLabel(detail)
             line.setObjectName("enbHowItWorksText")
             line.setWordWrap(True)
             enb_how_layout.addWidget(line)
-        self.enb_how_it_works = _AnimatedDisclosure("How It Works", enb_how_content)
+        self.enb_how_it_works = _AnimatedDisclosure(
+            "How It Works", enb_how_content, expanded=True
+        )
         self.enb_how_it_works.setObjectName("enbHowItWorks")
         enb_layout.addWidget(self.enb_how_it_works)
         enb_layout.addStretch(1)

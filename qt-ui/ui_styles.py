@@ -344,6 +344,21 @@ QFrame#enbProfilesPanel {
 }
 QStackedWidget#enbProfilesStack { background: transparent; border: none; }
 QWidget#enbProfilesListPage { background: transparent; }
+QFrame#enbLaunchPanel, QFrame#skseRuntimePanel, QFrame#reshadeRuntimePanel {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #1b3039, stop:1 #14242c);
+    border: 1px solid #9b835b; border-radius: 7px;
+}
+QFrame#reshadePresetsPanel {
+    background: #182831; border: 1px solid #586972; border-radius: 7px;
+}
+QLabel#toolStatusPrimary {
+    color: #ecd6a7; font-family: "Noto Serif", "DejaVu Serif", serif;
+    font-size: 18px; font-weight: 700; padding: 2px 0;
+}
+QWidget#skseHowItWorksContent, QWidget#reshadeSafetyContent {
+    background: #182831; border: 1px solid #586972; border-radius: 6px;
+}
+QLabel#toolHowItWorksText { color: #c9c5b9; padding: 2px 5px; }
 QFrame#enbLaunchPanel {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #1b3039, stop:1 #14242c);
     border: 1px solid #9b835b; border-radius: 7px;

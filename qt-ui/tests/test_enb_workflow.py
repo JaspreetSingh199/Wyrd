@@ -189,6 +189,88 @@ class EnbWorkflowUiTests(unittest.TestCase):
         self.assertIn("process.property(\"wyrd_enb_cleanup_profile_id\")", finished)
         self.assertIn("process.property(\"wyrd_tracks_enb_window\")", finished)
 
+    def test_open_profile_explains_file_structure_before_starting_file_manager(self):
+        events = []
+
+        class FakeSignal:
+            def connect(self, callback):
+                self.callback = callback
+
+        class FakeProcess:
+            def __init__(self, _parent):
+                self.finished = FakeSignal()
+                self.errorOccurred = FakeSignal()
+                self.properties = {}
+            def setProperty(self, key, value):
+                self.properties[key] = value
+            def start(self, program, args):
+                events.append(("start", program, args))
+
+        w = self._window()
+        profile = self._profile()
+        w.enb_profiles_by_id = {"profile-id": profile}
+        w.enb_profiles_table.rows = [[FakeTableItem("Nolvus")]]
+        w.enb_profiles_table.rows[0][0].setData(Qt.ItemDataRole.UserRole, "profile-id")
+        w.enb_profiles_table.selected_row = 0
+        w.enb_library_status = FakeLabel()
+        w._enb_folder_processes = []
+
+        def show_prompt(*args):
+            events.append(("prompt", args[1], args[2]))
+            return enb_workflow.QMessageBox.StandardButton.Ok
+
+        with (
+            patch.object(enb_workflow.QMessageBox, "information", side_effect=show_prompt),
+            patch.object(enb_workflow.shutil, "which",
+                         side_effect=lambda name: "/usr/bin/dolphin" if name == "dolphin" else None),
+            patch.object(enb_workflow, "QProcess", FakeProcess),
+        ):
+            EnbWorkflowMixin.open_selected_enb_profile_folder(w, cleanup_profile_id="profile-id")
+
+        self.assertEqual([event[0] for event in events], ["prompt", "start"])
+        prompt_text = events[0][2]
+        self.assertIn("Extract the ENB preset archive first", prompt_text)
+        self.assertIn("Keep the author's folder structure", prompt_text)
+        self.assertIn("wrapper DLLs", prompt_text)
+        self.assertEqual(events[1][1], "/usr/bin/dolphin")
+        self.assertIn("--new-window", events[1][2])
+
+    def test_dismissing_profile_folder_prompt_does_not_start_file_manager(self):
+        events = []
+
+        class FakeSignal:
+            def connect(self, callback):
+                self.callback = callback
+
+        class FakeProcess:
+            def __init__(self, _parent):
+                self.finished = FakeSignal()
+                self.errorOccurred = FakeSignal()
+            def setProperty(self, _key, _value):
+                pass
+            def start(self, *_args):
+                events.append("start")
+
+        w = self._window()
+        profile = self._profile()
+        w._enb_profiles_by_id = {"profile-id": profile}
+        w.enb_profiles_table.rows = [[FakeTableItem("Nolvus")]]
+        w.enb_profiles_table.rows[0][0].setData(Qt.ItemDataRole.UserRole, "profile-id")
+        w.enb_profiles_table.selected_row = 0
+        w.enb_library_status = FakeLabel()
+        w._enb_folder_processes = []
+
+        with (
+            patch.object(enb_workflow.QMessageBox, "information",
+                         return_value=enb_workflow.QMessageBox.StandardButton.NoButton),
+            patch.object(enb_workflow.shutil, "which",
+                         side_effect=lambda name: "/usr/bin/dolphin" if name == "dolphin" else None),
+            patch.object(enb_workflow, "QProcess", FakeProcess),
+        ):
+            EnbWorkflowMixin.open_selected_enb_profile_folder(w)
+
+        self.assertEqual(events, [])
+
     def test_missing_skyrim_clears_tables_and_disables_profile_controls(self):
         w = self._window()
         w.game_state = {"found": False}
