@@ -113,6 +113,31 @@ class BackupManagerTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertFalse(backup.exists())
 
+    def test_unreferenced_compiler_backup_is_inventoried_and_deletable(self):
+        backup_root = self.data / "reshade" / "maintenance" / "backups"
+        backup_root.mkdir(parents=True)
+        backup = backup_root / "d3dcompiler_47-123456abcdef.dll"
+        backup.write_bytes(b"old compiler")
+        entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "compiler_orphan")
+        self.assertTrue(item["can_delete"])
+        result = backup_manager.delete_orphaned_compiler_backup(backup)
+        self.assertTrue(result["ok"])
+        self.assertFalse(backup.exists())
+
+    def test_invalid_compiler_ownership_manifest_blocks_orphan_cleanup(self):
+        backup_root = self.data / "reshade" / "maintenance"
+        (backup_root / "backups").mkdir(parents=True)
+        backup = backup_root / "backups" / "d3dcompiler_47-123456abcdef.dll"
+        backup.write_bytes(b"old compiler")
+        (backup_root / "skyrim-489830-d3dcompiler47.json").write_text(
+            '{"schema_version":999,"app_id":"489830","managed_by":"unknown"}',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(RuntimeError, "ownership manifest is invalid"):
+            backup_manager.delete_orphaned_compiler_backup(backup)
+        self.assertTrue(backup.is_file())
+
     def test_deactivated_catalog_is_restorable_but_not_deletable(self):
         self._catalog_transaction("deactivated")
         entries = backup_manager.discover_wyrd_backups(self.game)
