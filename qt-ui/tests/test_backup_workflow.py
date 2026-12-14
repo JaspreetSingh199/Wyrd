@@ -26,6 +26,7 @@ class BackupWorkflowTests(unittest.TestCase):
         self.assertIn("self._restore_skyrim_backup()", source)
         self.assertIn("self._delete_selected_skyrim_backup()", source)
         self.assertIn("delete_restored_catalog_backup", source)
+        self.assertIn("delete_displaced_catalog_backup", source)
         self.assertIn("delete_manifest_backup", source)
         self.assertIn("delete_enb_revision", source)
 
