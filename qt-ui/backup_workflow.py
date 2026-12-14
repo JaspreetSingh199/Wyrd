@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QThread, Signal, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox, QTableWidgetItem
 
@@ -20,6 +20,24 @@ from content_catalog_recovery import restore_catalog
 from depotdownloader import list_managed_jobs, write_job_record
 from steam_manifest_patcher import restore_original_skyrim_manifest
 from reshade_compiler import restore_previous_compiler
+
+
+
+
+class _BackupInventoryWorker(QThread):
+    completed = Signal(dict)
+
+    def __init__(self, game_path: Path | None, parent=None) -> None:
+        super().__init__(parent)
+        self.game_path = Path(game_path) if game_path else None
+
+    def run(self) -> None:
+        try:
+            inventory = discover_wyrd_backups(self.game_path)
+            result = {"ok": True, "inventory": inventory}
+        except Exception as error:
+            result = {"ok": False, "message": str(error)}
+        self.completed.emit(result)
 
 
 class BackupManagerWorkflowMixin:
@@ -44,20 +62,44 @@ class BackupManagerWorkflowMixin:
         table = getattr(self, "backup_inventory_table", None)
         if table is None:
             return
+        active_worker = getattr(self, "_backup_inventory_worker", None)
+        if active_worker is not None and active_worker.isRunning():
+            self._backup_inventory_refresh_pending = True
+            self.backup_inventory_status.setText(
+                "A backup scan is already running. Another refresh is queued."
+            )
+            return
+
         selected = self._selected_backup_item()
-        selected_key = (
+        self._backup_inventory_selected_key = (
             f"{selected['kind']}:{selected['path']}" if selected else None
         )
         game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
-        try:
-            inventory = discover_wyrd_backups(Path(game_path) if game_path else None)
-        except (OSError, RuntimeError, ValueError) as error:
+        worker = _BackupInventoryWorker(Path(game_path) if game_path else None, self)
+        self._backup_inventory_worker = worker
+        self._backup_inventory_refresh_pending = False
+        table.setEnabled(False)
+        self.backup_refresh_button.setEnabled(False)
+        self.backup_inventory_status.setText(
+            "Scanning Wyrd recovery folders and calculating backup sizes…"
+        )
+        worker.completed.connect(self._on_backup_inventory_scan_completed)
+        worker.finished.connect(lambda current=worker: self._on_backup_inventory_scan_finished(current))
+        worker.start()
+
+    def _on_backup_inventory_scan_completed(self, result: dict) -> None:
+        table = getattr(self, "backup_inventory_table", None)
+        if table is None:
+            return
+        if not result.get("ok"):
             self._backup_inventory_by_key = {}
             table.setRowCount(0)
-            self.backup_inventory_status.setText(f"Could not inspect Wyrd backup storage: {error}")
-            self._update_backup_manager_controls()
+            self.backup_inventory_status.setText(
+                f"Could not inspect Wyrd backup storage: {result.get('message', 'Unknown error')}"
+            )
             return
-
+        inventory = result.get("inventory", [])
+        selected_key = getattr(self, "_backup_inventory_selected_key", None)
         self._backup_inventory_by_key = {}
         table.blockSignals(True)
         table.setRowCount(0)
@@ -79,7 +121,6 @@ class BackupManagerWorkflowMixin:
                 str(record.get("state", "Unknown")),
             ]
             for column, value in enumerate(values):
-                from PySide6.QtWidgets import QTableWidgetItem
                 item = QTableWidgetItem(value)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 item.setToolTip(str(record["path"]))
@@ -89,7 +130,6 @@ class BackupManagerWorkflowMixin:
             if key == selected_key:
                 table.selectRow(row)
         table.blockSignals(False)
-
         total = sum(int(item.get("size_bytes", 0)) for item in inventory)
         protected = sum(
             1 for item in inventory
@@ -103,7 +143,19 @@ class BackupManagerWorkflowMixin:
             if inventory else
             "No Wyrd-managed persistent backups were found for the detected Skyrim installation."
         )
+
+    def _on_backup_inventory_scan_finished(self, worker) -> None:
+        if worker is not getattr(self, "_backup_inventory_worker", None):
+            worker.deleteLater()
+            return
+        self._backup_inventory_worker = None
+        worker.deleteLater()
+        self.backup_inventory_table.setEnabled(True)
+        self.backup_refresh_button.setEnabled(True)
         self._update_backup_manager_controls()
+        if getattr(self, "_backup_inventory_refresh_pending", False):
+            self._backup_inventory_refresh_pending = False
+            QTimer.singleShot(0, self.refresh_backup_inventory)
 
     def _update_backup_manager_controls(self) -> None:
         item = self._selected_backup_item()
