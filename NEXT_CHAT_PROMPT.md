@@ -351,3 +351,53 @@ Next:
 5. If detection still fails, collect the Wyrd startup log's Steam roots checked,
    the appmanifest_489830.acf location and detected game path before changing
    the detector itself.
+
+## Ensure Bethesda Installed Path prompt on every MO2 launch route (2026-12-14)
+
+User confirmed the earlier Skyrim detection precedence fix resolved the
+"Skyrim not detected" issue. They then showed the existing "Fix Skyrim's game
+location?" prompt and clarified that it must appear wherever Wyrd launches MO2.
+
+Findings:
+- Header-level Open MO2 already calls `ensure_skyrim_registry()` after Steam
+  becomes ready and before `launch_mo2_gui()`.
+- The modded Skyrim route (Launch Skyrim / launch selected MO2 executable)
+  previously verified the Steam launch context and then called
+  `_start_modded_skyrim_after_steam()` without running the Bethesda
+  Installed Path check. That is why the prompt did not appear on this route.
+- The installer is not an MO2 application launch and does not need this check.
+
+Changes:
+- `launch_workflow.py`: after Steam readiness and
+  `verify_skyrim_launch_context()`, run `ensure_skyrim_registry()` before
+  starting the MO2 -> Skyrim chain. Continue asynchronously only through the
+  success callback. If the user declines repair or verification fails, the
+  callback is not invoked and MO2 is not launched.
+- `tests/test_steam_registry_regressions.py`: added a regression assertion
+  that the modded launch flow invokes the registry check before calling the
+  MO2 launch continuation.
+- Existing standalone Open MO2 flow is preserved; no duplicate prompt occurs
+  when the registry path is already correct because the check is read-only and
+  skips regedit in that case.
+
+Commits:
+- `114c94e8569128e82746838022bdb4abeb408bed` — check registry path before
+  modded MO2 launch.
+- `a1ad1b8663988838d4c5d48bba4359000c58da1d` — add regression test.
+
+Safety:
+- The prompt still defaults to No.
+- Repair continues to update only the existing Bethesda Installed Path
+  registry value in the existing Steam AppID 489830 compatibility data.
+- No prefix reset, save, MO2 instance/profile, mod, or physical game-file
+  changes.
+- No local tests or desktop launch performed in this session.
+
+Next validation:
+1. Wait for CI on the latest branch head.
+2. Pull only after CI passes.
+3. Test both Header Open MO2 and Launch Skyrim through MO2 with a deliberately
+   missing/mismatched Bethesda Installed Path (only if safe to reproduce).
+4. Confirm the prompt appears before MO2 in both paths; choose No and verify
+   MO2 does not launch. Choose Yes only when intentionally testing repair.
+5. With a correct path, confirm both paths continue without a prompt.
