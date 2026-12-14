@@ -74,10 +74,6 @@ class LaunchWorkflowMixin:
             return
         self._log(result.get("message", "Unmodded Skyrim launch requested."))
         self.progress_label.setText("Unmodded Skyrim launched in a fresh base-only OverlayFS session.")
-        QMessageBox.information(
-            self, "Skyrim launch requested",
-            result.get("message", "Skyrim was started in a temporary base-only OverlayFS session."),
-        )
 
     def start_active_game(self) -> None:
         """Launch the active Skyrim MO2 instance from the live filesystem scan."""
