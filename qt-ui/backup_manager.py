@@ -197,7 +197,7 @@ def _catalog_inventory() -> list[dict]:
     return results
 
 
-def _compiler_inventory() -> list[dict]:
+def _compiler_inventory(*, allow_restore: bool) -> list[dict]:
     root = managed_paths()["root"] / "reshade" / "maintenance"
     maintenance = _safe_managed_directory(root, "ReShade maintenance storage")
     if maintenance is None:
@@ -208,7 +208,7 @@ def _compiler_inventory() -> list[dict]:
         return []
     manifest_path = maintenance / "skyrim-489830-d3dcompiler47.json"
     manifest = None
-    manifest_valid = False
+    manifest_valid = not manifest_path.exists() and not manifest_path.is_symlink()
     if manifest_path.exists() or manifest_path.is_symlink():
         try:
             if manifest_path.is_symlink() or not manifest_path.is_file():
@@ -247,7 +247,7 @@ def _compiler_inventory() -> list[dict]:
             "created_at": manifest.get("installed_at"),
             "size_bytes": referenced.stat().st_size if valid else 0,
             "modified_at": referenced.stat().st_mtime if valid else manifest_path.stat().st_mtime,
-            "can_restore": bool(valid),
+            "can_restore": bool(valid and allow_restore),
             "can_delete": False,
             "manifest_valid": manifest_valid,
         })
@@ -378,7 +378,7 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
     else:
-        results.extend(_compiler_inventory())
+        results.extend(_compiler_inventory(allow_restore=game is not None))
     results.extend(_catalog_inventory())
     return sorted(results, key=lambda item: float(item.get("modified_at") or 0), reverse=True)
 
