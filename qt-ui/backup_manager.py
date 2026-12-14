@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 from pathlib import Path
@@ -196,6 +197,151 @@ def _catalog_inventory() -> list[dict]:
     return results
 
 
+def _compiler_inventory() -> list[dict]:
+    root = managed_paths()["root"] / "reshade" / "maintenance"
+    maintenance = _safe_managed_directory(root, "ReShade maintenance storage")
+    if maintenance is None:
+        return []
+    backup_root = maintenance / "backups"
+    resolved_backup_root = _safe_managed_directory(backup_root, "ReShade compiler backup storage")
+    if resolved_backup_root is None:
+        return []
+    manifest_path = maintenance / "skyrim-489830-d3dcompiler47.json"
+    manifest = None
+    manifest_valid = False
+    if manifest_path.exists() or manifest_path.is_symlink():
+        try:
+            if manifest_path.is_symlink() or not manifest_path.is_file():
+                raise RuntimeError("Compiler ownership manifest is unsafe.")
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest_valid = (
+                isinstance(manifest, dict)
+                and manifest.get("schema_version") == 1
+                and manifest.get("app_id") == "489830"
+                and manifest.get("managed_by") == "Wyrd"
+            )
+        except (OSError, ValueError, RuntimeError):
+            manifest = None
+            manifest_valid = False
+
+    referenced = None
+    results = []
+    original = manifest.get("original", {}) if manifest_valid else {}
+    backup_value = original.get("backup_path") if isinstance(original, dict) else None
+    if backup_value:
+        try:
+            referenced = Path(str(backup_value)).expanduser()
+            if referenced.is_symlink() or referenced.parent.resolve(strict=True) != resolved_backup_root:
+                raise RuntimeError("Compiler backup path is outside Wyrd's managed backup folder.")
+            expected_hash = original.get("sha256")
+            valid = referenced.is_file() and isinstance(expected_hash, str) and hashlib.sha256(referenced.read_bytes()).hexdigest() == expected_hash
+        except (OSError, RuntimeError, ValueError):
+            valid = False
+        results.append({
+            "kind": "compiler",
+            "label": "ReShade compiler",
+            "name": "Previous d3dcompiler_47.dll",
+            "path": str(referenced) if referenced else str(backup_root),
+            "folder_path": str(resolved_backup_root),
+            "state": "Verified rollback copy" if valid else "Needs attention; rollback copy unavailable",
+            "created_at": manifest.get("installed_at"),
+            "size_bytes": referenced.stat().st_size if valid else 0,
+            "modified_at": referenced.stat().st_mtime if valid else manifest_path.stat().st_mtime,
+            "can_restore": bool(valid),
+            "can_delete": False,
+            "manifest_valid": manifest_valid,
+        })
+
+    for candidate in sorted(resolved_backup_root.iterdir(), key=lambda item: item.name.casefold(), reverse=True):
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        if not re.fullmatch(r"d3dcompiler_47-[a-f0-9]{12}\.dll", candidate.name):
+            continue
+        if referenced is not None and candidate.resolve(strict=True) == referenced.resolve(strict=False):
+            continue
+        # An unreadable ownership manifest makes it impossible to prove that
+        # this file is not still required for rollback, so retain it.
+        orphan = manifest_valid and (referenced is None or not referenced.exists())
+        results.append({
+            "kind": "compiler_orphan",
+            "label": "ReShade compiler",
+            "name": candidate.name,
+            "path": str(candidate.resolve(strict=True)),
+            "folder_path": str(resolved_backup_root),
+            "state": "Unreferenced rollback copy" if orphan else "Ownership state uncertain; protected",
+            "created_at": None,
+            "size_bytes": candidate.stat().st_size,
+            "modified_at": candidate.stat().st_mtime,
+            "can_restore": False,
+            "can_delete": bool(orphan),
+        })
+    return results
+
+
+def _enb_inventory(game: Path) -> list[dict]:
+    try:
+        from enb_manager import _package_path, inspect_enb_manager
+        inventory = inspect_enb_manager(game)
+    except (OSError, RuntimeError, ValueError):
+        return []
+    results = []
+    for package in inventory.get("packages", []):
+        if package.get("active"):
+            continue
+        package_id = package.get("package_id")
+        if not isinstance(package_id, str) or not re.fullmatch(r"[a-f0-9]{32}", package_id):
+            continue
+        try:
+            path = _package_path(game, package_id)
+            if path.is_symlink() or not path.is_dir():
+                continue
+            state = package.get("state", "needs_attention")
+            results.append({
+                "kind": "enb_revision",
+                "label": "Inactive ENB revision",
+                "name": str(package.get("name") or package_id),
+                "path": str(path.resolve(strict=True)),
+                "folder_path": str(path.resolve(strict=True)),
+                "package_id": package_id,
+                "package_type": package.get("package_type"),
+                "state": "Retained inactive library revision" if state == "verified" else "Needs attention; removal disabled",
+                "created_at": package.get("created_at"),
+                "size_bytes": int(package.get("total_size", 0)),
+                "modified_at": path.stat().st_mtime,
+                "can_restore": False,
+                "can_delete": state == "verified",
+            })
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return results
+
+
+def _enb_state_archive_inventory(game: Path) -> list[dict]:
+    key = hashlib.sha256(str(game.resolve(strict=True)).encode("utf-8")).hexdigest()[:32]
+    root = managed_paths()["root"] / "enb-v1" / "games" / key / "recovery" / "activation"
+    resolved = _safe_managed_directory(root, "ENB activation recovery storage")
+    if resolved is None:
+        return []
+    results = []
+    for candidate in sorted(resolved.iterdir(), key=lambda item: item.name.casefold(), reverse=True):
+        if candidate.is_symlink() or not candidate.is_file() or not re.fullmatch(r"activation-[a-f0-9]{32}\.json\.corrupt", candidate.name):
+            continue
+        results.append({
+            "kind": "enb_state",
+            "label": "ENB state archive",
+            "name": candidate.name,
+            "path": str(candidate.resolve(strict=True)),
+            "folder_path": str(resolved),
+            "state": "Archived corrupt activation manifest; no automatic restore",
+            "created_at": None,
+            "size_bytes": candidate.stat().st_size,
+            "modified_at": candidate.stat().st_mtime,
+            "can_restore": False,
+            "can_delete": True,
+        })
+    return results
+
+
 def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
     """Build the central backup inventory without creating or changing storage."""
     results: list[dict] = []
@@ -228,8 +374,69 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
                 pass
     if game is not None:
         results.extend(_manifest_inventory(game))
+        results.extend(_compiler_inventory())
+        results.extend(_enb_inventory(game))
+        results.extend(_enb_state_archive_inventory(game))
+    else:
+        results.extend(_compiler_inventory())
     results.extend(_catalog_inventory())
     return sorted(results, key=lambda item: float(item.get("modified_at") or 0), reverse=True)
+
+
+def delete_orphaned_compiler_backup(backup_file: Path) -> dict:
+    candidate = Path(backup_file).expanduser()
+    root = managed_paths()["root"] / "reshade" / "maintenance"
+    maintenance = _safe_managed_directory(root, "ReShade maintenance storage")
+    if maintenance is None:
+        raise RuntimeError("ReShade maintenance storage is missing.")
+    backup_root = _safe_managed_directory(maintenance / "backups", "ReShade compiler backup storage")
+    if backup_root is None:
+        raise RuntimeError("ReShade compiler backup storage is missing.")
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected compiler backup is missing or symlinked.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != backup_root or not re.fullmatch(r"d3dcompiler_47-[a-f0-9]{12}\.dll", resolved.name):
+        raise RuntimeError("The selected file is not a recognized Wyrd compiler backup.")
+    manifest_path = maintenance / "skyrim-489830-d3dcompiler47.json"
+    if manifest_path.is_symlink():
+        raise RuntimeError("Compiler ownership manifest is symlinked; backup deletion is blocked.")
+    if manifest_path.exists():
+        if not manifest_path.is_file():
+            raise RuntimeError("Compiler ownership manifest is unsafe; backup deletion is blocked.")
+        metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
+        original = metadata.get("original", {}) if isinstance(metadata, dict) else {}
+        referenced = original.get("backup_path") if isinstance(original, dict) else None
+        if referenced and Path(str(referenced)).expanduser().resolve(strict=False) == resolved:
+            raise RuntimeError("This compiler backup is still required by ReShade's rollback record.")
+    reclaimed = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
+
+
+def delete_enb_revision(game_directory: Path, package_id: str) -> dict:
+    from enb_manager import remove_enb_package
+    return remove_enb_package(Path(game_directory), package_id)
+
+
+def delete_enb_state_archive(game_directory: Path, archive_file: Path) -> dict:
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
+    game = game.resolve(strict=True)
+    key = hashlib.sha256(str(game).encode("utf-8")).hexdigest()[:32]
+    root = managed_paths()["root"] / "enb-v1" / "games" / key / "recovery" / "activation"
+    resolved_root = _safe_managed_directory(root, "ENB activation recovery storage")
+    if resolved_root is None:
+        raise RuntimeError("ENB activation recovery storage is missing.")
+    candidate = Path(archive_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected ENB activation archive is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != resolved_root or not re.fullmatch(r"activation-[a-f0-9]{32}\.json\.corrupt", resolved.name):
+        raise RuntimeError("The selected file is not a recognized Wyrd ENB activation archive.")
+    reclaimed = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
 
 
 def delete_manifest_backup(game_directory: Path, backup_directory: Path) -> dict:
