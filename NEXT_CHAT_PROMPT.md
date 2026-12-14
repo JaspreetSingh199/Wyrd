@@ -729,3 +729,7 @@ Shutdown cleanup safety refinement:
   the user may still be preparing to copy files into it.
 - Only already-finished tracked setup windows can trigger empty-folder cleanup.
   Populated folders and folders with still-open file managers are both kept.
+
+CI fixture fix:
+- The fail-closed inventory test's fake file-manager process now exposes the
+  QProcess state used by shutdown cleanup.

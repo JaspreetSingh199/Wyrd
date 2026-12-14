@@ -350,6 +350,8 @@ class EnbWorkflowUiTests(unittest.TestCase):
                         "wyrd_tracks_enb_window": True,
                         "wyrd_enb_cleanup_profile_id": "empty-id",
                     }.get(key)
+                def state(self):
+                    return enb_workflow.QProcess.ProcessState.NotRunning
 
             w._enb_folder_processes = [FakeProcess()]
             with (
