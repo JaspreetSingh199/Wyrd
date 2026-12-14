@@ -2008,6 +2008,8 @@ class DepotDownloaderWorkflowMixin:
         self._refresh_downgrader_backups()
         self._refresh_downgrader_targets()
         self._update_downgrader_controls()
+        if hasattr(self, "backup_inventory_table"):
+            self.refresh_backup_inventory()
 
     def _downgrader_thread_finished(self) -> None:
         sender = self.sender()
