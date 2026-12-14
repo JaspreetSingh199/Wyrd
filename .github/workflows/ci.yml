@@ -83,6 +83,17 @@ jobs:
           assert window.enb_wrapper_toggle_button.text() == "Enable Wrapper"
           assert window.enb_profile_toggle_button.text() == "Use in MO2"
 
+          # Backup management is centralized in Troubleshooting.
+          assert window.backup_inventory_table.columnCount() == 5
+          assert [
+              window.backup_inventory_table.horizontalHeaderItem(index).text()
+              for index in range(5)
+          ] == ["Type", "Backup", "Modified", "Size", "State"]
+          assert window.backup_refresh_button.text() == "Refresh"
+          assert window.backup_open_button.text() == "Open Folder"
+          assert window.backup_restore_button.text() == "Restore"
+          assert window.backup_delete_button.text() == "Delete"
+
           # Verify the visible Launch hero and live session labels.
           assert window.findChild(QFrame, "sidebarCrestArt") is not None
           hero = window.findChild(QFrame, "heroBanner")
