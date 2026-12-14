@@ -1,0 +1,322 @@
+"""Central backup inventory and guarded restore/delete UI actions."""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QMessageBox
+
+from backup_manager import (
+    delete_manifest_backup,
+    delete_restored_catalog_backup,
+    discover_wyrd_backups,
+)
+from content_catalog_recovery import restore_catalog
+from depotdownloader import list_managed_jobs, write_job_record
+from steam_manifest_patcher import restore_original_skyrim_manifest
+
+
+class BackupManagerWorkflowMixin:
+    def _selected_backup_item(self) -> dict | None:
+        table = getattr(self, "backup_inventory_table", None)
+        if table is None or table.currentRow() < 0:
+            return None
+        cell = table.item(table.currentRow(), 0)
+        key = cell.data(Qt.ItemDataRole.UserRole) if cell is not None else None
+        return getattr(self, "_backup_inventory_by_key", {}).get(key) if key else None
+
+    @staticmethod
+    def _format_backup_size(size: int) -> str:
+        value = float(max(0, size))
+        for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+            if value < 1024 or unit == "TiB":
+                return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+            value /= 1024
+        return f"{value:.1f} TiB"
+
+    def refresh_backup_inventory(self) -> None:
+        table = getattr(self, "backup_inventory_table", None)
+        if table is None:
+            return
+        selected = self._selected_backup_item()
+        selected_key = (
+            f"{selected['kind']}:{selected['path']}" if selected else None
+        )
+        game_path = self.game_state.get("game_dir") if self.game_state.get("found") else None
+        try:
+            inventory = discover_wyrd_backups(Path(game_path) if game_path else None)
+        except (OSError, RuntimeError, ValueError) as error:
+            self._backup_inventory_by_key = {}
+            table.setRowCount(0)
+            self.backup_inventory_status.setText(f"Could not inspect Wyrd backup storage: {error}")
+            self._update_backup_manager_controls()
+            return
+
+        self._backup_inventory_by_key = {}
+        table.blockSignals(True)
+        table.setRowCount(0)
+        for record in inventory:
+            key = f"{record['kind']}:{record['path']}"
+            self._backup_inventory_by_key[key] = record
+            row = table.rowCount()
+            table.insertRow(row)
+            modified = record.get("modified_at")
+            try:
+                modified_text = datetime.fromtimestamp(float(modified)).astimezone().strftime("%Y-%m-%d %H:%M")
+            except (TypeError, ValueError, OSError, OverflowError):
+                modified_text = "Unknown"
+            values = [
+                str(record.get("label", "Wyrd backup")),
+                str(record.get("name", Path(record["path"]).name)),
+                modified_text,
+                self._format_backup_size(int(record.get("size_bytes", 0))),
+                str(record.get("state", "Unknown")),
+            ]
+            for column, value in enumerate(values):
+                from PySide6.QtWidgets import QTableWidgetItem
+                item = QTableWidgetItem(value)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                item.setToolTip(str(record["path"]))
+                if column == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, key)
+                table.setItem(row, column, item)
+            if key == selected_key:
+                table.selectRow(row)
+        table.blockSignals(False)
+
+        total = sum(int(item.get("size_bytes", 0)) for item in inventory)
+        protected = sum(
+            1 for item in inventory
+            if not item.get("can_delete") and item.get("kind") != "game"
+        )
+        self.backup_inventory_status.setText(
+            f"{len(inventory)} persistent recovery item(s) · "
+            f"{self._format_backup_size(total)} total · "
+            f"{protected} protected or requiring attention. "
+            "Temporary rollback files are intentionally excluded while an operation is in progress."
+            if inventory else
+            "No Wyrd-managed persistent backups were found for the detected Skyrim installation."
+        )
+        self._update_backup_manager_controls()
+
+    def _update_backup_manager_controls(self) -> None:
+        item = self._selected_backup_item()
+        self.backup_open_button.setEnabled(bool(item))
+        self.backup_restore_button.setEnabled(bool(item and item.get("can_restore")))
+        self.backup_delete_button.setEnabled(bool(item and item.get("can_delete")))
+
+    def open_selected_backup_folder(self) -> None:
+        item = self._selected_backup_item()
+        if not item:
+            return
+        path = Path(item["path"])
+        if path.is_dir() and not path.is_symlink():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        else:
+            QMessageBox.warning(self, "Backup folder unavailable", "The selected backup folder is missing or unsafe.")
+            self.refresh_backup_inventory()
+
+    def restore_selected_backup(self) -> None:
+        item = self._selected_backup_item()
+        if not item or not item.get("can_restore"):
+            return
+        kind = item["kind"]
+        if kind == "game":
+            combo = getattr(self, "_downgrader_backup_combo", None)
+            if combo is None:
+                QMessageBox.warning(self, "Restore unavailable", "The Skyrim backup restore workflow is not available.")
+                return
+            index = combo.findData(item["path"])
+            if index < 0:
+                self._refresh_downgrader_backups()
+                index = combo.findData(item["path"])
+            if index < 0:
+                QMessageBox.warning(self, "Backup unavailable", "This Skyrim backup is no longer in the verified restore inventory.")
+                self.refresh_backup_inventory()
+                return
+            combo.setCurrentIndex(index)
+            self._restore_skyrim_backup()
+            return
+        if kind == "manifest":
+            self._restore_manifest_backup_item(item)
+            return
+        if kind == "catalog":
+            self._restore_catalog_backup_item(item)
+            return
+
+    def _require_backup_quiescence(self, title: str, detail: str) -> bool:
+        from downgrade_preflight import inspect_downgrade_quiescence
+        state = inspect_downgrade_quiescence()
+        if state.get("ok"):
+            return True
+        QMessageBox.warning(
+            self, title,
+            state.get("message", detail),
+        )
+        return False
+
+    def _restore_manifest_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring its Steam manifest.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring the Steam manifest.",
+        ):
+            return
+        backup = Path(item["path"])
+        answer = QMessageBox.warning(
+            self, "Restore original Steam manifest",
+            "Restore the exact original appmanifest_489830.acf bytes and original file permissions?\n\n"
+            "Steam may then detect that the installed game differs from the original manifest and offer or schedule an update. "
+            "The backup will be retained.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = restore_original_skyrim_manifest(Path(self.game_state["game_dir"]), backup)
+        except Exception as error:
+            QMessageBox.warning(self, "Manifest restore failed", str(error))
+            self.refresh_backup_inventory()
+            return
+
+        errors = []
+        try:
+            jobs = list_managed_jobs()
+        except Exception as error:
+            jobs = []
+            errors.append(str(error))
+        for job in jobs:
+            record = job.get("record") if isinstance(job, dict) else None
+            protection = record.get("steam_manifest_protection") if isinstance(record, dict) else None
+            if not isinstance(protection, dict) or not protection.get("backup_directory"):
+                continue
+            try:
+                same_backup = Path(str(protection["backup_directory"])).expanduser().resolve(strict=True) == backup.resolve(strict=True)
+            except (OSError, RuntimeError):
+                same_backup = False
+            if not same_backup:
+                continue
+            protection["active"] = False
+            protection["restored_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            try:
+                write_job_record(Path(job["job_directory"]), record)
+                current_job = getattr(self, "_downgrade_job_directory", None)
+                if current_job and Path(current_job).resolve(strict=False) == Path(job["job_directory"]).resolve(strict=False):
+                    self._downgrade_job_record = record
+            except (OSError, RuntimeError, ValueError) as error:
+                errors.append(str(error))
+
+        self._log("Restored the original Skyrim Steam appmanifest from the central backup manager.")
+        QMessageBox.information(
+            self, "Original manifest restored",
+            result.get("message", "Original Steam manifest restored.")
+            + ("\n\nThe file was restored, but one or more Wyrd job records could not be updated:\n" + "\n".join(errors) if errors else ""),
+        )
+        self.refresh_backup_inventory()
+
+    def _restore_catalog_backup_item(self, item: dict) -> None:
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring ContentCatalog.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Restore original ContentCatalog",
+            "Restore the exact original ContentCatalog.txt and verify its SHA-256?\n"
+            "Any regenerated ContentCatalog.txt will be preserved separately in Wyrd recovery storage.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = restore_catalog(Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "ContentCatalog restore failed", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log("Restored ContentCatalog from the central backup manager.")
+        QMessageBox.information(self, "ContentCatalog restored", result.get("message", "Original ContentCatalog restored."))
+        self.refresh_backup_inventory()
+
+    def delete_selected_backup(self) -> None:
+        item = self._selected_backup_item()
+        if not item or not item.get("can_delete"):
+            return
+        kind = item["kind"]
+        if kind == "game":
+            combo = getattr(self, "_downgrader_backup_combo", None)
+            if combo is None:
+                QMessageBox.warning(self, "Delete unavailable", "The Skyrim backup cleanup workflow is not available.")
+                return
+            index = combo.findData(item["path"])
+            if index < 0:
+                self._refresh_downgrader_backups()
+                index = combo.findData(item["path"])
+            if index < 0:
+                QMessageBox.warning(self, "Backup unavailable", "This Skyrim backup is no longer in the verified inventory.")
+                self.refresh_backup_inventory()
+                return
+            combo.setCurrentIndex(index)
+            self._delete_selected_skyrim_backup()
+            self.refresh_backup_inventory()
+            return
+        if kind == "manifest":
+            self._delete_manifest_backup_item(item)
+            return
+        if kind == "catalog":
+            self._delete_catalog_backup_item(item)
+            return
+
+    def _delete_manifest_backup_item(self, item: dict) -> None:
+        answer = QMessageBox.warning(
+            self, "Delete original manifest backup permanently?",
+            f"Delete this verified original manifest backup?\n\n{item['path']}\n\n"
+            "Active protection backups cannot be deleted. Steam's live appmanifest, installed Skyrim, "
+            "other backups, prefix, saves and MO2 data will not be changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_manifest_backup(Path(self.game_state["game_dir"]), Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "Manifest backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted Steam manifest backup: {Path(result['removed_path']).name}")
+        QMessageBox.information(
+            self, "Backup deleted",
+            f"Deleted the manifest recovery copy. Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.",
+        )
+        self.refresh_backup_inventory()
+
+    def _delete_catalog_backup_item(self, item: dict) -> None:
+        answer = QMessageBox.warning(
+            self, "Delete restored ContentCatalog backup?",
+            f"Delete this ContentCatalog recovery transaction?\n\n{item['path']}\n\n"
+            "Only transactions already marked restored and SHA-256 verified can be deleted. "
+            "The live ContentCatalog.txt and any displaced regenerated catalog remain untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_restored_catalog_backup(Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "ContentCatalog backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted restored ContentCatalog recovery transaction: {Path(result['removed_path']).name}")
+        QMessageBox.information(
+            self, "Backup deleted",
+            f"Deleted the restored ContentCatalog recovery copy. Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.",
+        )
+        self.refresh_backup_inventory()
