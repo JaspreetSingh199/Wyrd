@@ -15,6 +15,7 @@ from backup_manager import (
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
     discover_wyrd_backups,
+    game_backup_deletion_block_reason,
 )
 from content_catalog_recovery import restore_catalog
 from depotdownloader import list_managed_jobs, write_job_record
@@ -183,6 +184,11 @@ class BackupManagerWorkflowMixin:
             return
         kind = item["kind"]
         if kind == "game":
+            block_reason = game_backup_deletion_block_reason(Path(item["path"]))
+            if block_reason:
+                QMessageBox.warning(self, "Skyrim backup is protected", block_reason)
+                self.refresh_backup_inventory()
+                return
             combo = getattr(self, "_downgrader_backup_combo", None)
             if combo is None:
                 QMessageBox.warning(self, "Restore unavailable", "The Skyrim backup restore workflow is not available.")
