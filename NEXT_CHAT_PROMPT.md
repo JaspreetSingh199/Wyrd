@@ -435,3 +435,10 @@ MO2 executable removal key-format correction:
 - Code commit: `349727d212bdea32212859574bf7aa96e08dc586`.
 - CI is running for the immediately preceding test-fixture commit and this
   code fix; verify the run for the latest branch head before user testing.
+
+
+MO2 INI Windows-path serialization correction:
+- Latest full suite on code commit `349727d` exposed that the shared scalar encoder doubled Windows path separators. MO2's executable array stores ordinary Windows paths with single separators, as asserted by the existing registration tests.
+- Updated `_encode_qsettings_value` to preserve path separators while still escaping line breaks/control delimiters. This fixes registration read-back and exact remove matching.
+- Code commit: `0c8ee42b67c1762c7fe0b31c059ee1af66204a43`.
+- CI for this latest code is pending. Do not test until it passes.
