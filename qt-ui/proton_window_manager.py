@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -72,10 +73,7 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
             "ok": False, "changed": 0,
             "message": "No X11/XWayland display is available; native Wayland windows cannot be modified externally.",
         }
-    if not subprocess.run(
-        ["sh", "-c", "command -v xprop >/dev/null 2>&1"],
-        capture_output=True, check=False, timeout=2,
-    ).returncode == 0:
+    if shutil.which("xprop") is None:
         return {"ok": False, "changed": 0, "message": "xprop is unavailable."}
 
     env = os.environ.copy()
@@ -139,3 +137,18 @@ class ProtonToolWindowDecorationWatcher(QObject):
                     ) + ".")
         elif time.monotonic() - self._last_target_seen > 15:
             self.timer.stop()
+
+
+def start_proton_tool_window_decoration_watch(owner, prefix_root: Path | str) -> ProtonToolWindowDecorationWatcher:
+    """Start or reuse the shared MO2/Pandora decoration watcher on an owner."""
+    prefix = Path(prefix_root).expanduser()
+    watcher = getattr(owner, "_proton_tool_window_watcher", None)
+    if watcher is not None and watcher.prefix != prefix:
+        watcher.stop()
+        watcher.deleteLater()
+        watcher = None
+    if watcher is None:
+        watcher = ProtonToolWindowDecorationWatcher(prefix, owner)
+        owner._proton_tool_window_watcher = watcher
+    watcher.start()
+    return watcher
