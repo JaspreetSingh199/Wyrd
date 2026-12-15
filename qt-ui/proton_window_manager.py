@@ -159,8 +159,12 @@ class ProtonToolWindowDecorationWatcher(QObject):
         for process in processes:
             if not process.name.isdigit():
                 continue
-            belongs, _label = _process_belongs_to_prefix(int(process.name), self.prefix)
-            if belongs:
+            cmdline, compat_data, _parent_pid = _read_process(int(process.name))
+            if not cmdline or not compat_data:
+                continue
+            if os.path.realpath(compat_data) != os.path.realpath(str(self.prefix.resolve(strict=False))):
+                continue
+            if any(executable in cmdline for executable in _TARGETS):
                 return True
         return False
 
