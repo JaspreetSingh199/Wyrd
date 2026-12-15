@@ -425,6 +425,42 @@ class MainWindowPagesMixin:
         registry_panel.layout().addLayout(registry_actions)
         troubleshooting_layout.addWidget(registry_panel)
 
+        wine_theme_panel = panel(
+            "WINE THEME",
+            "Install Wyrd's Nordic Iron & Aged Brass colour scheme into Skyrim's existing Proton prefix, "
+            "then apply it to Wine. Skyrim and MO2 must be closed for either action; Steam may remain open."
+        )
+        wine_theme_actions = QHBoxLayout()
+        self.wine_theme_install_button = QPushButton("Install Wyrd Theme")
+        self.wine_theme_install_button.setObjectName("secondaryAction")
+        self.wine_theme_install_button.setToolTip(
+            "Copies the bundled Wyrd theme into the verified Skyrim AppID 489830 Proton prefix. "
+            "This does not activate the colours or change the registry."
+        )
+        self.wine_theme_install_button.clicked.connect(self.install_wyrd_wine_theme)
+        wine_theme_actions.addWidget(self.wine_theme_install_button)
+        self.wine_theme_set_button = QPushButton("Set Wyrd Theme")
+        self.wine_theme_set_button.setObjectName("primaryAction")
+        self.wine_theme_set_button.setToolTip(
+            "Backs up the existing Wine user.reg byte-for-byte, applies Wyrd's Nordic Iron & Aged Brass "
+            "colours to HKCU Control Panel Colors, and verifies the live registry export."
+        )
+        self.wine_theme_set_button.clicked.connect(self.set_wyrd_wine_theme)
+        wine_theme_actions.addWidget(self.wine_theme_set_button)
+        add_info_button(
+            wine_theme_actions, self, "Wyrd Wine Theme",
+            "Install copies the passive .theme file into the selected Skyrim Proton prefix. Set applies its classic Wine system-colour palette. "
+            "Set requires Skyrim and MO2 to be closed; Steam may remain open. Before changing the registry, Wyrd creates a timestamped, byte-for-byte "
+            "backup of user.reg and verifies the imported colours with regedit export. This changes Wine colours only; it cannot force Qt applications "
+            "such as MO2 or Pandora to use the system palette. Restart Windows applications in the prefix after applying."
+        )
+        wine_theme_actions.addStretch(1)
+        wine_theme_panel.layout().addLayout(wine_theme_actions)
+        self.wine_theme_status = QLabel("Theme not installed or applied by Wyrd yet.")
+        self.wine_theme_status.setObjectName("muted")
+        self.wine_theme_status.setWordWrap(True)
+        wine_theme_panel.layout().addWidget(self.wine_theme_status)
+        troubleshooting_layout.addWidget(wine_theme_panel)
 
         diagnostics_grid = QGridLayout()
         diagnostics_grid.setHorizontalSpacing(18)
