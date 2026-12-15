@@ -14,15 +14,20 @@ It changes classic Windows system colors used by applications that respect
 Wine's system color settings. It cannot force Qt applications such as MO2 or
 Pandora to abandon their own widget styles.
 
-## Install manually
+## Install and apply through Wyrd
 
-1. Open `winecfg` for the same Proton prefix used by Wyrd.
-2. Open **Desktop Integration**.
-3. If a visual style such as Wine's built-in Light theme is selected, first
-   choose **(No Theme)** so it does not override the imported system colors.
-4. Select **Install theme…** and choose `wyrd-nordic-brass.theme`.
-5. Set **WinRT theme** to **Dark** if that option is available in this Wine build.
-6. Apply the change and restart the Windows applications in that prefix.
+1. Open **Troubleshooting → WINE THEME**.
+2. Click **Install Wyrd Theme** to copy the bundled file into the selected
+   Skyrim AppID 489830 Proton prefix.
+3. Click **Set Wyrd Theme** and confirm. Wyrd creates a byte-for-byte backup
+   of the prefix's existing `user.reg`, imports the palette into Wine's
+   `HKCU\\Control Panel\\Colors` key, and verifies the live registry export.
+4. Restart Windows applications in that prefix to pick up the new colours.
+
+Skyrim and MO2 must be closed for either action; Steam may remain open. The
+Install action does not activate the palette. Set changes Wine's classic
+system colours; Qt applications such as MO2 and Pandora may continue using
+their own widget styles.
 
 Use the same Proton runtime and compatdata prefix as the MO2 session. Do not
 apply this to the default `~/.wine` prefix by accident.
