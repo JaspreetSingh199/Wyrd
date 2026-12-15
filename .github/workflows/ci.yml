@@ -122,8 +122,8 @@ jobs:
 
           # The full Backup Manager lives on Maintenance. Version Manager
           # exposes only Skyrim installation-folder backups.
-          assert window.tabs.widget(2).findChild(type(window.backup_inventory_table), "backupInventoryTabs") is window.backup_inventory_tabs
-          assert window.tabs.widget(1).findChild(type(window.backup_inventory_table), "backupInventoryTabs") is None
+          assert window.tabs.widget(2).findChild(type(window.backup_inventory_tabs), "backupInventoryTabs") is window.backup_inventory_tabs
+          assert window.tabs.widget(1).findChild(type(window.backup_inventory_tabs), "backupInventoryTabs") is None
           assert window.tabs.widget(4).findChild(type(window.version_backup_inventory_table), "versionBackupInventoryTable") is window.version_backup_inventory_table
           assert window.version_backup_inventory_table.columnCount() == 5
           assert window.backup_inventory_table.columnCount() == 5
