@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PySide6.QtCore import QObject
+
 import proton_window_manager as manager
 
 
@@ -49,10 +51,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
 
     def test_watcher_is_reused_for_same_prefix(self):
-        class Owner:
-            pass
-
-        owner = Owner()
+        owner = QObject()
         with patch.object(manager.ProtonToolWindowDecorationWatcher, "_tick"):
             first = manager.start_proton_tool_window_decoration_watch(owner, self.prefix)
             second = manager.start_proton_tool_window_decoration_watch(owner, self.prefix)
