@@ -527,3 +527,16 @@ Pandora install handler NameError fix (2026-12-15):
 - CI must be checked for latest code commit before asking user to pull. Physical Proton install verification is still required. Preserve AppID 489830 prefix/saves outside this explicit runtime install, Pandora Output, and generated files. Never work on `main`.
 
 - UI smoke test follow-up: restoring the legacy Version Manager cards made the previous smoke assertion (expecting `version_backup_inventory_table` inside Version Manager) obsolete. Updated `.github/workflows/ci.yml` to assert the v1-extension two-card layout and Maintenance-owned Backup Manager instead. Commit `c1b19187e1bda0bc1e9d13a027bb5c5be8dd9305`; CI run `49618616616` pending.
+
+
+## Wyrd Wine appearance theme (2026-12-16)
+
+- User confirmed that `PROTON_NO_WM_DECORATION=1` solved Pandora's title-bar clipping issue. The Wyrd-managed MO2 Proton session currently passes both `PROTON_NO_WM_DECORATION=1` and `WINE_NO_WM_DECORATION=1`; KWin decoration watcher was paused to isolate that experiment. Latest relevant commits before theme work: `fe99e796`, `963f63be`, `dd946201`, `d84058d1`. Check CI before treating the decoration-flag changes as validated.
+- User asked for a Wine theme matching Wyrd. Added a custom Wine `.theme` color scheme at `qt-ui/assets/wine-themes/wyrd-nordic-brass.theme`, using Wyrd's cold Nordic iron / charcoal / parchment / aged-brass palette.
+- Added `qt-ui/assets/wine-themes/README.md` with manual `winecfg → Desktop Integration → Install theme…` steps and caveats. Wine's built-in Light visual style may override system colors; select `(No Theme)` before importing, and choose WinRT theme Dark if the Wine build exposes it.
+- Bundled both theme files in `qt-ui/Wyrd.spec` under `assets/wine-themes`.
+- This is a Wine-supported `.theme` color scheme, **not** a compiled `.msstyles` visual-style package. It affects classic Windows controls that respect Wine system colors; it cannot force Qt apps such as MO2/Pandora to abandon their own Qt styling.
+- No automatic theme installation or registry/prefix writes have been performed. User has not yet tested the theme in the AppID 489830 prefix. Preserve the existing prefix/saves and do not apply the theme automatically without explicit approval.
+- Theme commits: `35683d6f` (theme file), `2ede2494` (theme README), `1f06ac6a` (PyInstaller packaging), `7009b6c2` (dark-theme install note).
+- Latest known branch head after theme work: `7009b6c2f25e602ee7e8f2eb2ef3a7809954e3be`. GitHub Actions runs `49631788221` and `49631781699` were in progress when this note was written; check current branch head and CI.
+- Next: check CI; then ask user to test the theme manually in a backed-up/selected prefix via winecfg. If the colors work and user wants a one-click workflow, add a guarded Wyrd theme install/restore feature with MO2-closed checks and byte-for-byte registry backups. Never overwrite/reset the prefix or touch Skyrim files/saves.
