@@ -77,6 +77,28 @@ class BackupManagerTests(unittest.TestCase):
         (transaction / "transaction.json").write_text(json.dumps(journal), encoding="utf-8")
         return transaction
 
+    def test_mo2_ini_backup_is_listed_and_protected(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830" / "pfx"
+        config_dir = prefix / "drive_c" / "users" / "steamuser" / "AppData" / "Local" / "ModOrganizer" / "Skyrim"
+        config_dir.mkdir(parents=True)
+        (config_dir / "ModOrganizer.ini").write_bytes(b"current config")
+        original = b"exact original config bytes"
+        digest = hashlib.sha256(original).hexdigest()[:10]
+        backup = config_dir / f"ModOrganizer.ini.wyrd-backup-20261215T120000123456Z-{digest}"
+        backup.write_bytes(original)
+
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+
+        item = next(entry for entry in entries if entry["kind"] == "mo2_ini")
+        self.assertEqual(Path(item["path"]), backup)
+        self.assertIn("Verified byte-for-byte", item["state"])
+        self.assertFalse(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
     def test_manifest_backup_is_listed_and_verified(self):
         backup = self._manifest_backup()
         with patch("depotdownloader.list_managed_jobs", return_value=[]):
