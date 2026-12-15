@@ -498,3 +498,11 @@ Pandora install handler NameError fix (2026-12-15):
 - Never touch `main`, AppID 489830 prefix/saves, or `Pandora Output` / generated output.
 
 - Follow-up test correction: `51ceb156ca5c51ba2ae25b240800466b9506b856` fixes test fixture escaping; CI run `49616731189` is pending at this note.
+
+
+## Version Manager saved downloads layout (2026-12-16)
+
+- User asked to restore the earlier visual arrangement while Pandora testing continues; scope explicitly UI-only, no workflow/backup/staging behaviour changes.
+- The Saved Downloads & Staging card was placed in the left cell of a two-column grid while the adjacent legacy Recovery & Restore card is hidden. This left unused space and made the card visually narrower than the Skyrim Backups section.
+- UI-only fix: `secondary_panels.addWidget(jobs_panel, 0, 0, 1, 2)` so Saved Downloads & Staging spans both columns. The hidden legacy recovery widgets and all handlers remain unchanged.
+- Commit: `943787a74aca13b155abfe73d19710356207db3b`. Verify CI, then user can pull and confirm the visual width. No backup or staging logic changed.
