@@ -243,6 +243,41 @@ CI evidence for source commit `bca1afffa22308b9875c014a80590ffecefe178b`:
 - Qt application import/construction/paint, Python compile checks, 347 unit tests, shell syntax checks and source release bundle all passed.
 
 This does **not** prove real MO2 CLI forwarding, USVFS inheritance, tool runtime compatibility or successful generator output. Those still require a real CachyOS/Proton test. In particular, the process ancestry strategy for the already-open MO2 case must be confirmed on the user's actual MO2 2.5.2 build.
+## Custom executable support (2026-12-15)
+
+The MO2 Tools page now inventories every named MO2-registered Windows `.exe`, not
+only the five recognized generator families.
+
+- Known tools retain their dedicated rules: Pandora output must be a dedicated
+  MO2 output mod; TexGen/DynDOLOD require `-sse`, the detected Skyrim Data path
+  and an external staging directory; BodySlide retains its settings reminder.
+- Other entries are shown as **Custom executable**. They receive the common
+  checks for a resolvable regular executable, safe path, verified selected
+  profile (or enabled source mod when the binary is inside MO2 Mods), and
+  unsafe Start in symlinks.
+- The generic route refuses known Skyrim/SKSE launch entries so they cannot
+  bypass Wyrd's dedicated game-launch flow.
+- Generic entries are intentionally not treated as generators: Wyrd does not
+  understand their private arguments, output locations or success conditions.
+  The UI displays this limitation as a verification warning.
+- The **Add / Edit EXEs in MO2** button opens the selected instance. The user
+  adds the registration in MO2's Executables editor, returns to Wyrd and clicks
+  **Refresh & Verify**. Wyrd continues to read MO2 configuration only; it does
+  not edit the INI or write executable registrations.
+- Every custom launch still invokes MO2's registered-executable command
+  through Proton. Wyrd never launches the custom binary directly.
+
+Regression coverage now includes custom classification, external executable
+verification, missing-profile refusal, Skyrim/SKSE refusal, mixed inventory
+discovery and a generic executable launch that asserts the command targets MO2
+rather than the registered binary.
+
+Pending real-system validation: register `WyrdHi.exe` in the selected MO2
+instance, refresh this page, confirm it appears as Custom executable, then run
+it and verify the Hi message appears. This checks the launch handoff only; it
+does not yet prove USVFS marker visibility. Do not claim real Proton/USVFS
+validation until that is separately tested.
+
 ## Open questions / explicit non-goals
 
 - Exact MO2 release-tag behavior for run --executable and forwarding to an already-open primary.
