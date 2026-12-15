@@ -180,9 +180,11 @@ def install_pandora(instance: dict, progress_callback=None) -> dict:
             payload = staging / "payload"
             payload.mkdir()
             inventory = _extract_checked(archive, payload, progress_callback)
-            exe = next(item["path"] for item in inventory
-                       if Path(item["path"]).suffix.casefold() == ".exe"
-                       and "pandora" in Path(item["path"]).stem.casefold())
+            exe = next(
+                item["path"] for item in inventory
+                if Path(item["path"]).suffix.casefold() == ".exe"
+                and Path(item["path"]).stem.casefold() == "pandora behaviour engine+"
+            )
             marker = {
                 "owner": "Wyrd",
                 "tool": "pandora-behaviour-engine-plus",
