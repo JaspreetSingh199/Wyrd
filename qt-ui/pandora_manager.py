@@ -130,12 +130,26 @@ def _extract_checked(archive: Path, destination: Path, progress_callback=None) -
         raise
     except (OSError, zipfile.BadZipFile, RuntimeError) as error:
         raise PandoraInstallError(f"Could not safely extract Pandora: {error}") from error
-    executables = [item for item in inventory if Path(item["path"]).suffix.casefold() == ".exe"
-                   and "pandora" in Path(item["path"]).stem.casefold()]
-    if len(executables) != 1:
+    # Pandora.Engine.csproj declares AssemblyName "Pandora Behaviour Engine+".
+    # The release archive can also contain another Pandora-named executable
+    # (for example a companion/utility); only this application is the MO2
+    # launcher. Do not select by a broad substring or by archive ordering.
+    launchers = [
+        item for item in inventory
+        if Path(item["path"]).suffix.casefold() == ".exe"
+        and Path(item["path"]).stem.casefold() == "pandora behaviour engine+"
+    ]
+    if len(launchers) != 1:
+        discovered = [
+            item["path"] for item in inventory
+            if Path(item["path"]).suffix.casefold() == ".exe"
+            and "pandora" in Path(item["path"]).stem.casefold()
+        ]
         raise PandoraInstallError(
-            "Expected exactly one Pandora-named executable in the official archive; "
-            f"found {len(executables)}. Nothing was installed."
+            "Could not identify exactly one official Pandora Behaviour Engine+ launcher. "
+            f"Expected one 'Pandora Behaviour Engine+.exe'; found {len(launchers)}. "
+            f"Pandora-named executables: {', '.join(discovered) or 'none'}. "
+            "Nothing was installed."
         )
     return inventory
 
