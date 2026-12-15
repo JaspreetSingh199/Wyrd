@@ -211,6 +211,9 @@ class EnvironmentWorkflowMixin:
         # selected Proton runtime. The default prefix is Skyrim's existing
         # Steam compatdata directory; this does not create or reset a prefix.
         self.manage_mo2_library()
+        # MO2 Tools depends on the final detected instance inventory and the
+        # restored Proton/MO2 paths. Populate its picker only after both are ready.
+        self._refresh_mo2_tool_instance_picker()
         # A modded launch stays disabled until every startup check has completed.
         self.startup_checks_complete = True
         # Live MO2 inventory is authoritative; Wyrd registration is not required.
