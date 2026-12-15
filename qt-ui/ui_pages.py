@@ -951,8 +951,8 @@ class MainWindowPagesMixin:
         secondary_panels.setColumnStretch(0, 1)
         secondary_panels.setColumnStretch(1, 1)
         jobs_panel = panel(
-            "SAVED DOWNLOADS & STAGING",
-            "Manage saved downloads and prepared install folders. Delete both depot files and staging removes those two payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
+            "SAVED DOWNLOADS && STAGING",
+            "Manage saved downloads and prepared install folders. Delete depots && stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
@@ -985,18 +985,16 @@ class MainWindowPagesMixin:
             lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
         )
         jobs_actions.addWidget(delete_stage_button, 1, 0)
-        delete_both_button = QPushButton("Delete both")
+        delete_both_button = QPushButton("Delete depots && stage")
         delete_both_button.setObjectName("secondaryAction")
         delete_both_button.clicked.connect(
             lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
         )
         jobs_actions.addWidget(delete_both_button, 1, 1)
         jobs_layout.addLayout(jobs_actions)
-        # The legacy recovery card beside this one is hidden; let saved jobs
-        # use the full content width instead of leaving an empty right column.
-        secondary_panels.addWidget(jobs_panel, 0, 0, 1, 2)
+        secondary_panels.addWidget(jobs_panel, 0, 0)
         restore_panel = panel(
-            "RECOVERY & RESTORE",
+            "RECOVERY && RESTORE",
             "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         self._downgrader_backup_combo = QComboBox()
@@ -1025,71 +1023,12 @@ class MainWindowPagesMixin:
             self._update_downgrader_controls
         )
         secondary_panels.addWidget(restore_panel, 0, 1)
-        # Keep legacy recovery widgets alive for their workflow handlers; the
-        # central Backup Manager below owns the visible restore/delete UI.
-        restore_panel.hide()
         secondary_content = QWidget()
         secondary_content.setLayout(secondary_panels)
         # Keep recovery and storage tools directly visible; the extra disclosure
         # added a click without hiding enough content to justify it.
         self._downgrader_manage_toggle = None
         downgrader_layout.addWidget(secondary_content)
-
-        # Version Manager exposes only Skyrim installation backups here.
-        # All other recovery categories live under Maintenance.
-        version_backup_panel = panel(
-            "SKYRIM BACKUPS",
-            "Wyrd keeps full Skyrim installation-folder backups for version switching and recovery. "
-            "Restore or manage those backups here. For MO2, Steam, ContentCatalog, ReShade and ENB recovery data, see Maintenance.",
-        )
-        version_backup_panel.setObjectName("versionBackupManagerPanel")
-        self.version_backup_inventory_table = QTableWidget(0, 5)
-        self.version_backup_inventory_table.setObjectName("versionBackupInventoryTable")
-        self.version_backup_inventory_table.setHorizontalHeaderLabels(
-            ["Type", "Backup", "Modified", "Size", "State"]
-        )
-        self.version_backup_inventory_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.version_backup_inventory_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.version_backup_inventory_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.version_backup_inventory_table.setAlternatingRowColors(True)
-        self.version_backup_inventory_table.setShowGrid(False)
-        self.version_backup_inventory_table.verticalHeader().setVisible(False)
-        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.version_backup_inventory_table.setMinimumHeight(185)
-        self.version_backup_inventory_table.itemSelectionChanged.connect(self._update_backup_manager_controls)
-        version_backup_panel.layout().addWidget(self.version_backup_inventory_table)
-        version_backup_actions = QHBoxLayout()
-        self.version_backup_refresh_button = QPushButton("Refresh")
-        self.version_backup_refresh_button.setObjectName("secondaryAction")
-        self.version_backup_refresh_button.clicked.connect(self.refresh_backup_inventory)
-        version_backup_actions.addWidget(self.version_backup_refresh_button)
-        self.version_backup_open_button = QPushButton("Open Folder")
-        self.version_backup_open_button.setObjectName("secondaryAction")
-        self.version_backup_open_button.clicked.connect(self.open_selected_backup_folder)
-        self.version_backup_open_button.setEnabled(False)
-        version_backup_actions.addWidget(self.version_backup_open_button)
-        self.version_backup_restore_button = QPushButton("Restore")
-        self.version_backup_restore_button.setObjectName("primaryAction")
-        self.version_backup_restore_button.clicked.connect(self.restore_selected_backup)
-        self.version_backup_restore_button.setEnabled(False)
-        version_backup_actions.addWidget(self.version_backup_restore_button)
-        self.version_backup_delete_button = QPushButton("Delete")
-        self.version_backup_delete_button.setObjectName("dangerAction")
-        self.version_backup_delete_button.clicked.connect(self.delete_selected_backup)
-        self.version_backup_delete_button.setEnabled(False)
-        version_backup_actions.addWidget(self.version_backup_delete_button)
-        version_backup_actions.addStretch(1)
-        version_backup_panel.layout().addLayout(version_backup_actions)
-        self.version_backup_inventory_status = QLabel("Refresh to discover Skyrim installation backups.")
-        self.version_backup_inventory_status.setObjectName("muted")
-        self.version_backup_inventory_status.setWordWrap(True)
-        version_backup_panel.layout().addWidget(self.version_backup_inventory_status)
-        downgrader_layout.addWidget(version_backup_panel)
-
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
