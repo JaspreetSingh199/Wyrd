@@ -104,8 +104,13 @@ class ProtonWindowManagerTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout="17\n", stderr="")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-        with patch.object(manager, "_kwin_qdbus_command", return_value="/usr/bin/qdbus6"), \\
-             patch.object(manager.subprocess, "run", side_effect=fake_run) as run:
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(
+                manager, "_kwin_qdbus_command", return_value="/usr/bin/qdbus6"
+            ))
+            run = stack.enter_context(patch.object(
+                manager.subprocess, "run", side_effect=fake_run
+            ))
             result = manager._apply_kwin_no_border(350044, "Pandora Behaviour Engine")
         self.assertTrue(result["ok"])
         self.assertEqual(result["method"], "kwin-no-border")
