@@ -467,6 +467,7 @@ class Mo2ManagementWorkflowMixin:
                 # not only Pandora. Keep the KWin watcher as the Pandora-only
                 # fallback/observer until the user verifies the result.
                 "PROTON_NO_WM_DECORATION": "1",
+                "WINE_NO_WM_DECORATION": "1",
                 "WYRD_LAUNCHED": "1",
                 "WYRD_LAUNCH_ID": launch_token,
             })
@@ -521,7 +522,7 @@ class Mo2ManagementWorkflowMixin:
             with diagnostics.open("a", encoding="utf-8") as log:
                 log.write("\n=== Wyrd Open MO2 session (Steam AppID 489830) ===\n")
                 log.write(f"runtime: {proton}\nprefix: {prefix}\nlaunch_id: {launch_token}\n")
-                log.write("PROTON_NO_WM_DECORATION=1 (experimental; inherited by Wine tools in this session)\n")
+                log.write("PROTON_NO_WM_DECORATION=1; WINE_NO_WM_DECORATION=1 (experimental; inherited by Wine tools in this session)\n")
                 log.write(f"instance: {instance_name or '<native instance manager>'}\n")
                 log.write("monitoring: session RSS, process/thread count, CPU, winedbg count, host RAM and swap\n")
                 command = [str(proton / "proton"), "run", str(executable), *mo2_args]
