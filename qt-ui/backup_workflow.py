@@ -43,6 +43,26 @@ class _BackupInventoryWorker(QThread):
 
 
 class BackupManagerWorkflowMixin:
+    _BACKUP_TAB_KINDS = {
+        "game": {"game"},
+        "mo2": {"mo2_ini"},
+        "manifest": {"manifest"},
+        "catalog": {"catalog", "catalog_displaced"},
+        "reshade": {"compiler", "compiler_orphan"},
+        "enb": {"enb_revision", "enb_state"},
+    }
+
+    def _select_backup_inventory_tab(self, index: int) -> None:
+        tabs = getattr(self, "backup_inventory_tabs", None)
+        tables = getattr(self, "backup_inventory_tables", {})
+        if tabs is None:
+            return
+        table = tabs.widget(index)
+        if table is None:
+            return
+        self.backup_inventory_table = table
+        self._update_backup_manager_controls()
+
     def _selected_backup_item(self) -> dict | None:
         table = getattr(self, "backup_inventory_table", None)
         if table is None or table.currentRow() < 0:
@@ -93,12 +113,11 @@ class BackupManagerWorkflowMixin:
         worker.start()
 
     def _on_backup_inventory_scan_completed(self, result: dict) -> None:
-        table = getattr(self, "backup_inventory_table", None)
-        if table is None:
-            return
+        tables = getattr(self, "backup_inventory_tables", {})
         if not result.get("ok"):
             self._backup_inventory_by_key = {}
-            table.setRowCount(0)
+            for table in tables.values():
+                table.setRowCount(0)
             self.backup_inventory_status.setText(
                 f"Could not inspect Wyrd backup storage: {result.get('message', 'Unknown error')}"
             )
@@ -106,11 +125,22 @@ class BackupManagerWorkflowMixin:
         inventory = result.get("inventory", [])
         selected_key = getattr(self, "_backup_inventory_selected_key", None)
         self._backup_inventory_by_key = {}
-        table.blockSignals(True)
-        table.setRowCount(0)
+        for category, table in tables.items():
+            table.blockSignals(True)
+            table.setRowCount(0)
         for record in inventory:
             key = f"{record['kind']}:{record['path']}"
             self._backup_inventory_by_key[key] = record
+            category = next(
+                (name for name, kinds in self._BACKUP_TAB_KINDS.items()
+                 if record.get("kind") in kinds),
+                None,
+            )
+            if category is None:
+                continue
+            table = tables.get(category)
+            if table is None:
+                continue
             row = table.rowCount()
             table.insertRow(row)
             modified = record.get("modified_at")
@@ -126,15 +156,16 @@ class BackupManagerWorkflowMixin:
                 str(record.get("state", "Unknown")),
             ]
             for column, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                item.setToolTip(str(record["path"]))
+                cell = QTableWidgetItem(value)
+                cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                cell.setToolTip(str(record["path"]))
                 if column == 0:
-                    item.setData(Qt.ItemDataRole.UserRole, key)
-                table.setItem(row, column, item)
+                    cell.setData(Qt.ItemDataRole.UserRole, key)
+                table.setItem(row, column, cell)
             if key == selected_key:
                 table.selectRow(row)
-        table.blockSignals(False)
+        for table in tables.values():
+            table.blockSignals(False)
         total = sum(int(item.get("size_bytes", 0)) for item in inventory)
         protected = sum(1 for item in inventory if not item.get("can_delete"))
         self.backup_inventory_status.setText(
