@@ -41,6 +41,24 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
             return register_mo2_executable(self.instance, self.prefix, **args)
 
 
+    def test_encodes_windows_path_separators_for_qsettings(self):
+        result = self.register(binary=r'Z:\\Tools\\Pandora.exe', arguments=r'-o "Z:\\MO2\\mods\\Pandora Output"', working_directory=r'Z:\\Skyrim\\Data')
+        self.assertTrue(result['ok'], result.get('message'))
+        raw = self.ini.read_text(encoding='utf-8')
+        self.assertIn(r'Z:\\\\Tools\\\\Pandora.exe', raw)
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding='utf-8')
+        self.assertEqual(parser['customExecutables'].get(r'1\\binary'), r'Z:\\\\Tools\\\\Pandora.exe')
+        self.assertEqual(parser['customExecutables'].get(r'1\\workingDirectory'), r'Z:\\\\Skyrim\\\\Data')
+
+    def test_removes_legacy_entry_by_unique_title_when_binary_was_mangled(self):
+        self.ini.write_text('[General]\\ngameName=Skyrim Special Edition\\n[customExecutables]\\nsize=1\\n1\\\\title=Pandora Behaviour Engine\\n1\\\\binary=C:sersteamuserppDatacPandora.exe\\n', encoding='utf-8')
+        with patch('mo2_executable_registration.detect_mo2_processes', return_value={'ok': True, 'processes': []}):
+            result = remove_mo2_executable(self.instance, self.prefix, title='Pandora Behaviour Engine', binary='')
+        self.assertTrue(result['ok'], result.get('message'))
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding='utf-8')
+        self.assertEqual(parser['customExecutables'].get('size'), '0')
     def test_removes_exact_registration_and_reindexes_following_entries(self):
         self.ini.write_text(
             "[General]\ngameName=Skyrim Special Edition\n"
