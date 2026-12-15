@@ -176,3 +176,23 @@ Validation note: these source edits were assembled through GitHub's Git data
 API. Run the repository CI and the MO2/Proton runtime checks before treating
 this revision as validated. No prefix, game files, saves, or `main` branch were
 modified.
+
+
+## Optional Version Manager backup behavior (2026-12-15)
+
+- Declining the separate full-game backup after preparing the install folder
+  now means continue without that optional backup. Apply no longer asks for
+  it again or blocks solely because it is absent or does not match the staged
+  snapshot.
+- The Steam manifest-protection workflow is also optional when it was not
+  enabled. If a protection record is active, however, its integrity checks
+  remain mandatory and an invalid active record still blocks Apply.
+- Apply's own immediate rollback copy remains part of the transaction and is
+  not disabled by declining the optional pre-Apply backup.
+- The user must still pass the existing Steam/MO2/Skyrim quiescence checks,
+  stage validation, ContentCatalog checks/confirmations, and transaction
+  verification. No AppID 489830 prefix or save data is modified by this
+  change.
+- Code commit: `50936f6ce1e4ec58a737117d5154c2a0877d205b`.
+- CI and real CachyOS/Proton runtime validation are pending; do not claim this
+  behavior is tested until the relevant workflow and runtime checks pass.
