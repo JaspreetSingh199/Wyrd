@@ -50,7 +50,7 @@ def _safe_regular_directory(path: Path, *, create: bool = False) -> Path:
     return resolved
 
 
-def _download_verified(destination: Path) -> None:
+def _download_verified(destination: Path, progress_callback=None) -> None:
     digest = hashlib.sha256()
     total = 0
     request = urllib.request.Request(
@@ -58,6 +58,9 @@ def _download_verified(destination: Path) -> None:
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response, destination.open("xb") as out:
+            expected = int(response.headers.get("Content-Length") or 0)
+            if progress_callback:
+                progress_callback("Downloading official Pandora archive…", 5)
             if response.status != 200:
                 raise PandoraInstallError(f"Pandora download returned HTTP {response.status}.")
             while True:
@@ -69,17 +72,21 @@ def _download_verified(destination: Path) -> None:
                     raise PandoraInstallError("Pandora archive exceeded the permitted download size.")
                 digest.update(chunk)
                 out.write(chunk)
+                if progress_callback and expected > 0:
+                    progress_callback("Downloading official Pandora archive…", min(45, 5 + int(total * 40 / expected)))
             out.flush()
             os.fsync(out.fileno())
     except PandoraInstallError:
         raise
     except Exception as error:
         raise PandoraInstallError(f"Could not download the official Pandora archive: {error}") from error
+    if progress_callback:
+        progress_callback("Verifying Pandora archive checksum…", 48)
     if digest.hexdigest() != PANDORA_SHA256:
         raise PandoraInstallError("Pandora archive SHA-256 did not match the pinned official release.")
 
 
-def _extract_checked(archive: Path, destination: Path) -> list[dict]:
+def _extract_checked(archive: Path, destination: Path, progress_callback=None) -> list[dict]:
     inventory: list[dict] = []
     total = 0
     try:
@@ -88,7 +95,9 @@ def _extract_checked(archive: Path, destination: Path) -> list[dict]:
             if not infos or len(infos) > MAX_FILES:
                 raise PandoraInstallError("Pandora archive has an invalid file count.")
             seen: set[str] = set()
-            for info in infos:
+            for index, info in enumerate(infos, start=1):
+                if progress_callback:
+                    progress_callback("Extracting and validating Pandora files…", 50 + int(index * 40 / len(infos)))
                 name = info.filename.replace("\\", "/")
                 member = PurePosixPath(name)
                 if member.is_absolute() or not name or any(part in ("", ".", "..") for part in member.parts):
@@ -131,7 +140,7 @@ def _extract_checked(archive: Path, destination: Path) -> list[dict]:
     return inventory
 
 
-def install_pandora(instance: dict) -> dict:
+def install_pandora(instance: dict, progress_callback=None) -> dict:
     """Install the pinned Pandora release as a Wyrd-owned mod in the selected instance."""
     instance_path = _safe_regular_directory(Path(str(instance.get("path") or "")))
     mods_value = instance.get("mods")
@@ -148,13 +157,15 @@ def install_pandora(instance: dict) -> dict:
         )
     staging_parent = mods_path
     staging = Path(tempfile.mkdtemp(prefix=".wyrd-pandora-stage-", dir=staging_parent))
+    if progress_callback:
+        progress_callback("Preparing a private staging folder…", 2)
     try:
         archive = staging_parent / f".wyrd-pandora-{PANDORA_VERSION}.zip.part"
         try:
-            _download_verified(archive)
+            _download_verified(archive, progress_callback)
             payload = staging / "payload"
             payload.mkdir()
-            inventory = _extract_checked(archive, payload)
+            inventory = _extract_checked(archive, payload, progress_callback)
             exe = next(item["path"] for item in inventory
                        if Path(item["path"]).suffix.casefold() == ".exe"
                        and "pandora" in Path(item["path"]).stem.casefold())
@@ -169,7 +180,11 @@ def install_pandora(instance: dict) -> dict:
             (payload / PANDORA_MARKER).write_text(
                 json.dumps(marker, indent=2, sort_keys=True) + "\n", encoding="utf-8"
             )
+            if progress_callback:
+                progress_callback("Installing verified files into the MO2 mod folder…", 95)
             os.replace(payload, target)
+            if progress_callback:
+                progress_callback("Pandora package installed. Preparing MO2 registration…", 100)
             return {
                 "ok": True, "mod_path": str(target),
                 "executable": str(target / Path(exe)),
