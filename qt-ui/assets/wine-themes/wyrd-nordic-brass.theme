@@ -1,0 +1,40 @@
+; Wyrd — Nordic Iron & Aged Brass
+; Wine color theme inspired by Wyrd's Qt palette.
+; This is a Wine-compatible .theme color scheme, not a binary .msstyles visual style.
+
+[Theme]
+DisplayName=Wyrd - Nordic Iron & Aged Brass
+ThemeId={8F6D7B2A-5C31-4B9E-A4C7-575952594452}
+
+[Control Panel\Colors]
+ActiveBorder=49 68 78
+ActiveTitle=27 44 53
+AppWorkSpace=11 19 25
+Background=11 19 25
+ButtonAlternativeFace=128 100 67
+ButtonDkShadow=8 14 18
+ButtonFace=27 44 53
+ButtonHilight=192 155 93
+ButtonLight=49 68 78
+ButtonShadow=16 25 31
+ButtonText=238 229 213
+GradientActiveTitle=49 75 88
+GradientInactiveTitle=21 36 44
+GrayText=127 138 139
+Hilight=128 100 67
+HilightText=255 248 233
+HotTrackingColor=192 160 106
+InactiveBorder=37 57 67
+InactiveTitle=21 36 44
+InactiveTitleText=185 185 176
+InfoText=231 223 207
+InfoWindow=24 40 49
+Menu=24 40 49
+MenuBar=24 40 49
+MenuHilight=102 86 60
+MenuText=229 223 210
+Scrollbar=38 57 67
+TitleText=240 230 212
+Window=16 25 31
+WindowFrame=107 120 128
+WindowText=231 223 207
