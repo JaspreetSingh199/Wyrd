@@ -232,7 +232,8 @@ The first implementation is now present on `v1-extension-mo2-tool-integration`:
 
 - `qt-ui/mo2_tool_integration.py` performs read-only live MO2 executable inspection, supported-tool classification, selected-profile/source-mod checks, safe output validation, MO2-native command launch and process attribution.
 - `qt-ui/mo2_tool_workflow.py` provides the separate UI/session workflow. Tool processes do not reuse Skyrim's `LaunchSession`.
-- `qt-ui/ui_pages.py` exposes instance/profile selection, Refresh & Verify, a registered-generator table and Run controls in the MO2 TOOLS tab.
+- `qt-ui/ui_pages.py` exposes instance/profile selection, Refresh & Verify, a registered-executable table and Run controls in the MO2 TOOLS tab.
+- The central Backup Manager inventory is presented on the Maintenance page, alongside ReShade maintenance, MO2 recovery and diagnostics; Version Manager is focused on version operations.
 - MO2's INI is never written by this feature. Users create/edit registrations with MO2's own Executables editor.
 - Runs invoke `ModOrganizer.exe --instance <name> run --executable <title>` through Proton. Wyrd does not execute the generator binary directly.
 - Process inspection failures, multiple MO2 processes, a mismatched open instance, active Skyrim/SKSE or an already-running generator block launch.
