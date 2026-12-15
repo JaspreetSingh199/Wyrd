@@ -230,3 +230,17 @@ modified.
 - Commits: `a2c583a` (Version Manager UI),
   `d870888` and `c3f8449` (shared workflow/control sync).
 - CI and Qt runtime validation are pending.
+
+
+## Version Manager backup scope correction (2026-12-15)
+
+- Version Manager intentionally shows only Skyrim installation-folder backups
+  (the `game` inventory kind), with the existing Restore/Open Folder/Delete
+  guarded actions.
+- Its note explicitly directs users to Maintenance for MO2, Steam,
+  ContentCatalog, ReShade and ENB recovery data.
+- Maintenance remains the complete Backup Manager with all category tabs.
+- Both views are populated by the same inventory scan and guarded action
+  methods; Version Manager is a Skyrim-only view, not a second backup system.
+- Commits: `e871555` (Version Manager UI) and `350ff4f` (inventory filtering).
+- CI and Qt runtime validation are pending.
