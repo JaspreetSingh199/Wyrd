@@ -173,7 +173,9 @@ class ProtonToolWindowDecorationWatcher(QObject):
                 continue
             if os.path.realpath(compat_data) != os.path.realpath(str(self.prefix.resolve(strict=False))):
                 continue
-            if any(executable in cmdline for executable in _TARGETS):
+            # Keep the Pandora-only window watcher alive for the lifetime of
+            # MO2, because Pandora is normally started later from MO2's Run menu.
+            if "modorganizer.exe" in cmdline or any(executable in cmdline for executable in _TARGETS):
                 return True
         return False
 
