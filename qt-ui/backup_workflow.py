@@ -58,12 +58,6 @@ class BackupManagerWorkflowMixin:
             self._backup_active_table = tabs.widget(index)
             self._update_backup_manager_controls()
 
-    def _select_version_backup_inventory_tab(self, index: int) -> None:
-        tabs = getattr(self, "version_backup_inventory_tabs", None)
-        if tabs is not None and tabs.widget(index) is not None:
-            self._backup_active_table = tabs.widget(index)
-            self._update_backup_manager_controls()
-
     def _selected_backup_item(self) -> dict | None:
         table = getattr(self, "_backup_active_table", None) or getattr(self, "backup_inventory_table", None)
         if table is None or table.currentRow() < 0:
@@ -84,9 +78,7 @@ class BackupManagerWorkflowMixin:
     def refresh_backup_inventory(self) -> None:
         source = self.sender()
         if source is getattr(self, "version_backup_refresh_button", None):
-            tabs = getattr(self, "version_backup_inventory_tabs", None)
-            if tabs is not None:
-                self._backup_active_table = tabs.currentWidget()
+            self._backup_active_table = getattr(self, "version_backup_inventory_table", None)
         elif source is getattr(self, "backup_refresh_button", None):
             tabs = getattr(self, "backup_inventory_tabs", None)
             if tabs is not None:
@@ -112,9 +104,10 @@ class BackupManagerWorkflowMixin:
         self._backup_inventory_refresh_pending = False
         for candidate in (
             *getattr(self, "backup_inventory_tables", {}).values(),
-            *getattr(self, "version_backup_inventory_tables", {}).values(),
+            getattr(self, "version_backup_inventory_table", None),
         ):
-            candidate.setEnabled(False)
+            if candidate is not None:
+                candidate.setEnabled(False)
         self.backup_refresh_button.setEnabled(False)
         self.backup_open_button.setEnabled(False)
         self.backup_restore_button.setEnabled(False)
@@ -132,10 +125,8 @@ class BackupManagerWorkflowMixin:
         worker.start()
 
     def _on_backup_inventory_scan_completed(self, result: dict) -> None:
-        tables = {
-            **getattr(self, "backup_inventory_tables", {}),
-            **{f"version_{key}": value for key, value in getattr(self, "version_backup_inventory_tables", {}).items()},
-        }
+        tables = dict(getattr(self, "backup_inventory_tables", {}))
+        version_table = getattr(self, "version_backup_inventory_table", None)
         if not result.get("ok"):
             self._backup_inventory_by_key = {}
             for table in tables.values():
@@ -187,8 +178,22 @@ class BackupManagerWorkflowMixin:
                 table.setItem(row, column, cell)
             if key == selected_key:
                 table.selectRow(row)
+            if record.get("kind") == "game" and version_table is not None:
+                version_row = version_table.rowCount()
+                version_table.insertRow(version_row)
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    cell.setToolTip(str(record["path"]))
+                    if column == 0:
+                        cell.setData(Qt.ItemDataRole.UserRole, key)
+                    version_table.setItem(version_row, column, cell)
+                if key == selected_key:
+                    version_table.selectRow(version_row)
         for table in tables.values():
             table.blockSignals(False)
+        if version_table is not None:
+            version_table.blockSignals(False)
         total = sum(int(item.get("size_bytes", 0)) for item in inventory)
         protected = sum(1 for item in inventory if not item.get("can_delete"))
         summary = (
@@ -200,7 +205,14 @@ class BackupManagerWorkflowMixin:
         )
         self.backup_inventory_status.setText(summary)
         if hasattr(self, "version_backup_inventory_status"):
-            self.version_backup_inventory_status.setText(summary)
+            game_count = sum(1 for item in inventory if item.get("kind") == "game")
+            game_total = sum(int(item.get("size_bytes", 0)) for item in inventory if item.get("kind") == "game")
+            self.version_backup_inventory_status.setText(
+                f"{game_count} Skyrim installation backup(s) · {self._format_backup_size(game_total)} total. "
+                "Other recovery data is available in Maintenance."
+                if game_count else
+                "No Skyrim installation backups were found. Other recovery data is available in Maintenance."
+            )
 
     def _on_backup_inventory_scan_finished(self, worker) -> None:
         if worker is not getattr(self, "_backup_inventory_worker", None):
@@ -210,9 +222,10 @@ class BackupManagerWorkflowMixin:
         worker.deleteLater()
         for table in (
             *getattr(self, "backup_inventory_tables", {}).values(),
-            *getattr(self, "version_backup_inventory_tables", {}).values(),
+            getattr(self, "version_backup_inventory_table", None),
         ):
-            table.setEnabled(True)
+            if table is not None:
+                table.setEnabled(True)
         self.backup_refresh_button.setEnabled(True)
         if hasattr(self, "version_backup_refresh_button"):
             self.version_backup_refresh_button.setEnabled(True)
