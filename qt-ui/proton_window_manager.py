@@ -121,6 +121,19 @@ class ProtonToolWindowDecorationWatcher(QObject):
     def stop(self) -> None:
         self.timer.stop()
 
+    def _target_process_alive(self) -> bool:
+        try:
+            processes = Path("/proc").iterdir()
+        except OSError:
+            return False
+        for process in processes:
+            if not process.name.isdigit():
+                continue
+            belongs, _label = _process_belongs_to_prefix(int(process.name), self.prefix)
+            if belongs:
+                return True
+        return False
+
     def _tick(self) -> None:
         result = apply_proton_tool_window_decorations(self.prefix)
         windows = result.get("windows", [])
@@ -135,6 +148,10 @@ class ProtonToolWindowDecorationWatcher(QObject):
                     logger("Removed Linux window decorations from " + ", ".join(
                         sorted({item["application"] for item in windows})
                     ) + ".")
+        elif self._target_process_alive():
+            # Keep watching while MO2 is open so Pandora can be decorated even
+            # when it is launched much later from MO2's executable list.
+            self._last_target_seen = time.monotonic()
         elif time.monotonic() - self._last_target_seen > 15:
             self.timer.stop()
 
