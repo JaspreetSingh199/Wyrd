@@ -5,7 +5,8 @@ import time
 from pathlib import Path
 import re
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QTableWidgetItem
+from PySide6.QtCore import QThread, Signal, Qt
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QProgressDialog, QTableWidgetItem
 
 from mo2_tool_integration import (
     detect_mo2_tool_processes, inspect_mo2_tool_entries, launch_mo2_tool,
@@ -16,6 +17,26 @@ from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
     install_pandora, remove_pandora,
 )
+
+
+
+
+class _PandoraInstallWorker(QThread):
+    """Download, verify and extract Pandora without blocking the Qt event loop."""
+
+    progress = Signal(str, int)
+    completed = Signal(dict)
+
+    def __init__(self, instance: dict, parent=None) -> None:
+        super().__init__(parent)
+        self.instance = dict(instance)
+
+    def run(self) -> None:
+        try:
+            result = install_pandora(self.instance, progress_callback=self.progress.emit)
+            self.completed.emit({"ok": True, "installed": result})
+        except Exception as error:
+            self.completed.emit({"ok": False, "message": str(error)})
 
 
 class Mo2ToolWorkflowMixin:
@@ -333,12 +354,15 @@ class Mo2ToolWorkflowMixin:
             raise PandoraInstallError("Close MO2 before installing or removing Pandora. No files were changed.")
 
     def install_pandora_from_page(self) -> None:
+        active = getattr(self, "_pandora_install_worker", None)
+        if active is not None and active.isRunning():
+            return
         instance = self._selected_mo2_tools_instance()
         if not instance:
             QMessageBox.warning(self, "Pandora", "Select a discovered Skyrim MO2 instance first.")
             return
-        prefix, _install, game, _proton = self._mo2_tool_paths()
-        if prefix is None or _install is None or game is None:
+        prefix, install, game, _proton = self._mo2_tool_paths()
+        if prefix is None or install is None or game is None:
             QMessageBox.warning(self, "Pandora", "The selected Skyrim Proton environment is incomplete.")
             return
         if QMessageBox.question(
@@ -349,11 +373,13 @@ class Mo2ToolWorkflowMixin:
             QMessageBox.StandardButton.Yes,
         ) != QMessageBox.StandardButton.Yes:
             return
-        installed = None
+
+        output_path = None
+        output_created = False
         try:
             self._require_mo2_closed_for_pandora(prefix)
             _instance_path, mods_path = self._pandora_instance_paths(instance)
-            existing = inspect_mo2_tool_entries(instance, prefix, self._mo2_tool_paths()[1], game)
+            existing = inspect_mo2_tool_entries(instance, prefix, install, game)
             if not existing.get("ok"):
                 raise PandoraInstallError(existing.get("message", "Could not verify the selected MO2 executable list."))
             if any(entry.get("tool_id") == "pandora" for entry in existing.get("entries", [])):
@@ -366,7 +392,55 @@ class Mo2ToolWorkflowMixin:
             output_created = not output_path.exists()
             if output_created:
                 output_path.mkdir()
-            installed = install_pandora({**instance, "mods": str(mods_path)})
+        except Exception as error:
+            self._log(f"Pandora installation refused: {error}")
+            QMessageBox.warning(self, "Pandora installation failed", str(error))
+            return
+
+        progress = QProgressDialog("Preparing Pandora installation…", "", 0, 100, self)
+        progress.setWindowTitle("Installing Pandora")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setCancelButton(None)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        progress.setValue(0)
+        progress.show()
+
+        worker = _PandoraInstallWorker({**instance, "mods": str(mods_path)}, self)
+        self._pandora_install_worker = worker
+        self._pandora_install_progress = progress
+        self._pandora_install_context = {
+            "instance": instance, "prefix": prefix, "install": install,
+            "game": game, "mods_path": mods_path, "output_path": output_path,
+            "output_created": output_created,
+        }
+        worker.progress.connect(self._on_pandora_install_progress)
+        worker.completed.connect(self._on_pandora_package_installed)
+        worker.finished.connect(lambda current=worker: self._on_pandora_install_worker_finished(current))
+        worker.start()
+
+    def _on_pandora_install_progress(self, message: str, value: int) -> None:
+        progress = getattr(self, "_pandora_install_progress", None)
+        if progress is not None:
+            progress.setLabelText(message)
+            progress.setValue(max(0, min(100, int(value))))
+
+    def _on_pandora_package_installed(self, result: dict) -> None:
+        context = getattr(self, "_pandora_install_context", None)
+        progress = getattr(self, "_pandora_install_progress", None)
+        installed = result.get("installed") if result.get("ok") else None
+        try:
+            if not result.get("ok"):
+                raise PandoraInstallError(result.get("message", "Pandora package installation failed."))
+            if context is None or installed is None:
+                raise PandoraInstallError("Pandora installation context was lost; refusing MO2 registration.")
+            if progress is not None:
+                progress.setLabelText("Mapping Pandora paths and registering the executable in MO2…")
+                progress.setValue(96)
+            prefix = context["prefix"]
+            game = context["game"]
+            output_path = context["output_path"]
             binary_win = self._mo2_host_path_to_windows(Path(installed["executable"]), prefix)
             output_win = self._mo2_host_path_to_windows(output_path, prefix)
             if not binary_win or not output_win:
@@ -375,10 +449,9 @@ class Mo2ToolWorkflowMixin:
             working_win = ""
             if data_path.is_dir() and not data_path.is_symlink():
                 working_win = self._mo2_host_path_to_windows(data_path, prefix) or ""
-            arguments = f'-o "{output_win}"'
             registered = register_mo2_executable(
-                instance, prefix, title="Pandora Behaviour Engine",
-                binary=binary_win, arguments=arguments,
+                context["instance"], prefix, title="Pandora Behaviour Engine",
+                binary=binary_win, arguments=f'-o "{output_win}"',
                 working_directory=working_win,
             )
             if not registered.get("ok"):
@@ -387,6 +460,9 @@ class Mo2ToolWorkflowMixin:
                 f"Installed Pandora {installed['version']} as an MO2 mod and registered it. "
                 f"MO2 INI backup: {registered.get('backup')}"
             )
+            if progress is not None:
+                progress.setLabelText("Pandora installed and registered successfully.")
+                progress.setValue(100)
             QMessageBox.information(
                 self, "Pandora installed",
                 "Pandora is installed and registered in the selected MO2 instance.\n\n"
@@ -401,9 +477,20 @@ class Mo2ToolWorkflowMixin:
                     remove_pandora(Path(installed["mod_path"]).parent)
                 except Exception as cleanup_error:
                     self._log(f"Pandora install rollback needs attention: {cleanup_error}")
-            self._log(f"Pandora installation refused/failed: {error}")
+            self._log(f"Pandora installation failed: {error}")
             QMessageBox.warning(self, "Pandora installation failed", str(error))
             self.refresh_mo2_tool_inventory()
+        finally:
+            if progress is not None:
+                progress.close()
+            self._pandora_install_context = None
+
+    def _on_pandora_install_worker_finished(self, worker) -> None:
+        if getattr(self, "_pandora_install_worker", None) is worker:
+            self._pandora_install_worker = None
+        progress = getattr(self, "_pandora_install_progress", None)
+        if progress is not None and not progress.isVisible():
+            self._pandora_install_progress = None
 
     def remove_pandora_from_page(self) -> None:
         instance = self._selected_mo2_tools_instance()
