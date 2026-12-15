@@ -1610,12 +1610,16 @@ class DepotDownloaderWorkflowMixin:
             or not (pre_backup_path / "SkyrimSE.exe").is_file()
             or not pre_backup.get("sha256")
         ):
-            QMessageBox.warning(
-                self, "Backup required",
-                "Apply is blocked because the separate pre-Apply backup is missing or incomplete.\n\n"
-                "Next action: select Backup Current Skyrim. This creates and verifies a separate copy; "
-                "the live game remains untouched.",
+            answer = QMessageBox.question(
+                self, "Create the required pre-Apply backup?",
+                "A separate verified backup matching this exact staged game snapshot is required before switching.\n\n"
+                "Create Backup: start the verified backup now. Once it completes, select Switch version again.\n"
+                "Cancel: leave the installed game and stage unchanged.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
             )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._start_pre_apply_backup()
             return
         stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
         stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()

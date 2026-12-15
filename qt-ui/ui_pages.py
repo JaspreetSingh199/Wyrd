@@ -360,11 +360,16 @@ class MainWindowPagesMixin:
         self.tabs.addTab(setup_scroll, "LAUNCH")
 
 
+        troubleshooting_page = QWidget()
+        troubleshooting_layout = QVBoxLayout(troubleshooting_page)
+        troubleshooting_layout.setContentsMargins(18, 20, 18, 18)
+        troubleshooting_layout.setSpacing(18)
+        troubleshooting_layout.addWidget(self.precheck_panel)
+
         maintenance_page = QWidget()
         maintenance_layout = QVBoxLayout(maintenance_page)
         maintenance_layout.setContentsMargins(18, 20, 18, 18)
         maintenance_layout.setSpacing(18)
-        maintenance_layout.addWidget(self.precheck_panel)
 
         reshade_support_panel = panel(
             "RESHADE MAINTENANCE",
@@ -373,7 +378,7 @@ class MainWindowPagesMixin:
         )
         self.reshade_maintenance_panel = ReShadeMaintenancePanel(None, reshade_support_panel)
         reshade_support_panel.layout().addWidget(self.reshade_maintenance_panel)
-        maintenance_layout.addWidget(reshade_support_panel)
+        troubleshooting_layout.addWidget(reshade_support_panel)
         mo2_tools_panel = panel(
             "MO2 INSTALLATION TOOLS",
             "Inspect the current MO2 installation or open its verified program folder. "
@@ -394,7 +399,7 @@ class MainWindowPagesMixin:
         )
         mo2_tools_actions.addStretch(1)
         mo2_tools_panel.layout().addLayout(mo2_tools_actions)
-        maintenance_layout.addWidget(mo2_tools_panel)
+        troubleshooting_layout.addWidget(mo2_tools_panel)
 
         registry_panel = panel(
             "SKYRIM GAME-PATH REPAIR",
@@ -418,7 +423,7 @@ class MainWindowPagesMixin:
         )
         registry_actions.addStretch(1)
         registry_panel.layout().addLayout(registry_actions)
-        maintenance_layout.addWidget(registry_panel)
+        troubleshooting_layout.addWidget(registry_panel)
 
 
         diagnostics_grid = QGridLayout()
@@ -461,7 +466,7 @@ class MainWindowPagesMixin:
         # Keep both diagnostic panels visible; without attaching this grid,
         # Qt destroys the local Proton diagnostics panel and leaves Audio Options
         # orphaned outside the Maintenance page.
-        maintenance_layout.addLayout(diagnostics_grid)
+        troubleshooting_layout.addLayout(diagnostics_grid)
 
         recovery_panel = panel(
             "RECOVERY && MAINTENANCE",
@@ -543,6 +548,15 @@ class MainWindowPagesMixin:
         backup_manager_panel.layout().addWidget(self.backup_inventory_status)
         maintenance_layout.addWidget(backup_manager_panel)
         maintenance_layout.addStretch(1)
+        troubleshooting_layout.addStretch(1)
+        troubleshooting_scroll = QScrollArea()
+        troubleshooting_scroll.setWidgetResizable(True)
+        troubleshooting_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        troubleshooting_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        troubleshooting_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        troubleshooting_scroll.setWidget(troubleshooting_page)
+        self.tabs.addTab(troubleshooting_scroll, "TROUBLESHOOTING")
+
         maintenance_scroll = QScrollArea()
         maintenance_scroll.setWidgetResizable(True)
         maintenance_scroll.setFrameShape(QFrame.Shape.NoFrame)

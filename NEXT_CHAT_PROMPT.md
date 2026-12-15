@@ -3,7 +3,7 @@
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Working branch: `v1-extension-mo2-tool-integration`
 Latest branch head before this handoff update:
-`3a6d983bda0a0417ce2e96e4b951b7e7a7923bf8`
+`06c90d65bc7e59a13669dbc9b6bd8ece534e8aef`
 
 Do not modify `main`. Keep all work on the branch above unless the user
 explicitly directs otherwise. Do not merge or open a PR unless asked.
@@ -55,9 +55,11 @@ Other named MO2-registered executables appear as **Custom executable**:
   infer application success from the wrapper exiting.
 
 The central Backup Manager table has been moved from Version Manager to the
-Maintenance page. The sidebar now labels this page **Maintenance** rather than
-Troubleshooting. Maintenance retains the ReShade repair panel, MO2 diagnostics,
-Skyrim registry repair, Proton/audio diagnostics and recovery controls.
+Maintenance page. The sidebar now has separate **Troubleshooting** and **Maintenance** pages.
+Troubleshooting contains environment prechecks, ReShade repair, MO2 installation
+diagnostics, Skyrim registry-path repair, and Proton/audio diagnostics.
+Maintenance contains the central Backup Manager, MO2 removal, and Wyrd settings
+reset. ReShade installation and preset management remain under Modding Tools.
 
 The MO2 Tools work is implemented in:
 - `qt-ui/mo2_tool_integration.py`
@@ -149,3 +151,28 @@ The established Wyrd app uses Qt6, Proton, MO2 and private rootless FUSE
 OverlayFS sessions for Skyrim extensions such as SKSE and ENB. Do not
 restructure those launch flows as part of the generic executable work. Keep
 this feature small and focused on launching MO2-registered helper tools.
+
+
+## UI separation and backup inventory follow-up (2026-12-15)
+
+- Added a dedicated Troubleshooting page and sidebar item; Maintenance is now
+  focused on retained recovery data and maintenance actions.
+- ReShade maintenance, MO2 diagnostics, Skyrim registry-path repair, and
+  Proton/audio diagnostics are on Troubleshooting.
+- Backup Manager, MO2 removal, and Wyrd settings reset remain on Maintenance.
+- Version Manager retains its explicit Backup Current Skyrim control. If the
+  exact staged source snapshot has no verified pre-Apply backup, Switch version
+  now asks whether to start the verified backup workflow; the user must click
+  Switch version again after the backup completes. The automatic atomic
+  rollback directory created by Apply remains unchanged.
+- The central backup inventory now lists Wyrd-created
+  `ModOrganizer.ini.wyrd-backup-*` files found inside the existing Skyrim
+  AppID 489830 prefix. SHA-256 prefixes are checked against the filename.
+  These entries are deliberately protected (no restore/delete action) until a
+  guarded MO2-closed restore workflow can verify that the live INI has not
+  changed since the backup was made.
+
+Validation note: these source edits were assembled through GitHub's Git data
+API. Run the repository CI and the MO2/Proton runtime checks before treating
+this revision as validated. No prefix, game files, saves, or `main` branch were
+modified.

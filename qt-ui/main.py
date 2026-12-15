@@ -149,6 +149,9 @@ class MainWindow(
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
+        self.troubleshooting_nav = QPushButton("ᚦ   Troubleshooting")
+        self.troubleshooting_nav.setObjectName("navButton")
+        self.troubleshooting_nav.setCheckable(True)
         self.maintenance_nav = QPushButton("ᚾ   Maintenance")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
@@ -159,16 +162,18 @@ class MainWindow(
         self.downgrader_nav = QPushButton("ᛃ   Version Manager")
         self.downgrader_nav.setObjectName("navButton")
         self.downgrader_nav.setCheckable(True)
-        self.downgrader_nav.clicked.connect(lambda: self._select_page(3))
+        self.downgrader_nav.clicked.connect(lambda: self._select_page(4))
         self.modding_tools_nav = QPushButton("ᛒ   Modding Tools")
         self.modding_tools_nav.setObjectName("navButton")
         self.modding_tools_nav.setCheckable(True)
-        self.modding_tools_nav.clicked.connect(lambda: self._select_page(4))
-        self.maintenance_nav.clicked.connect(lambda: self._select_page(1))
-        self.logs_nav.clicked.connect(lambda: self._select_page(2))
+        self.modding_tools_nav.clicked.connect(lambda: self._select_page(5))
+        self.troubleshooting_nav.clicked.connect(lambda: self._select_page(1))
+        self.maintenance_nav.clicked.connect(lambda: self._select_page(2))
+        self.logs_nav.clicked.connect(lambda: self._select_page(3))
         sidebar_layout.addWidget(self.environment_nav)
         sidebar_layout.addWidget(self.downgrader_nav)
         sidebar_layout.addWidget(self.modding_tools_nav)
+        sidebar_layout.addWidget(self.troubleshooting_nav)
         sidebar_layout.addWidget(self.maintenance_nav)
         sidebar_layout.addWidget(self.logs_nav)
         sidebar_layout.addStretch(1)
@@ -289,19 +294,21 @@ class MainWindow(
     def _select_page(self, index: int) -> None:
         self.tabs.setCurrentIndex(index)
         self.environment_nav.setChecked(index == 0)
-        self.downgrader_nav.setChecked(index == 3)
-        self.modding_tools_nav.setChecked(index == 4)
-        self.maintenance_nav.setChecked(index == 1)
-        self.logs_nav.setChecked(index == 2)
+        self.troubleshooting_nav.setChecked(index == 1)
+        self.maintenance_nav.setChecked(index == 2)
+        self.logs_nav.setChecked(index == 3)
+        self.downgrader_nav.setChecked(index == 4)
+        self.modding_tools_nav.setChecked(index == 5)
         if index == 1:
             self.refresh_reshade_maintenance_panel()
+        if index == 2:
             self.refresh_backup_inventory()
-        if index == 3:
+        if index == 4:
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
-        if index == 4:
+        if index == 5:
             self._refresh_modding_tools_tab()
-        if index == 2:
+        if index == 3:
             self.refresh_application_log_view()
             self.refresh_launch_log_view()
             self.refresh_system_log_view()

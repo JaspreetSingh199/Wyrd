@@ -217,6 +217,68 @@ def _catalog_inventory() -> list[dict]:
     return results
 
 
+
+def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
+    """List exact byte-for-byte MO2 INI backups created by Wyrd's SKSE cleanup.
+
+    The search is bounded to Skyrim's existing AppID 489830 prefix. Backup
+    files are never restored or deleted from this inventory: their original
+    config may have changed since creation, so they remain protected until a
+    dedicated guarded restore workflow exists.
+    """
+    try:
+        from proton_runtime import _steam_root_for_game
+        from steam_prefix import steam_compat_prefix
+        steam_root = _steam_root_for_game(game, Path.home())
+        prefix = steam_compat_prefix(steam_root)
+        if prefix.is_symlink() or not prefix.is_dir():
+            return []
+        prefix = prefix.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+    pattern = re.compile(
+        r"ModOrganizer\\.ini\\.wyrd-backup-(\\d{8}T\\d{12}Z)-([a-f0-9]{10})$"
+    )
+    results = []
+    for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
+        parent = Path(current)
+        directory_names[:] = [
+            name for name in directory_names
+            if not (parent / name).is_symlink()
+        ]
+        for name in file_names:
+            match = pattern.fullmatch(name)
+            if not match:
+                continue
+            candidate = parent / name
+            try:
+                info = candidate.lstat()
+                if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    continue
+                digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                if digest[:10] != match.group(2):
+                    state = "Backup hash mismatch; protected"
+                else:
+                    state = "Verified byte-for-byte MO2 INI backup · protected"
+                results.append({
+                    "kind": "mo2_ini",
+                    "label": "MO2 configuration",
+                    "name": name,
+                    "path": str(candidate.resolve(strict=True)),
+                    "folder_path": str(parent.resolve(strict=True)),
+                    "config_path": str(candidate.with_name("ModOrganizer.ini")),
+                    "state": state,
+                    "created_at": match.group(1),
+                    "size_bytes": info.st_size,
+                    "modified_at": info.st_mtime,
+                    "can_restore": False,
+                    "can_delete": False,
+                })
+            except (OSError, RuntimeError):
+                continue
+    return results
+
 def delete_displaced_catalog_backup(backup_file: Path) -> dict:
     """Delete only a direct Wyrd-owned regenerated ContentCatalog recovery file."""
     root = _safe_managed_directory(
@@ -466,6 +528,7 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
         results.extend(_manifest_inventory(game))
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
+        results.extend(_mo2_ini_backup_inventory(game))
     results.extend(_compiler_inventory(allow_restore=game is not None))
     results.extend(_catalog_inventory())
     return sorted(results, key=lambda item: float(item.get("modified_at") or 0), reverse=True)
