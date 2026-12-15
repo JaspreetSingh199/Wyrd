@@ -1595,13 +1595,13 @@ class MainWindowPagesMixin:
 
         mo2_tools_intro = panel(
             "MO2-MANAGED TOOLS",
-            "Configure these tools in the selected Mod Organizer 2 instance and launch them through MO2. "
-            "That keeps their access to enabled mods inside MO2's virtual filesystem. Wyrd will provide "
-            "tool-specific setup guidance and verification here; it will not replace MO2's tool or mod management."
+            "Register executables in the selected Mod Organizer 2 instance, then launch them through MO2. "
+            "Known generators receive tool-specific safety checks; other registered Windows executables "
+            "appear as Custom executable and use the common path/profile checks."
         )
         mo2_tools_intro.setObjectName("mo2ManagedToolsIntro")
         mo2_tools_intro_status = QLabel(
-            "Refresh this page after adding entries in MO2's Executables editor. Wyrd verifies registered tools and launches them through MO2; it never edits the executable list."
+            "To add an EXE, open the selected MO2 instance and use MO2's Executables editor. Return here and choose Refresh & Verify. Wyrd reads that list; it does not edit MO2's configuration."
         )
         mo2_tools_intro_status.setObjectName("muted")
         mo2_tools_intro_status.setWordWrap(True)
@@ -1620,8 +1620,11 @@ class MainWindowPagesMixin:
         self.mo2_tools_instance_combo.setMinimumWidth(300)
         self.mo2_tools_instance_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         context_row.addWidget(self.mo2_tools_instance_combo, 1)
-        self.mo2_tools_open_button = QPushButton("Open selected MO2")
+        self.mo2_tools_open_button = QPushButton("Add / Edit EXEs in MO2")
         self.mo2_tools_open_button.setObjectName("secondaryAction")
+        self.mo2_tools_open_button.setToolTip(
+            "Open the selected instance. Add or edit entries in MO2's Executables editor, then return and refresh Wyrd."
+        )
         self.mo2_tools_open_button.clicked.connect(self.open_selected_mo2_tools_instance)
         context_row.addWidget(self.mo2_tools_open_button)
         self.mo2_tools_refresh_button = QPushButton("Refresh && Verify")
@@ -1711,14 +1714,14 @@ class MainWindowPagesMixin:
         mo2_tools_layout.addLayout(mo2_tool_grid)
 
         mo2_tool_entries_panel = panel(
-            "REGISTERED GENERATORS",
-            "Only recognized generator executables registered in this MO2 instance are listed. "
-            "A Run action always invokes MO2's registered-executable command so MO2 supplies USVFS."
+            "REGISTERED EXECUTABLES",
+            "Recognized generators receive their dedicated validation. Other named .exe registrations appear as Custom executable "
+            "and receive common path/profile checks. Every Run action goes through MO2 so it supplies USVFS."
         )
         self.mo2_tool_entries_table = QTableWidget(0, 5)
         self.mo2_tool_entries_table.setObjectName("mo2ToolEntriesTable")
         self.mo2_tool_entries_table.setHorizontalHeaderLabels(
-            ["Tool", "MO2 executable title", "Binary", "Verification", "Action"]
+            ["Type", "MO2 executable title", "Binary", "Verification", "Action"]
         )
         self.mo2_tool_entries_table.verticalHeader().setVisible(False)
         self.mo2_tool_entries_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
