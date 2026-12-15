@@ -1689,7 +1689,7 @@ class MainWindowPagesMixin:
         )
         mo2_tools_intro.setObjectName("mo2ManagedToolsIntro")
         mo2_tools_intro_status = QLabel(
-            "To add an EXE, open the selected MO2 instance and use MO2's Executables editor. Return here and choose Refresh & Verify. Wyrd reads that list; it does not edit MO2's configuration."
+            "Add an executable here and Wyrd will register it only in the selected MO2 instance. MO2 must be closed; Wyrd backs up the instance configuration before writing."
         )
         mo2_tools_intro_status.setObjectName("muted")
         mo2_tools_intro_status.setWordWrap(True)
@@ -1708,12 +1708,12 @@ class MainWindowPagesMixin:
         self.mo2_tools_instance_combo.setMinimumWidth(300)
         self.mo2_tools_instance_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         context_row.addWidget(self.mo2_tools_instance_combo, 1)
-        self.mo2_tools_open_button = QPushButton("Add / Edit EXEs in MO2")
+        self.mo2_tools_open_button = QPushButton("Add executable")
         self.mo2_tools_open_button.setObjectName("secondaryAction")
         self.mo2_tools_open_button.setToolTip(
-            "Open the selected instance. Add or edit entries in MO2's Executables editor, then return and refresh Wyrd."
+            "Add a Windows executable to this selected MO2 instance. MO2 must be closed."
         )
-        self.mo2_tools_open_button.clicked.connect(self.open_selected_mo2_tools_instance)
+        self.mo2_tools_open_button.clicked.connect(self.add_mo2_tool_executable)
         context_row.addWidget(self.mo2_tools_open_button)
         self.mo2_tools_refresh_button = QPushButton("Refresh && Verify")
         self.mo2_tools_refresh_button.setObjectName("primaryAction")
