@@ -506,3 +506,12 @@ Pandora install handler NameError fix (2026-12-15):
 - The Saved Downloads & Staging card was placed in the left cell of a two-column grid while the adjacent legacy Recovery & Restore card is hidden. This left unused space and made the card visually narrower than the Skyrim Backups section.
 - UI-only fix: `secondary_panels.addWidget(jobs_panel, 0, 0, 1, 2)` so Saved Downloads & Staging spans both columns. The hidden legacy recovery widgets and all handlers remain unchanged.
 - Commit: `943787a74aca13b155abfe73d19710356207db3b`. Verify CI, then user can pull and confirm the visual width. No backup or staging logic changed.
+
+
+## Version Manager UI restored from v1-extension (2026-12-16)
+
+- User explicitly selected `v1-extension` as the visual reference for Version Manager and asked for presentation only to change.
+- Compared `qt-ui/ui_pages.py` between `v1-extension` and `v1-extension-mo2-tool-integration`.
+- Restored the Version Manager secondary section verbatim from `v1-extension`: two-column Saved Downloads & Staging and Recovery & Restore cards. Removed the newer full-width saved-jobs layout and separate Skyrim Backups inventory table from this tab. Existing workflow handlers, storage, job cleanup, restore logic and maintenance backup manager are untouched.
+- Commit: `a54bc5639971a1487330ec3973b9fc999b8de375` — Restore Version Manager layout from v1-extension.
+- CI pending; verify tests and release bundle before asking user to pull. Never work on `main`.
