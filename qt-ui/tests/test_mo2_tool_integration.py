@@ -123,6 +123,31 @@ class Mo2ToolFixture(unittest.TestCase):
         self.assertFalse(blocked_game["run_allowed"])
         self.assertIn("dedicated Skyrim launch controls", blocked_game["reason"])
 
+    def test_inventory_includes_custom_executables_alongside_generators(self):
+        custom_binary = self.external_tools / "WyrdHi.exe"
+        custom_binary.write_bytes(b"WyrdHi fixture")
+        custom_entry = {
+            "title": "WyrdHi",
+            "binary": self.win(custom_binary, "Z"),
+            "arguments": "",
+            "working_directory": "",
+        }
+        live_instance = dict(self.instance, executables=[custom_entry, self.pandora_entry()])
+        with patch(
+            "mo2_instances.inspect_mo2_instances",
+            return_value={"ok": True, "skyrim_instances": [live_instance]},
+        ):
+            result = tools.inspect_mo2_tool_entries(
+                self.instance, self.prefix, self.install, self.game
+            )
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertEqual(
+            {item["tool_id"] for item in result["entries"]},
+            {"custom", "pandora"},
+        )
+        custom = next(item for item in result["entries"] if item["tool_id"] == "custom")
+        self.assertTrue(custom["run_allowed"], custom["reason"])
+
     def test_pandora_requires_enabled_source_mod_and_dedicated_output_mod(self):
         verified = tools.verify_mo2_tool_entry(
             self.instance, self.pandora_entry(), self.prefix, self.game
