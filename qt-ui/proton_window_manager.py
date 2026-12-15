@@ -20,6 +20,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QTimer
 _TARGETS = {
     "pandora behaviour engine+.exe": "Pandora",
 }
+_KWIN_APPLIED_WINDOWS: set[tuple[str, str, int]] = set()
 _WINDOW_IDS = re.compile(r"0x[0-9a-fA-F]+")
 _PID = re.compile(r"_NET_WM_PID\(CARDINAL\)\s*=\s*(\d+)")
 
