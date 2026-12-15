@@ -6,6 +6,7 @@ clients cannot be decorated by a foreign client and are left untouched.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -103,7 +104,7 @@ def _apply_kwin_no_border(pid: int, caption: str) -> dict:
         return {"ok": False, "message": "No qdbus client is available."}
     script = (
         "var targetPid = " + str(pid) + ";\n"
-        + "var targetCaption = " + __import__("json").dumps(caption) + ";\n"
+        + "var targetCaption = " + json.dumps(caption) + ";\n"
         + "var matches = workspace.windowList().filter(function(win) {\n"
         + "    return win.pid === targetPid && win.caption.indexOf(targetCaption) !== -1;\n"
         + "});\n"
@@ -172,6 +173,11 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
     env = os.environ.copy()
     root_clients = _xprop(["-root", "_NET_CLIENT_LIST"], env)
     windows = _WINDOW_IDS.findall(root_clients)
+    display = env.get("DISPLAY", "")
+    active_window_ids = set(windows)
+    for cached in tuple(_KWIN_APPLIED_WINDOWS):
+        if cached[0] == display and cached[1] not in active_window_ids:
+            _KWIN_APPLIED_WINDOWS.discard(cached)
     changed: list[dict] = []
     diagnostics: list[dict] = []
     for window_id in windows:
@@ -188,8 +194,12 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
         # KDE owns decoration policy; use its scripting API rather than the
         # Motif hint that xprop accepted but KWin ignored on the test machine.
         if "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").casefold():
+            cache_key = (display, window_id, pid)
+            if cache_key in _KWIN_APPLIED_WINDOWS:
+                continue
             kwin_result = _apply_kwin_no_border(pid, "Pandora Behaviour Engine")
             if kwin_result.get("ok"):
+                _KWIN_APPLIED_WINDOWS.add(cache_key)
                 changed.append({"window": window_id, "pid": pid, "application": label,
                                 "method": "kwin-no-border"})
             continue
