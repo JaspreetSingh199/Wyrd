@@ -272,3 +272,7 @@ modified.
 - Commits: `1781e17`, `ec6f9e9`, `611b88d`, `d437700`.
 - This was a targeted UI-copy pass, not a complete professional copyedit of
   every string in every module. CI and visual validation remain pending.
+
+- Follow-up copy fix: combined depot/staging cleanup button now reads
+  `Delete both` instead of displaying an awkward ampersand label
+  (commit `625270e`).
