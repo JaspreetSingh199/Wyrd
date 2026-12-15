@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from dotnet_runtime import (
     DOTNET_DESKTOP_VERSION,
+    _download_installer,
     _installed_desktop_runtime,
     _version_tuple,
     ensure_dotnet_desktop_runtime,
@@ -14,6 +16,26 @@ from dotnet_runtime import (
 
 
 class DotnetRuntimeTests(unittest.TestCase):
+
+    def test_download_writes_to_precreated_temporary_file(self):
+        payload = b"verified installer payload"
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+        response.status = 200
+        response.headers = {"Content-Length": str(len(payload))}
+        response.read.side_effect = [payload, b""]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "wyrd-dotnet-desktop-test.exe"
+            destination.write_bytes(b"")
+            with patch("dotnet_runtime.urllib.request.urlopen", return_value=response):
+                with patch("dotnet_runtime.DOTNET_DESKTOP_SHA256",
+                           hashlib.sha256(payload).hexdigest()):
+                    _download_installer(destination, None)
+
+            self.assertEqual(destination.read_bytes(), payload)
+
     def test_version_parser(self):
         self.assertEqual(_version_tuple("10.0.12"), (10, 0, 12))
         self.assertIsNone(_version_tuple("10.0"))
