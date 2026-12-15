@@ -530,16 +530,20 @@ class Mo2ToolWorkflowMixin:
             inventory = inspect_mo2_tool_entries(instance, prefix, install, game)
             if not inventory.get("ok"):
                 raise PandoraInstallError(inventory.get("message", "Could not verify the selected MO2 executable list."))
+            # The earlier Wyrd release wrote Windows paths with unescaped
+            # backslashes. Qt's QSettings parser consumed sequences such as
+            # \\s and \\u, leaving a mangled path in MO2. The unique,
+            # Wyrd-reserved title plus our intact ownership marker is the safe
+            # recovery key for removing that legacy registration.
             matches = [
                 entry for entry in inventory.get("entries", [])
                 if entry.get("title", "").casefold() == "pandora behaviour engine"
-                and entry.get("raw_binary", "").casefold() == binary_win.casefold()
             ]
             if len(matches) != 1:
-                raise PandoraInstallError("The exact Wyrd Pandora registration was not found uniquely; nothing was removed.")
+                raise PandoraInstallError("The unique Wyrd Pandora executable registration was not found; nothing was removed.")
             entry = matches[0]
             removed = remove_mo2_executable(
-                instance, prefix, title="Pandora Behaviour Engine", binary=binary_win,
+                instance, prefix, title="Pandora Behaviour Engine", binary="",
             )
             if not removed.get("ok"):
                 raise PandoraInstallError(removed.get("message", "Could not remove Pandora's MO2 registration."))
