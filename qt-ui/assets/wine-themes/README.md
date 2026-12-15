@@ -21,7 +21,8 @@ Pandora to abandon their own widget styles.
 3. If a visual style such as Wine's built-in Light theme is selected, first
    choose **(No Theme)** so it does not override the imported system colors.
 4. Select **Install theme…** and choose `wyrd-nordic-brass.theme`.
-5. Apply the change and restart the Windows applications in that prefix.
+5. Set **WinRT theme** to **Dark** if that option is available in this Wine build.
+6. Apply the change and restart the Windows applications in that prefix.
 
 Use the same Proton runtime and compatdata prefix as the MO2 session. Do not
 apply this to the default `~/.wine` prefix by accident.
