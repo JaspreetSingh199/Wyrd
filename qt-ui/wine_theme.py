@@ -1,0 +1,187 @@
+"""Install and apply Wyrd's Nordic Iron & Aged Brass Wine palette."""
+from __future__ import annotations
+
+import configparser
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from mo2_registry import _reject_symlinked_path_components
+from proton_runtime import _runtime_environment
+from steam_prefix import APP_ID, steam_compat_prefix
+
+
+_THEME_NAME = "Wyrd - Nordic Iron & Aged Brass"
+_COLOR_KEYS = {
+    "ActiveBorder", "ActiveTitle", "AppWorkSpace", "Background",
+    "ButtonAlternativeFace", "ButtonDkShadow", "ButtonFace",
+    "ButtonHilight", "ButtonLight", "ButtonShadow", "ButtonText",
+    "GradientActiveTitle", "GradientInactiveTitle", "GrayText",
+    "Hilight", "HilightText", "HotTrackingColor", "InactiveBorder",
+    "InactiveTitle", "InactiveTitleText", "InfoText", "InfoWindow",
+    "Menu", "MenuBar", "MenuHilight", "MenuText", "Scrollbar",
+    "TitleText", "Window", "WindowFrame", "WindowText",
+}
+
+
+def _parse_theme(path: Path) -> dict[str, str]:
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("The bundled Wyrd theme file is missing or unsafe.")
+    parser = configparser.ConfigParser(interpolation=None, strict=True)
+    parser.optionxform = str
+    try:
+        parser.read(path, encoding="utf-8")
+        section = parser["Control Panel\\Colors"]
+    except (OSError, configparser.Error, KeyError) as error:
+        raise RuntimeError(f"The Wyrd theme file is invalid: {error}") from error
+    colors = {}
+    for key in _COLOR_KEYS:
+        value = section.get(key)
+        if value is None:
+            continue
+        parts = value.split()
+        if len(parts) != 3 or any(not part.isdigit() or not 0 <= int(part) <= 255 for part in parts):
+            raise RuntimeError(f"The Wyrd theme contains an invalid {key} colour.")
+        colors[key] = " ".join(str(int(part)) for part in parts)
+    if len(colors) < 20:
+        raise RuntimeError("The Wyrd theme is incomplete; refusing to install it.")
+    return colors
+
+
+def _validate_prefix(prefix_root: Path, steam_root: Path) -> tuple[Path, Path]:
+    prefix = _reject_symlinked_path_components(Path(prefix_root), "Skyrim Steam prefix")
+    steam = _reject_symlinked_path_components(Path(steam_root), "Steam root")
+    resolved_prefix = prefix.resolve(strict=True)
+    resolved_steam = steam.resolve(strict=True)
+    expected = steam_compat_prefix(resolved_steam).resolve(strict=True)
+    if resolved_prefix != expected:
+        raise RuntimeError(f"Theme operation refused: prefix is not Skyrim AppID {APP_ID} compatdata.")
+    pfx = resolved_prefix / "pfx"
+    user_registry = pfx / "user.reg"
+    if pfx.is_symlink() or not pfx.is_dir() or user_registry.is_symlink() or not user_registry.is_file():
+        raise RuntimeError("The existing Skyrim Proton user registry is missing or unsafe.")
+    return resolved_prefix, pfx
+
+
+def install_wyrd_theme(prefix_root: Path, steam_root: Path, theme_source: Path) -> dict:
+    """Copy the passive theme asset into the verified Skyrim prefix."""
+    try:
+        _, pfx = _validate_prefix(prefix_root, steam_root)
+        _parse_theme(theme_source)
+        target_root = pfx / "drive_c/windows/resources/themes/Wyrd"
+        current = pfx
+        for part in Path("drive_c/windows/resources/themes/Wyrd").parts:
+            current = current / part
+            if current.is_symlink():
+                raise RuntimeError("Theme destination contains a symlink; refusing to write.")
+            if current.exists() and not current.is_dir():
+                raise RuntimeError("Theme destination contains a non-directory path.")
+        target_root.mkdir(parents=True, exist_ok=True)
+        destination = target_root / "wyrd-nordic-brass.theme"
+        if destination.is_symlink():
+            raise RuntimeError("Existing theme destination is a symlink.")
+        payload = Path(theme_source).read_bytes()
+        if destination.exists() and destination.read_bytes() != payload:
+            raise RuntimeError("A different file already exists at the Wyrd theme destination; it was not overwritten.")
+        if not destination.exists():
+            temporary = destination.with_suffix(".theme.tmp")
+            if temporary.is_symlink():
+                raise RuntimeError("Temporary theme destination is a symlink.")
+            temporary.write_bytes(payload)
+            os.replace(temporary, destination)
+        if destination.read_bytes() != payload:
+            raise RuntimeError("Installed theme did not pass byte-for-byte verification.")
+        return {"ok": True, "path": str(destination), "message": "Wyrd theme installed and verified in Skyrim's existing Proton prefix."}
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "message": str(error)}
+
+
+def _read_exported_colors(path: Path) -> dict[str, str]:
+    if path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return {}
+    colors = {}
+    section = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and "]" in stripped:
+            section = stripped[1:stripped.index("]")].replace("\\\\", "\\").casefold() == r"hkey_current_user\control panel\colors"
+            continue
+        if not section:
+            continue
+        match = re.match(r'^"([^"]+)"="([^"]*)"$', stripped)
+        if match and match.group(1) in _COLOR_KEYS:
+            colors[match.group(1)] = match.group(2)
+    return colors
+
+
+def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
+                   theme_source: Path) -> dict:
+    """Back up the live user registry, apply the Wyrd palette and verify by export."""
+    import_path = export_path = backup_path = None
+    try:
+        prefix, pfx = _validate_prefix(prefix_root, steam_root)
+        colors = _parse_theme(theme_source)
+        proton = Path(proton_path).expanduser()
+        launcher = proton / "proton"
+        if proton.is_symlink() or launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise RuntimeError("Selected Proton runtime launcher is missing or unsafe.")
+        user_registry = pfx / "user.reg"
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup_path = user_registry.with_name(f"user.reg.wyrd-theme-backup-{stamp}")
+        if backup_path.exists() or backup_path.is_symlink():
+            raise RuntimeError("A registry backup with the generated name already exists.")
+        shutil.copy2(user_registry, backup_path)
+        if backup_path.read_bytes() != user_registry.read_bytes():
+            backup_path.unlink(missing_ok=True)
+            raise RuntimeError("Could not verify the byte-for-byte registry backup; no theme was applied.")
+
+        escaped = lambda value: value.replace("\\", "\\\\").replace('"', '\\"')
+        registry_text = (
+            "Windows Registry Editor Version 5.00\n\n"
+            "[HKEY_CURRENT_USER\\Control Panel\\Colors]\n"
+            + "".join(f'"{key}"="{escaped(value)}"\n' for key, value in sorted(colors.items()))
+        )
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".reg", delete=False, newline="\n") as handle:
+            handle.write(registry_text)
+            handle.flush()
+            import_path = Path(handle.name)
+        env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)
+        env.update({"SteamAppId": APP_ID, "SteamGameId": APP_ID,
+                    "STEAM_COMPAT_APP_ID": APP_ID, "STEAM_COMPAT_DATA_PATH": str(prefix)})
+        imported = subprocess.run([str(launcher), "run", "regedit", "/S", str(import_path)],
+                                  cwd=str(steam_root), env=env, capture_output=True,
+                                  text=True, timeout=120, check=False)
+        if imported.returncode != 0:
+            details = (imported.stdout + "\n" + imported.stderr).strip()
+            raise RuntimeError("Proton could not apply the Wyrd colour palette." + (" " + details[-1500:] if details else ""))
+        with tempfile.NamedTemporaryFile(suffix=".reg", delete=False) as handle:
+            export_path = Path(handle.name)
+        export_path.unlink(missing_ok=True)
+        exported = subprocess.run(
+            [str(launcher), "run", "regedit", "/E", str(export_path),
+             r"HKEY_CURRENT_USER\Control Panel\Colors"],
+            cwd=str(steam_root), env=env, capture_output=True, text=True,
+            timeout=120, check=False,
+        )
+        if exported.returncode != 0:
+            details = (exported.stdout + "\n" + exported.stderr).strip()
+            raise RuntimeError("Wyrd colours were imported, but Wine could not export them for verification." + (" " + details[-1500:] if details else ""))
+        actual = _read_exported_colors(export_path)
+        mismatches = [key for key, value in colors.items() if actual.get(key) != value]
+        if mismatches:
+            raise RuntimeError("Wine registry verification failed for: " + ", ".join(mismatches[:8]) + ". The original user.reg backup was retained.")
+        return {"ok": True, "backup": str(backup_path), "message": "Wyrd Nordic Iron & Aged Brass colours applied and verified. Restart Windows applications in this prefix to see the changes."}
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        return {"ok": False, "message": str(error), "backup": str(backup_path) if backup_path and backup_path.exists() else ""}
+    finally:
+        for temporary in (import_path, export_path):
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
