@@ -456,7 +456,7 @@ class EnbWorkflowMixin:
                 return
             candidate = candidates[labels.index(selected)]
         if QMessageBox.question(self, "Update ENB wrapper",
-            f"Import a new revision of '{package['name']}'? The previous package remains available for rollback.",
+            f"Import a new revision of '{package['name']}'? Wyrd will retain the current verified package as an inactive rollback revision.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
