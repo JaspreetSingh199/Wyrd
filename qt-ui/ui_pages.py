@@ -985,7 +985,7 @@ class MainWindowPagesMixin:
             lambda: self._cleanup_selected_downgrader_job(depots=False, stage=True)
         )
         jobs_actions.addWidget(delete_stage_button, 1, 0)
-        delete_both_button = QPushButton("Delete depots && stage")
+        delete_both_button = QPushButton("Delete both")
         delete_both_button.setObjectName("secondaryAction")
         delete_both_button.clicked.connect(
             lambda: self._cleanup_selected_downgrader_job(depots=True, stage=True)
