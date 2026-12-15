@@ -1,0 +1,226 @@
+"""Pinned, Wyrd-owned Pandora package installation for an MO2 instance.
+
+Pandora is installed as an ordinary MO2 mod. It is launched by the existing
+MO2/USVFS tool workflow; this module never touches the Skyrim game directory.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
+
+PANDORA_VERSION = "5.0.0-beta"
+PANDORA_URL = (
+    "https://github.com/Monitor221hz/Pandora-Behaviour-Engine-Plus/releases/"
+    "download/v5.0.0-beta/Pandora_Behaviour_Engine_v5.0.0-beta.zip"
+)
+PANDORA_SHA256 = "44e295ff246ae1f8f61918828a1114c0a477ccd926cfdd0d5ca10c1ab15b91e3"
+PANDORA_MOD_DIR = "Wyrd - Pandora Behaviour Engine"
+PANDORA_MARKER = ".wyrd-pandora-install.json"
+MAX_ARCHIVE_BYTES = 300 * 1024 * 1024
+MAX_UNPACKED_BYTES = 1_000_000_000
+MAX_FILES = 20_000
+
+
+class PandoraInstallError(RuntimeError):
+    """A safe Pandora install/remove operation could not be completed."""
+
+
+def _safe_regular_directory(path: Path, *, create: bool = False) -> Path:
+    path = path.expanduser()
+    if path.is_symlink():
+        raise PandoraInstallError(f"Refusing symlink directory: {path}")
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+    if not path.is_dir():
+        raise PandoraInstallError(f"Directory does not exist: {path}")
+    resolved = path.resolve(strict=True)
+    if resolved != path.absolute():
+        # Resolve only for validation; don't accept a path whose components
+        # redirect outside the selected instance.
+        for parent in (path, *path.parents):
+            if parent.is_symlink():
+                raise PandoraInstallError(f"Refusing symlink path component: {parent}")
+    return resolved
+
+
+def _download_verified(destination: Path) -> None:
+    digest = hashlib.sha256()
+    total = 0
+    request = urllib.request.Request(
+        PANDORA_URL, headers={"User-Agent": "Wyrd-Mod-Manager"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, destination.open("xb") as out:
+            if response.status != 200:
+                raise PandoraInstallError(f"Pandora download returned HTTP {response.status}.")
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ARCHIVE_BYTES:
+                    raise PandoraInstallError("Pandora archive exceeded the permitted download size.")
+                digest.update(chunk)
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+    except PandoraInstallError:
+        raise
+    except Exception as error:
+        raise PandoraInstallError(f"Could not download the official Pandora archive: {error}") from error
+    if digest.hexdigest() != PANDORA_SHA256:
+        raise PandoraInstallError("Pandora archive SHA-256 did not match the pinned official release.")
+
+
+def _extract_checked(archive: Path, destination: Path) -> list[dict]:
+    inventory: list[dict] = []
+    total = 0
+    try:
+        with zipfile.ZipFile(archive) as package:
+            infos = package.infolist()
+            if not infos or len(infos) > MAX_FILES:
+                raise PandoraInstallError("Pandora archive has an invalid file count.")
+            seen: set[str] = set()
+            for info in infos:
+                name = info.filename.replace("\\", "/")
+                member = PurePosixPath(name)
+                if member.is_absolute() or not name or any(part in ("", ".", "..") for part in member.parts):
+                    raise PandoraInstallError(f"Unsafe path in Pandora archive: {info.filename}")
+                normalized = "/".join(member.parts).casefold()
+                if normalized in seen:
+                    raise PandoraInstallError(f"Duplicate/case-colliding archive path: {info.filename}")
+                seen.add(normalized)
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode) or (mode and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))):
+                    raise PandoraInstallError(f"Unsupported special file in archive: {info.filename}")
+                if info.file_size < 0 or info.file_size > MAX_UNPACKED_BYTES:
+                    raise PandoraInstallError("Pandora archive contains an oversized file.")
+                total += info.file_size
+                if total > MAX_UNPACKED_BYTES:
+                    raise PandoraInstallError("Pandora archive expands beyond the permitted size.")
+                target = destination.joinpath(*member.parts)
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with package.open(info) as source, target.open("xb") as out:
+                    shutil.copyfileobj(source, out, 1024 * 1024)
+                inventory.append({
+                    "path": "/".join(member.parts),
+                    "size": target.stat().st_size,
+                    "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+                })
+    except PandoraInstallError:
+        raise
+    except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+        raise PandoraInstallError(f"Could not safely extract Pandora: {error}") from error
+    executables = [item for item in inventory if Path(item["path"]).suffix.casefold() == ".exe"
+                   and "pandora" in Path(item["path"]).stem.casefold()]
+    if len(executables) != 1:
+        raise PandoraInstallError(
+            "Expected exactly one Pandora-named executable in the official archive; "
+            f"found {len(executables)}. Nothing was installed."
+        )
+    return inventory
+
+
+def install_pandora(instance: dict) -> dict:
+    """Install the pinned Pandora release as a Wyrd-owned mod in the selected instance."""
+    instance_path = _safe_regular_directory(Path(str(instance.get("path") or "")))
+    mods_value = instance.get("mods")
+    mods_path = Path(str(mods_value)).expanduser() if mods_value else instance_path / "mods"
+    mods_path = _safe_regular_directory(mods_path)
+    try:
+        mods_path.relative_to(instance_path)
+    except ValueError as error:
+        raise PandoraInstallError("The selected instance's Mods directory is outside the instance.") from error
+    target = mods_path / PANDORA_MOD_DIR
+    if target.exists() or target.is_symlink():
+        raise PandoraInstallError(
+            f"{target} already exists. Wyrd will not overwrite an existing MO2 mod."
+        )
+    staging_parent = mods_path
+    staging = Path(tempfile.mkdtemp(prefix=".wyrd-pandora-stage-", dir=staging_parent))
+    try:
+        archive = staging_parent / f".wyrd-pandora-{PANDORA_VERSION}.zip.part"
+        try:
+            _download_verified(archive)
+            payload = staging / "payload"
+            payload.mkdir()
+            inventory = _extract_checked(archive, payload)
+            exe = next(item["path"] for item in inventory
+                       if Path(item["path"]).suffix.casefold() == ".exe"
+                       and "pandora" in Path(item["path"]).stem.casefold())
+            marker = {
+                "owner": "Wyrd",
+                "tool": "pandora-behaviour-engine-plus",
+                "version": PANDORA_VERSION,
+                "archive_sha256": PANDORA_SHA256,
+                "executable": exe,
+                "files": inventory,
+            }
+            (payload / PANDORA_MARKER).write_text(
+                json.dumps(marker, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            os.replace(payload, target)
+            return {
+                "ok": True, "mod_path": str(target),
+                "executable": str(target / Path(exe)),
+                "version": PANDORA_VERSION, "file_count": len(inventory),
+            }
+        finally:
+            try:
+                archive.unlink()
+            except FileNotFoundError:
+                pass
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def remove_pandora(mods_directory: Path | str) -> dict:
+    """Remove only an intact Wyrd-owned Pandora mod; generated output is untouched."""
+    mods = _safe_regular_directory(Path(mods_directory))
+    target = mods / PANDORA_MOD_DIR
+    if target.is_symlink() or not target.is_dir():
+        raise PandoraInstallError("Wyrd-managed Pandora mod was not found or is unsafe.")
+    marker_path = target / PANDORA_MARKER
+    if marker_path.is_symlink() or not marker_path.is_file():
+        raise PandoraInstallError("Pandora ownership marker is missing; refusing to remove this mod.")
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise PandoraInstallError(f"Pandora ownership marker is invalid: {error}") from error
+    if (marker.get("owner") != "Wyrd"
+            or marker.get("tool") != "pandora-behaviour-engine-plus"
+            or marker.get("archive_sha256") != PANDORA_SHA256
+            or not isinstance(marker.get("files"), list)):
+        raise PandoraInstallError("Pandora ownership marker does not match the pinned Wyrd package.")
+    expected: set[str] = {PANDORA_MARKER}
+    for item in marker["files"]:
+        relative = PurePosixPath(str(item.get("path") or ""))
+        if relative.is_absolute() or not relative.parts or any(p in ("", ".", "..") for p in relative.parts):
+            raise PandoraInstallError("Pandora ownership manifest contains an unsafe path.")
+        file_path = target.joinpath(*relative.parts)
+        if file_path.is_symlink() or not file_path.is_file():
+            raise PandoraInstallError(f"Managed Pandora file is missing or unsafe: {relative}")
+        if file_path.stat().st_size != item.get("size"):
+            raise PandoraInstallError(f"Managed Pandora file was modified: {relative}")
+        digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+        if digest != item.get("sha256"):
+            raise PandoraInstallError(f"Managed Pandora file was modified: {relative}")
+        expected.add(relative.as_posix())
+    actual = {
+        p.relative_to(target).as_posix()
+        for p in target.rglob("*") if p.is_file() or p.is_symlink()
+    }
+    if actual != expected:
+        raise PandoraInstallError("Pandora mod contains unexpected files; refusing destructive cleanup.")
+    shutil.rmtree(target)
+    return {"ok": True, "removed": str(target), "preserved_output": True}
