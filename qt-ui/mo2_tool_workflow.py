@@ -1,4 +1,4 @@
-"""Qt workflow for verifying and running supported tools through MO2."""
+"""Qt workflow for verifying and running registered MO2 executables."""
 from __future__ import annotations
 
 import time
@@ -117,7 +117,7 @@ class Mo2ToolWorkflowMixin:
         for entry in entries:
             row = table.rowCount()
             table.insertRow(row)
-            tool_item = QTableWidgetItem(entry.get("tool_name", "Generator"))
+            tool_item = QTableWidgetItem(entry.get("tool_name", "Custom executable"))
             title_item = QTableWidgetItem(entry.get("title", ""))
             binary_item = QTableWidgetItem(Path(entry.get("binary", "")).name)
             binary_item.setToolTip(str(entry.get("binary", "")))
@@ -140,8 +140,8 @@ class Mo2ToolWorkflowMixin:
             table.setRowHeight(row, 42)
         if not entries:
             self.mo2_tools_context_status.setText(
-                "No supported entries found. Register Pandora, BodySlide, Outfit Studio, TexGen or DynDOLOD "
-                "in MO2's Executables editor, then refresh this page."
+                "No named Windows executables found. Register an .exe in this instance's MO2 Executables "
+                "editor, then return here and select Refresh & Verify."
             )
         self._set_mo2_tool_controls_enabled(not active_session)
 
@@ -207,8 +207,8 @@ class Mo2ToolWorkflowMixin:
         current = getattr(self, "_mo2_tool_session", None)
         if current and current.get("state") in {"launching", "running"}:
             QMessageBox.information(
-                self, "MO2 tool already running",
-                "Wait for the current generator process to exit before starting another tool.",
+                self, "MO2 executable already running",
+                "Wait for the current executable process to exit before starting another one.",
             )
             return
         instance = self._selected_mo2_tools_instance()
@@ -225,7 +225,7 @@ class Mo2ToolWorkflowMixin:
         if not result.get("ok"):
             self.mo2_tool_run_status.setText(result.get("message", "MO2 tool launch was refused."))
             self._log("MO2 tool launch refused: " + result.get("message", "Unknown verification failure."))
-            QMessageBox.warning(self, "MO2 tool launch blocked", result.get("message", "The tool could not be launched safely."))
+            QMessageBox.warning(self, "MO2 executable launch blocked", result.get("message", "The executable could not be launched safely."))
             return
         self._mo2_tool_session = result
         self._mo2_tool_monitor.start()
@@ -317,7 +317,7 @@ class Mo2ToolWorkflowMixin:
             session["state"] = "running"
             pids = ", ".join(str(item["pid"]) for item in processes)
             message = (
-                f"{session['tool_name']} is running through MO2 "
+                f"{session['title']} is running through MO2 "
                 f"(PID {pids}). MO2/USVFS owns the virtual Data view."
             )
             self.mo2_tool_run_status.setText(message)
@@ -325,7 +325,7 @@ class Mo2ToolWorkflowMixin:
             return
         if session.get("process_seen"):
             self.mo2_tool_run_status.setText(
-                f"Checking whether {session['tool_name']} has exited…"
+                f"Checking whether {session['title']} has exited…"
             )
             return
 
@@ -336,7 +336,7 @@ class Mo2ToolWorkflowMixin:
         if session.get("process_seen") and time.monotonic() - float(session.get("last_seen_at") or 0) >= 5:
             session["state"] = "exited"
             message = (
-                f"{session['tool_name']} process exited. Wyrd cannot infer generator success from process exit; "
+                f"{session['title']} process exited. Wyrd cannot infer application success from process exit; "
                 "review the output in MO2 before enabling or using it."
             )
             self.mo2_tool_run_status.setText(message)
