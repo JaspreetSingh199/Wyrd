@@ -59,7 +59,7 @@ jobs:
           # The live application uses five top-level pages.
           expected_pages = [
               "LAUNCH",
-              "TROUBLESHOOTING",
+              "MAINTENANCE",
               "LOGS",
               "VERSION MANAGER",
               "MODDING TOOLS",
