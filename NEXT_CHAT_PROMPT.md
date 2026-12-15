@@ -416,3 +416,12 @@ No local archive was downloaded or installed on the user's machine. No physical 
 
 
 Pandora wiring follow-up: install now requires the MO2 installation path as well as prefix and Skyrim paths before inspection/registration. Current code commit pending CI.
+
+
+CI finding after Pandora wiring:
+- Run `49611517222` reached the full contract suite (360 tests) and found
+  one failure in the newly added removal test: the fixture used doubled
+  literal separators in its Windows path. Corrected the fixture to use a
+  normal Windows path. The removal reindex implementation is also covered
+  for array size and subsequent entries. A rerun for the corrected fixture
+  is pending; do not ask the user to test until it passes.

@@ -42,14 +42,14 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
 
 
     def test_removes_exact_registration_and_reindexes_following_entries(self):
-        self.register(title="First", binary=r"Z:\\Tools\\First.exe")
-        self.register(title="Pandora Behaviour Engine", binary=r"Z:\\Tools\\Pandora.exe")
-        self.register(title="Last", binary=r"Z:\\Tools\\Last.exe")
+        self.register(title="First", binary=r"Z:\Tools\First.exe")
+        self.register(title="Pandora Behaviour Engine", binary=r"Z:\Tools\Pandora.exe")
+        self.register(title="Last", binary=r"Z:\Tools\Last.exe")
         with patch("mo2_executable_registration.detect_mo2_processes",
                    return_value={"ok": True, "processes": []}):
             result = remove_mo2_executable(
                 self.instance, self.prefix,
-                title="Pandora Behaviour Engine", binary=r"Z:\\Tools\\Pandora.exe",
+                title="Pandora Behaviour Engine", binary=r"Z:\Tools\Pandora.exe",
             )
         self.assertTrue(result["ok"], result.get("message"))
         self.assertTrue(Path(result["backup"]).is_file())
@@ -66,7 +66,7 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
                    return_value={"ok": True, "processes": [{"pid": 42}]}):
             result = remove_mo2_executable(
                 self.instance, self.prefix,
-                title="WyrdHi", binary=r"Z:\\Tools\\WyrdHi.exe",
+                title="WyrdHi", binary=r"Z:\Tools\WyrdHi.exe",
             )
         self.assertFalse(result["ok"])
         self.assertIn("Close MO2", result["message"])
@@ -80,7 +80,7 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         parser.read(self.ini, encoding="utf-8")
         self.assertEqual(parser["customExecutables"]["size"], "1")
         self.assertEqual(parser["customExecutables"][r"1\title"], "WyrdHi")
-        self.assertEqual(parser["customExecutables"][r"1\binary"], r"Z:\\Tools\\WyrdHi.exe")
+        self.assertEqual(parser["customExecutables"][r"1\binary"], r"Z:\Tools\WyrdHi.exe")
 
     def test_appends_without_replacing_existing_registration(self):
         self.ini.write_text(
