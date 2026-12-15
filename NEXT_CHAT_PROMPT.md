@@ -474,3 +474,14 @@ Pandora install handler NameError fix (2026-12-15):
 - Physical CachyOS/Proton/MO2 install test remains pending. The UI change
   does not alter Pandora's MO2 mod layout, output preservation, Proton path
   mapping, or the AppID 489830 prefix/saves. Never work on `main`.
+
+
+## Pandora archive launcher selection correction (2026-12-15)
+
+- User tested the responsive installer and received: `Expected exactly one Pandora-named executable in the official archive; found 2.`
+- Investigated the pinned v5.0.0-beta source. `Pandora.Engine/Pandora.Engine.csproj` explicitly declares `AssemblyName` as `Pandora Behaviour Engine+`; this is the application launcher. The archive may contain another Pandora-named executable, so substring-counting was incorrect.
+- Updated `qt-ui/pandora_manager.py` to require exactly one `Pandora Behaviour Engine+.exe`, report discovered Pandora-named executable paths on mismatch, and register that exact launcher in MO2. No arbitrary first-match selection.
+- Commits: `65c3abad7f2f6c130d4277de56ece051912bce38` (strict launcher identification), `b5a66314c6882bd9610f4544ce438c5a227e6e77` (use exact launcher for registration).
+- CI pending for latest code. Verify the full test and release-bundle jobs before asking user to retry.
+- Official release source confirms v5.0.0-beta release asset and SHA-256 remain pinned. No archive was extracted in this environment; launcher identity is grounded in upstream project metadata, with physical runtime verification still required.
+- Preserve `Pandora Output`, AppID 489830 prefix/saves, and never work on `main`.
