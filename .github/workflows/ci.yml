@@ -87,7 +87,7 @@ jobs:
           assert window.mo2_tool_entries_table.columnCount() == 5
           assert window.mo2_tool_entries_table.horizontalHeaderItem(4).text() == "Action"
           assert window.mo2_tools_refresh_button.text() == "Refresh && Verify"
-          assert window.mo2_tools_open_button.text() == "Open selected MO2"
+          assert window.mo2_tools_open_button.text() == "Add / Edit EXEs in MO2"
           tool_tab_bar = window.modding_tools_tabs.tabBar()
           tool_tab_widths = [tool_tab_bar.tabRect(index).width()
                              for index in range(tool_tab_bar.count())]
