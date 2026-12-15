@@ -1,8 +1,8 @@
 """Targeted Linux window-decoration management for Wyrd-launched Proton tools.
 
-Only X11/XWayland clients whose owning process belongs to the selected Proton
-prefix and whose command line identifies MO2 or Pandora are modified. Native
-Wayland clients cannot be decorated by a foreign client and are left untouched.
+Only Pandora X11/XWayland clients whose owning process belongs to the selected Proton
+prefix are modified. MO2 and Skyrim windows are never targeted. Native Wayland
+clients cannot be decorated by a foreign client and are left untouched.
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QObject, QTimer
 
 _TARGETS = {
-    "modorganizer.exe": "Mod Organizer",
     "pandora behaviour engine+.exe": "Pandora",
 }
 _WINDOW_IDS = re.compile(r"0x[0-9a-fA-F]+")
@@ -64,7 +63,7 @@ def _window_pid(window_id: str, env: dict | None = None) -> int | None:
 
 
 def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
-    """Remove decorations from verified MO2/Pandora X11 or XWayland windows."""
+    """Remove decorations from verified Pandora X11/XWayland windows only."""
     prefix = Path(prefix_root).expanduser()
     if not prefix.is_dir() or prefix.is_symlink():
         return {"ok": False, "changed": 0, "message": "Selected Proton prefix is unavailable or unsafe."}
@@ -101,7 +100,7 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
 
 
 class ProtonToolWindowDecorationWatcher(QObject):
-    """Watch the selected prefix and remove decorations as MO2/Pandora windows appear."""
+    """Watch the selected prefix and remove decorations from Pandora windows only."""
 
     def __init__(self, prefix_root: Path | str, owner=None) -> None:
         super().__init__()
@@ -151,15 +150,15 @@ class ProtonToolWindowDecorationWatcher(QObject):
                         sorted({item["application"] for item in windows})
                     ) + ".")
         elif self._target_process_alive():
-            # Keep watching while MO2 is open so Pandora can be decorated even
-            # when it is launched much later from MO2's executable list.
+            # Keep watching while the Pandora process is alive so late-created
+            # windows receive the same Pandora-only decoration policy.
             self._last_target_seen = time.monotonic()
         elif time.monotonic() - self._last_target_seen > 15:
             self.timer.stop()
 
 
 def start_proton_tool_window_decoration_watch(owner, prefix_root: Path | str) -> ProtonToolWindowDecorationWatcher:
-    """Start or reuse the shared MO2/Pandora decoration watcher on an owner."""
+    """Start or reuse the Pandora-only decoration watcher on an owner."""
     prefix = Path(prefix_root).expanduser()
     watcher = getattr(owner, "_proton_tool_window_watcher", None)
     if watcher is not None and watcher.prefix != prefix:
