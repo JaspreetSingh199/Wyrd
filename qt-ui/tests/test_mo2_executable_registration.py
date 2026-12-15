@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import configparser
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from mo2_executable_registration import register_mo2_executable
+
+
+class Mo2ExecutableRegistrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.prefix = self.root / "prefix"
+        self.prefix.mkdir()
+        self.instance_path = self.prefix / "MO2"
+        self.instance_path.mkdir()
+        self.ini = self.instance_path / "ModOrganizer.ini"
+        self.ini.write_text("[General]\ngameName=Skyrim Special Edition\n", encoding="utf-8")
+        self.exe = self.root / "WyrdHi.exe"
+        self.exe.write_bytes(b"fixture")
+        self.instance = {
+            "name": "Portable",
+            "path": str(self.instance_path),
+            "config": str(self.ini),
+        }
+
+    def register(self, **overrides):
+        args = {
+            "title": "WyrdHi",
+            "binary": r"Z:\Tools\WyrdHi.exe",
+            "arguments": "",
+            "working_directory": "",
+        }
+        args.update(overrides)
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": []}):
+            return register_mo2_executable(self.instance, self.prefix, **args)
+
+    def test_adds_executable_to_selected_instance_and_creates_backup(self):
+        result = self.register()
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertTrue(Path(result["backup"]).is_file())
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding="utf-8")
+        self.assertEqual(parser["customExecutables"]["size"], "1")
+        self.assertEqual(parser["customExecutables"][r"1\title"], "WyrdHi")
+        self.assertEqual(parser["customExecutables"][r"1\binary"], r"Z:\Tools\WyrdHi.exe")
+
+    def test_appends_without_replacing_existing_registration(self):
+        self.ini.write_text(
+            "[General]\ngameName=Skyrim Special Edition\n"
+            "[customExecutables]\nsize=1\n1\\title=Existing\n1\\binary=Z:\\Tools\\Existing.exe\n",
+            encoding="utf-8",
+        )
+        result = self.register()
+        self.assertTrue(result["ok"], result.get("message"))
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding="utf-8")
+        self.assertEqual(parser["customExecutables"]["size"], "2")
+        self.assertEqual(parser["customExecutables"][r"1\title"], "Existing")
+        self.assertEqual(parser["customExecutables"][r"2\title"], "WyrdHi")
+
+    def test_refuses_when_mo2_is_running(self):
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": [{"pid": 10}]}):
+            result = register_mo2_executable(
+                self.instance, self.prefix, title="WyrdHi",
+                binary=r"Z:\Tools\WyrdHi.exe",
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("Close MO2", result["message"])
+        self.assertFalse(list(self.instance_path.glob("*.wyrd-backup-*")))
+
+    def test_refuses_config_outside_selected_instance(self):
+        other = self.prefix / "Other"
+        other.mkdir()
+        other_ini = other / "ModOrganizer.ini"
+        other_ini.write_text("[General]\n", encoding="utf-8")
+        wrong = dict(self.instance, config=str(other_ini))
+        with patch("mo2_executable_registration.detect_mo2_processes") as scan:
+            result = register_mo2_executable(
+                wrong, self.prefix, title="WyrdHi",
+                binary=r"Z:\Tools\WyrdHi.exe",
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("directly inside", result["message"])
+        scan.assert_not_called()
+
+    def test_refuses_duplicate_title(self):
+        self.ini.write_text(
+            "[customExecutables]\nsize=1\n1\\title=WyrdHi\n1\\binary=Z:\\Tools\\WyrdHi.exe\n",
+            encoding="utf-8",
+        )
+        result = self.register()
+        self.assertFalse(result["ok"])
+        self.assertIn("already registered", result["message"])
+
+
+if __name__ == "__main__":
+    unittest.main()
