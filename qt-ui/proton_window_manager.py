@@ -117,6 +117,7 @@ def _apply_kwin_no_border(pid: int, caption: str) -> dict:
     )
     path = None
     script_id = None
+    plugin_name = f"wyrd-pandora-borderless-{pid}"
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".js",
                                          prefix="wyrd-pandora-kwin-", delete=False) as handle:
@@ -125,7 +126,7 @@ def _apply_kwin_no_border(pid: int, caption: str) -> dict:
         os.chmod(path, 0o600)
         loaded = subprocess.run(
             [qdbus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript",
-             path, "wyrd-pandora-borderless"],
+             path, plugin_name],
             capture_output=True, text=True, timeout=5, check=False,
         )
         if loaded.returncode != 0:
@@ -146,11 +147,14 @@ def _apply_kwin_no_border(pid: int, caption: str) -> dict:
         return {"ok": False, "message": f"KWin window-management request failed: {exc}"}
     finally:
         if script_id is not None:
-            script_path = f"/Scripting/Script{script_id}"
-            subprocess.run([qdbus, "org.kde.KWin", script_path, "org.kde.kwin.Script.stop"],
-                           capture_output=True, text=True, timeout=3, check=False)
-            subprocess.run([qdbus, "org.kde.KWin", script_path, "org.kde.kwin.Script.unload"],
-                           capture_output=True, text=True, timeout=3, check=False)
+            try:
+                subprocess.run(
+                    [qdbus, "org.kde.KWin", "/Scripting",
+                     "org.kde.kwin.Scripting.unloadScript", plugin_name],
+                    capture_output=True, text=True, timeout=3, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         if path:
             try:
                 Path(path).unlink()
@@ -202,6 +206,11 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
                 _KWIN_APPLIED_WINDOWS.add(cache_key)
                 changed.append({"window": window_id, "pid": pid, "application": label,
                                 "method": "kwin-no-border"})
+            else:
+                diagnostics.append({
+                    "window": window_id, "properties": properties,
+                    "decoration_error": kwin_result.get("message", "KWin rejected the request."),
+                })
             continue
         result = subprocess.run(
             ["xprop", "-id", window_id, "-f", "_MOTIF_WM_HINTS", "32c",
@@ -284,7 +293,7 @@ class ProtonToolWindowDecorationWatcher(QObject):
             if key != self._last_log_key:
                 self._last_log_key = key
                 if callable(logger):
-                    logger("Applied Pandora-only borderless hints to " + ", ".join(
+                    logger("KWin accepted Pandora-only no-border requests for " + ", ".join(
                         item["window"] for item in windows
                     ) + ".")
                     for item in result.get("diagnostics", []):
