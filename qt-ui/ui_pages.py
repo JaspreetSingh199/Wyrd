@@ -1759,6 +1759,16 @@ class MainWindowPagesMixin:
         pandora_state.setObjectName("toolStatusSecondary")
         self.mo2_tool_pandora_state = pandora_state
         pandora_panel.layout().addWidget(pandora_state)
+        pandora_actions = QHBoxLayout()
+        self.mo2_pandora_install_button = QPushButton("Install Pandora")
+        self.mo2_pandora_install_button.setObjectName("primaryAction")
+        self.mo2_pandora_install_button.clicked.connect(self.install_pandora_from_page)
+        pandora_actions.addWidget(self.mo2_pandora_install_button)
+        self.mo2_pandora_remove_button = QPushButton("Remove Pandora")
+        self.mo2_pandora_remove_button.setObjectName("secondaryAction")
+        self.mo2_pandora_remove_button.clicked.connect(self.remove_pandora_from_page)
+        pandora_actions.addWidget(self.mo2_pandora_remove_button)
+        pandora_panel.layout().addLayout(pandora_actions)
         mo2_tool_grid.addWidget(pandora_panel, 0, 0)
 
         bodyslide_panel = panel(

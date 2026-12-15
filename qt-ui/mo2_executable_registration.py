@@ -190,7 +190,7 @@ def remove_mo2_executable(
                 if index == removed_index:
                     continue
                 if index > removed_index:
-                    line = f"{index - 1}\\\\{match.group(2)}=" + line[match.end():]
+                    line = f"{index - 1}\\{match.group(2)}=" + line[match.end():]
             size_match = re.match(r"(?i)^size\\s*=\\s*[0-9]+", line)
             if size_match:
                 line = line[:size_match.start()] + f"size={size - 1}" + line[size_match.end():]

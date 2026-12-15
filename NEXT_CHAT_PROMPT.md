@@ -388,3 +388,27 @@ Important: this is NOT a complete user-facing Pandora workflow yet. The followin
 6. Update this section with final commit, CI result and physical-PC validation checklist.
 
 No local archive was downloaded or installed on the user's machine. No physical CachyOS/Proton/MO2 runtime validation has occurred. Do not claim Pandora is installed or that the UI workflow is complete. Never work on `main`.
+
+
+## Pandora managed install/remove wiring (2026-12-15)
+
+- Added **Install Pandora** and **Remove Pandora** actions to the Pandora card
+  in MO2 Tools and wired them to the managed package workflow.
+- Install checks the selected MO2 instance and requires the prefix's MO2
+  process scan to prove MO2 is closed. It installs the pinned official package
+  as the Wyrd-owned MO2 mod, creates `Pandora Output` only when absent,
+  preserves an existing output folder, maps both executable and output through
+  verified Proton drive mappings, and registers the exact MO2 executable with
+  `-o` output arguments. The Skyrim Data working directory is used only
+  when it can be mapped safely.
+- If registration fails after package install, the managed package is rolled
+  back. The output folder is never deleted by rollback.
+- Remove checks the ownership marker and exact title+binary registration,
+  removes the MO2 entry with a backup, then removes only the verified managed
+  Pandora package. If package removal fails, it attempts to restore the exact
+  registration and its existing arguments/working directory. Pandora Output
+  and generated content are not touched.
+- No OverlayFS, physical Skyrim writes, AppID 489830 prefix changes or save
+  changes are part of this workflow.
+- Implementation commit and CI status: pending.
+- Physical CachyOS/Proton/MO2 validation: pending. Do not test until CI passes.
