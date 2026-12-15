@@ -117,7 +117,7 @@ def register_mo2_executable(
         section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
         saved_title = section.get(f"{next_index}\\title", "").strip()
         saved_binary = section.get(f"{next_index}\\binary", "").strip()
-        if saved_title != title or saved_binary != binary:
+        if saved_title != title or saved_binary != _encode_qsettings_value(binary):
             shutil.copy2(backup, config_path)
             return {"ok": False, "message": "MO2 registration read-back did not match. Original configuration was restored from backup."}
         return {"ok": True, "message": f"Added '{title}' to the selected MO2 instance.", "backup": str(backup)}
