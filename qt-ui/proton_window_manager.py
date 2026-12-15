@@ -32,34 +32,59 @@ def _xprop(args: list[str], env: dict | None = None) -> str:
     return result.stdout
 
 
-def _process_belongs_to_prefix(pid: int, prefix: Path) -> tuple[bool, str]:
+def _read_process(pid: int) -> tuple[str, str, int | None]:
     proc = Path("/proc") / str(pid)
     try:
         environ = (proc / "environ").read_bytes().split(b"\0")
         cmdline = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(
             "utf-8", errors="replace"
         ).casefold()
-    except (OSError, ProcessLookupError):
-        return False, ""
-    expected = str(prefix.resolve(strict=False))
-    prefix_values = []
-    for item in environ:
-        if item.startswith(b"STEAM_COMPAT_DATA_PATH="):
-            prefix_values.append(item.split(b"=", 1)[1].decode("utf-8", errors="replace"))
-    belongs = any(
-        os.path.realpath(value) == expected for value in prefix_values
-    )
-    if not belongs:
-        return False, cmdline
-    for executable, label in _TARGETS.items():
-        if executable in cmdline:
-            return True, label
-    return False, cmdline
+        stat = (proc / "stat").read_text(encoding="ascii")
+        tail = stat[stat.rfind(")") + 2:].split()
+        parent_pid = int(tail[1]) if len(tail) > 1 else None
+    except (OSError, ProcessLookupError, ValueError, IndexError):
+        return "", "", None
+    compat_data = next((
+        item.split(b"=", 1)[1].decode("utf-8", errors="replace")
+        for item in environ if item.startswith(b"STEAM_COMPAT_DATA_PATH=")
+    ), "")
+    return cmdline, compat_data, parent_pid
+
+
+def _process_belongs_to_prefix(pid: int, prefix: Path) -> tuple[bool, str]:
+    """Match the window PID or a bounded ancestor to Pandora in this prefix."""
+    expected = os.path.realpath(str(prefix.resolve(strict=False)))
+    current = pid
+    visited: set[int] = set()
+    for _depth in range(12):
+        if current <= 1 or current in visited:
+            break
+        visited.add(current)
+        cmdline, compat_data, parent_pid = _read_process(current)
+        if not cmdline:
+            break
+        if compat_data and os.path.realpath(compat_data) == expected:
+            for executable, label in _TARGETS.items():
+                if executable in cmdline:
+                    return True, label
+        if parent_pid is None:
+            break
+        current = parent_pid
+    return False, ""
 
 
 def _window_pid(window_id: str, env: dict | None = None) -> int | None:
     match = _PID.search(_xprop(["-id", window_id, "_NET_WM_PID"], env))
     return int(match.group(1)) if match else None
+
+
+def _window_diagnostics(window_id: str, env: dict | None = None) -> dict:
+    """Read identifying X properties for diagnostics without changing a window."""
+    output = _xprop([
+        "-id", window_id, "_NET_WM_PID", "WM_CLASS",
+        "_NET_WM_NAME", "_MOTIF_WM_HINTS",
+    ], env)
+    return {"window": window_id, "properties": output.strip()}
 
 
 def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
@@ -79,6 +104,7 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
     root_clients = _xprop(["-root", "_NET_CLIENT_LIST"], env)
     windows = _WINDOW_IDS.findall(root_clients)
     changed: list[dict] = []
+    diagnostics: list[dict] = []
     for window_id in windows:
         pid = _window_pid(window_id, env)
         if pid is None:
@@ -86,6 +112,7 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
         belongs, label = _process_belongs_to_prefix(pid, prefix)
         if not belongs:
             continue
+        diagnostics.append(_window_diagnostics(window_id, env))
         result = subprocess.run(
             ["xprop", "-id", window_id, "-f", "_MOTIF_WM_HINTS", "32c",
              "-set", "_MOTIF_WM_HINTS", "2, 0, 0, 0, 0"],
@@ -95,7 +122,8 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
             changed.append({"window": window_id, "pid": pid, "application": label})
     return {
         "ok": True, "changed": len(changed), "windows": changed,
-        "message": "Applied borderless window hints." if changed else "No verified MO2/Pandora windows found yet.",
+        "diagnostics": diagnostics,
+        "message": "Applied Pandora-only borderless window hints." if changed else "No verified Pandora windows found yet.",
     }
 
 
@@ -146,9 +174,11 @@ class ProtonToolWindowDecorationWatcher(QObject):
                 self._last_log_key = key
                 logger = getattr(self.owner, "_log", None)
                 if callable(logger):
-                    logger("Removed Linux window decorations from " + ", ".join(
-                        sorted({item["application"] for item in windows})
+                    logger("Applied Pandora-only borderless hints to " + ", ".join(
+                        item["window"] for item in windows
                     ) + ".")
+                    for item in result.get("diagnostics", []):
+                        logger("Pandora X11 window diagnostics: " + item["properties"].replace("\n", " | "))
         elif self._target_process_alive():
             # Keep watching while the Pandora process is alive so late-created
             # windows receive the same Pandora-only decoration policy.
