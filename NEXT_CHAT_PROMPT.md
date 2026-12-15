@@ -26,8 +26,9 @@ explicitly directs otherwise. Do not merge or open a PR unless asked.
 
 The MO2 Tools tab contains:
 - Selected Skyrim MO2 instance and selected profile.
-- **Add / Edit EXEs in MO2**, which opens the selected MO2 instance. Add or
-  edit registrations in MO2's Executables editor, then return to Wyrd.
+- **Add / Edit EXEs in MO2**, which opens the selected MO2 instance. At this
+  point registrations are still made through MO2; replacing this manual step
+  with Wyrd-owned registration is the next requested feature.
 - **Refresh & Verify**, which re-reads the selected instance and lists its
   registered named Windows `.exe` entries.
 - A Registered Executables table with per-entry verification and Run actions.
