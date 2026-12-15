@@ -485,3 +485,14 @@ Pandora install handler NameError fix (2026-12-15):
 - CI pending for latest code. Verify the full test and release-bundle jobs before asking user to retry.
 - Official release source confirms v5.0.0-beta release asset and SHA-256 remain pinned. No archive was extracted in this environment; launcher identity is grounded in upstream project metadata, with physical runtime verification still required.
 - Preserve `Pandora Output`, AppID 489830 prefix/saves, and never work on `main`.
+
+
+## Pandora MO2 path serialization and removal recovery (2026-12-16)
+
+- User reports Pandora was added to MO2 but the executable path is corrupted (backslashes missing) and Wyrd removal fails. Screenshots show MO2 cannot find the binary; the custom executable title remains intact.
+- Root cause: Wyrd wrote Windows path backslashes literally into an INI value. Qt QSettings treats backslashes as escapes, consuming sequences in paths and arguments. The earlier configparser-only tests did not model QSettings parsing.
+- Fixed registration encoding to double backslashes in MO2 INI values, and MO2 instance discovery now decodes that escaping back to normal Windows paths before verification/launch.
+- Added a safe legacy-removal recovery: when the Wyrd-owned Pandora marker is intact and exactly one `Pandora Behaviour Engine` title exists in the selected instance, remove that unique title even if its old binary path was mangled. Generic executable removal still requires binary matching when supplied. Preserve the INI backup and verify reindexing.
+- Commits: `bb3ab14f21b7c1f91e3d9d958c744148792d7844` (QSettings escaping + title-only exact unique removal API); `57ef3e33b03349c9eb3a6c8ea955b6596ea9c8e7` (Pandora recovery workflow); `61ad6eff85c2853dbb8ee5ef516f91e5a6633833` (decode QSettings values in MO2 inventory); `fb5509f1a26fbf81310f0267c74ee6e7d42564cf` (tests).
+- CI must be checked for latest branch head before asking user to pull. Physical MO2 verification still required. User may need the already-installed broken Pandora package left in place; Wyrd's Remove Pandora should now be able to remove its registration and managed mod if the marker is intact.
+- Never touch `main`, AppID 489830 prefix/saves, or `Pandora Output` / generated output.
