@@ -540,3 +540,16 @@ Pandora install handler NameError fix (2026-12-15):
 - Theme commits: `35683d6f` (theme file), `2ede2494` (theme README), `1f06ac6a` (PyInstaller packaging), `7009b6c2` (dark-theme install note).
 - Latest known branch head after theme work: `7009b6c2f25e602ee7e8f2eb2ef3a7809954e3be`. GitHub Actions runs `49631788221` and `49631781699` were in progress when this note was written; check current branch head and CI.
 - Next: check CI; then ask user to test the theme manually in a backed-up/selected prefix via winecfg. If the colors work and user wants a one-click workflow, add a guarded Wyrd theme install/restore feature with MO2-closed checks and byte-for-byte registry backups. Never overwrite/reset the prefix or touch Skyrim files/saves.
+
+
+## Wyrd Wine Theme Troubleshooting controls (2026-12-16)
+
+- User asked for separate Install Wyrd Theme and Set Wyrd Theme actions in Troubleshooting.
+- Added qt-ui/wine_theme.py. Install validates the exact Skyrim AppID 489830 compatdata prefix, checks the bundled palette, copies it to pfx/drive_c/windows/resources/themes/Wyrd/wyrd-nordic-brass.theme, and verifies byte-for-byte. It refuses symlinked destinations and never overwrites a different existing file.
+- Set requires the selected Proton runtime and existing pfx/user.reg; makes a timestamped byte-for-byte user.reg.wyrd-theme-backup-*, imports only the Wyrd colour values into HKCU\\Control Panel\\Colors using Proton regedit, then exports and verifies the live key.
+- Added qt-ui/wine_theme_workflow.py with background worker actions. UI requires detected Skyrim/AppID 489830 prefix, selected Proton runtime, and a process scan proving Skyrim and MO2 are closed (Steam may remain open). Set requires explicit confirmation. It never resets the prefix or touches saves/game files/MO2 data.
+- Added WINE THEME panel to Troubleshooting in qt-ui/ui_pages.py, wired through qt-ui/main.py. Added qt-ui/tests/test_wine_theme.py and Qt smoke assertions in .github/workflows/ci.yml.
+- Updated qt-ui/assets/wine-themes/README.md to describe the Wyrd UI flow instead of manual winecfg import.
+- Commits: 95c98a6 theme engine; b79c065 workflow; 0bf8ff1 Troubleshooting controls; 7091cfd MainWindow wiring; 3123c06 tests; 0ee994c theme README; a5864a9 Qt smoke assertion.
+- CI must be checked at latest branch head. Earlier test runs before the new theme test was included had four known unrelated failures in MO2 executable registration and KWin window-manager tests; don't misattribute those to the theme work. Confirm the new test_wine_theme.py tests actually execute in the latest full contract run.
+- Real Proton prefix install/apply validation remains pending. Do not apply automatically. Preserve AppID 489830 prefix/saves, never work on main.
