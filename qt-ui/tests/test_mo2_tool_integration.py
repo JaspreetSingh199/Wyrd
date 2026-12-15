@@ -250,6 +250,46 @@ class Mo2ToolFixture(unittest.TestCase):
         self.assertFalse(blocked["run_allowed"])
         self.assertIn("outside Skyrim", blocked["reason"])
 
+    def test_dyndolod_requires_sse_data_path_and_external_staging(self):
+        dyndolod = self.external_tools / "DynDOLODx64.exe"
+        dyndolod.write_bytes(b"DynDOLOD fixture")
+        staging = self.root / "DynDOLOD Output"
+        staging.mkdir()
+        entry = {
+            "title": "DynDOLOD",
+            "binary": self.win(dyndolod, "Z"),
+            "arguments": (
+                f'-sse -d:"{self.win(self.game_data, "Z")}" '
+                f'-o:"{self.win(staging, "Z")}"'
+            ),
+            "working_directory": self.win(self.external_tools, "Z"),
+        }
+        verified = tools.verify_mo2_tool_entry(
+            self.instance, entry, self.prefix, self.game
+        )
+        self.assertEqual(verified["tool_id"], "dyndolod")
+        self.assertTrue(verified["run_allowed"], verified["reason"])
+
+        missing_sse = dict(entry, arguments=(
+            f'-d:"{self.win(self.game_data, "Z")}" '
+            f'-o:"{self.win(staging, "Z")}"'
+        ))
+        blocked_mode = tools.verify_mo2_tool_entry(
+            self.instance, missing_sse, self.prefix, self.game
+        )
+        self.assertFalse(blocked_mode["run_allowed"])
+        self.assertIn("-sse", blocked_mode["reason"])
+
+        unsafe_output = dict(entry, arguments=(
+            f'-sse -d:"{self.win(self.game_data, "Z")}" '
+            f'-o:"{self.win(self.mods, "C")}"'
+        ))
+        blocked_output = tools.verify_mo2_tool_entry(
+            self.instance, unsafe_output, self.prefix, self.game
+        )
+        self.assertFalse(blocked_output["run_allowed"])
+        self.assertIn("outside Skyrim, the MO2 prefix and MO2 Mods", blocked_output["reason"])
+
     def test_missing_profile_blocks_external_tool(self):
         texgen = self.external_tools / "TexGenx64.exe"
         texgen.write_bytes(b"TexGen fixture")
