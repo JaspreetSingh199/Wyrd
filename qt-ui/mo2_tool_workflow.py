@@ -353,10 +353,10 @@ class Mo2ToolWorkflowMixin:
         try:
             self._require_mo2_closed_for_pandora(prefix)
             _instance_path, mods_path = self._pandora_instance_paths(instance)
-            existing = getattr(self, "_mo2_tool_inventory", None) or {}
-            if existing.get("ok") and any(
-                entry.get("tool_id") == "pandora" for entry in existing.get("entries", [])
-            ):
+            existing = inspect_mo2_tool_entries(instance, prefix, self._mo2_tool_paths()[1], game)
+            if not existing.get("ok"):
+                raise PandoraInstallError(existing.get("message", "Could not verify the selected MO2 executable list."))
+            if any(entry.get("tool_id") == "pandora" for entry in existing.get("entries", [])):
                 raise PandoraInstallError("A Pandora executable is already registered in this MO2 instance.")
             output_path = mods_path / "Pandora Output"
             if output_path.is_symlink():
@@ -366,7 +366,7 @@ class Mo2ToolWorkflowMixin:
             output_created = not output_path.exists()
             if output_created:
                 output_path.mkdir()
-            installed = install_pandora(instance)
+            installed = install_pandora({**instance, "mods": str(mods_path)})
             binary_win = self._mo2_host_path_to_windows(Path(installed["executable"]), prefix)
             output_win = self._mo2_host_path_to_windows(output_path, prefix)
             if not binary_win or not output_win:

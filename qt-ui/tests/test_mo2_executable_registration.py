@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mo2_executable_registration import register_mo2_executable
+from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
 
 
 class Mo2ExecutableRegistrationTests(unittest.TestCase):
@@ -39,6 +39,38 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         with patch("mo2_executable_registration.detect_mo2_processes",
                    return_value={"ok": True, "processes": []}):
             return register_mo2_executable(self.instance, self.prefix, **args)
+
+
+    def test_removes_exact_registration_and_reindexes_following_entries(self):
+        self.register(title="First", binary=r"Z:\\Tools\\First.exe")
+        self.register(title="Pandora Behaviour Engine", binary=r"Z:\\Tools\\Pandora.exe")
+        self.register(title="Last", binary=r"Z:\\Tools\\Last.exe")
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": []}):
+            result = remove_mo2_executable(
+                self.instance, self.prefix,
+                title="Pandora Behaviour Engine", binary=r"Z:\\Tools\\Pandora.exe",
+            )
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertTrue(Path(result["backup"]).is_file())
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding="utf-8")
+        section = parser["customExecutables"]
+        self.assertEqual(section.get("size"), "2")
+        self.assertEqual(section.get(r"1\\title"), "First")
+        self.assertEqual(section.get(r"2\\title"), "Last")
+
+    def test_remove_refuses_when_mo2_is_running(self):
+        self.register()
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": [{"pid": 42}]}):
+            result = remove_mo2_executable(
+                self.instance, self.prefix,
+                title="WyrdHi", binary=r"Z:\\Tools\\WyrdHi.exe",
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("Close MO2", result["message"])
+        self.assertIn("WyrdHi", self.ini.read_text(encoding="utf-8"))
 
     def test_adds_executable_to_selected_instance_and_creates_backup(self):
         result = self.register()

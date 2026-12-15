@@ -82,6 +82,8 @@ jobs:
           assert window.modding_tools_tabs.tabText(3) == "ᛗ   MO2 TOOLS"
           assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ManagedToolsIntro") is not None
           assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolPandora") is not None
+          assert window.mo2_pandora_install_button.text() == "Install Pandora"
+          assert window.mo2_pandora_remove_button.text() == "Remove Pandora"
           assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolBodySlide") is not None
           assert window.modding_tools_tabs.widget(3).findChild(QFrame, "mo2ToolDynDOLOD") is not None
           assert window.mo2_tools_instance_combo.objectName() == "mo2ToolsInstanceCombo"
