@@ -951,8 +951,8 @@ class MainWindowPagesMixin:
         secondary_panels.setColumnStretch(0, 1)
         secondary_panels.setColumnStretch(1, 1)
         jobs_panel = panel(
-            "SAVED DOWNLOADS && STAGING",
-            "Manage saved downloads and prepared install folders. Delete depots && stage removes both payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
+            "SAVED DOWNLOADS & STAGING",
+            "Manage saved downloads and prepared install folders. Delete both depot files and staging removes those two payload folders for the selected job, but keeps its history, installed Skyrim and all recovery backups."
         )
         jobs_layout = jobs_panel.layout()
         self._downgrader_jobs_combo = QComboBox()
@@ -994,7 +994,7 @@ class MainWindowPagesMixin:
         jobs_layout.addLayout(jobs_actions)
         secondary_panels.addWidget(jobs_panel, 0, 0)
         restore_panel = panel(
-            "RECOVERY && RESTORE",
+            "RECOVERY & RESTORE",
             "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
         )
         self._downgrader_backup_combo = QComboBox()
@@ -1037,8 +1037,8 @@ class MainWindowPagesMixin:
         # All other recovery categories live under Maintenance.
         version_backup_panel = panel(
             "SKYRIM BACKUPS",
-            "Restore or manage Skyrim installation folders from here. "
-            "For MO2, Steam, ContentCatalog, ReShade and ENB recovery data, see Maintenance.",
+            "Wyrd keeps full Skyrim installation-folder backups for version switching and recovery. "
+            "Restore or manage those backups here. For MO2, Steam, ContentCatalog, ReShade and ENB recovery data, see Maintenance.",
         )
         version_backup_panel.setObjectName("versionBackupManagerPanel")
         self.version_backup_inventory_table = QTableWidget(0, 5)
