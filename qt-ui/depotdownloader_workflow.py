@@ -1603,43 +1603,30 @@ class DepotDownloaderWorkflowMixin:
             Path(str(pre_backup.get("directory", "")))
             if pre_backup.get("directory") else None
         )
-        if (
-            pre_backup_path is None
-            or pre_backup_path.is_symlink()
-            or not pre_backup_path.is_dir()
-            or not (pre_backup_path / "SkyrimSE.exe").is_file()
-            or not pre_backup.get("sha256")
-        ):
-            answer = QMessageBox.question(
-                self, "Create the required pre-Apply backup?",
-                "A separate verified backup matching this exact staged game snapshot is required before switching.\n\n"
-                "Create Backup: start the verified backup now. Once it completes, select Switch version again.\n"
-                "Cancel: leave the installed game and stage unchanged.",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
+        # The separate full-game pre-Apply backup is optional. If the user
+        # declined it during preparation, continue; Apply still creates and
+        # verifies its own immediate rollback copy before replacing game files.
+        pre_backup_matches_stage = bool(
+            pre_backup_path is not None
+            and not pre_backup_path.is_symlink()
+            and pre_backup_path.is_dir()
+            and (pre_backup_path / "SkyrimSE.exe").is_file()
+            and pre_backup.get("sha256")
+            and pre_backup.get("sha256") == record.get("stage_source_game_sha256")
+            and pre_backup.get("creation_club_manifest_sha256")
+            == record.get("stage_creation_club_manifest_sha256")
+        )
+        if pre_backup and not pre_backup_matches_stage:
+            self._log(
+                "Ignoring a missing, incomplete, or snapshot-mismatched optional pre-Apply backup; "
+                "the Apply transaction will still create its immediate rollback copy."
             )
-            if answer == QMessageBox.StandardButton.Yes:
-                self._start_pre_apply_backup()
-            return
-        stage_game_sha256 = str(record.get("stage_source_game_sha256", "")).strip()
-        stage_cc_sha256 = str(record.get("stage_creation_club_manifest_sha256", "")).strip()
-        if (
-            not stage_game_sha256 or not stage_cc_sha256
-            or pre_backup.get("sha256") != stage_game_sha256
-            or pre_backup.get("creation_club_manifest_sha256") != stage_cc_sha256
-        ):
-            QMessageBox.warning(
-                self, "Backup does not match this stage",
-                "Apply is blocked because the stage and full-game backup are not from the exact same "
-                "Skyrim/Creation Club snapshot. Rebuild the install folder and create a fresh backup.",
-            )
-            return
         protection = (
             record.get("steam_manifest_protection")
             if isinstance(record.get("steam_manifest_protection"), dict) else {}
         )
         manifest_issue = _manifest_protection_record_issue(protection)
-        if manifest_issue:
+        if protection.get("active") and manifest_issue:
             QMessageBox.warning(
                 self, "Manifest protection needs attention",
                 "Apply is blocked because Wyrd cannot verify this job's Steam manifest-protection record.\n\n"
@@ -1656,15 +1643,16 @@ class DepotDownloaderWorkflowMixin:
             )
             return
         game = Path(self.game_state.get("game_dir", "")).expanduser()
-        try:
-            verify_skyrim_manifest_protection(game, protection)
-        except (OSError, RuntimeError, ValueError) as error:
-            QMessageBox.warning(
-                self, "Steam protection needs attention",
-                f"Apply is blocked because the live Steam manifest no longer passes verification.\n\n{error}\n\n"
-                "Restore or repair Steam's update state, then protect the manifest again.",
-            )
-            return
+        if protection.get("active"):
+            try:
+                verify_skyrim_manifest_protection(game, protection)
+            except (OSError, RuntimeError, ValueError) as error:
+                QMessageBox.warning(
+                    self, "Steam protection needs attention",
+                    f"Apply is blocked because the live Steam manifest no longer passes verification.\n\n{error}\n\n"
+                    "Restore or repair Steam's update state, then protect the manifest again.",
+                )
+                return
         allow_new_content_catalog = False
         try:
             catalog = inspect_skyrim_content_catalog(game)
