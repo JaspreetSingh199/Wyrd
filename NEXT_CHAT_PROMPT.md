@@ -244,3 +244,31 @@ modified.
   methods; Version Manager is a Skyrim-only view, not a second backup system.
 - Commits: `e871555` (Version Manager UI) and `350ff4f` (inventory filtering).
 - CI and Qt runtime validation are pending.
+
+
+## UI copy, backup disclosure and grammar pass (2026-12-15)
+
+- Reviewed the user-facing backup/recovery wording in Version Manager,
+  Maintenance, the downgrade workflow, SKSE cleanup, ReShade install/repair
+  and ENB package update flows.
+- Version Manager now explicitly says Wyrd keeps full Skyrim installation
+  folder backups for version switching and recovery, and directs users to
+  Maintenance for other recovery categories.
+- The optional pre-Apply backup prompt now spells out both choices:
+  Yes creates the separate verified full-game backup; No continues without
+  that optional copy. Apply still creates its immediate rollback folder
+  before replacing the live game.
+- ReShade add-on variant switching now explains that a verified temporary
+  rollback copy is held until the new install record is saved and is removed
+  after a successful switch.
+- ENB wrapper update now explicitly says the current verified package is
+  retained as an inactive rollback revision.
+- Corrected visible `SAVED DOWNLOADS && STAGING` to
+  `SAVED DOWNLOADS & STAGING`, rewrote the description to avoid a confusing
+  `depots && stage` phrase, and corrected the hidden legacy
+  `RECOVERY && RESTORE` heading to use a single ampersand.
+- Qt button labels such as `Download && Prepare` intentionally retain
+  doubled ampersands because Qt uses `&&` to display a literal `&`.
+- Commits: `1781e17`, `ec6f9e9`, `611b88d`, `d437700`.
+- This was a targeted UI-copy pass, not a complete professional copyedit of
+  every string in every module. CI and visual validation remain pending.
