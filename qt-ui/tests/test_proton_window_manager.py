@@ -101,6 +101,8 @@ class ProtonWindowManagerTests(unittest.TestCase):
                 self.assertIn("win.pid === targetPid", source)
                 self.assertIn("win.caption.indexOf(targetCaption)", source)
                 self.assertIn("matches[0].noBorder = true", source)
+                self.assertIn("var contentGeometry = target.clientGeometry", source)
+                self.assertIn("target.frameGeometry = contentGeometry", source)
                 return SimpleNamespace(returncode=0, stdout="17\n", stderr="")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
