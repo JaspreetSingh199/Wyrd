@@ -515,3 +515,13 @@ Pandora install handler NameError fix (2026-12-15):
 - Restored the Version Manager secondary section verbatim from `v1-extension`: two-column Saved Downloads & Staging and Recovery & Restore cards. Removed the newer full-width saved-jobs layout and separate Skyrim Backups inventory table from this tab. Existing workflow handlers, storage, job cleanup, restore logic and maintenance backup manager are untouched.
 - Commit: `a54bc5639971a1487330ec3973b9fc999b8de375` — Restore Version Manager layout from v1-extension.
 - CI pending; verify tests and release bundle before asking user to pull. Never work on `main`.
+
+
+## Pandora .NET Desktop Runtime prerequisite (2026-12-16)
+
+- User tested Pandora launch and got the official .NET app-host prompt: x64, app host version 10.0.12, requiring the .NET Desktop Runtime.
+- Integrated a prerequisite check/install into the existing Install Pandora button. It checks the selected Skyrim Proton prefix for `Microsoft.WindowsDesktop.App` >= 10.0.12; if missing, it downloads the official Microsoft Windows Desktop Runtime 10.0.12 x64 installer, verifies SHA-256, runs it quietly through the selected Proton runtime in that same AppID prefix, and verifies the runtime directory before proceeding with Pandora download/install/registration.
+- No system-wide Linux runtime installation; no Skyrim game-directory or save changes. Runtime installation does intentionally add the Windows Desktop Runtime inside the selected Skyrim Proton prefix, at user's request. It runs in the background worker and contributes to the Pandora progress dialog.
+- Installer URL: `https://download.microsoft.com/download/04376d86-d7a3-4e62-90d5-00c65aad3ed4/e9e20d44-09a7-4e6e-bc48-511cb8e740c3/windowsdesktop-runtime-10.0.12-win-x64.exe`; SHA-256 from Microsoft winget package manifest: `55a67d8476cde95a9cc43a95803b4f54446e7c9251ed22aa6421d4908174ae84`.
+- Commits: `b780fe0f38d0fb350e633b71750ee213586c6a36` (runtime installer module), `8ca495664518856f757c5e1701ef5a60f799e80f` (checksum correction), `c4681ad2b7e3c2cfb358d36939382c703e42652b` (wire into Pandora install worker), `a954b1ad06b619b1b04e9ea0d409d2d804810eb9` (tests).
+- CI must be checked for latest code commit before asking user to pull. Physical Proton install verification is still required. Preserve AppID 489830 prefix/saves outside this explicit runtime install, Pandora Output, and generated files. Never work on `main`.
