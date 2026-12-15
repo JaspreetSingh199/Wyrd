@@ -744,9 +744,14 @@ class Mo2ToolWorkflowMixin:
         table = getattr(self, "mo2_tool_entries_table", None)
         if table is not None:
             for row in range(table.rowCount()):
-                button = table.cellWidget(row, 4)
-                if button is not None:
-                    button.setEnabled(bool(enabled) and bool(button.property("mo2ToolRunnable")))
+                action_widget = table.cellWidget(row, 4)
+                if action_widget is None:
+                    continue
+                for button in action_widget.findChildren(QPushButton):
+                    if button.property("mo2ToolRunnable") is not None:
+                        button.setEnabled(bool(enabled) and bool(button.property("mo2ToolRunnable")))
+                    elif button.text() == "Repair output":
+                        button.setEnabled(bool(enabled))
 
     def _poll_mo2_tool_status(self) -> None:
         session = getattr(self, "_mo2_tool_session", None)
