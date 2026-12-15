@@ -121,8 +121,8 @@ jobs:
 
           # The central Backup Manager lives on Version Manager, in the
           # former Recovery & Restore area, not Troubleshooting.
-          assert window.tabs.widget(3).findChild(type(window.backup_inventory_table), "backupInventoryTable") is window.backup_inventory_table
-          assert window.tabs.widget(1).findChild(type(window.backup_inventory_table), "backupInventoryTable") is None
+          assert window.tabs.widget(1).findChild(type(window.backup_inventory_table), "backupInventoryTable") is window.backup_inventory_table
+          assert window.tabs.widget(3).findChild(type(window.backup_inventory_table), "backupInventoryTable") is None
           assert window.backup_inventory_table.columnCount() == 5
           assert [
               window.backup_inventory_table.horizontalHeaderItem(index).text()
