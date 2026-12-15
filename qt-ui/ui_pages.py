@@ -469,7 +469,7 @@ class MainWindowPagesMixin:
         troubleshooting_layout.addLayout(diagnostics_grid)
 
         recovery_panel = panel(
-            "RECOVERY && MAINTENANCE",
+            "RECOVERY & MAINTENANCE",
             "Rarely needed actions. Wyrd's Python packages are separate from MO2's Proton installation; reset actions do not remove Skyrim saves or Steam files."
         )
         maintenance_row = QHBoxLayout()
@@ -501,25 +501,41 @@ class MainWindowPagesMixin:
             "backups required by an active protection or recovery transaction remain protected.",
         )
         backup_manager_panel.setObjectName("backupManagerPanel")
-        self.backup_inventory_table = QTableWidget(0, 5)
-        self.backup_inventory_table.setObjectName("backupInventoryTable")
-        self.backup_inventory_table.setHorizontalHeaderLabels(
-            ["Type", "Backup", "Modified", "Size", "State"]
+        self.backup_inventory_tabs = QTabWidget()
+        self.backup_inventory_tabs.setObjectName("backupInventoryTabs")
+        self.backup_inventory_tables = {}
+        backup_categories = (
+            ("Skyrim", "game"),
+            ("MO2", "mo2"),
+            ("Steam", "manifest"),
+            ("ContentCatalog", "catalog"),
+            ("ReShade", "reshade"),
+            ("ENB", "enb"),
         )
-        self.backup_inventory_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.backup_inventory_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.backup_inventory_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.backup_inventory_table.setAlternatingRowColors(True)
-        self.backup_inventory_table.setShowGrid(False)
-        self.backup_inventory_table.verticalHeader().setVisible(False)
-        self.backup_inventory_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.backup_inventory_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.backup_inventory_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.backup_inventory_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.backup_inventory_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.backup_inventory_table.setMinimumHeight(185)
-        self.backup_inventory_table.itemSelectionChanged.connect(self._update_backup_manager_controls)
-        backup_manager_panel.layout().addWidget(self.backup_inventory_table)
+        for tab_label, category in backup_categories:
+            table = QTableWidget(0, 5)
+            table.setObjectName(f"backupInventoryTable_{category}")
+            table.setHorizontalHeaderLabels(
+                ["Type", "Backup", "Modified", "Size", "State"]
+            )
+            table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            table.setAlternatingRowColors(True)
+            table.setShowGrid(False)
+            table.verticalHeader().setVisible(False)
+            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+            table.setMinimumHeight(185)
+            table.itemSelectionChanged.connect(self._update_backup_manager_controls)
+            self.backup_inventory_tables[category] = table
+            self.backup_inventory_tabs.addTab(table, tab_label)
+        self.backup_inventory_table = self.backup_inventory_tables["game"]
+        self.backup_inventory_tabs.currentChanged.connect(self._select_backup_inventory_tab)
+        backup_manager_panel.layout().addWidget(self.backup_inventory_tabs)
         backup_actions = QHBoxLayout()
         self.backup_refresh_button = QPushButton("Refresh")
         self.backup_refresh_button.setObjectName("secondaryAction")
