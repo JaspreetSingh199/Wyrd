@@ -266,7 +266,10 @@ class ReShadeWorkflowMixin:
             "Community Shaders requires this build for ReShade compatibility.\n\n"
             "This build is unsigned. It is intended for single-player use; some anti-cheat "
             "protected games may reject it. Wyrd will replace dxgi.dll only when its current "
-            "file hash is verified against Wyrd's own install record. No Proton prefix, "
+            "file hash is verified against Wyrd's own install record. When switching from another "
+            "Wyrd-managed ReShade build, it keeps a verified temporary rollback copy until the new "
+            "install record is saved; that temporary copy is removed after a successful switch. "
+            "No Proton prefix, "
             "Steam, XAudio2 or other game files will be changed.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
