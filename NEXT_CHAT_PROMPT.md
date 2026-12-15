@@ -352,3 +352,39 @@ Important follow-up:
 - CI is pending; do not treat this code change as validated until the run
   completes. Physical Pandora working-directory behavior remains to be tested
   on the user's CachyOS/Proton/MO2 setup.
+
+
+## Pandora managed install/remove — implementation in progress (2026-12-15)
+
+User approved a simple Wyrd-owned Pandora lifecycle:
+- Install/remove Pandora as a normal MO2 mod.
+- Do not use OverlayFS for Pandora or generic helper tools.
+- Launch remains through the existing MO2 CLI/USVFS tool workflow.
+- Preserve the separate `Pandora Output` mod and all generated output when removing Pandora.
+- Do not write to the physical Skyrim directory or modify AppID 489830 prefix/saves.
+
+Changes currently on `v1-extension-mo2-tool-integration`:
+- `1af97a4ed62fc52c2be4e7eb102b9c1d9c1f0fcb`: added `qt-ui/pandora_manager.py`.
+  - Pins official Pandora 5.0.0-beta release URL and SHA-256.
+  - Streams and verifies download before extraction.
+  - Rejects unsafe archive paths, duplicate/case-colliding paths, symlinks/special files, excessive file count and expanded size.
+  - Finds exactly one Pandora-named executable dynamically rather than assuming its internal archive path.
+  - Installs into a dedicated Wyrd-owned mod folder with an ownership/hash manifest.
+  - Removal validates every managed file hash and refuses unexpected files; only deletes the owned Pandora mod folder.
+- `71986226f93ece8f238b1aef4e887cea36e674b6`: added `remove_mo2_executable()` to `qt-ui/mo2_executable_registration.py`, using selected-instance path validation, MO2-closed checks, timestamped backup and atomic INI update.
+- `ca7ea6c70863e9b21a0b057adaf60940d9080f2b`: corrected removal INI regex matching.
+
+CI:
+- Run `49604029751` passed for installer module commit `1af97a4`.
+- Run `49604092135` passed for executable-registration removal commit `7198622`.
+- Run `49604150462` was still in progress when this handoff was written for `ca7ea6c`; check it before claiming current CI green.
+
+Important: this is NOT a complete user-facing Pandora workflow yet. The following work remains:
+1. Wire Install Pandora / Remove Pandora buttons into the Pandora card in `qt-ui/ui_pages.py`.
+2. Add workflow handlers in `qt-ui/mo2_tool_workflow.py`: install into selected instance's verified Mods folder, map binary and output path through existing Proton drive mappings, create/use separate `Pandora Output`, register exact title `Pandora Behaviour Engine` with explicit `-o`, and use detected Skyrim Data as editable/verified working directory where available.
+3. Removal must remove only the exact title+binary registration and then remove only the verified Wyrd-owned Pandora mod. Preserve `Pandora Output`. If file removal fails after registration removal, restore the exact registration safely.
+4. Add tests for pinned checksum, ZIP traversal/symlink/collision rejection, ownership marker, modified/unexpected-file refusal, safe removal, exact MO2 registration removal/reindexing, and rollback.
+5. Inspect and fix any CI findings. Run full tests and Qt smoke checks.
+6. Update this section with final commit, CI result and physical-PC validation checklist.
+
+No local archive was downloaded or installed on the user's machine. No physical CachyOS/Proton/MO2 runtime validation has occurred. Do not claim Pandora is installed or that the UI workflow is complete. Never work on `main`.
