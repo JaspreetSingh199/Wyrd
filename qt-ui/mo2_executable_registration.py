@@ -172,7 +172,7 @@ def remove_mo2_executable(
             saved_title = section.get(f"{index}\\title", section.get(f"{index}\\\\title", "")).strip()
             saved_binary = section.get(f"{index}\\binary", section.get(f"{index}\\\\binary", "")).strip()
             if saved_title.casefold() == title.casefold() and (
-                not binary or saved_binary.casefold() == _encode_qsettings_value(binary).casefold()
+                not binary or saved_binary.replace("\\\\", "\\").casefold() == binary.casefold()
             ):
                 matches.append(index)
         if len(matches) != 1:
