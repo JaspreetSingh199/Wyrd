@@ -136,7 +136,7 @@ A second MO2 instance must not be launched blindly just to run a tool. The exist
 - Use the selected Skyrim MO2 instance and profile as the only source of mod enablement and load order.
 - Read the instance's existing registered executable entries.
 - Add a separate profile-aware tool inventory; preserve the existing Skyrim/SKSE resolver unchanged.
-- Resolve each binary against an explicit allowlist: an enabled MO2 mod directory or a user-approved external tool directory. Do not accept an arbitrary same-named executable from the game directory or elsewhere on disk.
+- Resolve each binary against explicit trusted roots: an enabled MO2 mod directory, the selected MO2 instance directory (for portable standalone tools such as Explorer++), or a separately approved external tools directory. Do not accept an arbitrary executable from the physical game directory or unrelated prefix paths.
 - Verify mod enablement using the selected profile's own MO2 metadata. The precise modlist.txt format, separators, special entries and case behavior need fixture coverage and validation against the installed MO2 version before implementation.
 
 ### Layer 2 — Declarative tool recipes
