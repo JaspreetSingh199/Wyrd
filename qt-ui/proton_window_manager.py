@@ -138,12 +138,18 @@ class ProtonToolWindowDecorationWatcher(QObject):
         self.timer.setInterval(900)
         self.timer.timeout.connect(self._tick)
         self._last_target_seen = time.monotonic()
+        self._watch_deadline = 0.0
         self._last_log_key = None
+        self._logged_window_diagnostics: set[str] = set()
 
     def start(self) -> None:
         if QCoreApplication.instance() is None:
             return
         self._last_target_seen = time.monotonic()
+        # MO2 can take several seconds to hand off to Wine and create Pandora's
+        # X11 window. Keep discovery alive even when Wine's helper PID cannot
+        # yet be associated with the Windows executable.
+        self._watch_deadline = time.monotonic() + 90.0
         if not self.timer.isActive():
             self.timer.start()
         self._tick()
@@ -171,12 +177,19 @@ class ProtonToolWindowDecorationWatcher(QObject):
     def _tick(self) -> None:
         result = apply_proton_tool_window_decorations(self.prefix)
         windows = result.get("windows", [])
+        diagnostics = result.get("diagnostics", [])
+        logger = getattr(self.owner, "_log", None)
+        if callable(logger):
+            for item in diagnostics:
+                window_id = item["window"]
+                if window_id not in self._logged_window_diagnostics:
+                    self._logged_window_diagnostics.add(window_id)
+                    logger("Pandora window candidate " + window_id + ": " + item["properties"].replace("\\n", " | "))
         if windows:
             self._last_target_seen = time.monotonic()
             key = tuple((item["window"], item["application"]) for item in windows)
             if key != self._last_log_key:
                 self._last_log_key = key
-                logger = getattr(self.owner, "_log", None)
                 if callable(logger):
                     logger("Applied Pandora-only borderless hints to " + ", ".join(
                         item["window"] for item in windows
@@ -187,7 +200,7 @@ class ProtonToolWindowDecorationWatcher(QObject):
             # Keep watching while the Pandora process is alive so late-created
             # windows receive the same Pandora-only decoration policy.
             self._last_target_seen = time.monotonic()
-        elif time.monotonic() - self._last_target_seen > 15:
+        elif time.monotonic() > self._watch_deadline and time.monotonic() - self._last_target_seen > 15:
             self.timer.stop()
 
 
