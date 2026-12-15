@@ -410,5 +410,9 @@ No local archive was downloaded or installed on the user's machine. No physical 
   and generated content are not touched.
 - No OverlayFS, physical Skyrim writes, AppID 489830 prefix changes or save
   changes are part of this workflow.
-- Implementation commit and CI status: pending.
-- Physical CachyOS/Proton/MO2 validation: pending. Do not test until CI passes.
+- Implementation commits: `31f1e5fcc836abe09c242b71ab8bb528cea0859e` (UI/workflow wiring) and `082a3883df86ebec0d85fd510bb227840c9baaa0` (storage-path correction, fresh registration inspection, MO2 array-size reindex fix, tests and Qt smoke assertions).
+- CI for `31f1e5f` started as run `49611392998`; check the run for the final commit and any follow-up fix before asking the user to test.
+- Physical CachyOS/Proton/MO2 validation: pending.
+
+
+Pandora wiring follow-up: install now requires the MO2 installation path as well as prefix and Skyrim paths before inspection/registration. Current code commit pending CI.

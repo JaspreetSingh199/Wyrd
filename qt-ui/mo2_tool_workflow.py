@@ -338,7 +338,7 @@ class Mo2ToolWorkflowMixin:
             QMessageBox.warning(self, "Pandora", "Select a discovered Skyrim MO2 instance first.")
             return
         prefix, _install, game, _proton = self._mo2_tool_paths()
-        if prefix is None or game is None:
+        if prefix is None or install is None or game is None:
             QMessageBox.warning(self, "Pandora", "The selected Skyrim Proton environment is incomplete.")
             return
         if QMessageBox.question(
