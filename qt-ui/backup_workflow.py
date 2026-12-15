@@ -82,6 +82,15 @@ class BackupManagerWorkflowMixin:
         return f"{value:.1f} TiB"
 
     def refresh_backup_inventory(self) -> None:
+        source = self.sender()
+        if source is getattr(self, "version_backup_refresh_button", None):
+            tabs = getattr(self, "version_backup_inventory_tabs", None)
+            if tabs is not None:
+                self._backup_active_table = tabs.currentWidget()
+        elif source is getattr(self, "backup_refresh_button", None):
+            tabs = getattr(self, "backup_inventory_tabs", None)
+            if tabs is not None:
+                self._backup_active_table = tabs.currentWidget()
         table = getattr(self, "backup_inventory_table", None)
         if table is None:
             return
@@ -101,7 +110,11 @@ class BackupManagerWorkflowMixin:
         worker = _BackupInventoryWorker(Path(game_path) if game_path else None, self)
         self._backup_inventory_worker = worker
         self._backup_inventory_refresh_pending = False
-        table.setEnabled(False)
+        for candidate in (
+            *getattr(self, "backup_inventory_tables", {}).values(),
+            *getattr(self, "version_backup_inventory_tables", {}).values(),
+        ):
+            candidate.setEnabled(False)
         self.backup_refresh_button.setEnabled(False)
         self.backup_open_button.setEnabled(False)
         self.backup_restore_button.setEnabled(False)
