@@ -196,3 +196,21 @@ modified.
 - Code commit: `50936f6ce1e4ec58a737117d5154c2a0877d205b`.
 - CI and real CachyOS/Proton runtime validation are pending; do not claim this
   behavior is tested until the relevant workflow and runtime checks pass.
+
+
+## Backup Manager category tabs and heading cleanup (2026-12-15)
+
+- Corrected the Recovery panel title from the accidental doubled
+  `RECOVERY && MAINTENANCE` to `RECOVERY & MAINTENANCE`.
+- Replaced the single all-backups table with category tabs:
+  - Skyrim: `game`
+  - MO2: `mo2_ini`
+  - Steam: `manifest`
+  - ContentCatalog: `catalog` and `catalog_displaced`
+  - ReShade: `compiler` and `compiler_orphan`
+  - ENB: `enb_revision` and `enb_state`
+- A single inventory scan populates all category tables. Selection and the
+  existing Open Folder / Restore / Delete actions operate on the currently
+  selected tab; the same ownership, integrity and protection checks remain.
+- Changes are in `qt-ui/ui_pages.py` and `qt-ui/backup_workflow.py`.
+- CI and visual runtime validation are pending.
