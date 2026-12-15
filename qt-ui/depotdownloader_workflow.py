@@ -940,8 +940,9 @@ class DepotDownloaderWorkflowMixin:
             self._downgrader_auto_prepare = False
             answer = QMessageBox.question(
                 self, "Create a Skyrim backup?",
-                "The install folder is ready. Create a separate verified backup of the currently installed Skyrim folder before proceeding?\n\n"
-                "The existing game remains untouched. Any existing backup is retained; Wyrd will ask before creating a duplicate.",
+                "The install folder is ready. Create a separate, verified backup of the currently installed Skyrim folder?\n\n"
+                "Yes: create the backup now. The installed game remains untouched, and existing backups are never overwritten.\n"
+                "No: continue without this separate backup. Apply will still create its own immediate rollback folder before replacing the game.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes,
             )
