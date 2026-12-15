@@ -54,6 +54,11 @@ Other named MO2-registered executables appear as **Custom executable**:
 - Process monitoring is separate from Skyrim's LaunchSession and does not
   infer application success from the wrapper exiting.
 
+The central Backup Manager table has been moved from Version Manager to the
+Maintenance page. The sidebar now labels this page **Maintenance** rather than
+Troubleshooting. Maintenance retains the ReShade repair panel, MO2 diagnostics,
+Skyrim registry repair, Proton/audio diagnostics and recovery controls.
+
 The MO2 Tools work is implemented in:
 - `qt-ui/mo2_tool_integration.py`
 - `qt-ui/mo2_tool_workflow.py`
