@@ -149,7 +149,7 @@ class MainWindow(
         self.environment_nav.setObjectName("navButton")
         self.environment_nav.setCheckable(True)
         self.environment_nav.setChecked(True)
-        self.maintenance_nav = QPushButton("ᚾ   Troubleshooting")
+        self.maintenance_nav = QPushButton("ᚾ   Maintenance")
         self.maintenance_nav.setObjectName("navButton")
         self.maintenance_nav.setCheckable(True)
         self.logs_nav = QPushButton("ᛚ   Logs")
@@ -295,10 +295,10 @@ class MainWindow(
         self.logs_nav.setChecked(index == 2)
         if index == 1:
             self.refresh_reshade_maintenance_panel()
+            self.refresh_backup_inventory()
         if index == 3:
             self._refresh_downgrader_jobs()
             self._refresh_downgrader_backups()
-            self.refresh_backup_inventory()
         if index == 4:
             self._refresh_modding_tools_tab()
         if index == 2:
