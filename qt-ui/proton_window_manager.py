@@ -13,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QTimer
 
 _TARGETS = {
     "modorganizer.exe": "Mod Organizer",
@@ -103,8 +103,9 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
 class ProtonToolWindowDecorationWatcher(QObject):
     """Watch the selected prefix and remove decorations as MO2/Pandora windows appear."""
 
-    def __init__(self, prefix_root: Path | str, parent=None) -> None:
-        super().__init__(parent)
+    def __init__(self, prefix_root: Path | str, owner=None) -> None:
+        super().__init__()
+        self.owner = owner
         self.prefix = Path(prefix_root).expanduser()
         self.timer = QTimer(self)
         self.timer.setInterval(900)
@@ -113,6 +114,8 @@ class ProtonToolWindowDecorationWatcher(QObject):
         self._last_log_key = None
 
     def start(self) -> None:
+        if QCoreApplication.instance() is None:
+            return
         self._last_target_seen = time.monotonic()
         if not self.timer.isActive():
             self.timer.start()
@@ -142,8 +145,7 @@ class ProtonToolWindowDecorationWatcher(QObject):
             key = tuple((item["window"], item["application"]) for item in windows)
             if key != self._last_log_key:
                 self._last_log_key = key
-                owner = self.parent()
-                logger = getattr(owner, "_log", None)
+                logger = getattr(self.owner, "_log", None)
                 if callable(logger):
                     logger("Removed Linux window decorations from " + ", ".join(
                         sorted({item["application"] for item in windows})
