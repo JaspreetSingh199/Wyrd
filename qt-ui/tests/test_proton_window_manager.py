@@ -50,6 +50,29 @@ class ProtonWindowManagerTests(unittest.TestCase):
         self.assertIn("_MOTIF_WM_HINTS", args)
         self.assertEqual(run.call_count, 1)
 
+
+    def test_matches_pandora_window_through_same_prefix_parent_chain(self):
+        expected = str(self.prefix.resolve())
+        records = {
+            303: ("wine64 Pandora Behaviour Engine+.exe", expected, 202),
+            202: ("wineserver", expected, 101),
+            101: ("steam-launch-wrapper", expected, 1),
+        }
+        with patch.object(manager, "_read_process", side_effect=lambda pid: records.get(pid, ("", "", None))):
+            self.assertEqual(
+                manager._process_belongs_to_prefix(303, self.prefix),
+                (True, "Pandora"),
+            )
+
+    def test_does_not_match_pandora_from_another_prefix(self):
+        other_prefix = self.prefix.parent / "other-prefix"
+        other_prefix.mkdir()
+        records = {
+            303: ("Pandora Behaviour Engine+.exe", str(other_prefix), 1),
+        }
+        with patch.object(manager, "_read_process", side_effect=lambda pid: records.get(pid, ("", "", None))):
+            self.assertEqual(manager._process_belongs_to_prefix(303, self.prefix), (False, ""))
+
     def test_only_pandora_is_a_decoration_target(self):
         self.assertEqual(manager._TARGETS, {
             "pandora behaviour engine+.exe": "Pandora",
