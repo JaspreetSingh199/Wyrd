@@ -564,9 +564,10 @@ class Mo2ManagementWorkflowMixin:
                 log.write(f"wrapper_kind: {wrapper_kind}\n")
                 log.flush()
             self._mo2_session_prefix = prefix
-            # Watch only for Pandora windows while MO2 is open. The shared
-            # watcher never changes MO2 or Skyrim window decorations.
-            start_proton_tool_window_decoration_watch(self, prefix)
+            # The native Proton no-decoration experiment is active for this
+            # session. Do not also apply KWin geometry changes: that would
+            # contaminate the test and could clip Pandora's client controls.
+            self._log("Pandora KWin decoration watcher paused for PROTON_NO_WM_DECORATION experiment.")
             self._mo2_session_seen = False
             self._mo2_session_polls = 0
             self._mo2_session_launch_token = launch_token
