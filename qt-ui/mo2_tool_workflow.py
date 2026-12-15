@@ -6,13 +6,15 @@ from pathlib import Path
 import re
 
 from PySide6.QtCore import QThread, Signal, Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QProgressDialog, QTableWidgetItem
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QProgressDialog, QTableWidgetItem, QWidget
 
 from mo2_tool_integration import (
     detect_mo2_tool_processes, inspect_mo2_tool_entries, launch_mo2_tool,
+    _extract_option_path,
 )
 from process_monitor import detect_mo2_processes, launch_process_status
 from proton_runtime import _steam_root_for_game
+from mo2_instances import _resolve_windows_path
 from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
 from proton_window_manager import start_proton_tool_window_decoration_watch
@@ -183,8 +185,23 @@ class Mo2ToolWorkflowMixin:
             )
             for column, item in enumerate((tool_item, title_item, binary_item, state_item)):
                 table.setItem(row, column, item)
+            action_widget = QWidget()
+            action_layout = QHBoxLayout(action_widget)
+            action_layout.setContentsMargins(4, 2, 4, 2)
+            action_layout.setSpacing(6)
             run_button = self._make_mo2_tool_run_button(entry, disabled=active_session)
-            table.setCellWidget(row, 4, run_button)
+            action_layout.addWidget(run_button)
+            if self._pandora_output_repairable(entry):
+                repair_button = QPushButton("Repair output")
+                repair_button.setToolTip(
+                    "Create the missing dedicated Pandora Output folder inside this MO2 instance's Mods directory."
+                )
+                repair_button.setEnabled(not active_session)
+                repair_button.clicked.connect(
+                    lambda _checked=False, selected=dict(entry): self.repair_pandora_output_folder(selected)
+                )
+                action_layout.addWidget(repair_button)
+            table.setCellWidget(row, 4, action_widget)
             table.setRowHeight(row, 42)
         if not entries:
             self.mo2_tools_context_status.setText(
@@ -192,6 +209,83 @@ class Mo2ToolWorkflowMixin:
                 "editor, then return here and select Refresh & Verify."
             )
         self._set_mo2_tool_controls_enabled(not active_session)
+
+    def _pandora_output_repair_target(self, entry: dict):
+        """Return only a missing, safe, top-level Pandora Output folder target."""
+        if entry.get("tool_id") != "pandora":
+            return None
+        prefix, _install, game, _proton = self._mo2_tool_paths()
+        instance = self._selected_mo2_tools_instance()
+        if not prefix or not game or not instance:
+            return None
+        raw_output = _extract_option_path(str(entry.get("arguments") or ""), "-o")
+        if not raw_output:
+            return None
+        mods_record = (instance.get("storage") or {}).get("mods") or {}
+        if mods_record.get("status") != "available":
+            return None
+        mods_root = Path(str(mods_record.get("path") or "")).expanduser()
+        try:
+            if mods_root.is_symlink() or not mods_root.is_dir():
+                return None
+            mods_root = mods_root.resolve(strict=True)
+            instance_root = Path(str(instance.get("path") or "")).expanduser()
+            if instance_root.is_symlink() or not instance_root.is_dir():
+                return None
+            mods_root.relative_to(instance_root.resolve(strict=True))
+            target = _resolve_windows_path(
+                raw_output, prefix, game, allow_missing_leaf=True
+            )
+            if target is None or target.is_symlink():
+                return None
+            target = target.absolute()
+            if target.parent.resolve(strict=True) != mods_root:
+                return None
+            if "output" not in target.name.casefold():
+                return None
+            if target.name.casefold() in {"overwrite", "pandora behaviour engine"}:
+                return None
+            if target.exists():
+                return None
+            return target
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    def _pandora_output_repairable(self, entry: dict) -> bool:
+        reason = str(entry.get("reason") or "").casefold()
+        return (
+            entry.get("tool_id") == "pandora"
+            and "output folder" in reason
+            and self._pandora_output_repair_target(entry) is not None
+        )
+
+    def repair_pandora_output_folder(self, entry: dict) -> None:
+        """Explicitly recreate only the missing verified Pandora output folder."""
+        target = self._pandora_output_repair_target(entry)
+        if target is None:
+            QMessageBox.warning(
+                self, "Pandora Output",
+                "Wyrd could not prove that the registered -o path is a missing, dedicated top-level folder inside this MO2 instance's Mods directory. Nothing was created.",
+            )
+            return
+        if QMessageBox.question(
+            self, "Repair Pandora Output",
+            f"Create this missing folder?\n\n{target}\n\nNo existing files or folders will be changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            target.mkdir()
+        except FileExistsError:
+            QMessageBox.information(self, "Pandora Output", "The output folder already exists. Refresh verification.")
+        except OSError as error:
+            QMessageBox.warning(self, "Pandora Output", f"Could not create the output folder: {error}")
+            return
+        else:
+            self._log(f"Created missing Pandora output folder after explicit confirmation: {target}")
+            QMessageBox.information(self, "Pandora Output", "Pandora Output folder created. Refreshing MO2 tool verification.")
+        self.refresh_mo2_tool_inventory()
 
     def _set_mo2_tool_card_status(self, entries: list[dict]) -> None:
         cards = {
