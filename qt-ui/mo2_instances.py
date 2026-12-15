@@ -107,6 +107,11 @@ def _same_mo2_game_path(raw_game_path: str, prefix_root: Path,
         return False
 
 
+def _decode_qsettings_value(value: str) -> str:
+    """Decode the backslash escaping used by Qt QSettings INI values."""
+    return str(value or "").replace("\\\\", "\\")
+
+
 def _read_custom_executables(
     parser: configparser.ConfigParser, ini: Path, errors: list[str]
 ) -> list[dict]:
@@ -146,10 +151,10 @@ def _read_custom_executables(
             ):
                 value = section.get(candidate_key)
                 if value is not None:
-                    return value.strip()
+                    return _decode_qsettings_value(value.strip())
         nested = nested_sections.get(str(index))
         if nested is not None:
-            return nested.get(key, "").strip()
+            return _decode_qsettings_value(nested.get(key, "").strip())
         return ""
 
     executables = []
