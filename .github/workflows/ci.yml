@@ -122,12 +122,13 @@ jobs:
           assert "File manager is open" not in close_source
           assert "cleanup_pending_enb_profile_folders" in close_source
 
-          # The full Backup Manager lives on Maintenance. Version Manager
-          # exposes only Skyrim installation-folder backups.
+          # Version Manager retains the v1-extension two-card layout.
+          # The full Backup Manager remains on Maintenance.
+          assert not hasattr(window, "version_backup_inventory_table")
+          assert window._downgrader_jobs_combo is not None
+          assert window._downgrader_backup_combo is not None
           assert window.tabs.widget(2).findChild(type(window.backup_inventory_tabs), "backupInventoryTabs") is window.backup_inventory_tabs
           assert window.tabs.widget(1).findChild(type(window.backup_inventory_tabs), "backupInventoryTabs") is None
-          assert window.tabs.widget(4).findChild(type(window.version_backup_inventory_table), "versionBackupInventoryTable") is window.version_backup_inventory_table
-          assert window.version_backup_inventory_table.columnCount() == 5
           assert window.backup_inventory_table.columnCount() == 5
           assert [
               window.backup_inventory_table.horizontalHeaderItem(index).text()
