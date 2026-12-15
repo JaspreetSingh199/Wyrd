@@ -442,3 +442,9 @@ MO2 INI Windows-path serialization correction:
 - Updated `_encode_qsettings_value` to preserve path separators while still escaping line breaks/control delimiters. This fixes registration read-back and exact remove matching.
 - Code commit: `0c8ee42b67c1762c7fe0b31c059ee1af66204a43`.
 - CI for this latest code is pending. Do not test until it passes.
+
+
+Pandora install handler NameError fix (2026-12-15):
+- Local smoke test found `install_pandora_from_page()` unpacked `_install` from `_mo2_tool_paths()` but checked the undefined name `install`, raising `NameError` before the confirmation dialog.
+- Corrected the guard to check `_install`. No workflow behavior or paths changed.
+- Fix commit: pending.
