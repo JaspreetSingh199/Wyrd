@@ -992,7 +992,9 @@ class MainWindowPagesMixin:
         )
         jobs_actions.addWidget(delete_both_button, 1, 1)
         jobs_layout.addLayout(jobs_actions)
-        secondary_panels.addWidget(jobs_panel, 0, 0)
+        # The legacy recovery card beside this one is hidden; let saved jobs
+        # use the full content width instead of leaving an empty right column.
+        secondary_panels.addWidget(jobs_panel, 0, 0, 1, 2)
         restore_panel = panel(
             "RECOVERY & RESTORE",
             "Restore a previous Skyrim installation or undo version-switch protection and ContentCatalog changes. The current game is retained as a sibling folder when restoring a backup."
