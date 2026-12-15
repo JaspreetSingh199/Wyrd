@@ -43,19 +43,23 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
 
     def test_removes_exact_registration_and_reindexes_following_entries(self):
         self.ini.write_text(
-            "[General]\\ngameName=Skyrim Special Edition\\n"
-            "[customExecutables]\\nsize=3\\n"
-            "1\\\\title=First\\n1\\\\binary=Z:\\\\Tools\\\\First.exe\\n"
-            "2\\\\title=Pandora Behaviour Engine\\n2\\\\binary=Z:\\\\Tools\\\\Pandora.exe\\n"
-            "2\\\\arguments=-o output\\n2\\\\workingDirectory=Z:\\\\Game\\\\Data\\n"
-            "3\\\\title=Last\\n3\\\\binary=Z:\\\\Tools\\\\Last.exe\\n",
+            "[General]\ngameName=Skyrim Special Edition\n"
+            "[customExecutables]\nsize=3\n"
+            r"1\title=First" "\n"
+            r"1\binary=Z:\Tools\First.exe" "\n"
+            r"2\title=Pandora Behaviour Engine" "\n"
+            r"2\binary=Z:\Tools\Pandora.exe" "\n"
+            r"2\arguments=-o output" "\n"
+            r"2\workingDirectory=Z:\Game\Data" "\n"
+            r"3\title=Last" "\n"
+            r"3\binary=Z:\Tools\Last.exe" "\n",
             encoding="utf-8",
         )
         with patch("mo2_executable_registration.detect_mo2_processes",
                    return_value={"ok": True, "processes": []}):
             result = remove_mo2_executable(
                 self.instance, self.prefix,
-                title="Pandora Behaviour Engine", binary=r"Z:\\Tools\\Pandora.exe",
+                title="Pandora Behaviour Engine", binary=r"Z:\Tools\Pandora.exe",
             )
         self.assertTrue(result["ok"], result.get("message"))
         self.assertTrue(Path(result["backup"]).is_file())
@@ -63,9 +67,9 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         parser.read(self.ini, encoding="utf-8")
         section = parser["customExecutables"]
         self.assertEqual(section.get("size"), "2")
-        self.assertEqual(section.get(r"1\\title"), "First")
-        self.assertEqual(section.get(r"2\\title"), "Last")
-        self.assertEqual(section.get(r"2\\binary"), r"Z:\\Tools\\Last.exe")
+        self.assertEqual(section.get(r"1\title"), "First")
+        self.assertEqual(section.get(r"2\title"), "Last")
+        self.assertEqual(section.get(r"2\binary"), r"Z:\Tools\Last.exe")
 
     def test_remove_refuses_when_mo2_is_running(self):
         self.register()
