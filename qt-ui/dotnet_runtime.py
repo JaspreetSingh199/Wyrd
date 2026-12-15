@@ -55,7 +55,7 @@ def _download_installer(destination: Path, progress: Callable[[str, int], None] 
     total = 0
     request = urllib.request.Request(DOTNET_DESKTOP_URL, headers={"User-Agent": "Wyrd-Mod-Manager"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response, destination.open("xb") as output:
+        with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as output:
             expected = int(response.headers.get("Content-Length") or 0)
             if response.status != 200:
                 raise DotnetRuntimeError(f"Microsoft runtime download returned HTTP {response.status}.")
