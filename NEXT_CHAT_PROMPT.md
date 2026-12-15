@@ -447,4 +447,30 @@ MO2 INI Windows-path serialization correction:
 Pandora install handler NameError fix (2026-12-15):
 - Local smoke test found `install_pandora_from_page()` unpacked `_install` from `_mo2_tool_paths()` but checked the undefined name `install`, raising `NameError` before the confirmation dialog.
 - Corrected the guard to check `_install`. No workflow behavior or paths changed.
-- Fix commit: pending.
+- Fix commit: `742ab1ce6a88a7cbdc2fb39646ab4a4b76c3e777`.
+
+
+## Pandora installer responsive progress UI (2026-12-15)
+
+- Moved Pandora's network download, SHA-256 verification, ZIP validation and
+  extraction/install into a dedicated Qt `QThread`; the main event loop no
+  longer performs those blocking operations.
+- Added a modal, non-cancellable progress dialog with meaningful stages:
+  preparing staging, downloading (percentage when Content-Length is known),
+  checksum verification, extracting/validating archive members, installing
+  the verified MO2 mod, and registering the MO2 executable.
+- Progress updates are emitted from the package manager and marshalled to
+  the GUI thread through Qt signals. Failures are returned to the UI and the
+  existing managed-package rollback is retained.
+- Code commits:
+  - `4b4b09c298122287749e0d99ff0b4c8cbbea70af` — package manager progress
+    callbacks for download, verification and extraction.
+  - `e994724e361b79340efdb5e0908ae39fa76e987d` — Qt worker and progress dialog.
+- GitHub Actions: release-bundle passed for run `49614301515`; tests were
+  still running at handoff. Check this run before asking the user to retry.
+  Run: https://github.com/JaspreetSingh199/Wyrd/actions/runs/49614301515
+- Earlier NameError fix `742ab1c` has a fully successful CI run
+  `49613393079`.
+- Physical CachyOS/Proton/MO2 install test remains pending. The UI change
+  does not alter Pandora's MO2 mod layout, output preservation, Proton path
+  mapping, or the AppID 489830 prefix/saves. Never work on `main`.
