@@ -98,7 +98,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["method"], "kwin-no-border")
-        self.assertEqual(run.call_count, 4)
+        self.assertEqual(run.call_count, 3)
         self.assertIn("Script17", run.call_args_list[1].args[0])
 
     def test_matches_pandora_window_through_same_prefix_parent_chain(self):
