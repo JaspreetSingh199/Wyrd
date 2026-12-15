@@ -26,6 +26,7 @@ from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
 from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session, create_base_only_virtual_session
 from virtual_deployment_session import start_virtual_deployment_session
+from proton_window_manager import start_proton_tool_window_decoration_watch
 
 
 class _Mo2RemovalWorker(QThread):
@@ -556,6 +557,8 @@ class Mo2ManagementWorkflowMixin:
                 log.write(f"wrapper_kind: {wrapper_kind}\n")
                 log.flush()
             self._mo2_session_prefix = prefix
+            # Keep one shared watcher alive for MO2 and tools opened later through MO2.
+            start_proton_tool_window_decoration_watch(self, prefix)
             self._mo2_session_seen = False
             self._mo2_session_polls = 0
             self._mo2_session_launch_token = launch_token
