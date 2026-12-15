@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import tempfile
 import subprocess
 import time
 from pathlib import Path
@@ -87,6 +88,74 @@ def _window_diagnostics(window_id: str, env: dict | None = None) -> dict:
     return {"window": window_id, "properties": output.strip()}
 
 
+def _kwin_qdbus_command() -> str | None:
+    for candidate in ("qdbus6", "qdbus-qt6", "qdbus"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    return None
+
+
+def _apply_kwin_no_border(pid: int, caption: str) -> dict:
+    """Ask KWin itself to remove decorations from one verified Pandora window."""
+    qdbus = _kwin_qdbus_command()
+    if not qdbus:
+        return {"ok": False, "message": "No qdbus client is available."}
+    script = (
+        "var targetPid = " + str(pid) + ";\n"
+        + "var targetCaption = " + __import__("json").dumps(caption) + ";\n"
+        + "var matches = workspace.windowList().filter(function(win) {\n"
+        + "    return win.pid === targetPid && win.caption.indexOf(targetCaption) !== -1;\n"
+        + "});\n"
+        + "if (matches.length === 1) {\n"
+        + "    matches[0].noBorder = true;\n"
+        + "    print('WYRD_PANDORA_BORDERLESS pid=' + targetPid + ' noBorder=' + matches[0].noBorder);\n"
+        + "} else {\n"
+        + "    print('WYRD_PANDORA_BORDERLESS target-mismatch pid=' + targetPid + ' matches=' + matches.length);\n"
+        + "}\n"
+    )
+    path = None
+    script_id = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".js",
+                                         prefix="wyrd-pandora-kwin-", delete=False) as handle:
+            handle.write(script)
+            path = handle.name
+        os.chmod(path, 0o600)
+        loaded = subprocess.run(
+            [qdbus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript",
+             path, "wyrd-pandora-borderless"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if loaded.returncode != 0:
+            return {"ok": False, "message": "KWin refused its script: " + (loaded.stderr.strip() or loaded.stdout.strip())}
+        try:
+            script_id = int(loaded.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "message": "KWin returned an invalid script ID: " + loaded.stdout.strip()}
+        run = subprocess.run(
+            [qdbus, "org.kde.KWin", f"/Scripting/Script{script_id}", "org.kde.kwin.Script.run"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if run.returncode != 0:
+            return {"ok": False, "message": "KWin script could not run: " + (run.stderr.strip() or run.stdout.strip())}
+        return {"ok": True, "method": "kwin-no-border",
+                "message": f"KWin no-border action requested for Pandora PID {pid}."}
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "message": f"KWin window-management request failed: {exc}"}
+    finally:
+        if script_id is not None:
+            script_path = f"/Scripting/Script{script_id}"
+            subprocess.run([qdbus, "org.kde.KWin", script_path, "org.kde.kwin.Script.stop"],
+                           capture_output=True, text=True, timeout=3, check=False)
+            subprocess.run([qdbus, "org.kde.KWin", script_path, "org.kde.kwin.Script.unload"],
+                           capture_output=True, text=True, timeout=3, check=False)
+        if path:
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+
 def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
     """Remove decorations from verified Pandora X11/XWayland windows only."""
     prefix = Path(prefix_root).expanduser()
@@ -116,17 +185,26 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
             diagnostics.append(window_info)
         if not belongs:
             continue
+        # KDE owns decoration policy; use its scripting API rather than the
+        # Motif hint that xprop accepted but KWin ignored on the test machine.
+        if "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").casefold():
+            kwin_result = _apply_kwin_no_border(pid, "Pandora Behaviour Engine")
+            if kwin_result.get("ok"):
+                changed.append({"window": window_id, "pid": pid, "application": label,
+                                "method": "kwin-no-border"})
+            continue
         result = subprocess.run(
             ["xprop", "-id", window_id, "-f", "_MOTIF_WM_HINTS", "32c",
              "-set", "_MOTIF_WM_HINTS", "2, 0, 0, 0, 0"],
             capture_output=True, text=True, timeout=2, check=False, env=env,
         )
         if result.returncode == 0:
-            changed.append({"window": window_id, "pid": pid, "application": label})
+            changed.append({"window": window_id, "pid": pid, "application": label,
+                            "method": "motif-hint"})
     return {
         "ok": True, "changed": len(changed), "windows": changed,
         "diagnostics": diagnostics,
-        "message": "Applied Pandora-only borderless window hints." if changed else "No verified Pandora windows found yet.",
+        "message": "Applied Pandora-only window decoration policy." if changed else "No verified Pandora windows found yet.",
     }
 
 
