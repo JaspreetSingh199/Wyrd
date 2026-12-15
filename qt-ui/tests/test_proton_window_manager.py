@@ -54,7 +54,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
     def test_matches_pandora_window_through_same_prefix_parent_chain(self):
         expected = str(self.prefix.resolve())
         records = {
-            303: ("wine64 Pandora Behaviour Engine+.exe", expected, 202),
+            303: ("wine64 pandora behaviour engine+.exe", expected, 202),
             202: ("wineserver", expected, 101),
             101: ("steam-launch-wrapper", expected, 1),
         }
@@ -68,7 +68,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
         other_prefix = self.prefix.parent / "other-prefix"
         other_prefix.mkdir()
         records = {
-            303: ("Pandora Behaviour Engine+.exe", str(other_prefix), 1),
+            303: ("pandora behaviour engine+.exe", str(other_prefix), 1),
         }
         with patch.object(manager, "_read_process", side_effect=lambda pid: records.get(pid, ("", "", None))):
             self.assertEqual(manager._process_belongs_to_prefix(303, self.prefix), (False, ""))
