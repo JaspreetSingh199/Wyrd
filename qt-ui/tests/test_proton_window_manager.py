@@ -37,7 +37,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
              patch.object(manager.shutil, "which", return_value="/usr/bin/xprop"), \
              patch.object(manager, "_xprop", return_value="_NET_CLIENT_LIST(WINDOW): window id # 0x10, 0x20"), \
              patch.object(manager, "_window_pid", side_effect=lambda wid, env: {"0x10": 101, "0x20": 202}[wid]), \
-             patch.object(manager, "_process_belongs_to_prefix", side_effect=lambda pid, prefix: (pid == 101, "Mod Organizer")), \
+             patch.object(manager, "_process_belongs_to_prefix", side_effect=lambda pid, prefix: (pid == 101, "Pandora")), \
              patch.object(manager.subprocess, "run") as run:
             run.return_value.returncode = 0
             result = manager.apply_proton_tool_window_decorations(self.prefix)
@@ -49,6 +49,11 @@ class ProtonWindowManagerTests(unittest.TestCase):
         self.assertEqual(args[:3], ["xprop", "-id", "0x10"])
         self.assertIn("_MOTIF_WM_HINTS", args)
         self.assertEqual(run.call_count, 1)
+
+    def test_only_pandora_is_a_decoration_target(self):
+        self.assertEqual(manager._TARGETS, {
+            "pandora behaviour engine+.exe": "Pandora",
+        })
 
     def test_watcher_is_reused_for_same_prefix(self):
         owner = QObject()
