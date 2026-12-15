@@ -259,10 +259,20 @@ def verify_mo2_tool_entry(
     source_mod = None
     source = "External executable registered in MO2"
     inside_mods = bool(binary and mods_root and _is_within(binary, mods_root))
+    instance_root = Path(str(instance.get("path") or "")).expanduser()
+    inside_instance = bool(
+        binary and not instance_root.is_symlink()
+        and instance_root.is_dir() and _is_within(binary, instance_root)
+    )
     if binary is not None and _is_within(binary, game):
         reasons.append("Tool executables must not be launched from the physical Skyrim game directory.")
-    elif binary is not None and _is_within(binary, prefix) and not inside_mods:
-        reasons.append("The executable is inside the Proton prefix but outside this instance's verified Mods directory.")
+    elif binary is not None and _is_within(binary, prefix) and not inside_mods and not inside_instance:
+        reasons.append(
+            "The executable is inside the Proton prefix but outside this instance's verified Mods "
+            "and instance-managed tool directories."
+        )
+    elif inside_instance and not inside_mods:
+        source = "External tool in selected MO2 instance directory"
     elif inside_mods:
         try:
             relative = binary.relative_to(mods_root)
