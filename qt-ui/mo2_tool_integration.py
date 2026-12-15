@@ -291,6 +291,11 @@ def verify_mo2_tool_entry(
         elif resolved_working is None or not resolved_working.is_dir():
             warnings.append("MO2's Start in directory could not be resolved by Wyrd; review it in MO2 before running.")
 
+    if tool_id == "custom":
+        warnings.append(
+            "Custom executable: Wyrd verifies its file and MO2 profile/mod context, but does not validate "
+            "application-specific arguments, output paths or generated files."
+        )
     argument_reasons, argument_warnings = _validate_generator_arguments(
         tool_id, str(entry.get("arguments") or ""), prefix, game, mods_root, source_mod
     )
