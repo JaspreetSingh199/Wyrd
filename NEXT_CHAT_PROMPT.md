@@ -306,3 +306,29 @@ modified.
   enough clear setup guidance. Then run the full Qt/contract suite and define
   the small remaining physical-PC acceptance checklist. Preserve the existing
   AppID 489830 prefix, saves and physical game files; never work on `main`.
+
+
+## Wyrd-owned MO2 executable registration (2026-12-15)
+
+The user approved replacing the Add / Edit EXEs in MO2 handoff with a Wyrd Add executable dialog. Registration is instance-specific: MO2 executable lists are stored in each instance's own ModOrganizer.ini; never assume entries are shared. If configuration location is ambiguous, fail closed.
+
+Implemented on v1-extension-mo2-tool-integration:
+- qt-ui/mo2_executable_registration.py adds one executable to the selected instance config path only. It verifies the config is inside the selected Proton prefix and directly inside the selected instance directory.
+- It refuses to write if MO2 process scanning fails or detects a running MO2 process.
+- It refuses symlinks, malformed executable entries, and duplicate titles.
+- It creates a timestamped byte-for-byte backup, atomically updates the INI, then parses the written array entry back. On read-back mismatch it restores the backup.
+- qt-ui/mo2_tool_workflow.py adds the Wyrd dialog: title, EXE picker, optional arguments and optional Start in directory. Linux paths are mapped to Windows paths only through verified Proton drive symlinks.
+- qt-ui/ui_pages.py replaces the MO2 handoff button with Add executable.
+- qt-ui/tests/test_mo2_executable_registration.py covers add, append, duplicate-title rejection, MO2-running refusal and wrong-instance refusal.
+- .github/workflows/ci.yml smoke assertion updated to the new button label.
+
+Recent commits: 1d3c132 initial registration module; abbd126 QSettings array serialization correction; dfbe480 Wyrd dialog and workflow; fa6c256 UI button and copy; 1146114 registration tests; df1504b Qt smoke assertion update; 4a139cb escaped-path read-back verification fix.
+
+Latest known branch head: 4a139cb52ef035f66d05edbecebb86c34697ee74. GitHub Actions run 49593704397 is running; release-bundle job passed, test job had not completed at this handoff. Earlier runs caught and fixed a stale smoke assertion and a QSettings escaped-path read-back mismatch. Do not claim CI green until run 49593704397 completes successfully.
+
+Important follow-up:
+- Review QSettings serialization against a real MO2 2.5.2 instance on the user's CachyOS PC before relying on this writer. CI fixtures validate our supported INI array shape, not MO2's actual load/save behavior.
+- First physical acceptance test: add WyrdHi.exe to the selected Portable instance, verify it appears in MO2's Executables list, then launch it through MO2 from Wyrd.
+- Confirm selected instance config is directly inside instance path for supported portable/global layouts. If MO2 supports shared config paths, detect and refuse shared-config writes.
+- No physical CachyOS/Proton/MO2 runtime test has been performed.
+- No AppID 489830 prefix, game files, saves or main branch were modified.
