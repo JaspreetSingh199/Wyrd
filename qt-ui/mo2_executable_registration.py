@@ -176,15 +176,15 @@ def remove_mo2_executable(
         if len(matches) != 1:
             return {"ok": False, "message": "The exact Wyrd executable registration was not found uniquely; nothing was removed."}
         removed_index = matches[0]
-        header = re.search(r"(?im)^\\[customExecutables\\][ \\t]*$", original)
+        header = re.search(r"(?im)^\[customExecutables\][ \t]*$", original)
         if not header:
             raise ValueError("MO2 executable settings use an unsupported layout.")
-        following = re.search(r"(?m)^\\[", original[header.end():])
+        following = re.search(r"(?m)^\[", original[header.end():])
         end = header.end() + following.start() if following else len(original)
         lines = original[header.end():end].splitlines(keepends=True)
         output = []
         for line in lines:
-            match = re.match(r"^([1-9][0-9]*)\\\\([^=]+)=", line)
+            match = re.match(r"^([1-9][0-9]*)\\([^=]+)=", line)
             if match:
                 index = int(match.group(1))
                 if index == removed_index:
