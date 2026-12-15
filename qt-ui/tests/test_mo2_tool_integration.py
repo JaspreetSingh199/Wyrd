@@ -105,6 +105,25 @@ class Mo2ToolFixture(unittest.TestCase):
         self.assertTrue(verified["run_allowed"], verified["reason"])
         self.assertTrue(any("does not validate" in item for item in verified["warnings"]))
 
+    def test_custom_executable_inside_selected_instance_directory_is_allowed(self):
+        tools_dir = self.install / "explorer++"
+        tools_dir.mkdir()
+        custom_binary = tools_dir / "Explorer++.exe"
+        custom_binary.write_bytes(b"Explorer++ fixture")
+        entry = {
+            "title": "Explore Virtual Folder",
+            "binary": self.win(custom_binary, "C"),
+            "arguments": "",
+            "working_directory": self.win(tools_dir, "C"),
+        }
+        verified = tools.verify_mo2_tool_entry(
+            self.instance, entry, self.prefix, self.game
+        )
+        self.assertTrue(verified["run_allowed"], verified["reason"])
+        self.assertEqual(
+            verified["source"], "External tool in selected MO2 instance directory"
+        )
+
     def test_custom_executable_requires_verified_profile_and_blocks_game_launchers(self):
         custom_binary = self.external_tools / "WyrdHi.exe"
         custom_binary.write_bytes(b"WyrdHi fixture")
