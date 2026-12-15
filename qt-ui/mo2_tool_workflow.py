@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+import re
 
-from PySide6.QtWidgets import QMessageBox, QTableWidgetItem
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QTableWidgetItem
 
 from mo2_tool_integration import (
     detect_mo2_tool_processes, inspect_mo2_tool_entries, launch_mo2_tool,
 )
 from process_monitor import detect_mo2_processes, launch_process_status
+from mo2_executable_registration import register_mo2_executable
 
 
 class Mo2ToolWorkflowMixin:
@@ -192,6 +194,107 @@ class Mo2ToolWorkflowMixin:
             lambda _checked=False, selected=dict(entry): self.run_mo2_tool_entry(selected)
         )
         return button
+
+    def _mo2_host_path_to_windows(self, host_path: Path, prefix: Path) -> str | None:
+        drives = prefix / "pfx/dosdevices"
+        if not drives.is_dir() or drives.is_symlink():
+            return None
+        try:
+            for mapping in sorted(drives.iterdir(), key=lambda item: item.name.casefold()):
+                if not re.fullmatch(r"[a-zA-Z]:", mapping.name) or not mapping.is_symlink():
+                    continue
+                try:
+                    root = mapping.resolve(strict=True)
+                    relative = host_path.resolve(strict=True).relative_to(root)
+                    return mapping.name[0].upper() + ":\\" + str(relative).replace("/", "\\")
+                except (OSError, ValueError, RuntimeError):
+                    continue
+        except OSError:
+            return None
+        return None
+
+    def add_mo2_tool_executable(self) -> None:
+        instance = self._selected_mo2_tools_instance()
+        if not instance:
+            QMessageBox.warning(self, "MO2 Tools", "Select a discovered Skyrim MO2 instance first.")
+            return
+        prefix, _install, _game, _proton = self._mo2_tool_paths()
+        if prefix is None:
+            QMessageBox.warning(self, "MO2 Tools", "The selected Proton prefix is unavailable.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Add executable to selected MO2 instance")
+        dialog.setMinimumWidth(520)
+        form = QFormLayout(dialog)
+        title_edit = QLineEdit()
+        title_edit.setPlaceholderText("e.g. WyrdHi")
+        binary_edit = QLineEdit()
+        binary_edit.setPlaceholderText("Select a Windows .exe")
+        browse = QPushButton("Browse…")
+        def choose_binary():
+            selected, _ = QFileDialog.getOpenFileName(dialog, "Select executable", "", "Windows executables (*.exe)")
+            if selected:
+                binary_edit.setText(selected)
+                if not title_edit.text().strip():
+                    title_edit.setText(Path(selected).stem)
+        browse.clicked.connect(choose_binary)
+        binary_row = QHBoxLayout()
+        binary_row.addWidget(binary_edit, 1)
+        binary_row.addWidget(browse)
+        arguments_edit = QLineEdit()
+        arguments_edit.setPlaceholderText("Optional arguments")
+        working_edit = QLineEdit()
+        working_edit.setPlaceholderText("Optional working directory")
+        working_browse = QPushButton("Browse…")
+        def choose_working():
+            selected = QFileDialog.getExistingDirectory(dialog, "Select working directory")
+            if selected:
+                working_edit.setText(selected)
+        working_browse.clicked.connect(choose_working)
+        working_row = QHBoxLayout()
+        working_row.addWidget(working_edit, 1)
+        working_row.addWidget(working_browse)
+        form.addRow("MO2 title", title_edit)
+        form.addRow("Executable", binary_row)
+        form.addRow("Arguments", arguments_edit)
+        form.addRow("Start in", working_row)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        selected_binary = Path(binary_edit.text().strip()).expanduser()
+        if selected_binary.is_symlink() or not selected_binary.is_file() or selected_binary.suffix.casefold() != ".exe":
+            QMessageBox.warning(self, "MO2 Tools", "Select an existing regular .exe file. Symlinks are not accepted.")
+            return
+        binary_win = self._mo2_host_path_to_windows(selected_binary, prefix)
+        if not binary_win:
+            QMessageBox.warning(self, "MO2 Tools", "The executable is not inside a drive mapped by this Proton prefix.")
+            return
+        working_win = ""
+        if working_edit.text().strip():
+            working_path = Path(working_edit.text().strip()).expanduser()
+            if working_path.is_symlink() or not working_path.is_dir():
+                QMessageBox.warning(self, "MO2 Tools", "Start in must be an existing regular directory.")
+                return
+            working_win = self._mo2_host_path_to_windows(working_path, prefix) or ""
+            if not working_win:
+                QMessageBox.warning(self, "MO2 Tools", "Start in is not inside a drive mapped by this Proton prefix.")
+                return
+        result = register_mo2_executable(
+            instance, prefix, title=title_edit.text(), binary=binary_win,
+            arguments=arguments_edit.text(), working_directory=working_win,
+        )
+        if not result.get("ok"):
+            QMessageBox.warning(self, "MO2 executable not added", result.get("message", "Registration failed."))
+            self._log("MO2 executable registration refused: " + result.get("message", "Unknown error."))
+            return
+        self._log(result["message"] + f" Backup: {result.get('backup')}")
+        QMessageBox.information(self, "MO2 executable added",
+            result["message"] + "\nBackup: " + str(result.get("backup", "")) +
+            "\n\nOpen MO2 for this instance to confirm the entry appears, then refresh Wyrd.")
+        self.refresh_mo2_tool_inventory()
 
     def open_selected_mo2_tools_instance(self) -> None:
         instance = self._selected_mo2_tools_instance()
