@@ -26,7 +26,6 @@ from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
 from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session, create_base_only_virtual_session
 from virtual_deployment_session import start_virtual_deployment_session
-from proton_window_manager import start_proton_tool_window_decoration_watch
 
 
 class _Mo2RemovalWorker(QThread):
