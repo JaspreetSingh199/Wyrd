@@ -1032,6 +1032,71 @@ class MainWindowPagesMixin:
         # added a click without hiding enough content to justify it.
         self._downgrader_manage_toggle = None
         downgrader_layout.addWidget(secondary_content)
+
+        # Keep the same central recovery inventory available from Version Manager.
+        # Both pages expose the same records and guarded actions.
+        version_backup_panel = panel(
+            "BACKUP MANAGER",
+            "The same Wyrd recovery inventory available under Maintenance. "
+            "Restore and delete actions re-check ownership and integrity.",
+        )
+        version_backup_panel.setObjectName("versionBackupManagerPanel")
+        self.version_backup_inventory_tabs = QTabWidget()
+        self.version_backup_inventory_tabs.setObjectName("versionBackupInventoryTabs")
+        self.version_backup_inventory_tables = {}
+        for tab_label, category in backup_categories:
+            table = QTableWidget(0, 5)
+            table.setObjectName(f"versionBackupInventoryTable_{category}")
+            table.setHorizontalHeaderLabels(
+                ["Type", "Backup", "Modified", "Size", "State"]
+            )
+            table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            table.setAlternatingRowColors(True)
+            table.setShowGrid(False)
+            table.verticalHeader().setVisible(False)
+            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+            table.setMinimumHeight(185)
+            table.itemSelectionChanged.connect(self._update_backup_manager_controls)
+            self.version_backup_inventory_tables[category] = table
+            self.version_backup_inventory_tabs.addTab(table, tab_label)
+        self.version_backup_inventory_tabs.currentChanged.connect(
+            self._select_version_backup_inventory_tab
+        )
+        version_backup_panel.layout().addWidget(self.version_backup_inventory_tabs)
+        version_backup_actions = QHBoxLayout()
+        self.version_backup_refresh_button = QPushButton("Refresh")
+        self.version_backup_refresh_button.setObjectName("secondaryAction")
+        self.version_backup_refresh_button.clicked.connect(self.refresh_backup_inventory)
+        version_backup_actions.addWidget(self.version_backup_refresh_button)
+        self.version_backup_open_button = QPushButton("Open Folder")
+        self.version_backup_open_button.setObjectName("secondaryAction")
+        self.version_backup_open_button.clicked.connect(self.open_selected_backup_folder)
+        self.version_backup_open_button.setEnabled(False)
+        version_backup_actions.addWidget(self.version_backup_open_button)
+        self.version_backup_restore_button = QPushButton("Restore")
+        self.version_backup_restore_button.setObjectName("primaryAction")
+        self.version_backup_restore_button.clicked.connect(self.restore_selected_backup)
+        self.version_backup_restore_button.setEnabled(False)
+        version_backup_actions.addWidget(self.version_backup_restore_button)
+        self.version_backup_delete_button = QPushButton("Delete")
+        self.version_backup_delete_button.setObjectName("dangerAction")
+        self.version_backup_delete_button.clicked.connect(self.delete_selected_backup)
+        self.version_backup_delete_button.setEnabled(False)
+        version_backup_actions.addWidget(self.version_backup_delete_button)
+        version_backup_actions.addStretch(1)
+        version_backup_panel.layout().addLayout(version_backup_actions)
+        self.version_backup_inventory_status = QLabel("Refresh to discover Wyrd-managed recovery copies.")
+        self.version_backup_inventory_status.setObjectName("muted")
+        self.version_backup_inventory_status.setWordWrap(True)
+        version_backup_panel.layout().addWidget(self.version_backup_inventory_status)
+        downgrader_layout.addWidget(version_backup_panel)
+
         downgrader_scroll = QScrollArea()
         downgrader_scroll.setWidgetResizable(True)
         downgrader_scroll.setFrameShape(QFrame.Shape.NoFrame)
