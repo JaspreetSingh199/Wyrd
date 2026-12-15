@@ -214,3 +214,19 @@ modified.
   selected tab; the same ownership, integrity and protection checks remain.
 - Changes are in `qt-ui/ui_pages.py` and `qt-ui/backup_workflow.py`.
 - CI and visual runtime validation are pending.
+
+
+## Backup Manager is available in both Maintenance and Version Manager (2026-12-15)
+
+- Kept the category-tabbed Backup Manager in Maintenance and added the same
+  inventory UI to Version Manager.
+- Both views show the same categories and inventory records:
+  Skyrim, MO2, Steam, ContentCatalog, ReShade and ENB.
+- Either page can refresh the shared inventory and use Open Folder, Restore and
+  Delete. The same guarded workflow methods and ownership/integrity checks are
+  used; no separate backup copies or parallel restore implementation was added.
+- While a scan runs, both page inventories are disabled and then repopulated
+  together. Selection is tracked from the active page/tab.
+- Commits: `a2c583a` (Version Manager UI),
+  `d870888` and `c3f8449` (shared workflow/control sync).
+- CI and Qt runtime validation are pending.
