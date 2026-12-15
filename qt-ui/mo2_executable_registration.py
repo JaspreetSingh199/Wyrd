@@ -15,7 +15,7 @@ from process_monitor import detect_mo2_processes
 def _encode_qsettings_value(value: str) -> str:
     """Encode a scalar value for MO2's QSettings INI array representation."""
     value = str(value or "")
-    return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    return value.replace("\n", "\\n").replace("\r", "\\r")
 
 
 def register_mo2_executable(
