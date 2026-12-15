@@ -12,6 +12,8 @@ from mo2_tool_integration import (
     detect_mo2_tool_processes, inspect_mo2_tool_entries, launch_mo2_tool,
 )
 from process_monitor import detect_mo2_processes, launch_process_status
+from proton_runtime import _steam_root_for_game
+from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
 from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
@@ -22,19 +24,37 @@ from pandora_manager import (
 
 
 class _PandoraInstallWorker(QThread):
-    """Download, verify and extract Pandora without blocking the Qt event loop."""
+    """Prepare the Windows .NET prerequisite and Pandora package off the UI thread."""
 
     progress = Signal(str, int)
     completed = Signal(dict)
 
-    def __init__(self, instance: dict, parent=None) -> None:
+    def __init__(self, instance: dict, prefix: Path, proton: Path, game: Path, parent=None) -> None:
         super().__init__(parent)
         self.instance = dict(instance)
+        self.prefix = Path(prefix)
+        self.proton = Path(proton)
+        self.game = Path(game)
 
     def run(self) -> None:
         try:
-            result = install_pandora(self.instance, progress_callback=self.progress.emit)
-            self.completed.emit({"ok": True, "installed": result})
+            steam_root = _steam_root_for_game(self.game, Path.home())
+            runtime = ensure_dotnet_desktop_runtime(
+                self.prefix, self.proton, steam_root,
+                progress=lambda message, value: self.progress.emit(
+                    message, max(0, min(18, int(value * 0.18)))
+                ),
+            )
+            self.progress.emit(
+                f".NET Desktop Runtime {runtime['version']} ready. Preparing Pandora…", 20
+            )
+            result = install_pandora(
+                self.instance,
+                progress_callback=lambda message, value: self.progress.emit(
+                    message, 20 + max(0, min(75, int(value * 0.75)))
+                ),
+            )
+            self.completed.emit({"ok": True, "installed": result, "dotnet": runtime})
         except Exception as error:
             self.completed.emit({"ok": False, "message": str(error)})
 
@@ -361,14 +381,14 @@ class Mo2ToolWorkflowMixin:
         if not instance:
             QMessageBox.warning(self, "Pandora", "Select a discovered Skyrim MO2 instance first.")
             return
-        prefix, install, game, _proton = self._mo2_tool_paths()
-        if prefix is None or install is None or game is None:
+        prefix, install, game, proton = self._mo2_tool_paths()
+        if prefix is None or install is None or game is None or proton is None:
             QMessageBox.warning(self, "Pandora", "The selected Skyrim Proton environment is incomplete.")
             return
         if QMessageBox.question(
             self, "Install Pandora",
-            "Download the pinned official Pandora release and install it as a Wyrd-managed MO2 mod?\n\n"
-            "MO2 must be closed. An existing Pandora Output mod will be preserved.",
+            "Check/install the required Microsoft .NET Desktop Runtime in this Skyrim Proton prefix, then download the pinned Pandora release and install it as a Wyrd-managed MO2 mod?\n\n"
+            "MO2 must be closed. An existing Pandora Output mod will be preserved. No Linux-wide runtime or Skyrim game files will be changed.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Yes,
         ) != QMessageBox.StandardButton.Yes:
@@ -407,7 +427,7 @@ class Mo2ToolWorkflowMixin:
         progress.setValue(0)
         progress.show()
 
-        worker = _PandoraInstallWorker({**instance, "mods": str(mods_path)}, self)
+        worker = _PandoraInstallWorker({**instance, "mods": str(mods_path)}, prefix, proton, game, self)
         self._pandora_install_worker = worker
         self._pandora_install_progress = progress
         self._pandora_install_context = {
@@ -465,7 +485,8 @@ class Mo2ToolWorkflowMixin:
                 progress.setValue(100)
             QMessageBox.information(
                 self, "Pandora installed",
-                "Pandora is installed and registered in the selected MO2 instance.\n\n"
+                "Pandora is installed and registered in the selected MO2 instance.\n"
+                f"Windows .NET Desktop Runtime: {result.get('dotnet', {}).get('version', 'verified')}.\n\n"
                 "Enable 'Wyrd - Pandora Behaviour Engine' in the selected MO2 profile. "
                 "Keep 'Pandora Output' as a separate mod and enable it when you want to use generated behaviours. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
