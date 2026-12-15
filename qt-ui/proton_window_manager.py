@@ -106,13 +106,16 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
     changed: list[dict] = []
     diagnostics: list[dict] = []
     for window_id in windows:
+        # Capture Pandora-named X11 clients even when Wine reports a helper PID
+        # that cannot yet be traced back to the Windows executable.
+        window_info = _window_diagnostics(window_id, env)
+        properties = window_info["properties"]
         pid = _window_pid(window_id, env)
-        if pid is None:
-            continue
-        belongs, label = _process_belongs_to_prefix(pid, prefix)
+        belongs, label = _process_belongs_to_prefix(pid, prefix) if pid is not None else (False, "")
+        if "pandora" in properties.casefold() or belongs:
+            diagnostics.append(window_info)
         if not belongs:
             continue
-        diagnostics.append(_window_diagnostics(window_id, env))
         result = subprocess.run(
             ["xprop", "-id", window_id, "-f", "_MOTIF_WM_HINTS", "32c",
              "-set", "_MOTIF_WM_HINTS", "2, 0, 0, 0, 0"],
