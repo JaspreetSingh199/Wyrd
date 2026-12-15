@@ -76,14 +76,52 @@ class Mo2ToolFixture(unittest.TestCase):
             "working_directory": "",
         }
 
-    def test_classifies_only_supported_tool_binaries(self):
+    def test_classifies_known_generators_and_generic_executables(self):
         self.assertEqual(tools._classify_tool("Pandora", "Pandora Behaviour Engine.exe"), "pandora")
         self.assertEqual(tools._classify_tool("BodySlide x64", "BodySlide x64.exe"), "bodyslide")
         self.assertEqual(tools._classify_tool("Outfit Studio", "OutfitStudio.exe"), "outfit_studio")
         self.assertEqual(tools._classify_tool("TexGen", "TexGenx64.exe"), "texgen")
         self.assertEqual(tools._classify_tool("DynDOLOD", "DynDOLODx64.exe"), "dyndolod")
-        self.assertIsNone(tools._classify_tool("Notepad", "notepad.exe"))
-        self.assertIsNone(tools._classify_tool("Pandora", "cmd.exe"))
+        self.assertEqual(tools._classify_tool("Notepad", "notepad.exe"), "custom")
+        self.assertEqual(tools._classify_tool("WyrdHi", "WyrdHi.exe"), "custom")
+        self.assertEqual(tools._classify_tool("Pandora", "cmd.exe"), "custom")
+        self.assertIsNone(tools._classify_tool("Readme", "readme.txt"))
+        self.assertIsNone(tools._classify_tool("", "WyrdHi.exe"))
+
+    def test_custom_executable_is_verified_with_common_profile_and_path_checks(self):
+        custom_binary = self.external_tools / "WyrdHi.exe"
+        custom_binary.write_bytes(b"WyrdHi fixture")
+        entry = {
+            "title": "WyrdHi",
+            "binary": self.win(custom_binary, "Z"),
+            "arguments": "",
+            "working_directory": self.win(self.external_tools, "Z"),
+        }
+        verified = tools.verify_mo2_tool_entry(
+            self.instance, entry, self.prefix, self.game
+        )
+        self.assertEqual(verified["tool_id"], "custom")
+        self.assertEqual(verified["tool_name"], "Custom executable")
+        self.assertTrue(verified["run_allowed"], verified["reason"])
+        self.assertTrue(any("does not validate" in item for item in verified["warnings"]))
+
+    def test_custom_executable_requires_verified_profile_and_blocks_game_launchers(self):
+        custom_binary = self.external_tools / "WyrdHi.exe"
+        custom_binary.write_bytes(b"WyrdHi fixture")
+        entry = {"title": "WyrdHi", "binary": self.win(custom_binary, "Z")}
+        unverified_instance = dict(self.instance, selected_profile_status="not-selected")
+        blocked = tools.verify_mo2_tool_entry(
+            unverified_instance, entry, self.prefix, self.game
+        )
+        self.assertFalse(blocked["run_allowed"])
+        self.assertIn("profile is not verified", blocked["reason"])
+
+        skyrim_entry = {"title": "Skyrim Special Edition", "binary": self.win(self.game / "SkyrimSE.exe", "Z")}
+        blocked_game = tools.verify_mo2_tool_entry(
+            self.instance, skyrim_entry, self.prefix, self.game
+        )
+        self.assertFalse(blocked_game["run_allowed"])
+        self.assertIn("dedicated Skyrim launch controls", blocked_game["reason"])
 
     def test_pandora_requires_enabled_source_mod_and_dedicated_output_mod(self):
         verified = tools.verify_mo2_tool_entry(
@@ -273,16 +311,16 @@ class Mo2ToolLaunchTests(unittest.TestCase):
             (proton / "proton").write_text("#!/bin/sh\n", encoding="utf-8")
             steam = root / "Steam"
             steam.mkdir()
-            tool_binary = root / "Pandora.exe"
-            tool_binary.write_bytes(b"Pandora")
+            tool_binary = root / "WyrdHi.exe"
+            tool_binary.write_bytes(b"WyrdHi")
             instance = {"name": "Portable", "path": str(install)}
             expected = {
-                "title": "Pandora Behaviour Engine",
+                "title": "WyrdHi",
                 "binary": str(tool_binary),
-                "tool_name": "Pandora Behaviour Engine",
-                "tool_id": "pandora",
+                "tool_name": "Custom executable",
+                "tool_id": "custom",
                 "run_allowed": True,
-                "source": "Enabled MO2 mod: Pandora",
+                "source": "External executable registered in MO2",
             }
             live = {"ok": True, "instance": instance, "entries": [expected]}
             with (
