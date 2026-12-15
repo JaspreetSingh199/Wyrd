@@ -3,7 +3,7 @@
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Working branch: `v1-extension-mo2-tool-integration`
 Latest branch head before this handoff update:
-`b6567781d6e8c1e5b4df555a08d964a77e540706`
+`3a6d983bda0a0417ce2e96e4b951b7e7a7923bf8`
 
 Do not modify `main`. Keep all work on the branch above unless the user
 explicitly directs otherwise. Do not merge or open a PR unless asked.
@@ -65,6 +65,39 @@ The MO2 Tools work is implemented in:
 - `qt-ui/ui_pages.py`
 - `qt-ui/tests/test_mo2_tool_integration.py`
 - `docs/research/MO2-TOOL-INTEGRATION-RD.md`
+
+## Latest requested UI and path-policy changes (2026-12-15)
+
+- The sidebar page previously labelled Troubleshooting is now labelled
+  **Maintenance**.
+- The central Backup Manager table (inventory, Refresh, Open Folder, Restore,
+  Delete) has been moved from Version Manager to Maintenance. Its workflow
+  handlers remain the same. Version Manager retains version switching and
+  version-specific backup creation/restore actions.
+- Maintenance now contains the existing ReShade maintenance panel, MO2
+  installation diagnostics/recovery, Skyrim registry-path repair,
+  Proton/audio diagnostics, Wyrd settings recovery, and the central backup
+  inventory.
+- Standalone executables inside the selected portable MO2 instance directory
+  are now accepted as an external-tool source, provided their paths are
+  resolvable and non-symlinked. This covers a sibling folder such as
+  `<MO2 instance>/explorer++/Explorer++.exe`. Arbitrary unrelated locations
+  elsewhere inside the Proton prefix remain blocked. Physical Skyrim game
+  paths remain blocked.
+- Regression coverage was added for an executable inside the selected MO2
+  instance directory. CI smoke assertions were updated so the backup table
+  must be on Maintenance, not Version Manager.
+
+The user also requested Wyrd-owned MO2 executable registration instead of
+asking users to edit MO2's Executables list. This is **not implemented yet**.
+Before implementing it, add byte-for-byte MO2 INI backups to the central
+Backup Manager inventory and require the selected MO2 instance to be closed.
+Existing SKSE cleanup already backs up affected `ModOrganizer.ini` files,
+but those backups are not yet represented in the central inventory. Registration
+must preserve existing entries, write only the selected instance's INI, re-read
+and verify the result, and fail closed on ambiguity or a running MO2 process.
+For custom EXEs, Wyrd should offer a file picker; for supported tool recipes,
+Wyrd should populate the known binary, arguments and working directory itself.
 
 ## Immediate user-side validation
 
