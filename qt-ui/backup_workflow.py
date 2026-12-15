@@ -54,17 +54,18 @@ class BackupManagerWorkflowMixin:
 
     def _select_backup_inventory_tab(self, index: int) -> None:
         tabs = getattr(self, "backup_inventory_tabs", None)
-        tables = getattr(self, "backup_inventory_tables", {})
-        if tabs is None:
-            return
-        table = tabs.widget(index)
-        if table is None:
-            return
-        self.backup_inventory_table = table
-        self._update_backup_manager_controls()
+        if tabs is not None and tabs.widget(index) is not None:
+            self._backup_active_table = tabs.widget(index)
+            self._update_backup_manager_controls()
+
+    def _select_version_backup_inventory_tab(self, index: int) -> None:
+        tabs = getattr(self, "version_backup_inventory_tabs", None)
+        if tabs is not None and tabs.widget(index) is not None:
+            self._backup_active_table = tabs.widget(index)
+            self._update_backup_manager_controls()
 
     def _selected_backup_item(self) -> dict | None:
-        table = getattr(self, "backup_inventory_table", None)
+        table = getattr(self, "_backup_active_table", None) or getattr(self, "backup_inventory_table", None)
         if table is None or table.currentRow() < 0:
             return None
         cell = table.item(table.currentRow(), 0)
@@ -105,6 +106,11 @@ class BackupManagerWorkflowMixin:
         self.backup_open_button.setEnabled(False)
         self.backup_restore_button.setEnabled(False)
         self.backup_delete_button.setEnabled(False)
+        for name in ("version_backup_refresh_button", "version_backup_open_button",
+                     "version_backup_restore_button", "version_backup_delete_button"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         self.backup_inventory_status.setText(
             "Scanning Wyrd recovery folders and calculating backup sizes…"
         )
@@ -113,14 +119,18 @@ class BackupManagerWorkflowMixin:
         worker.start()
 
     def _on_backup_inventory_scan_completed(self, result: dict) -> None:
-        tables = getattr(self, "backup_inventory_tables", {})
+        tables = {
+            **getattr(self, "backup_inventory_tables", {}),
+            **{f"version_{key}": value for key, value in getattr(self, "version_backup_inventory_tables", {}).items()},
+        }
         if not result.get("ok"):
             self._backup_inventory_by_key = {}
             for table in tables.values():
                 table.setRowCount(0)
-            self.backup_inventory_status.setText(
-                f"Could not inspect Wyrd backup storage: {result.get('message', 'Unknown error')}"
-            )
+            message = f"Could not inspect Wyrd backup storage: {result.get('message', 'Unknown error')}"
+            self.backup_inventory_status.setText(message)
+            if hasattr(self, "version_backup_inventory_status"):
+                self.version_backup_inventory_status.setText(message)
             return
         inventory = result.get("inventory", [])
         selected_key = getattr(self, "_backup_inventory_selected_key", None)
@@ -168,14 +178,16 @@ class BackupManagerWorkflowMixin:
             table.blockSignals(False)
         total = sum(int(item.get("size_bytes", 0)) for item in inventory)
         protected = sum(1 for item in inventory if not item.get("can_delete"))
-        self.backup_inventory_status.setText(
+        summary = (
             f"{len(inventory)} persistent recovery item(s) · "
             f"{self._format_backup_size(total)} total · "
             f"{protected} protected or requiring attention. "
             "Temporary rollback files are intentionally excluded while an operation is in progress."
-            if inventory else
-            "No Wyrd-managed persistent backups were found."
+            if inventory else "No Wyrd-managed persistent backups were found."
         )
+        self.backup_inventory_status.setText(summary)
+        if hasattr(self, "version_backup_inventory_status"):
+            self.version_backup_inventory_status.setText(summary)
 
     def _on_backup_inventory_scan_finished(self, worker) -> None:
         if worker is not getattr(self, "_backup_inventory_worker", None):
@@ -183,18 +195,34 @@ class BackupManagerWorkflowMixin:
             return
         self._backup_inventory_worker = None
         worker.deleteLater()
-        self.backup_inventory_table.setEnabled(True)
+        for table in (
+            *getattr(self, "backup_inventory_tables", {}).values(),
+            *getattr(self, "version_backup_inventory_tables", {}).values(),
+        ):
+            table.setEnabled(True)
         self.backup_refresh_button.setEnabled(True)
+        if hasattr(self, "version_backup_refresh_button"):
+            self.version_backup_refresh_button.setEnabled(True)
         self._update_backup_manager_controls()
         if getattr(self, "_backup_inventory_refresh_pending", False):
             self._backup_inventory_refresh_pending = False
             QTimer.singleShot(0, self.refresh_backup_inventory)
 
     def _update_backup_manager_controls(self) -> None:
+        source = self.sender()
+        if source is not None and hasattr(source, "currentRow"):
+            self._backup_active_table = source
         item = self._selected_backup_item()
-        self.backup_open_button.setEnabled(bool(item))
-        self.backup_restore_button.setEnabled(bool(item and item.get("can_restore")))
-        self.backup_delete_button.setEnabled(bool(item and item.get("can_delete")))
+        state = (
+            bool(item),
+            bool(item and item.get("can_restore")),
+            bool(item and item.get("can_delete")),
+        )
+        for prefix in ("backup", "version_backup"):
+            for suffix, enabled in zip(("open", "restore", "delete"), state):
+                button = getattr(self, f"{prefix}_{suffix}_button", None)
+                if button is not None:
+                    button.setEnabled(enabled)
 
     def open_selected_backup_folder(self) -> None:
         item = self._selected_backup_item()
