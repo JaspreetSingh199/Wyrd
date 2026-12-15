@@ -1033,42 +1033,33 @@ class MainWindowPagesMixin:
         self._downgrader_manage_toggle = None
         downgrader_layout.addWidget(secondary_content)
 
-        # Keep the same central recovery inventory available from Version Manager.
-        # Both pages expose the same records and guarded actions.
+        # Version Manager exposes only Skyrim installation backups here.
+        # All other recovery categories live under Maintenance.
         version_backup_panel = panel(
-            "BACKUP MANAGER",
-            "The same Wyrd recovery inventory available under Maintenance. "
-            "Restore and delete actions re-check ownership and integrity.",
+            "SKYRIM BACKUPS",
+            "Restore or manage Skyrim installation folders from here. "
+            "For MO2, Steam, ContentCatalog, ReShade and ENB recovery data, see Maintenance.",
         )
         version_backup_panel.setObjectName("versionBackupManagerPanel")
-        self.version_backup_inventory_tabs = QTabWidget()
-        self.version_backup_inventory_tabs.setObjectName("versionBackupInventoryTabs")
-        self.version_backup_inventory_tables = {}
-        for tab_label, category in backup_categories:
-            table = QTableWidget(0, 5)
-            table.setObjectName(f"versionBackupInventoryTable_{category}")
-            table.setHorizontalHeaderLabels(
-                ["Type", "Backup", "Modified", "Size", "State"]
-            )
-            table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-            table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-            table.setAlternatingRowColors(True)
-            table.setShowGrid(False)
-            table.verticalHeader().setVisible(False)
-            table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-            table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-            table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-            table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-            table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-            table.setMinimumHeight(185)
-            table.itemSelectionChanged.connect(self._update_backup_manager_controls)
-            self.version_backup_inventory_tables[category] = table
-            self.version_backup_inventory_tabs.addTab(table, tab_label)
-        self.version_backup_inventory_tabs.currentChanged.connect(
-            self._select_version_backup_inventory_tab
+        self.version_backup_inventory_table = QTableWidget(0, 5)
+        self.version_backup_inventory_table.setObjectName("versionBackupInventoryTable")
+        self.version_backup_inventory_table.setHorizontalHeaderLabels(
+            ["Type", "Backup", "Modified", "Size", "State"]
         )
-        version_backup_panel.layout().addWidget(self.version_backup_inventory_tabs)
+        self.version_backup_inventory_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.version_backup_inventory_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.version_backup_inventory_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.version_backup_inventory_table.setAlternatingRowColors(True)
+        self.version_backup_inventory_table.setShowGrid(False)
+        self.version_backup_inventory_table.verticalHeader().setVisible(False)
+        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.version_backup_inventory_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.version_backup_inventory_table.setMinimumHeight(185)
+        self.version_backup_inventory_table.itemSelectionChanged.connect(self._update_backup_manager_controls)
+        version_backup_panel.layout().addWidget(self.version_backup_inventory_table)
         version_backup_actions = QHBoxLayout()
         self.version_backup_refresh_button = QPushButton("Refresh")
         self.version_backup_refresh_button.setObjectName("secondaryAction")
@@ -1091,7 +1082,7 @@ class MainWindowPagesMixin:
         version_backup_actions.addWidget(self.version_backup_delete_button)
         version_backup_actions.addStretch(1)
         version_backup_panel.layout().addLayout(version_backup_actions)
-        self.version_backup_inventory_status = QLabel("Refresh to discover Wyrd-managed recovery copies.")
+        self.version_backup_inventory_status = QLabel("Refresh to discover Skyrim installation backups.")
         self.version_backup_inventory_status.setObjectName("muted")
         self.version_backup_inventory_status.setWordWrap(True)
         version_backup_panel.layout().addWidget(self.version_backup_inventory_status)
