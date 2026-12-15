@@ -237,6 +237,14 @@ class Mo2ToolWorkflowMixin:
                 binary_edit.setText(selected)
                 if not title_edit.text().strip():
                     title_edit.setText(Path(selected).stem)
+                # Pandora's common MO2 setup uses Skyrim's Data directory as
+                # its working directory. Keep this as an editable suggestion;
+                # its dedicated -o output argument remains a separate setting.
+                if not working_edit.text().strip() and Path(selected).stem.casefold().startswith("pandora"):
+                    _prefix, _install, game, _proton = self._mo2_tool_paths()
+                    data_directory = game / "Data" if game else None
+                    if data_directory is not None and data_directory.is_dir() and not data_directory.is_symlink():
+                        working_edit.setText(str(data_directory))
         browse.clicked.connect(choose_binary)
         binary_row = QHBoxLayout()
         binary_row.addWidget(binary_edit, 1)
