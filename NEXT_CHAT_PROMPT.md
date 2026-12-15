@@ -332,3 +332,23 @@ Important follow-up:
 - Confirm selected instance config is directly inside instance path for supported portable/global layouts. If MO2 supports shared config paths, detect and refuse shared-config writes.
 - No physical CachyOS/Proton/MO2 runtime test has been performed.
 - No AppID 489830 prefix, game files, saves or main branch were modified.
+
+## Tool-specific Start in suggestion (2026-12-15)
+
+- After the user successfully registered and launched the benign `WyrdHi.exe`
+  test program through MO2, they asked Wyrd to help determine working
+  directories for registered tools.
+- Added an editable default suggestion when the user selects an executable
+  whose filename begins with `Pandora`: if the detected Skyrim `Data`
+  directory exists and is not a symlink, Wyrd pre-fills **Start in** with that
+  host path. The existing Proton-drive mapping validation converts it to the
+  Windows path on save.
+- Pandora's required `-o` output argument remains independent and unchanged.
+- TexGen and DynDOLOD Start in remain blank; their explicit `-d` Data path and
+  `-o` external staging path continue to be validated separately.
+- User can edit or clear the suggestion. No global default is applied to
+  arbitrary custom executables.
+- Code commit: `8565238f6d5e4cfecda5637e0e01605769236947`.
+- CI is pending; do not treat this code change as validated until the run
+  completes. Physical Pandora working-directory behavior remains to be tested
+  on the user's CachyOS/Proton/MO2 setup.
