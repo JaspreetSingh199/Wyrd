@@ -15,6 +15,7 @@ from process_monitor import detect_mo2_processes, launch_process_status
 from proton_runtime import _steam_root_for_game
 from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
+from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
     install_pandora, remove_pandora,
@@ -627,6 +628,10 @@ class Mo2ToolWorkflowMixin:
             QMessageBox.warning(self, "MO2 executable launch blocked", result.get("message", "The executable could not be launched safely."))
             return
         self._mo2_tool_session = result
+        if entry.get("tool_id") == "pandora":
+            # MO2 may have been opened outside Wyrd; start/reuse the same
+            # prefix-scoped watcher when Pandora is handed off through MO2.
+            start_proton_tool_window_decoration_watch(self, prefix)
         self._mo2_tool_monitor.start()
         self.mo2_tool_run_status.setText(result["message"])
         self._log(result["message"] + f" Log: {result.get('log_path')}")
