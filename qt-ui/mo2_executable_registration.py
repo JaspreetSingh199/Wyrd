@@ -15,8 +15,6 @@ from process_monitor import detect_mo2_processes
 def _encode_qsettings_value(value: str) -> str:
     """Encode a scalar value for MO2's QSettings INI array representation."""
     value = str(value or "")
-    # QSettings stores these values as UTF-8 INI scalars. Escape control
-    # characters rather than allowing a value to create another INI key.
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 
 
@@ -24,11 +22,7 @@ def register_mo2_executable(
     instance: dict, prefix_root: Path | str, *, title: str, binary: str,
     arguments: str = "", working_directory: str = "",
 ) -> dict:
-    """Append one executable to exactly the selected instance's MO2 INI.
-
-    MO2 must be closed. The original INI is backed up before an atomic update,
-    and the new array entry is parsed back before success is reported.
-    """
+    """Append one executable to exactly the selected instance's MO2 INI."""
     title = str(title or "").strip()
     binary = str(binary or "").strip()
     if not title or not binary.lower().endswith(".exe"):
@@ -63,49 +57,44 @@ def register_mo2_executable(
         original = config_path.read_text(encoding="utf-8-sig")
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read_string(original)
-        existing = []
         if parser.has_section("customExecutables"):
             section = parser["customExecutables"]
             size = int(section.get("size", "0"))
             if size < 0 or size > 512:
                 raise ValueError("MO2 executable array size is invalid.")
             for index in range(1, size + 1):
-                existing_title = section.get(f"{index}\\title", section.get(f"{index}\\\\title", ""))
-                if existing_title.strip().casefold() == title.casefold():
+                old_title = section.get(f"{index}\\title", section.get(f"{index}\\\\title", ""))
+                if old_title.strip().casefold() == title.casefold():
                     return {"ok": False, "message": f"An executable titled '{title}' is already registered in this instance."}
             next_index = size + 1
-            section_header = re.search(r"(?im)^\\[customExecutables\\][ \\t]*$", original)
-            if not section_header:
+            header = re.search(r"(?im)^\[customExecutables\][ \t]*$", original)
+            if not header:
                 raise ValueError("MO2 executable settings use an unsupported layout; refusing to rewrite them.")
-            section_end_match = re.search(r"(?m)^\\[", original[section_header.end():])
-            section_end = section_header.end() + section_end_match.start() if section_end_match else len(original)
-            section_text = original[section_header.end():section_end]
-            size_match = re.search(r"(?im)^size\\s*=\\s*\\d+\\s*$", section_text)
+            following = re.search(r"(?m)^\[", original[header.end():])
+            end = header.end() + following.start() if following else len(original)
+            section_text = original[header.end():end]
+            size_match = re.search(r"(?im)^size\s*=\s*\d+\s*$", section_text)
             if not size_match:
                 raise ValueError("MO2 executable array has no recognizable size field.")
-            section_text = (
-                section_text[:size_match.start()]
-                + f"size={next_index}"
-                + section_text[size_match.end():]
-            )
+            section_text = section_text[:size_match.start()] + f"size={next_index}" + section_text[size_match.end():]
             entry_lines = "".join(
-                f"{next_index}\\\\{key}={_encode_qsettings_value(value)}\\n"
+                f"{next_index}\\{key}={_encode_qsettings_value(value)}\n"
                 for key, value in (
                     ("title", title), ("binary", binary),
                     ("arguments", arguments), ("workingDirectory", working_directory),
                 )
             )
-            updated = original[:section_header.end()] + section_text.rstrip("\\r\\n") + "\\n" + entry_lines + original[section_end:]
+            updated = original[:header.end()] + section_text.rstrip("\r\n") + "\n" + entry_lines + original[end:]
         else:
             next_index = 1
-            block = "[customExecutables]\\nsize=1\\n" + "".join(
-                f"{next_index}\\\\{key}={_encode_qsettings_value(value)}\\n"
+            block = "[customExecutables]\nsize=1\n" + "".join(
+                f"{next_index}\\{key}={_encode_qsettings_value(value)}\n"
                 for key, value in (
                     ("title", title), ("binary", binary),
                     ("arguments", arguments), ("workingDirectory", working_directory),
                 )
             )
-            updated = original.rstrip() + "\\n\\n" + block
+            updated = original.rstrip() + "\n\n" + block
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         backup = config_path.with_name(config_path.name + f".wyrd-backup-{timestamp}")
@@ -126,8 +115,8 @@ def register_mo2_executable(
         verify = configparser.ConfigParser(interpolation=None, strict=False)
         verify.read(config_path, encoding="utf-8")
         section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
-        saved_title = section.get(f"{next_index}\\\\title", section.get(f"{next_index}\\title", "")).strip()
-        saved_binary = section.get(f"{next_index}\\\\binary", section.get(f"{next_index}\\binary", "")).strip()
+        saved_title = section.get(f"{next_index}\\title", "").strip()
+        saved_binary = section.get(f"{next_index}\\binary", "").strip()
         if saved_title != title or saved_binary != binary:
             shutil.copy2(backup, config_path)
             return {"ok": False, "message": "MO2 registration read-back did not match. Original configuration was restored from backup."}
