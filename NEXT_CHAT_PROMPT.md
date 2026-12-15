@@ -276,3 +276,33 @@ modified.
 - Follow-up copy fix: combined depot/staging cleanup button now reads
   `Delete both` instead of displaying an awkward ampersand label
   (commit `625270e`).
+
+
+## Return to MO2 Tools and V1 closure (2026-12-15)
+
+- User paused broad proofreading and wants focus returned to tools and wrapping up
+  V1. Do not continue copyediting unless asked.
+- Current work area is Modding Tools -> MO2 TOOLS on
+  `v1-extension-mo2-tool-integration`.
+- Existing MO2 Tools integration supports MO2-registered Pandora, BodySlide,
+  Outfit Studio, TexGen, DynDOLOD and generic custom executables. It verifies
+  the live registration, selected instance/profile, source mod and paths,
+  validates generator arguments/output constraints, launches only through
+  MO2's CLI/USVFS, and tracks the resulting process with fail-closed checks.
+- Added explicit DynDOLOD validation coverage for `-sse`, the detected
+  Skyrim Data path, and an external staging folder
+  (commit `ce7886c`).
+- CI failures on recent UI commits were traced to stale assertions in the
+  inline Qt smoke test: it expected the old page layout and old Backup Manager
+  placement, then used QTableWidget as the expected type for a QTabWidget.
+  Updated the smoke test to match the six-page layout, full Backup Manager on
+  Maintenance, and Skyrim-only backup table on Version Manager
+  (commits `c4e0cc8`, `a54866e`).
+- CI reruns are pending for the latest changes. Check the latest run before
+  claiming success.
+- Next: complete MO2 Tools V1 validation without adding broad scope. Check
+  Pandora/BodySlide/Outfit Studio/TexGen/DynDOLOD and generic executable paths,
+  process attribution/exit handling, and whether the current UI provides
+  enough clear setup guidance. Then run the full Qt/contract suite and define
+  the small remaining physical-PC acceptance checklist. Preserve the existing
+  AppID 489830 prefix, saves and physical game files; never work on `main`.
