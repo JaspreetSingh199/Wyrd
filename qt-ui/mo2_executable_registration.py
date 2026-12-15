@@ -15,7 +15,7 @@ from process_monitor import detect_mo2_processes
 def _encode_qsettings_value(value: str) -> str:
     """Encode a scalar value for MO2's QSettings INI array representation."""
     value = str(value or "")
-    return value.replace("\n", "\\n").replace("\r", "\\r")
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
 
 
 def register_mo2_executable(
@@ -132,8 +132,8 @@ def remove_mo2_executable(
     """Remove one exact title+binary registration from the selected MO2 INI."""
     title = str(title or "").strip()
     binary = str(binary or "").strip()
-    if not title or not binary.lower().endswith(".exe"):
-        return {"ok": False, "message": "A title and Windows .exe path are required."}
+    if not title or (binary and not binary.lower().endswith(".exe")):
+        return {"ok": False, "message": "A title and, when supplied, a Windows .exe path are required."}
     prefix = Path(prefix_root).expanduser()
     config_value = str(instance.get("config") or "").strip()
     if not config_value:
@@ -171,7 +171,9 @@ def remove_mo2_executable(
         for index in range(1, size + 1):
             saved_title = section.get(f"{index}\\title", section.get(f"{index}\\\\title", "")).strip()
             saved_binary = section.get(f"{index}\\binary", section.get(f"{index}\\\\binary", "")).strip()
-            if saved_title.casefold() == title.casefold() and saved_binary.casefold() == _encode_qsettings_value(binary).casefold():
+            if saved_title.casefold() == title.casefold() and (
+                not binary or saved_binary.casefold() == _encode_qsettings_value(binary).casefold()
+            ):
                 matches.append(index)
         if len(matches) != 1:
             return {"ok": False, "message": "The exact Wyrd executable registration was not found uniquely; nothing was removed."}
