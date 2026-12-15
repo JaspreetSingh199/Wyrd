@@ -42,19 +42,18 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
 
 
     def test_removes_exact_registration_and_reindexes_following_entries(self):
-        self.ini.write_text(
-            "[General]\ngameName=Skyrim Special Edition\n"
-            "[customExecutables]\nsize=3\n"
-            r"1\title=First" "\n"
-            r"1\binary=Z:\Tools\First.exe" "\n"
+        self.register(title="First", binary=r"Z:\Tools\First.exe")
+        original = self.ini.read_text(encoding="utf-8")
+        original = original.replace("size=1", "size=3", 1)
+        original += (
             r"2\title=Pandora Behaviour Engine" "\n"
             r"2\binary=Z:\Tools\Pandora.exe" "\n"
             r"2\arguments=-o output" "\n"
             r"2\workingDirectory=Z:\Game\Data" "\n"
             r"3\title=Last" "\n"
-            r"3\binary=Z:\Tools\Last.exe" "\n",
-            encoding="utf-8",
+            r"3\binary=Z:\Tools\Last.exe" "\n"
         )
+        self.ini.write_text(original, encoding="utf-8")
         with patch("mo2_executable_registration.detect_mo2_processes",
                    return_value={"ok": True, "processes": []}):
             result = remove_mo2_executable(
