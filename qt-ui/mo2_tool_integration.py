@@ -1,4 +1,4 @@
-"""Read-only MO2 generator verification and MO2-native tool launching."""
+"""Read-only MO2 executable verification and MO2-native tool launching."""
 from __future__ import annotations
 
 import os
@@ -25,17 +25,21 @@ _TOOL_NAMES = {
     "outfit_studio": "Outfit Studio",
     "texgen": "TexGen",
     "dyndolod": "DynDOLOD",
+    "custom": "Custom executable",
 }
 
 
 def _classify_tool(title: str, binary: str) -> str | None:
-    """Recognize only the supported Skyrim generator executables."""
-    title_text = str(title or "").casefold()
-    binary_name = Path(str(binary or "").replace("\\", "/")).stem.casefold()
+    """Classify known generators and retain other named Windows executables as custom."""
+    title_text = str(title or "").strip().casefold()
+    binary_text = str(binary or "").strip()
+    binary_name = Path(binary_text.replace("\\", "/")).stem.casefold()
+    if not title_text or not binary_text.lower().endswith(".exe"):
+        return None
     combined = f"{title_text} {binary_name}"
     if "pandora" in combined and "pandora" in binary_name:
         return "pandora"
-    if ("bodyslide" in combined and "bodyslide" in binary_name):
+    if "bodyslide" in combined and "bodyslide" in binary_name:
         return "bodyslide"
     if ("outfit studio" in combined or "outfitstudio" in combined) and "outfitstudio" in binary_name:
         return "outfit_studio"
@@ -43,7 +47,7 @@ def _classify_tool(title: str, binary: str) -> str | None:
         return "texgen"
     if "dyndolod" in combined and "dyndolod" in binary_name:
         return "dyndolod"
-    return None
+    return "custom"
 
 
 def _is_within(path: Path, root: Path) -> bool:
@@ -228,6 +232,17 @@ def verify_mo2_tool_entry(
             "binary": raw_binary, "run_allowed": False, "verification": "Blocked",
             "reason": "; ".join(reasons), "warnings": warnings,
         }
+    if tool_id == "custom":
+        binary_name = Path(raw_binary.replace("\\", "/")).name.casefold()
+        reserved_names = {
+            "skyrimse.exe", "skyrimlauncher.exe", "tesv.exe",
+            "skse64_loader.exe", "skse_loader.exe", "skse64.exe", "skse.exe",
+        }
+        reserved_titles = {"skyrim", "skyrim special edition", "skse", "skse64"}
+        if binary_name in reserved_names or title.casefold() in reserved_titles:
+            reasons.append(
+                "Skyrim and SKSE must be launched through Wyrd's dedicated Skyrim launch controls."
+            )
     if _windows_path_has_symlink(raw_binary, prefix):
         reasons.append("The executable path contains a symlink.")
     from mo2_instances import _resolve_windows_path
@@ -300,7 +315,7 @@ def inspect_mo2_tool_entries(
     instance_record: dict, prefix_root: Path | str, install_root: Path | str,
     game_path: Path | str,
 ) -> dict:
-    """Re-read the selected MO2 instance and verify supported generator entries."""
+    """Re-read the selected MO2 instance and verify recognized and custom executable entries."""
     prefix = Path(prefix_root).expanduser()
     install = Path(install_root).expanduser()
     game = Path(game_path).expanduser()
@@ -346,8 +361,8 @@ def inspect_mo2_tool_entries(
     return {
         "ok": True, "instance": instance, "entries": entries,
         "message": (
-            f"Verified {sum(bool(item['run_allowed']) for item in entries)} of {len(entries)} supported MO2 tool entry/entries."
-            if entries else "No supported Pandora, BodySlide, TexGen or DynDOLOD entries are registered in this MO2 instance."
+            f"Verified {sum(bool(item['run_allowed']) for item in entries)} of {len(entries)} registered MO2 executable(s)."
+            if entries else "No named Windows executable entries are registered in this MO2 instance."
         ),
     }
 
@@ -456,7 +471,7 @@ def launch_mo2_tool(
     steam_root_path: Path | str | None = None, log_path: Path | str | None = None,
     home: Path | None = None,
 ) -> dict:
-    """Launch a verified registered tool through MO2's CLI; never run its binary directly."""
+    """Launch a verified registered executable through MO2's CLI; never run its binary directly."""
     prefix = Path(prefix_root).expanduser()
     install = Path(install_root).expanduser()
     game = Path(game_path).expanduser()
