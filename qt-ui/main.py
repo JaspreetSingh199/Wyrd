@@ -34,6 +34,7 @@ from reshade_workflow import ReShadeWorkflowMixin
 from skse_workflow import SkseWorkflowMixin
 from enb_workflow import EnbWorkflowMixin
 from backup_workflow import BackupManagerWorkflowMixin
+from wine_theme_workflow import WineThemeWorkflowMixin
 from ui_path_helpers import _same_filesystem_path
 from proton_runtime import managed_paths
 
@@ -54,6 +55,7 @@ class MainWindow(
     ReShadeWorkflowMixin,
     EnbWorkflowMixin,
     BackupManagerWorkflowMixin,
+    WineThemeWorkflowMixin,
     MainWindowPagesMixin,
     QMainWindow,
 ):
