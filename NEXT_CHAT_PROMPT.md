@@ -425,3 +425,13 @@ CI finding after Pandora wiring:
   normal Windows path. The removal reindex implementation is also covered
   for array size and subsequent entries. A rerun for the corrected fixture
   is pending; do not ask the user to test until it passes.
+
+
+MO2 executable removal key-format correction:
+- The first new removal regression exposed that the remover looked up
+  QSettings array keys using two literal separators while Wyrd's writer and
+  MO2 INI representation use one. Corrected exact title/binary lookup and
+  post-removal verification to use the writer's actual key format.
+- Code commit: `349727d212bdea32212859574bf7aa96e08dc586`.
+- CI is running for the immediately preceding test-fixture commit and this
+  code fix; verify the run for the latest branch head before user testing.
