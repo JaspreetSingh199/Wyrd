@@ -207,10 +207,9 @@ def apply_proton_tool_window_decorations(prefix_root: Path | str) -> dict:
                 changed.append({"window": window_id, "pid": pid, "application": label,
                                 "method": "kwin-no-border"})
             else:
-                diagnostics.append({
-                    "window": window_id, "properties": properties,
-                    "decoration_error": kwin_result.get("message", "KWin rejected the request."),
-                })
+                window_info["decoration_error"] = kwin_result.get(
+                    "message", "KWin rejected the request."
+                )
             continue
         result = subprocess.run(
             ["xprop", "-id", window_id, "-f", "_MOTIF_WM_HINTS", "32c",
@@ -287,6 +286,8 @@ class ProtonToolWindowDecorationWatcher(QObject):
                 if window_id not in self._logged_window_diagnostics:
                     self._logged_window_diagnostics.add(window_id)
                     logger("Pandora window candidate " + window_id + ": " + item["properties"].replace("\\n", " | "))
+                    if item.get("decoration_error"):
+                        logger("Pandora KWin decoration request failed: " + item["decoration_error"])
         if windows:
             self._last_target_seen = time.monotonic()
             key = tuple((item["window"], item["application"]) for item in windows)
