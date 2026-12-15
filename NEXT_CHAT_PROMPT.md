@@ -92,12 +92,17 @@ Wyrd's fail-closed behavior.
 
 ## Validation status
 
-The latest CI run known before custom-executable support was run
-`49340066601` and passed 347 tests, Qt app smoke checks, compile checks,
-shell syntax checks and release-bundle creation. The custom executable changes
-were committed afterward; CI for the current head must be checked before
-claiming they are validated. Real CachyOS/Proton/MO2 2.5.2 runtime validation
-is still pending.
+GitHub Actions run `49577717589` passed on feature-code commit
+`ae1e5242383f072e9e7db558576c2bbb81ea5d90`:
+- 350 unit tests passed.
+- Qt application imports and main-window construction/paint smoke checks passed.
+- Python compile checks and shell syntax checks passed.
+- Source release bundle built successfully.
+
+That run includes the custom-executable inventory, validation, MO2-native launch
+path, regression tests and updated Qt smoke assertion. Subsequent handoff-only
+documentation changes do not alter the tested application code. Real
+CachyOS/Proton/MO2 2.5.2 runtime validation is still pending.
 
 ## Relevant existing foundation
 
