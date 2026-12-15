@@ -496,3 +496,5 @@ Pandora install handler NameError fix (2026-12-15):
 - Commits: `bb3ab14f21b7c1f91e3d9d958c744148792d7844` (QSettings escaping + title-only exact unique removal API); `57ef3e33b03349c9eb3a6c8ea955b6596ea9c8e7` (Pandora recovery workflow); `61ad6eff85c2853dbb8ee5ef516f91e5a6633833` (decode QSettings values in MO2 inventory); `fb5509f1a26fbf81310f0267c74ee6e7d42564cf` (tests).
 - CI must be checked for latest branch head before asking user to pull. Physical MO2 verification still required. User may need the already-installed broken Pandora package left in place; Wyrd's Remove Pandora should now be able to remove its registration and managed mod if the marker is intact.
 - Never touch `main`, AppID 489830 prefix/saves, or `Pandora Output` / generated output.
+
+- Follow-up test correction: `51ceb156ca5c51ba2ae25b240800466b9506b856` fixes test fixture escaping; CI run `49616731189` is pending at this note.
