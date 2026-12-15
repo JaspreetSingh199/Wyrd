@@ -99,7 +99,7 @@ def _kwin_qdbus_command() -> str | None:
 
 
 def _apply_kwin_no_border(pid: int, caption: str) -> dict:
-    """Ask KWin itself to remove decorations from one verified Pandora window."""
+    """Remove Pandora frame while preserving its complete pre-decoration client geometry."""
     qdbus = _kwin_qdbus_command()
     if not qdbus:
         return {"ok": False, "message": "No qdbus client is available."}
@@ -110,8 +110,11 @@ def _apply_kwin_no_border(pid: int, caption: str) -> dict:
         + "    return win.pid === targetPid && win.caption.indexOf(targetCaption) !== -1;\n"
         + "});\n"
         + "if (matches.length === 1) {\n"
-        + "    matches[0].noBorder = true;\n"
-        + "    print('WYRD_PANDORA_BORDERLESS pid=' + targetPid + ' noBorder=' + matches[0].noBorder);\n"
+        + "    var target = matches[0];\n"
+        + "    var contentGeometry = target.clientGeometry;\n"
+        + "    target.noBorder = true;\n"
+        + "    target.frameGeometry = contentGeometry;\n"
+        + "    print('WYRD_PANDORA_BORDERLESS pid=' + targetPid + ' noBorder=' + target.noBorder + ' geometry=' + target.frameGeometry);\n"
         + "} else {\n"
         + "    print('WYRD_PANDORA_BORDERLESS target-mismatch pid=' + targetPid + ' matches=' + matches.length);\n"
         + "}\n"
