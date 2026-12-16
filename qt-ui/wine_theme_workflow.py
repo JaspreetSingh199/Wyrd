@@ -74,24 +74,29 @@ class WineThemeWorkflowMixin:
             )
             return
         if operation in {"set", "set-full", "set-decorations", "appearance", "revert"}:
+            detail = (
+                "Restores the newest unused Wyrd backup after making a separate safety copy of the current registry. No backups are deleted."
+                if operation == "revert" else
+                "Applies only Wyrd's active/inactive title, border, gradient and frame colours. It does not change fonts or KDE/KWin."
+                if operation == "set-decorations" else
+                "Applies the selected Wine appearance settings after making a byte-for-byte backup of user.reg."
+            )
             answer = QMessageBox.question(
-                self, ("Revert Wyrd Wine Theme?" if operation == "revert" else "Apply Wyrd Wine Theme?"),
-                "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\n\n"
-                + ("Restores the newest unused Wyrd backup after making a separate safety copy of the current registry. No backups are deleted."
-                   if operation == "revert" else
-                   "Wyrd first makes a byte-for-byte backup of user.reg, then applies and verifies the selected colours. "
-                   "Decoration colours affect Wine title bars/frames only where applications use Wine system colours; they do not control KWin.")
-                + "\n\nSkyrim files, saves and MO2 data are not reset. Continue?",
+                self, ("Revert Wyrd Wine Theme?" if operation == "revert" else "Apply Wyrd Wine Decorations?" if operation == "set-decorations" else "Apply Wyrd Wine Theme?"),
+                "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\\n\\n"
+                + detail + "\\n\\nSkyrim files, saves and MO2 data are not reset. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        for name in ("wine_theme_appearance_button", "wine_theme_revert_button"):
-            getattr(self, name).setEnabled(False)
+        for name in ("wine_theme_decorations_button", "wine_theme_appearance_button", "wine_theme_revert_button"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         labels = {"install": "Installing theme file…", "revert": "Restoring previous Wine registry…",
                   "set-decorations": "Applying Wine title-bar/frame colours…",
-                  "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2-only font and title-bar settings…"}
+                  "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2 font and caption settings…"}
         self.wine_theme_status.setText(labels.get(operation, "Working on Wine theme…"))
         worker = _WineThemeWorker(operation, prefix, steam, Path(proton_value), self)
         self._wine_theme_worker = worker
@@ -114,7 +119,7 @@ class WineThemeWorkflowMixin:
         self._run_wine_theme_action("revert")
 
     def _on_wine_theme_completed(self, operation: str, result: dict) -> None:
-        for name in ("wine_theme_appearance_button", "wine_theme_revert_button"):
+        for name in ("wine_theme_decorations_button", "wine_theme_appearance_button", "wine_theme_revert_button"):
             button = getattr(self, name, None)
             if button is not None:
                 button.setEnabled(True)

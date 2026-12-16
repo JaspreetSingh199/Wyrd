@@ -427,14 +427,20 @@ class MainWindowPagesMixin:
 
         wine_theme_panel = panel(
             "MO2 WINE APPEARANCE",
-            "Changes are scoped to the existing Skyrim AppID 489830 Wine prefix and affect Windows applications running inside it, including MO2 and Skyrim. Close both before applying."
+            "Apply Wine title-bar/frame colours first. Font substitution is a separate follow-up action. Both affect Windows applications in Skyrim's existing AppID 489830 prefix; close Skyrim and MO2 before applying."
         )
         wine_theme_actions = QHBoxLayout()
+        self.wine_theme_decorations_button = QPushButton("Set Decorations Only")
+        self.wine_theme_decorations_button.setObjectName("primaryAction")
+        self.wine_theme_decorations_button.setToolTip(
+            "Applies only Wyrd's active/inactive Wine title-bar, border, gradient and frame colours. Does not change KDE/KWin."
+        )
+        self.wine_theme_decorations_button.clicked.connect(self.set_wyrd_wine_decorations)
+        wine_theme_actions.addWidget(self.wine_theme_decorations_button)
         self.wine_theme_appearance_button = QPushButton("Apply MO2 Font + Title Bar")
-        self.wine_theme_appearance_button.setObjectName("primaryAction")
+        self.wine_theme_appearance_button.setObjectName("secondaryAction")
         self.wine_theme_appearance_button.setToolTip(
-            "Backs up user.reg, maps MS Shell Dlg fonts to Noto Sans, and adjusts Wine caption dimensions. "
-            "This does not change KDE or other Wine prefixes. Font substitution is stored machine-wide inside this prefix."
+            "Separate follow-up: applies the Noto Sans modern dialog-font mapping and compact Wine caption metrics."
         )
         self.wine_theme_appearance_button.clicked.connect(self.apply_mo2_wine_appearance)
         wine_theme_actions.addWidget(self.wine_theme_appearance_button)
@@ -446,15 +452,12 @@ class MainWindowPagesMixin:
         self.wine_theme_revert_button.clicked.connect(self.revert_wyrd_wine_theme)
         wine_theme_actions.addWidget(self.wine_theme_revert_button)
         add_info_button(
-            wine_theme_actions, self, "MO2 Wine Appearance",
-            "Applies machine-wide Noto Sans font substitutions and compact caption metrics inside Skyrim's AppID 489830 Wine prefix. These affect Windows applications running in that prefix, including MO2 and Skyrim. "
-            "It does not modify KDE, other Wine prefixes, MO2 files or Skyrim saves. Wine visual-style rendering controls "
-            "the actual minimize/maximize/close glyph artwork; these registry settings adjust caption sizing but do not replace those icons. "
-            "A byte-for-byte user.reg backup is created before applying. Restart MO2 to see font changes."
+            wine_theme_actions, self, "Wine Decorations",
+            "Applies only the Wyrd active/inactive title, border, gradient and window-frame colours to HKCU\\Control Panel\\Colors in Skyrim's existing AppID 489830 Proton prefix. It does not alter KDE/KWin, fonts, MO2 files, Skyrim files or saves. Wyrd makes a byte-for-byte user.reg backup and verifies the exported registry values."
         )
         wine_theme_actions.addStretch(1)
         wine_theme_panel.layout().addLayout(wine_theme_actions)
-        self.wine_theme_status = QLabel("MO2 Wine appearance has not been changed by Wyrd.")
+        self.wine_theme_status = QLabel("Wine decorations have not been changed by Wyrd.")
         self.wine_theme_status.setObjectName("muted")
         self.wine_theme_status.setWordWrap(True)
         wine_theme_panel.layout().addWidget(self.wine_theme_status)

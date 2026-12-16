@@ -104,8 +104,12 @@ def _read_exported_colors(path: Path) -> dict[str, str]:
     if path.is_symlink() or not path.is_file():
         return {}
     try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError:
+        payload = path.read_bytes()
+        if payload.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+            text = payload.decode("utf-16")
+        else:
+            text = payload.decode("utf-8-sig", errors="replace")
+    except (OSError, UnicodeError):
         return {}
     colors = {}
     section = False

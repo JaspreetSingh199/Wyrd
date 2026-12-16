@@ -597,3 +597,14 @@ Pandora install handler NameError fix (2026-12-15):
 - Wine preserves the legacy MS Shell Dlg mapping as Tahoma while applying Noto Sans to MS Shell Dlg 2. Wyrd's previous verification incorrectly required both mappings to be Noto Sans, producing a false failure even though the modern dialog mapping was applied.
 - Import now explicitly sets only `MS Shell Dlg 2=Noto Sans`, leaves the legacy Tahoma mapping intact, and verifies the modern mapping. Success message explains this behavior.
 - CI on commit 7595816 had compile checks passing; fast contract tests failed due one new assertion incorrectly forbidding HKCU anywhere in the .reg file (the valid WindowMetrics section is HKCU) plus four existing failures in MO2 executable registration / KWin tests. Remove the incorrect assertion. Continue tracking unrelated failures separately.
+
+
+## Wine decorations-only restoration (2026-12-16)
+
+- User asked to restore Part 1 independently: Wine title-bar/frame decorations first; font action remains a separate later step.
+- Re-exposed the existing `set_wyrd_theme(..., decoration_only=True)` operation as **Set Decorations Only**. It applies only Active/Inactive title, border, gradient, title text and WindowFrame colours in HKCU\\Control Panel\\Colors. It does not apply the full palette, font substitutions or KWin changes.
+- Retained the existing safety behavior: verify AppID 489830 prefix, require Skyrim/MO2 closed, create byte-for-byte timestamped user.reg backup, import via selected Proton, export and verify exact selected colour values.
+- Fixed exported registry decoding in `_read_exported_colors`: Wine regedit exports UTF-16 (often BOM-marked), so decode UTF-16 when BOM is present and keep UTF-8 fallback. This prevents false failures.
+- Restored a dedicated UI button and safe enable/disable handling. Font action remains separate and is not run as part of Part 1.
+- Added regression test for decoration-only import scope, UTF-16 export verification, backup integrity and unchanged source user.reg.
+- Latest branch head after this work: update after commit. CI/runtime validation pending. Never touch main or reset AppID 489830 prefix/saves.
