@@ -654,3 +654,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Added regression tests: marker files never selected; invalid timestamp-only backups rejected; valid backup restored; all marker/backups retained.
 - IMPORTANT: User's live registry is currently invalid. Do not launch MO2/Skyrim or run further Proton operations until recovery. Need inspect valid backup sizes/content and restore a known valid copy with explicit user command; preserve all existing backups. Do not auto-restore from latest timestamp.
 - This is an urgent recovery issue. Part 1 appearance remains paused; Part 2 font remains separate.
+
+
+## Proton helper invocation correction (2026-12-16)
+
+- User restored a valid AppID 489830 user.reg from the 2026-12-15 backup. Skyrim launches normally when started directly through Steam; Wyrd's registry helper path has not yet been retested.
+- Confirmed against Valve Proton's launcher source that `runinprefix` initializes the Proton session without prefix-update/game setup and executes the requested utility directly through Proton's own Wine binary. `run` is the game-launch path and is inappropriate for registry maintenance utilities.
+- Changed decoration registry add/query/export calls and MO2 appearance regedit import/export calls from `proton run` to `proton runinprefix`.
+- Added regression coverage asserting helper calls use runinprefix. Preserve existing env setup and AppID validation; no compatibility tool selection changes.
+- Next: CI, then user can test Set Decorations Only once on recovered prefix. If Proton reports registry invalid again, stop immediately; do not attempt revert or repeat writes. Verify user.reg header after operation.

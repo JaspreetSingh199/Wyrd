@@ -156,7 +156,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         # This avoids silent import failures across registry-file encodings.
         for key, value in sorted(colors.items()):
             added = subprocess.run(
-                [str(launcher), "run", "reg.exe", "add",
+                [str(launcher), "runinprefix", "reg.exe", "add",
                  r"HKCU\Control Panel\Colors",
                  "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
                 cwd=str(steam_root), env=env, capture_output=True,
@@ -170,7 +170,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
                     + " The original user.reg backup was retained."
                 )
         query = subprocess.run(
-            [str(launcher), "run", "reg.exe", "query",
+            [str(launcher), "runinprefix", "reg.exe", "query",
              r"HKCU\Control Panel\Colors"],
             cwd=str(steam_root), env=env, capture_output=True,
             text=True, timeout=120, check=False,
@@ -192,7 +192,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
             export_path = Path(handle.name)
         export_path.unlink(missing_ok=True)
         exported = subprocess.run(
-            [str(launcher), "run", "regedit", "/E", str(export_path),
+            [str(launcher), "runinprefix", "regedit", "/E", str(export_path),
              r"HKEY_CURRENT_USER\Control Panel\Colors"],
             cwd=str(steam_root), env=env, capture_output=True, text=True,
             timeout=120, check=False,
@@ -321,7 +321,7 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
         env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)
         env.update({"SteamAppId": APP_ID, "SteamGameId": APP_ID,
                     "STEAM_COMPAT_APP_ID": APP_ID, "STEAM_COMPAT_DATA_PATH": str(prefix)})
-        imported = subprocess.run([str(launcher), "run", "regedit", "/S", str(import_path)],
+        imported = subprocess.run([str(launcher), "runinprefix", "regedit", "/S", str(import_path)],
                                   cwd=str(steam_root), env=env, capture_output=True,
                                   text=True, timeout=120, check=False)
         if imported.returncode != 0:
@@ -330,7 +330,7 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
         with tempfile.NamedTemporaryFile(suffix=".reg", delete=False) as handle:
             export_path = Path(handle.name)
         export_path.unlink(missing_ok=True)
-        exported = subprocess.run([str(launcher), "run", "regedit", "/E", str(export_path),
+        exported = subprocess.run([str(launcher), "runinprefix", "regedit", "/E", str(export_path),
                                    r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes"],
                                   cwd=str(steam_root), env=env, capture_output=True,
                                   text=True, timeout=120, check=False)
