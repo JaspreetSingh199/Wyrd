@@ -709,3 +709,11 @@ Pandora install handler NameError fix (2026-12-15):
 - Root cause: `_run_wine_theme_action` disabled five controls, while `_on_wine_theme_completed` re-enabled only three.
 - Fixed the completion handler to re-enable all five controls after every worker completion, whether the operation succeeds or fails.
 - Verify CI for the new branch head. User should pull and retry; no Wine registry or prefix changes are part of this UI-only fix.
+
+## Wine revert validation and confirmation fix (2026-12-16)
+
+- User reported the MO2 font-fix revert confirmation incorrectly said **Revert Wine Colours?**, then the operation failed with **Selected backup failed Wine registry header validation**.
+- Root cause: both revert functions performed a redundant header check against a byte literal containing a literal backslash-n sequence, while the shared validator correctly checks the first registry header line. Removed the incorrect check and retained the shared strict validator before restore.
+- Confirmation copy now distinguishes **Revert MO2 Font Fix?** from **Revert Title Bar Colours?**, with accurate scope text.
+- Added tests for valid/invalid MO2 font backup restoration, preserving live registry on invalid backups, and restored-marker behavior. Existing title-colour revert tests remain.
+- CI must be checked for this head. Do not ask user to retry revert until tests pass; no user prefix was changed by this code fix.
