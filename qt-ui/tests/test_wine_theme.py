@@ -178,8 +178,8 @@ class WineThemeTests(unittest.TestCase):
             )
 
         self.assertTrue(result["ok"], result)
-        self.assertTrue(imported["payload"].startswith((b"\\xff\\xfe", b"\\xfe\\xff")))
-        self.assertIn("HKEY_CURRENT_USER\\\\Control Panel\\\\Colors", imported["text"])
+        self.assertTrue(imported["payload"].startswith((b"\xff\xfe", b"\xfe\xff")))
+        self.assertIn("HKEY_CURRENT_USER\\Control Panel\\Colors", imported["text"])
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
     def test_set_refuses_missing_registry_without_creating_backup(self):
