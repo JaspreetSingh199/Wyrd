@@ -436,17 +436,11 @@ class MainWindowPagesMixin:
         troubleshooting_layout.addWidget(registry_panel)
 
         mo2_font_panel = panel(
-            "MO2 QT SCALING TEST",
-            "Launch MO2 once with Qt's QT_SCALE_FACTOR=1.25 environment override. This affects only that MO2 process; it does not change Wine registry values, Skyrim, KDE or future launches."
+            "MO2 APPEARANCE",
+            "If MO2's text or controls are difficult to read, try changing the Style under MO2 Settings → Theme. "
+            "Different themes may provide a more comfortable font size and overall appearance."
         )
         mo2_font_actions = QHBoxLayout()
-        self.wine_theme_appearance_button = QPushButton("Test MO2 Qt Scale (1.25×)")
-        self.wine_theme_appearance_button.setObjectName("primaryAction")
-        self.wine_theme_appearance_button.setToolTip(
-            "Opens MO2 through Wyrd's normal Steam/Proton launch flow with QT_SCALE_FACTOR=1.25 for this session only."
-        )
-        self.wine_theme_appearance_button.clicked.connect(self.launch_mo2_qt_scaled_test)
-        mo2_font_actions.addWidget(self.wine_theme_appearance_button)
         self.wine_theme_decorations_button = QPushButton("Set Title Bar Colours")
         self.wine_theme_decorations_button.setObjectName("secondaryAction")
         self.wine_theme_decorations_button.setToolTip(
@@ -467,10 +461,6 @@ class MainWindowPagesMixin:
         mo2_font_actions.addWidget(self.winecfg_button)
         mo2_font_actions.addStretch(1)
         mo2_font_panel.layout().addLayout(mo2_font_actions)
-        self.wine_theme_status = QLabel("MO2 Qt scaling test has not been run. Normal MO2 launches remain unchanged.")
-        self.wine_theme_status.setObjectName("muted")
-        self.wine_theme_status.setWordWrap(True)
-        mo2_font_panel.layout().addWidget(self.wine_theme_status)
         troubleshooting_layout.addWidget(mo2_font_panel)
 
         diagnostics_grid = QGridLayout()
