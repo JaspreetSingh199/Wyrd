@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
 from wyrd_settings import read_settings, write_settings, reset_wyrd_settings
 from launch_models import LaunchSession
 from logs_workflow import LogsWorkflowMixin
-from ui_styles import APP_STYLE as STYLE
 from ui_pages import MainWindowPagesMixin
 from ui_artwork import ArtworkFrame
 from launch_workflow import LaunchWorkflowMixin
@@ -490,8 +489,6 @@ class MainWindow(
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
     window = MainWindow()
     window.show()
     return app.exec()
