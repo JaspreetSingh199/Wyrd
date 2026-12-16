@@ -123,12 +123,15 @@ def _read_exported_colors(path: Path) -> dict[str, str]:
 
 
 def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
-                   theme_source: Path) -> dict:
+                   theme_source: Path, *, decoration_only: bool = False) -> dict:
     """Back up the live user registry, apply the Wyrd palette and verify by export."""
     import_path = export_path = backup_path = None
     try:
         prefix, pfx = _validate_prefix(prefix_root, steam_root)
         colors = _parse_theme(theme_source)
+        if decoration_only:
+            keys = {"ActiveBorder", "ActiveTitle", "GradientActiveTitle", "GradientInactiveTitle", "InactiveBorder", "InactiveTitle", "InactiveTitleText", "TitleText", "WindowFrame"}
+            colors = {key: value for key, value in colors.items() if key in keys}
         proton = Path(proton_path).expanduser()
         launcher = proton / "proton"
         if proton.is_symlink() or launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
@@ -185,3 +188,56 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         for temporary in (import_path, export_path):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+
+
+def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
+    """Restore the newest unused Wyrd registry snapshot without deleting backups."""
+    safety_backup = None
+    try:
+        _prefix, pfx = _validate_prefix(prefix_root, steam_root)
+        registry = pfx / "user.reg"
+        candidates = sorted(
+            (p for p in registry.parent.glob("user.reg.wyrd-theme-backup-*")
+             if p.is_file() and not p.is_symlink() and not Path(str(p) + ".restored").exists()),
+            key=lambda p: p.name, reverse=True,
+        )
+        if not candidates:
+            raise RuntimeError("No unused Wyrd Wine theme backup was found.")
+        backup = candidates[0]
+        payload = backup.read_bytes()
+        if not payload:
+            raise RuntimeError("The selected registry backup is empty.")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        safety_backup = registry.with_name(f"user.reg.wyrd-theme-before-revert-{stamp}")
+        shutil.copy2(registry, safety_backup)
+        if safety_backup.read_bytes() != registry.read_bytes():
+            raise RuntimeError("Could not verify the pre-revert safety backup.")
+        temporary = registry.with_name(f"user.reg.wyrd-theme-restore-{stamp}.tmp")
+        try:
+            with temporary.open("xb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, registry)
+            if registry.read_bytes() != payload:
+                raise RuntimeError("Restored registry failed byte-for-byte verification.")
+            marker = Path(str(backup) + ".restored")
+            with marker.open("x", encoding="utf-8") as handle:
+                handle.write(stamp + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception:
+            rollback = registry.with_name(f"user.reg.wyrd-theme-rollback-{stamp}.tmp")
+            with rollback.open("xb") as handle:
+                handle.write(safety_backup.read_bytes())
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(rollback, registry)
+            raise
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"ok": True, "backup": str(safety_backup),
+                "message": "Previous Wine registry restored and verified. All backups were retained."}
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "message": str(error),
+                "backup": str(safety_backup) if safety_backup and safety_backup.exists() else ""}

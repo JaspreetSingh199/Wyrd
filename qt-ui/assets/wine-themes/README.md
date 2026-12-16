@@ -50,3 +50,16 @@ apply this to the default `~/.wine` prefix by accident.
 This file is a passive theme asset. Wyrd does not install or apply it
 automatically. Applying it manually changes color values in the selected
 prefix's user registry. Back up the prefix before experimenting.
+
+
+## Decorations-only and revert controls
+
+**Set Decorations Only** applies the Wine title-bar and frame colour subset
+(Active/Inactive title, border, gradient and frame colours). This remains a
+Wine registry palette; it does not set Linux compositor/KWin decoration colours
+and cannot force Qt applications to use Wine colours.
+
+**Revert** restores the newest unused Wyrd registry backup. Before restoring,
+Wyrd creates and verifies a separate safety copy of the current user.reg.
+Original backups are retained; a sidecar marker prevents the same snapshot from
+being selected repeatedly. Skyrim and MO2 must be closed.

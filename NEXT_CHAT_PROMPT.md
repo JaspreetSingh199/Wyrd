@@ -553,3 +553,11 @@ Pandora install handler NameError fix (2026-12-15):
 - Commits: 95c98a6 theme engine; b79c065 workflow; 0bf8ff1 Troubleshooting controls; 7091cfd MainWindow wiring; 3123c06 tests; 0ee994c theme README; a5864a9 Qt smoke assertion.
 - CI must be checked at latest branch head. Earlier test runs before the new theme test was included had four known unrelated failures in MO2 executable registration and KWin window-manager tests; don't misattribute those to the theme work. Confirm the new test_wine_theme.py tests actually execute in the latest full contract run.
 - Real Proton prefix install/apply validation remains pending. Do not apply automatically. Preserve AppID 489830 prefix/saves, never work on main.
+
+
+## Wine theme controls follow-up (2026-12-16)
+
+- Added a distinct Wine title-bar/frame colour subset action. It does not control native KWin/Linux decorations.
+- Added registry revert: newest unused Wyrd backup is restored after making a separate current-registry safety copy; bytes are verified and backups are retained.
+- Added Pandora Steam launch-options guidance for the optional PROTON_NO_WM_DECORATION=1 %command% workaround. Wyrd does not edit Steam options or overwrite existing options.
+- CI still needs to validate these changes. Physical CachyOS/Proton validation remains pending.

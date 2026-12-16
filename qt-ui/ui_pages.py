@@ -447,6 +447,16 @@ class MainWindowPagesMixin:
         )
         self.wine_theme_set_button.clicked.connect(self.set_wyrd_wine_theme)
         wine_theme_actions.addWidget(self.wine_theme_set_button)
+        self.wine_theme_decorations_button = QPushButton("Set Decorations Only")
+        self.wine_theme_decorations_button.setObjectName("secondaryAction")
+        self.wine_theme_decorations_button.setToolTip("Applies Wine title-bar/frame colours only; does not change native KWin decorations.")
+        self.wine_theme_decorations_button.clicked.connect(self.set_wyrd_wine_decorations)
+        wine_theme_actions.addWidget(self.wine_theme_decorations_button)
+        self.wine_theme_revert_button = QPushButton("Revert")
+        self.wine_theme_revert_button.setObjectName("secondaryAction")
+        self.wine_theme_revert_button.setToolTip("Restores the newest unused Wyrd registry backup after making a safety copy.")
+        self.wine_theme_revert_button.clicked.connect(self.revert_wyrd_wine_theme)
+        wine_theme_actions.addWidget(self.wine_theme_revert_button)
         add_info_button(
             wine_theme_actions, self, "Wyrd Wine Theme",
             "Install copies the passive .theme file into the selected Skyrim Proton prefix. Set applies its classic Wine system-colour palette. "
@@ -1746,6 +1756,13 @@ class MainWindowPagesMixin:
         self.mo2_pandora_remove_button.clicked.connect(self.remove_pandora_from_page)
         pandora_actions.addWidget(self.mo2_pandora_remove_button)
         pandora_panel.layout().addLayout(pandora_actions)
+        add_info_button(
+            pandora_actions, self, "Pandora title-bar workaround",
+            "If Pandora's title bar is clipped when launched from Steam, open Steam → Skyrim → Properties → Launch Options. "
+            "Optional workaround: PROTON_NO_WM_DECORATION=1 %command% . "
+            "If options already exist, preserve them and add the variable to the existing command; do not replace other options. "
+            "Wyrd does not edit Steam launch options automatically."
+        )
         mo2_tool_grid.addWidget(pandora_panel, 0, 0)
 
         bodyslide_panel = panel(
