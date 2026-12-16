@@ -663,3 +663,10 @@ Pandora install handler NameError fix (2026-12-15):
 - Changed decoration registry add/query/export calls and MO2 appearance regedit import/export calls from `proton run` to `proton runinprefix`.
 - Added regression coverage asserting helper calls use runinprefix. Preserve existing env setup and AppID validation; no compatibility tool selection changes.
 - Next: CI, then user can test Set Decorations Only once on recovered prefix. If Proton reports registry invalid again, stop immediately; do not attempt revert or repeat writes. Verify user.reg header after operation.
+
+
+## MO2 Open Mod List game-path synchronization
+
+- The per-instance Open MO2 Mod List action verifies the existing Proton drive mapping and synchronizes Skyrim SE General.gamePath before opening MO2.
+- Synchronization covers global instances and the portable instance at the verified MO2 install root (and its instances/ child), using the existing safe INI updater.
+- The launch is fail-closed if the drive mapping, Proton path, or INI synchronization cannot be verified. Other MO2 settings are preserved.

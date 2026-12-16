@@ -25,6 +25,7 @@ from process_monitor import detect_mo2_processes, snapshot_wyrd_session
 from proton_runtime import managed_paths
 from steam_client import activate_steam_client, steam_client_status
 from steam_mo2_launch import _persist_mo2_selected_profile, create_skse_virtual_session, create_base_only_virtual_session
+from mo2_game_mapping import verify_mo2_game_mapping
 from virtual_deployment_session import start_virtual_deployment_session
 
 
@@ -147,12 +148,39 @@ class Mo2ManagementWorkflowMixin:
             self._log("Steam is ready. Checking Skyrim's Bethesda Installed Path before opening MO2.")
             self.progress_label.setText("Steam is ready; checking Skyrim's registry path…")
             self._close_launch_loader("Steam ready", "Checking Skyrim's registry path.")
-            self.ensure_skyrim_registry(
-                on_success=lambda name=instance_name, profile=profile_name: QTimer.singleShot(
-                    0,
-                    lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile),
+            def open_after_mapping(name=instance_name, profile=profile_name):
+                try:
+                    game = Path(self.game_state.get("game_dir", "")).expanduser()
+                    prefix = _steam_prefix_for_game_path(str(game))
+                    proton_value = self.proton_combo.currentData()
+                    install_value = (
+                        (getattr(self, "instance_state", {}) or {}).get("installation", {}) or {}
+                    ).get("install")
+                    mapping_state, mapping_messages = verify_mo2_game_mapping(
+                        game, prefix, str(proton_value) if proton_value else None,
+                        install_root=Path(install_value).expanduser() if install_value else None,
+                    )
+                    for line in mapping_messages:
+                        self._log(line)
+                    if not mapping_state.get("ok"):
+                        detail = mapping_state.get("message", "Unknown game-path verification failure.")
+                        self.progress_label.setText("MO2 was not opened: Skyrim game path could not be verified.")
+                        QMessageBox.warning(
+                            self, "MO2 game path could not be verified",
+                            "Wyrd could not safely verify/synchronize Skyrim's game path in MO2. "
+                            "No MO2 window was opened.\\n\\n" + detail,
+                        )
+                        return
+                except Exception as error:
+                    self._log("MO2 game-path synchronization failed safely: " + str(error))
+                    QMessageBox.warning(self, "MO2 game path could not be verified", str(error))
+                    return
+                self.ensure_skyrim_registry(
+                    on_success=lambda: QTimer.singleShot(
+                        0, lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile)
+                    )
                 )
-            )
+            QTimer.singleShot(0, open_after_mapping)
             return
 
         if pending["attempts"] >= 120:

@@ -32,7 +32,8 @@ def _reject_symlinked_path_components(path: Path, label: str) -> Path:
 
 
 def synchronize_mo2_instance_game_paths(
-    prefix_root: Path, game_path: Path, windows_game_path: str,
+    prefix_root: Path, game_path: Path, windows_game_path: str, *,
+    install_root: Path | None = None,
 ) -> dict:
     """Update only Skyrim instances' General.gamePath before MO2 inventory.
 
@@ -58,17 +59,23 @@ def synchronize_mo2_instance_game_paths(
         updated = []
         unchanged = []
         skipped = []
-        for user in sorted(users.iterdir(), key=lambda item: item.name.casefold()):
-            if user.is_symlink() or not user.is_dir():
+        roots = _instance_roots(resolved_prefix, install_root)
+        for root in roots:
+            if root.is_symlink() or not root.is_dir():
                 continue
-            appdata = user / "AppData"
-            local = appdata / "Local"
-            root = local / "ModOrganizer"
-            if any(component.is_symlink() for component in (appdata, local, root)):
+            entries = []
+            if (root / "ModOrganizer.ini").is_file():
+                entries.append(root)  # Portable instance: config beside ModOrganizer.exe.
+            try:
+                entries.extend(sorted(root.iterdir(), key=lambda item: item.name.casefold()))
+            except OSError as error:
+                skipped.append(str(root) + ": " + str(error))
                 continue
-            if not root.is_dir():
-                continue
-            for instance in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
+            seen = set()
+            for instance in entries:
+                if instance in seen:
+                    continue
+                seen.add(instance)
                 if instance.is_symlink() or not instance.is_dir():
                     continue
                 ini = instance / "ModOrganizer.ini"

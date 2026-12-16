@@ -14,7 +14,8 @@ from mo2_registry import synchronize_mo2_instance_game_paths
 
 
 def verify_mo2_game_mapping(
-    game_path: Path, prefix_path: Path, proton_value: str | None
+    game_path: Path, prefix_path: Path, proton_value: str | None, *,
+    install_root: Path | None = None,
 ) -> tuple[dict, list[str]]:
     """Return verified mapping state and diagnostic messages; fail closed."""
     messages: list[str] = []
@@ -43,7 +44,8 @@ def verify_mo2_game_mapping(
                 messages.append(failure)
             sync_state = (
                 synchronize_mo2_instance_game_paths(
-                    prefix_path, game_path, state["windows_game_path"]
+                    prefix_path, game_path, state["windows_game_path"],
+                    install_root=install_root,
                 )
                 if wine_path_state.get("ok") else
                 {"ok": False, "message": wine_path_state.get(
