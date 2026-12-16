@@ -168,7 +168,7 @@ class Mo2ManagementWorkflowMixin:
                         QMessageBox.warning(
                             self, "MO2 game path could not be verified",
                             "Wyrd could not safely verify/synchronize Skyrim's game path in MO2. "
-                            "No MO2 window was opened.\\n\\n" + detail,
+                            "No MO2 window was opened.\n\n" + detail,
                         )
                         return
                 except Exception as error:
