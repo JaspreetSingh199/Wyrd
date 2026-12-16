@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 from mo2_library_dialog import Mo2LibraryDialog
 from ui_artwork import ArtworkFrame
-from ui_components import add_info_button, panel, style_combo_popup
+from ui_components import add_info_button, panel
 from ui_path_helpers import initial_mo2_dialog_paths
 from reshade_maintenance import ReShadeMaintenancePanel
 
@@ -57,14 +57,6 @@ class _AnimatedDisclosure(QWidget):
         self.button = QToolButton()
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.button.setObjectName("disclosureToggle")
-        self.button.setStyleSheet(
-            "QToolButton#disclosureToggle {"
-            " text-align: left; padding: 8px 14px; border: 1px solid #64777b;"
-            " border-radius: 7px; background: #192a30; color: #d8dfdc; font-weight: 600;"
-            "}"
-            "QToolButton#disclosureToggle:hover { background: #243a40; border-color: #b49a68; }"
-            "QToolButton#disclosureToggle:checked { background: #263c41; border-color: #b49a68; }"
-        )
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.button.setText(title)
         self.button.setCheckable(True)
@@ -170,6 +162,16 @@ class MainWindowPagesMixin:
         hero_header.addLayout(session_column)
         hero_layout.addLayout(hero_header)
         setup_layout.addWidget(hero_banner)
+
+        # Keep MO2 appearance troubleshooting in the user's MO2 theme settings.
+        self.mo2_theme_guidance = QLabel(
+            "Having trouble with MO2 fonts or appearance? Try changing the theme "
+            "in Mod Organizer 2's settings. Some themes may work better with "
+            "your desktop environment."
+        )
+        self.mo2_theme_guidance.setObjectName("mo2ThemeGuidance")
+        self.mo2_theme_guidance.setWordWrap(True)
+        setup_layout.addWidget(self.mo2_theme_guidance)
 
         # Preserve the environment checklist and its Maintenance actions.
         self.precheck_panel = QFrame()
@@ -296,7 +298,6 @@ class MainWindowPagesMixin:
         runtime_details.addWidget(runtime_caption)
         self.proton_combo = QComboBox()
         self.proton_combo.setObjectName("runtimePicker")
-        style_combo_popup(self.proton_combo)
         self.proton_combo.setMinimumWidth(180)
         self.proton_combo.setSizePolicy(
             QSizePolicy.Policy.MinimumExpanding,
@@ -591,7 +592,6 @@ class MainWindowPagesMixin:
         initial_target = self._downgrader_target_combo.findData("1.5.97")
         if initial_target >= 0:
             self._downgrader_target_combo.setCurrentIndex(initial_target)
-        style_combo_popup(self._downgrader_target_combo)
         self._downgrader_target_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         target_row.addWidget(self._downgrader_target_combo, 1)
         target_row.addStretch(1)
@@ -846,7 +846,6 @@ class MainWindowPagesMixin:
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         self._downgrader_jobs_combo.setPlaceholderText("No saved version jobs")
-        style_combo_popup(self._downgrader_jobs_combo)
         jobs_layout.addWidget(self._downgrader_jobs_combo)
         self._downgrader_jobs_summary = QLabel("Checking saved jobs…")
         self._downgrader_jobs_summary.setObjectName("muted")
@@ -888,7 +887,6 @@ class MainWindowPagesMixin:
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         self._downgrader_backup_combo.setToolTip("Choose one of the discovered Wyrd game backups. The current Skyrim installation is retained separately when restoring.")
-        style_combo_popup(self._downgrader_backup_combo)
         restore_panel.layout().addWidget(self._downgrader_backup_combo)
         restore_row = QHBoxLayout()
         self._downgrader_restore_button = QPushButton("Restore game backup")
@@ -1211,7 +1209,6 @@ class MainWindowPagesMixin:
         self.reshade_preset_combo = QComboBox()
         self.reshade_preset_combo.setMinimumWidth(260)
         self.reshade_preset_combo.setEnabled(False)
-        style_combo_popup(self.reshade_preset_combo)
         self.reshade_preset_combo.currentIndexChanged.connect(
             lambda _index: self._update_reshade_preset_summary()
         )
