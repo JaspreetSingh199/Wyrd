@@ -252,7 +252,7 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: b
             )
         backup = candidates[0]
         payload = backup.read_bytes()
-        if not payload.startswith(b"WINE REGISTRY Version 2\\n"):
+        if not _is_valid_wine_registry_backup(backup):
             raise RuntimeError("Selected backup failed Wine registry header validation.")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         safety_backup = registry.with_name(f"user.reg.wyrd-theme-before-revert-{stamp}")
@@ -311,7 +311,7 @@ def revert_mo2_wine_appearance(prefix_root: Path, steam_root: Path) -> dict:
             )
         backup = candidates[0]
         payload = backup.read_bytes()
-        if not payload.startswith(b"WINE REGISTRY Version 2\\n"):
+        if not _is_valid_wine_registry_backup(backup):
             raise RuntimeError("Selected backup failed Wine registry header validation.")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         safety_backup = registry.with_name(f"user.reg.wyrd-mo2-appearance-before-revert-{stamp}")
