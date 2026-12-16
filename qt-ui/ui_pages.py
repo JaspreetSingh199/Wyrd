@@ -436,28 +436,17 @@ class MainWindowPagesMixin:
         troubleshooting_layout.addWidget(registry_panel)
 
         mo2_font_panel = panel(
-            "MO2 FONT RENDERING",
-            "Apply the Noto Sans font substitution for Windows dialog-font aliases used by applications in Skyrim's existing AppID 489830 Proton prefix. Close Skyrim and MO2 before applying. This does not change title bars, window decorations or KDE."
+            "MO2 QT SCALING TEST",
+            "Launch MO2 once with Qt's QT_SCALE_FACTOR=1.25 environment override. This affects only that MO2 process; it does not change Wine registry values, Skyrim, KDE or future launches."
         )
         mo2_font_actions = QHBoxLayout()
-        self.wine_theme_appearance_button = QPushButton("Apply MO2 Font Fix")
+        self.wine_theme_appearance_button = QPushButton("Test MO2 Qt Scale (1.25×)")
         self.wine_theme_appearance_button.setObjectName("primaryAction")
         self.wine_theme_appearance_button.setToolTip(
-            "Backs up the existing Wine registry, applies the Noto Sans modern dialog-font substitution, and verifies the saved value."
+            "Opens MO2 through Wyrd's normal Steam/Proton launch flow with QT_SCALE_FACTOR=1.25 for this session only."
         )
-        self.wine_theme_appearance_button.clicked.connect(self.apply_mo2_wine_appearance)
+        self.wine_theme_appearance_button.clicked.connect(self.launch_mo2_qt_scaled_test)
         mo2_font_actions.addWidget(self.wine_theme_appearance_button)
-        self.wine_theme_revert_button = QPushButton("Revert MO2 Font Fix")
-        self.wine_theme_revert_button.setObjectName("secondaryAction")
-        self.wine_theme_revert_button.setToolTip(
-            "Restores the previous MO2 font-fix registry backup after making a separate safety copy."
-        )
-        self.wine_theme_revert_button.clicked.connect(self.revert_wyrd_wine_theme)
-        mo2_font_actions.addWidget(self.wine_theme_revert_button)
-        add_info_button(
-            mo2_font_actions, self, "MO2 Font Fix",
-            "Applies only the Noto Sans mapping for the modern Windows dialog-font alias in the existing Skyrim AppID 489830 Proton prefix. It does not change KDE, title bars, window decorations, MO2 files, Skyrim files or saves. Wyrd creates a byte-for-byte user.reg backup and verifies the registry value."
-        )
         self.wine_theme_decorations_button = QPushButton("Set Title Bar Colours")
         self.wine_theme_decorations_button.setObjectName("secondaryAction")
         self.wine_theme_decorations_button.setToolTip(
@@ -478,7 +467,7 @@ class MainWindowPagesMixin:
         mo2_font_actions.addWidget(self.winecfg_button)
         mo2_font_actions.addStretch(1)
         mo2_font_panel.layout().addLayout(mo2_font_actions)
-        self.wine_theme_status = QLabel("MO2 font rendering and Wine title-bar colours have not been changed by Wyrd.")
+        self.wine_theme_status = QLabel("MO2 Qt scaling test has not been run. Normal MO2 launches remain unchanged.")
         self.wine_theme_status.setObjectName("muted")
         self.wine_theme_status.setWordWrap(True)
         mo2_font_panel.layout().addWidget(self.wine_theme_status)
