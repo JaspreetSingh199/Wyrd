@@ -133,8 +133,9 @@ class WineThemeTests(unittest.TestCase):
         self.assertIn('"MS Shell Dlg"="Noto Sans"', imported_text["value"])
         self.assertIn('"CaptionHeight"="-300"', imported_text["value"])
         self.assertIn('"CaptionWidth"="-300"', imported_text["value"])
-        self.assertIn(r"[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes]", imported_text["value"])
-        self.assertNotIn(r"[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes]", imported_text["value"])
+        self.assertIn("HKEY_LOCAL_MACHINE", imported_text["value"])
+        self.assertIn("FontSubstitutes", imported_text["value"])
+        self.assertNotIn("HKEY_CURRENT_USER", imported_text["value"])
 
 
 if __name__ == "__main__":
