@@ -71,9 +71,9 @@ jobs:
           ]
           assert actual_pages == expected_pages, actual_pages
           assert window.environment_nav.text() == "ᚱ   Launch"
-          assert window.wine_theme_install_button.text() == "Install Wyrd Theme"
-          assert window.wine_theme_set_button.text() == "Set Wyrd Theme"
-          assert window.wine_theme_status.text() == "Theme not installed or applied by Wyrd yet."
+          assert window.wine_theme_appearance_button.text() == "Apply MO2 Font + Title Bar"
+          assert window.wine_theme_revert_button.text() == "Revert"
+          assert window.wine_theme_status.text() == "MO2 Wine appearance has not been changed by Wyrd."
 
           # Modding Tools keeps Wyrd-managed SKSE/ReShade/ENB tabs separate
           # from the utilities configured and launched through MO2.

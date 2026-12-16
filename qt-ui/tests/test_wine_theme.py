@@ -103,6 +103,35 @@ class WineThemeTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(list(self.pfx.glob("user.reg.wyrd-theme-backup-*")), [])
 
+    def test_mo2_appearance_uses_prefix_local_font_and_caption_settings(self):
+        before = (self.pfx / "user.reg").read_bytes()
+        imported_text = {}
+
+        def fake_run(args, **kwargs):
+            if "/S" in args:
+                imported_text["value"] = Path(args[-1]).read_text(encoding="utf-8")
+            if "/E" in args:
+                export = Path(args[args.index("/E") + 1])
+                export.write_text(
+                    'Windows Registry Editor Version 5.00\\n'
+                    '[HKEY_CURRENT_USER\\\\Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes]\\n'
+                    '"MS Shell Dlg"="Noto Sans"\\n'
+                    '"MS Shell Dlg 2"="Noto Sans"\\n',
+                    encoding="utf-8",
+                )
+            return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        with self._prefix_patch(), \\
+             patch.object(wine_theme, "_runtime_environment", return_value={}), \\
+             patch.object(wine_theme.subprocess, "run", side_effect=fake_run):
+            result = wine_theme.apply_mo2_wine_appearance(self.prefix, self.steam, self.proton)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(Path(result["backup"]).read_bytes(), before)
+        self.assertIn('"MS Shell Dlg"="Noto Sans"', imported_text["value"])
+        self.assertIn('"CaptionHeight"="-300"', imported_text["value"])
+        self.assertIn('"CaptionWidth"="-300"', imported_text["value"])
+
 
 if __name__ == "__main__":
     unittest.main()

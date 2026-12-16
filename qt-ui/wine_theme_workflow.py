@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMessageBox
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import _steam_root_for_game
 from steam_prefix import steam_compat_prefix
-from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme
+from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme, apply_mo2_wine_appearance
 
 
 _THEME_SOURCE = Path(__file__).resolve().parent / "assets" / "wine-themes" / "wyrd-nordic-brass.theme"
@@ -33,6 +33,8 @@ class _WineThemeWorker(QThread):
             result = set_wyrd_theme(self.prefix, self.steam, self.proton, _THEME_SOURCE)
         elif self.operation == "set-decorations":
             result = set_wyrd_theme(self.prefix, self.steam, self.proton, _THEME_SOURCE, decoration_only=True)
+        elif self.operation == "appearance":
+            result = apply_mo2_wine_appearance(self.prefix, self.steam, self.proton)
         elif self.operation == "revert":
             result = revert_wyrd_theme(self.prefix, self.steam)
         else:
@@ -71,7 +73,7 @@ class WineThemeWorkflowMixin:
                 + quiescence.get("message", "The process scan could not verify that the prefix is idle."),
             )
             return
-        if operation in {"set", "set-full", "set-decorations", "revert"}:
+        if operation in {"set", "set-full", "set-decorations", "appearance", "revert"}:
             answer = QMessageBox.question(
                 self, ("Revert Wyrd Wine Theme?" if operation == "revert" else "Apply Wyrd Wine Theme?"),
                 "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\n\n"
@@ -85,11 +87,11 @@ class WineThemeWorkflowMixin:
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        for name in ("wine_theme_install_button", "wine_theme_set_button", "wine_theme_decorations_button", "wine_theme_revert_button"):
+        for name in ("wine_theme_appearance_button", "wine_theme_revert_button"):
             getattr(self, name).setEnabled(False)
         labels = {"install": "Installing theme file…", "revert": "Restoring previous Wine registry…",
                   "set-decorations": "Applying Wine title-bar/frame colours…",
-                  "set-full": "Applying full Wyrd Wine palette…"}
+                  "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2-only font and title-bar settings…"}
         self.wine_theme_status.setText(labels.get(operation, "Working on Wine theme…"))
         worker = _WineThemeWorker(operation, prefix, steam, Path(proton_value), self)
         self._wine_theme_worker = worker
@@ -104,6 +106,9 @@ class WineThemeWorkflowMixin:
 
     def set_wyrd_wine_decorations(self) -> None:
         self._run_wine_theme_action("set-decorations")
+
+    def apply_mo2_wine_appearance(self) -> None:
+        self._run_wine_theme_action("appearance")
 
     def revert_wyrd_wine_theme(self) -> None:
         self._run_wine_theme_action("revert")

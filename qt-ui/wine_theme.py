@@ -241,3 +241,65 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
     except (OSError, ValueError, RuntimeError) as error:
         return {"ok": False, "message": str(error),
                 "backup": str(safety_backup) if safety_backup and safety_backup.exists() else ""}
+
+
+def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
+                              proton_path: Path) -> dict:
+    """Set a prefix-local font substitution and compact Wine title-bar metrics."""
+    backup_path = import_path = export_path = None
+    try:
+        prefix, pfx = _validate_prefix(prefix_root, steam_root)
+        proton = Path(proton_path).expanduser()
+        launcher = proton / "proton"
+        if proton.is_symlink() or launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
+            raise RuntimeError("Selected Proton runtime launcher is missing or unsafe.")
+        registry = pfx / "user.reg"
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        backup_path = registry.with_name(f"user.reg.wyrd-mo2-appearance-backup-{stamp}")
+        shutil.copy2(registry, backup_path)
+        if backup_path.read_bytes() != registry.read_bytes():
+            backup_path.unlink(missing_ok=True)
+            raise RuntimeError("Could not verify the MO2 appearance safety backup.")
+        reg_text = (
+            "Windows Registry Editor Version 5.00\n\n"
+            r"[HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]" + "\n"
+            '"MS Shell Dlg"="Noto Sans"\n'
+            '"MS Shell Dlg 2"="Noto Sans"\n\n'
+            r"[HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics]" + "\n"
+            '"CaptionHeight"="-300"\n'
+            '"CaptionWidth"="-300"\n'
+        )
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".reg", delete=False, newline="\n") as handle:
+            handle.write(reg_text)
+            handle.flush()
+            import_path = Path(handle.name)
+        env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)
+        env.update({"SteamAppId": APP_ID, "SteamGameId": APP_ID,
+                    "STEAM_COMPAT_APP_ID": APP_ID, "STEAM_COMPAT_DATA_PATH": str(prefix)})
+        imported = subprocess.run([str(launcher), "run", "regedit", "/S", str(import_path)],
+                                  cwd=str(steam_root), env=env, capture_output=True,
+                                  text=True, timeout=120, check=False)
+        if imported.returncode != 0:
+            details = (imported.stdout + "\n" + imported.stderr).strip()
+            raise RuntimeError("Wine could not apply the MO2 font/title-bar settings." + (" " + details[-1200:] if details else ""))
+        with tempfile.NamedTemporaryFile(suffix=".reg", delete=False) as handle:
+            export_path = Path(handle.name)
+        export_path.unlink(missing_ok=True)
+        exported = subprocess.run([str(launcher), "run", "regedit", "/E", str(export_path),
+                                   r"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes"],
+                                  cwd=str(steam_root), env=env, capture_output=True,
+                                  text=True, timeout=120, check=False)
+        if exported.returncode != 0:
+            raise RuntimeError("MO2 appearance settings were imported, but Wine could not export FontSubstitutes for verification.")
+        exported_text = export_path.read_text(encoding="utf-8-sig", errors="replace")
+        if '"MS Shell Dlg"="Noto Sans"' not in exported_text or '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
+            raise RuntimeError("Wine did not retain the Noto Sans font substitutions. The original user.reg backup was retained.")
+        return {"ok": True, "backup": str(backup_path),
+                "message": "Applied prefix-local Noto Sans font substitution and compact Wine title-bar metrics. Restart MO2 to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        return {"ok": False, "message": str(error),
+                "backup": str(backup_path) if backup_path and backup_path.exists() else ""}
+    finally:
+        for temporary in (import_path, export_path):
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)

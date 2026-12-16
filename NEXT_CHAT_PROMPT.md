@@ -561,3 +561,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Added registry revert: newest unused Wyrd backup is restored after making a separate current-registry safety copy; bytes are verified and backups are retained.
 - Added Pandora Steam launch-options guidance for the optional PROTON_NO_WM_DECORATION=1 %command% workaround. Wyrd does not edit Steam options or overwrite existing options.
 - CI still needs to validate these changes. Physical CachyOS/Proton validation remains pending.
+
+
+## MO2-only Wine appearance update (2026-12-16)
+
+- Replaced the broad Wyrd Wine theme controls in Troubleshooting with **Apply MO2 Font + Title Bar** and **Revert**.
+- New action is scoped to the existing Skyrim AppID 489830 Proton prefix. It backs up user.reg byte-for-byte, maps MS Shell Dlg / MS Shell Dlg 2 to Noto Sans, and sets compact CaptionHeight/CaptionWidth metrics.
+- It does not modify KDE, other Wine prefixes, MO2 files, Skyrim files or saves.
+- Wine visual-style rendering owns the minimize/maximize/close button glyph artwork. Caption metrics may affect sizing but do not replace glyphs. A custom button design requires a compatible .msstyles visual-style package and must be separately researched/tested.
+- CI and runtime validation are pending. Confirm no UI smoke test still references removed full-theme controls.

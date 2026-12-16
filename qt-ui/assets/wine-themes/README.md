@@ -63,3 +63,19 @@ and cannot force Qt applications to use Wine colours.
 Wyrd creates and verifies a separate safety copy of the current user.reg.
 Original backups are retained; a sidecar marker prevents the same snapshot from
 being selected repeatedly. Skyrim and MO2 must be closed.
+
+
+## MO2-only Wine appearance
+
+The Troubleshooting panel exposes **Apply MO2 Font + Title Bar** and **Revert**.
+The apply action writes only to the existing Skyrim AppID 489830 Proton
+prefix's HKCU registry. It maps the standard Windows dialog font aliases to
+Noto Sans and adjusts Wine caption dimensions. It creates a byte-for-byte
+`user.reg` backup first. KDE settings, other Wine prefixes, MO2 files, Skyrim
+files and saves are not modified.
+
+Wine's actual minimize/maximize/close button glyphs are drawn by its visual
+style/window renderer. Caption metrics can affect their available dimensions,
+but do not replace their artwork. A custom button design would require a
+compatible Wine visual-style package and separate compatibility testing; this
+action does not claim to install one.
