@@ -635,3 +635,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Keep the exact AppID 489830 prefix environment, selected Proton launcher, pre-change byte-for-byte backup, export verification, and fail-closed error behavior.
 - Added test that asserts one native reg.exe add invocation per decoration value. Existing export verification remains mandatory.
 - User must retry only after pulling latest. Visual result is not yet verified. Part 2 font remains separate.
+
+
+## Wine reg.exe prefix diagnostics (2026-12-16)
+
+- Latest user test on commit 3297e7e1 still exports an empty HKCU\\Control Panel\\Colors key after native reg.exe add calls.
+- This does not yet prove a missing Proton component. Need distinguish whether reg.exe writes to a different registry context/prefix or returns success without writing.
+- Added an immediate `reg.exe query HKCU\\Control Panel\\Colors` after writes, before regedit export. On mismatch, report query exit code, missing expected values and captured output. This will isolate runtime/prefix context from regedit export behavior.
+- Added mocked regression coverage for query verification. Preserve AppID 489830 backup and all fail-closed checks. Do not change WINEPREFIX, Proton runtime selection, or prefix initialization until diagnostic output identifies the issue.
+- Part 1 still unverified visually; Part 2 remains separate.

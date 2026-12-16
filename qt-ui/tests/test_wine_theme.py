@@ -221,6 +221,45 @@ class WineThemeTests(unittest.TestCase):
         self.assertTrue(all(r"HKCU\Control Panel\Colors" in call for call in calls))
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
+    def test_set_decorations_queries_registry_after_reg_add(self):
+        colors = wine_theme._parse_theme(_THEME)
+        decoration_keys = {
+            "ActiveBorder", "ActiveTitle", "GradientActiveTitle",
+            "GradientInactiveTitle", "InactiveBorder", "InactiveTitle",
+            "InactiveTitleText", "TitleText", "WindowFrame",
+        }
+        before = (self.pfx / "user.reg").read_bytes()
+        calls = []
+
+        def fake_run(args, **kwargs):
+            calls.append(args)
+            if "query" in args:
+                lines = [r"HKEY_CURRENT_USER\\Control Panel\\Colors"]
+                lines.extend(f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys))
+                return type("Completed", (), {
+                    "returncode": 0, "stdout": "\\n".join(lines), "stderr": ""
+                })()
+            if "/E" in args:
+                export = Path(args[args.index("/E") + 1])
+                lines = ["Windows Registry Editor Version 5.00", "",
+                         r"[HKEY_CURRENT_USER\\Control Panel\\Colors]"]
+                lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
+                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+            return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        with (
+            self._prefix_patch(),
+            patch.object(wine_theme, "_runtime_environment", return_value={}),
+            patch.object(wine_theme.subprocess, "run", side_effect=fake_run),
+        ):
+            result = wine_theme.set_wyrd_theme(
+                self.prefix, self.steam, self.proton, _THEME, decoration_only=True
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(any("query" in call for call in calls))
+        self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
+
     def test_set_refuses_missing_registry_without_creating_backup(self):
         (self.pfx / "user.reg").unlink()
         with self._prefix_patch():

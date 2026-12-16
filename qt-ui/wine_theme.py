@@ -169,6 +169,25 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
                     + (" " + details[-1200:] if details else "")
                     + " The original user.reg backup was retained."
                 )
+        query = subprocess.run(
+            [str(launcher), "run", "reg.exe", "query",
+             r"HKCU\Control Panel\Colors"],
+            cwd=str(steam_root), env=env, capture_output=True,
+            text=True, timeout=120, check=False,
+        )
+        query_output = (query.stdout + "\n" + query.stderr).strip()
+        missing_from_query = [
+            key for key in colors
+            if not re.search(rf"^\\s*{re.escape(key)}\\s+REG_SZ\\s+{re.escape(value)}\\s*$",
+                             query_output, re.IGNORECASE | re.MULTILINE)
+        ]
+        if query.returncode != 0 or missing_from_query:
+            raise RuntimeError(
+                "Proton reg.exe did not expose the requested values in this prefix. "
+                f"Query exit code: {query.returncode}; missing: {', '.join(missing_from_query[:8]) or 'none'}; "
+                f"output: {query_output[-1800:]!r}. "
+                "The original user.reg backup was retained."
+            )
         with tempfile.NamedTemporaryFile(suffix=".reg", delete=False) as handle:
             export_path = Path(handle.name)
         export_path.unlink(missing_ok=True)
