@@ -114,10 +114,10 @@ class WineThemeTests(unittest.TestCase):
                 lines = [
                     "Windows Registry Editor Version 5.00",
                     "",
-                    r"[HKEY_CURRENT_USER\\Control Panel\\Colors]",
+                    r"[HKEY_CURRENT_USER\Control Panel\Colors]",
                 ]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
-                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+                export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         with (

@@ -105,7 +105,7 @@ def _read_exported_colors(path: Path) -> dict[str, str]:
         return {}
     try:
         payload = path.read_bytes()
-        if payload.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+        if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
             text = payload.decode("utf-16")
         else:
             text = payload.decode("utf-8-sig", errors="replace")
