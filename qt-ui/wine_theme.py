@@ -149,25 +149,26 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
             backup_path.unlink(missing_ok=True)
             raise RuntimeError("Could not verify the byte-for-byte registry backup; no theme was applied.")
 
-        escaped = lambda value: value.replace("\\", "\\\\").replace('"', '\\"')
-        registry_text = (
-            "Windows Registry Editor Version 5.00\n\n"
-            "[HKEY_CURRENT_USER\\Control Panel\\Colors]\n"
-            + "".join(f'"{key}"="{escaped(value)}"\n' for key, value in sorted(colors.items()))
-        )
-        with tempfile.NamedTemporaryFile("wb", suffix=".reg", delete=False) as handle:
-            handle.write(registry_text.encode("utf-16"))
-            handle.flush()
-            import_path = Path(handle.name)
         env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)
         env.update({"SteamAppId": APP_ID, "SteamGameId": APP_ID,
                     "STEAM_COMPAT_APP_ID": APP_ID, "STEAM_COMPAT_DATA_PATH": str(prefix)})
-        imported = subprocess.run([str(launcher), "run", "regedit", "/S", str(import_path)],
-                                  cwd=str(steam_root), env=env, capture_output=True,
-                                  text=True, timeout=120, check=False)
-        if imported.returncode != 0:
-            details = (imported.stdout + "\n" + imported.stderr).strip()
-            raise RuntimeError("Proton could not apply the Wyrd colour palette." + (" " + details[-1500:] if details else ""))
+        # Use Wine's native reg.exe command rather than regedit's .reg parser.
+        # This avoids silent import failures across registry-file encodings.
+        for key, value in sorted(colors.items()):
+            added = subprocess.run(
+                [str(launcher), "run", "reg.exe", "add",
+                 r"HKCU\\Control Panel\\Colors",
+                 "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
+                cwd=str(steam_root), env=env, capture_output=True,
+                text=True, timeout=120, check=False,
+            )
+            if added.returncode != 0:
+                details = (added.stdout + "\\n" + added.stderr).strip()
+                raise RuntimeError(
+                    f"Proton could not set Wine colour value {key}."
+                    + (" " + details[-1200:] if details else "")
+                    + " The original user.reg backup was retained."
+                )
         with tempfile.NamedTemporaryFile(suffix=".reg", delete=False) as handle:
             export_path = Path(handle.name)
         export_path.unlink(missing_ok=True)

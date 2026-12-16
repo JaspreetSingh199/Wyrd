@@ -626,3 +626,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Changed decoration-only/full Wine palette import writer to emit BOM-marked UTF-16 via Python `encode("utf-16")`; export decoder remains tolerant of UTF-16 and UTF-8.
 - Added regression coverage that inspects the actual import bytes for a UTF-16 BOM and decoded key path.
 - This commit only addresses the Wine colour import operation. Font action remains separate. Must verify CI and user-side Proton application before claiming visual success.
+
+
+## Wine decoration writes switched to native reg.exe (2026-12-16)
+
+- User's latest Proton export showed the requested HKCU\\Control Panel\\Colors key exists but has no values after the prior UTF-16 .reg import. Therefore import was silently ineffective; do not keep tweaking encodings.
+- Replaced the palette import step with individual Wine `reg.exe add HKCU\\Control Panel\\Colors /v <name> /t REG_SZ /d <RGB> /f` calls, one per selected colour. Wine's reg utility explicitly supports ADD and returns status; each call must succeed before export verification.
+- Keep the exact AppID 489830 prefix environment, selected Proton launcher, pre-change byte-for-byte backup, export verification, and fail-closed error behavior.
+- Added test that asserts one native reg.exe add invocation per decoration value. Existing export verification remains mandatory.
+- User must retry only after pulling latest. Visual result is not yet verified. Part 2 font remains separate.

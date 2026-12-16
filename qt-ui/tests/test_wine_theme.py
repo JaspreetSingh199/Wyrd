@@ -182,6 +182,44 @@ class WineThemeTests(unittest.TestCase):
         self.assertIn("HKEY_CURRENT_USER\\Control Panel\\Colors", imported["text"])
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
+    def test_set_decorations_only_uses_reg_add_for_each_color(self):
+        colors = wine_theme._parse_theme(_THEME)
+        decoration_keys = {
+            "ActiveBorder", "ActiveTitle", "GradientActiveTitle",
+            "GradientInactiveTitle", "InactiveBorder", "InactiveTitle",
+            "InactiveTitleText", "TitleText", "WindowFrame",
+        }
+        before = (self.pfx / "user.reg").read_bytes()
+        calls = []
+
+        def fake_run(args, **kwargs):
+            if "reg.exe" in args:
+                calls.append(args)
+            if "/E" in args:
+                export = Path(args[args.index("/E") + 1])
+                lines = [
+                    "Windows Registry Editor Version 5.00",
+                    "",
+                    r"[HKEY_CURRENT_USER\\Control Panel\\Colors]",
+                ]
+                lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
+                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+            return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        with (
+            self._prefix_patch(),
+            patch.object(wine_theme, "_runtime_environment", return_value={}),
+            patch.object(wine_theme.subprocess, "run", side_effect=fake_run),
+        ):
+            result = wine_theme.set_wyrd_theme(
+                self.prefix, self.steam, self.proton, _THEME, decoration_only=True
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(calls), len(decoration_keys))
+        self.assertTrue(all("add" in call for call in calls))
+        self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
+
     def test_set_refuses_missing_registry_without_creating_backup(self):
         (self.pfx / "user.reg").unlink()
         with self._prefix_patch():
