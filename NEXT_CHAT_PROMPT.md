@@ -1,11 +1,13 @@
 # Wyrd — Next Chat Handover
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Branch: `v1-extension-skse`
+Branch: `work/mo2-theme-guidance`
 
-**Never work on `main`.** ReShade V1 is feature-frozen; current work is SKSE under Modding Tools.
-Preserve the existing MO2, SteamCompat launch, ReShade and Skyrim Downgrader behavior.
-Tests/CI are paused; do not run them unless the user explicitly re-enables them.
+**Never work on `main`.** This branch was created from `v1-extension` at `a7381eed1ecc91e739aa259866641d9b75dc71cf`. Preserve the existing MO2, SteamCompat launch, ReShade, SKSE and Skyrim Version Manager behavior.
+
+Current appearance direction: Wyrd must use the desktop's platform-native Qt style. Do not reintroduce the global QSS, forced Fusion style, custom combo-popup styling or widget-level appearance overrides. Keep the Launch hero artwork using `fit="cover"`. MO2 font/appearance issues are addressed only with a plain-language suggestion to try another theme in MO2's own settings. Do not change MO2 configuration, Wine/Proton registry state, prefixes or font files.
+
+The appearance change is committed on this work branch. Tests have **not** been run in this environment. The work branch name intentionally does not match the GitHub Actions push filters, to avoid consuming the user's Actions quota. Run local tests first; do not claim CI green.
 
 ## Current ReShade direction and implementation state (2026-12-04)
 
@@ -2196,3 +2198,15 @@ Latest test baseline before this policy addition: Actions run 47537175865 passed
 - Added `qt-ui/tests/test_skse_workers.py` for progress forwarding and safe error result emission; rewrote `qt-ui/tests/test_skse_workflow_refresh.py` to assert the Install action starts the background worker, shows/updates/closes the progress dialog, refreshes after completion, and handles failures.
 - Exact technical file name `skse64_loader.exe` remains unchanged; the progress indicator is now a distinct concept from the SKSE executable loader.
 - No tests have yet been confirmed for this change. Check latest GitHub Actions on `v1-extension-skse` before giving the pull command.
+
+
+## MO2 appearance simplification — 2026-12-16
+
+- Active work branch: `work/mo2-theme-guidance`, based on `v1-extension` HEAD `a7381eed1ecc91e739aa259866641d9b75dc71cf`. Never work on `main`.
+- Removed the application-wide custom Qt stylesheet (`qt-ui/ui_styles.py`), forced Fusion style selection, the global stylesheet assignment, custom combo-popup framing, and the disclosure widget's inline stylesheet. Wyrd now leaves the platform-native Qt style and palette in place.
+- Preserved the Launch hero artwork `azura_night_hero.jpg` with `fit="cover"`; the sidebar crest/artwork and all application workflows remain.
+- Added a short Launch-page note: if MO2 fonts or appearance look wrong, try changing the theme in Mod Organizer 2's own settings. This is guidance only; Wyrd does not alter MO2 settings, fonts, Wine/Proton registry state, the Steam prefix, Skyrim files or saves.
+- Added `qt-ui/tests/test_mo2_theme_guidance.py` and updated the CI Qt smoke assertions to verify native stylesheet use, the theme guidance and preserved cover artwork. Updated `qt-ui/tests/README.md`.
+- Code changes were committed before this handoff update; pre-handoff code commit: `3477c3a29a56575134e300d8c93d3c286735747a`. The handoff update itself is a separate documentation commit; inspect current branch HEAD for the final SHA.
+- Validation: no local test suite, Qt smoke, compile check or GitHub Actions run has been executed for this change. Run locally from `qt-ui/`: `python3 -m unittest discover -v -s tests -p 'test_mo2_theme_guidance.py'`, then the full suite and the CI Qt smoke commands when convenient. Do not ask the user to pull until the local validation results are known.
+- Do not reintroduce QSS/font experiments as a workaround. If the default desktop style has visual trade-offs, keep them for now; the explicit product decision is to let users choose a compatible MO2 theme.
