@@ -78,17 +78,28 @@ class WineThemeWorkflowMixin:
             )
             return
         if operation in {"set", "set-full", "set-decorations", "appearance", "revert", "revert-decorations"}:
-            detail = (
-                "Restores the newest unused Wyrd backup after making a separate safety copy of the current registry. No backups are deleted."
-                if operation in {"revert", "revert-decorations"} else
-                "Applies only Wyrd's active/inactive title, border, gradient and frame colours. It does not change fonts or KDE/KWin."
-                if operation == "set-decorations" else
-                "Applies the selected Wine appearance settings after making a byte-for-byte backup of user.reg."
-            )
+            is_font_revert = operation == "revert"
+            is_colour_revert = operation == "revert-decorations"
+            is_revert = is_font_revert or is_colour_revert
+            if is_font_revert:
+                title = "Revert MO2 Font Fix?"
+                scope = "Restores the newest valid unused backup from before Wyrd's MO2 font fix. A separate safety copy of the current registry is made first; no backups are deleted."
+                effect = "This restores registry settings in Skyrim's existing AppID 489830 Proton prefix."
+            elif is_colour_revert:
+                title = "Revert Title Bar Colours?"
+                scope = "Restores the newest valid unused backup from before Wyrd's title-bar colour change. A separate safety copy of the current registry is made first; no backups are deleted."
+                effect = "This restores registry settings in Skyrim's existing AppID 489830 Proton prefix."
+            elif operation == "set-decorations":
+                title = "Set Title Bar Colours?"
+                scope = "Applies only Wyrd's active/inactive title, border, gradient and frame colours. It does not change fonts or KDE/KWin."
+                effect = "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix."
+            else:
+                title = "Apply MO2 Font Fix?"
+                scope = "Applies the selected Wine font settings after making a byte-for-byte backup of user.reg."
+                effect = "This changes registry settings in Skyrim's existing AppID 489830 prefix."
             answer = QMessageBox.question(
-                self, ("Revert Wine Colours?" if operation in {"revert", "revert-decorations"} else "Set Title Bar Colours?" if operation == "set-decorations" else "Apply MO2 Font Fix?"),
-                "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\n\n"
-                + detail + "\n\nSkyrim files, saves and MO2 data are not reset. Continue?",
+                self, title,
+                effect + "\\n\\n" + scope + "\\n\\nSkyrim files, saves and MO2 data are not reset. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
