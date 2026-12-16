@@ -9,6 +9,8 @@ import os
 import re
 from pathlib import Path
 
+from mo2_instances import _instance_roots
+
 
 def _reject_symlinked_path_components(path: Path, label: str) -> Path:
     """Return an absolute lexical path after rejecting symlinks in every component.
