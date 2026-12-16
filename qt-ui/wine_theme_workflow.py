@@ -83,8 +83,8 @@ class WineThemeWorkflowMixin:
             )
             answer = QMessageBox.question(
                 self, ("Revert Wyrd Wine Theme?" if operation == "revert" else "Apply Wyrd Wine Decorations?" if operation == "set-decorations" else "Apply Wyrd Wine Theme?"),
-                "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\\n\\n"
-                + detail + "\\n\\nSkyrim files, saves and MO2 data are not reset. Continue?",
+                "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\n\n"
+                + detail + "\n\nSkyrim files, saves and MO2 data are not reset. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
