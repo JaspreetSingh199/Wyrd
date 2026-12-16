@@ -702,3 +702,10 @@ Pandora install handler NameError fix (2026-12-15):
 - Restored the helper. It validates the exact existing Skyrim AppID 489830 compatdata prefix and selected Proton launcher, then starts `proton runinprefix winecfg` with the existing prefix environment. It does not create/reset a prefix or modify registry values itself.
 - Added regression tests for the Proton command/environment and rejection of a non-Skyrim prefix.
 - Check CI for this head before asking the user to pull. User reported the startup ImportError on the previous head.
+
+## Wine troubleshooting button re-enable fix (2026-12-16)
+
+- User reported **Revert Title Bar Colours** and **Open Wine Configuration** remained disabled after applying title-bar colours.
+- Root cause: `_run_wine_theme_action` disabled five controls, while `_on_wine_theme_completed` re-enabled only three.
+- Fixed the completion handler to re-enable all five controls after every worker completion, whether the operation succeeds or fails.
+- Verify CI for the new branch head. User should pull and retry; no Wine registry or prefix changes are part of this UI-only fix.
