@@ -570,3 +570,13 @@ Pandora install handler NameError fix (2026-12-15):
 - It does not modify KDE, other Wine prefixes, MO2 files, Skyrim files or saves.
 - Wine visual-style rendering owns the minimize/maximize/close button glyph artwork. Caption metrics may affect sizing but do not replace glyphs. A custom button design requires a compatible .msstyles visual-style package and must be separately researched/tested.
 - CI and runtime validation are pending. Confirm no UI smoke test still references removed full-theme controls.
+
+
+## Wine FontSubstitutes registry hive correction (2026-12-16)
+
+- User approved prefix-wide font substitution because the AppID 489830 prefix is used for Skyrim and MO2-related Windows applications.
+- Corrected the Noto Sans FontSubstitutes import and export verification path to `HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes`. The previous HKCU path did not exist in the Wine registry and caused regedit to report that it could not open the key.
+- CaptionHeight/CaptionWidth remain under HKCU\\Control Panel\\Desktop\\WindowMetrics.
+- Updated the Troubleshooting copy to state clearly that font substitution affects Windows applications running inside this one Skyrim Proton prefix, including MO2 and Skyrim; it does not affect other prefixes or KDE.
+- Added regression assertions for the HKLM path and rejection of the incorrect HKCU FontSubstitutes path.
+- Commit and CI status: see latest branch head; verify full CI and real Proton regedit import/export before considering the feature validated. No registry was modified in the development environment; the user's existing prefix and saves remain untouched here.

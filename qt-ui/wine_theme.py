@@ -245,7 +245,7 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
 
 def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
                               proton_path: Path) -> dict:
-    """Set a prefix-local font substitution and compact Wine title-bar metrics."""
+    """Set prefix-wide font substitution and compact Wine title-bar metrics."""
     backup_path = import_path = export_path = None
     try:
         prefix, pfx = _validate_prefix(prefix_root, steam_root)
@@ -290,12 +290,12 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
                                   cwd=str(steam_root), env=env, capture_output=True,
                                   text=True, timeout=120, check=False)
         if exported.returncode != 0:
-            raise RuntimeError("MO2 appearance settings were imported, but Wine could not export FontSubstitutes for verification.")
+            raise RuntimeError("Font substitutions were imported, but Wine could not export the machine-wide FontSubstitutes key for verification.")
         exported_text = export_path.read_text(encoding="utf-8-sig", errors="replace")
         if '"MS Shell Dlg"="Noto Sans"' not in exported_text or '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
-            raise RuntimeError("Wine did not retain the Noto Sans font substitutions. The original user.reg backup was retained.")
+            raise RuntimeError("Wine did not retain the Noto Sans font substitutions in the machine-wide registry key. The original user.reg backup was retained.")
         return {"ok": True, "backup": str(backup_path),
-                "message": "Applied prefix-local Noto Sans font substitution and compact Wine title-bar metrics. Restart MO2 to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
+                "message": "Applied prefix-wide Noto Sans font substitution and compact Wine title-bar metrics. These settings affect Windows applications running in this Skyrim Proton prefix, including MO2 and Skyrim. Restart them to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         return {"ok": False, "message": str(error),
                 "backup": str(backup_path) if backup_path and backup_path.exists() else ""}

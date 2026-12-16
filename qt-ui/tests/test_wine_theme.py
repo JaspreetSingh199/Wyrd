@@ -114,7 +114,7 @@ class WineThemeTests(unittest.TestCase):
                 export = Path(args[args.index("/E") + 1])
                 export.write_text(
                     'Windows Registry Editor Version 5.00\\n'
-                    '[HKEY_CURRENT_USER\\\\Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes]\\n'
+                    '[HKEY_LOCAL_MACHINE\\\\Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes]\\n'
                     '"MS Shell Dlg"="Noto Sans"\\n'
                     '"MS Shell Dlg 2"="Noto Sans"\\n',
                     encoding="utf-8",
@@ -131,6 +131,8 @@ class WineThemeTests(unittest.TestCase):
         self.assertIn('"MS Shell Dlg"="Noto Sans"', imported_text["value"])
         self.assertIn('"CaptionHeight"="-300"', imported_text["value"])
         self.assertIn('"CaptionWidth"="-300"', imported_text["value"])
+        self.assertIn(r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]", imported_text["value"])
+        self.assertNotIn(r"[HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]", imported_text["value"])
 
 
 if __name__ == "__main__":
