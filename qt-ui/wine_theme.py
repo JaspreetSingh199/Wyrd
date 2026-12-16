@@ -155,8 +155,8 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
             "[HKEY_CURRENT_USER\\Control Panel\\Colors]\n"
             + "".join(f'"{key}"="{escaped(value)}"\n' for key, value in sorted(colors.items()))
         )
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".reg", delete=False, newline="\n") as handle:
-            handle.write(registry_text)
+        with tempfile.NamedTemporaryFile("wb", suffix=".reg", delete=False) as handle:
+            handle.write(registry_text.encode("utf-16"))
             handle.flush()
             import_path = Path(handle.name)
         env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)

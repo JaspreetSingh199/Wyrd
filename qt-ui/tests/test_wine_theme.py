@@ -108,7 +108,7 @@ class WineThemeTests(unittest.TestCase):
 
         def fake_run(args, **kwargs):
             if "/S" in args:
-                imported_text["value"] = Path(args[-1]).read_text(encoding="utf-8")
+                imported_text["value"] = Path(args[-1]).read_bytes().decode("utf-16")
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = [
@@ -152,6 +152,35 @@ class WineThemeTests(unittest.TestCase):
 
         self.assertEqual(actual["ActiveTitle"], colors["ActiveTitle"])
         self.assertEqual(actual["InactiveTitle"], colors["InactiveTitle"])
+
+    def test_decoration_import_is_written_as_bom_marked_utf16(self):
+        before = (self.pfx / "user.reg").read_bytes()
+        imported = {}
+
+        def fake_run(args, **kwargs):
+            if "/S" in args:
+                payload = Path(args[-1]).read_bytes()
+                imported["payload"] = payload
+                imported["text"] = payload.decode("utf-16")
+            if "/E" in args:
+                export = Path(args[args.index("/E") + 1])
+                values = self._exported_color_registry()
+                export.write_bytes(values.encode("utf-16"))
+            return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        with (
+            self._prefix_patch(),
+            patch.object(wine_theme, "_runtime_environment", return_value={}),
+            patch.object(wine_theme.subprocess, "run", side_effect=fake_run),
+        ):
+            result = wine_theme.set_wyrd_theme(
+                self.prefix, self.steam, self.proton, _THEME, decoration_only=True
+            )
+
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(imported["payload"].startswith((b"\\xff\\xfe", b"\\xfe\\xff")))
+        self.assertIn("HKEY_CURRENT_USER\\\\Control Panel\\\\Colors", imported["text"])
+        self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
     def test_set_refuses_missing_registry_without_creating_backup(self):
         (self.pfx / "user.reg").unlink()

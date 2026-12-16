@@ -617,3 +617,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Updated parser to detect BOM-marked or NUL-heavy UTF-16 exports and parse only known colour value names. This is safe because the caller exports the specific Control Panel\\Colors key. Failure diagnostics now include parsed names and a short raw-byte preview (no registry contents beyond that preview).
 - CI's dedicated wine_theme tests passed in run 49776822538; overall fast V1 contract suite still has four unrelated failures in MO2 executable registration and KWin tests.
 - Next validation: user retries Set Decorations Only with latest branch; inspect detailed diagnostics if export still fails. Do not claim title-bar visual success until screenshot confirms. Keep Part 2 font separate.
+
+
+## Wine decoration import encoding fix (2026-12-16)
+
+- User screenshot after Set Decorations Only showed a valid UTF-16LE export with no colour values parsed and no title-bar visual change.
+- Root cause identified in import path: Wyrd wrote the .reg import file as UTF-8. Wine regedit may return success while not applying this encoding correctly.
+- Changed decoration-only/full Wine palette import writer to emit BOM-marked UTF-16 via Python `encode("utf-16")`; export decoder remains tolerant of UTF-16 and UTF-8.
+- Added regression coverage that inspects the actual import bytes for a UTF-16 BOM and decoded key path.
+- This commit only addresses the Wine colour import operation. Font action remains separate. Must verify CI and user-side Proton application before claiming visual success.
