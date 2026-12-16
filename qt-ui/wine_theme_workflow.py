@@ -129,7 +129,7 @@ class WineThemeWorkflowMixin:
         self._run_wine_theme_action("revert")
 
     def _on_wine_theme_completed(self, operation: str, result: dict) -> None:
-        for name in ("wine_theme_decorations_button", "wine_theme_appearance_button", "wine_theme_revert_button"):
+        for name in ("wine_theme_decorations_button", "wine_theme_decorations_revert_button", "wine_theme_appearance_button", "wine_theme_revert_button", "winecfg_button"):
             button = getattr(self, name, None)
             if button is not None:
                 button.setEnabled(True)
