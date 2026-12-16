@@ -291,7 +291,13 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
                                   text=True, timeout=120, check=False)
         if exported.returncode != 0:
             raise RuntimeError("Font substitutions were imported, but Wine could not export the machine-wide FontSubstitutes key for verification.")
-        exported_text = export_path.read_text(encoding="utf-8-sig", errors="replace")
+        # Wine regedit /E writes a UTF-16 registry file (normally UTF-16LE with BOM).
+        # UTF-8 decoding inserts NULs between characters and hides valid values.
+        exported_bytes = export_path.read_bytes()
+        if exported_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+            exported_text = exported_bytes.decode("utf-16")
+        else:
+            exported_text = exported_bytes.decode("utf-8-sig", errors="replace")
         if '"MS Shell Dlg"="Noto Sans"' not in exported_text or '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
             diagnostic = exported_text.strip()[-1200:] or "<empty registry export>"
             raise RuntimeError(

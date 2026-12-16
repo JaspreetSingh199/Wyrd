@@ -112,12 +112,13 @@ class WineThemeTests(unittest.TestCase):
                 imported_text["value"] = Path(args[-1]).read_text(encoding="utf-8")
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
-                export.write_text(
-                    'Windows Registry Editor Version 5.00\\n'
-                    '[HKEY_LOCAL_MACHINE\\\\Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontSubstitutes]\\n'
-                    '"MS Shell Dlg"="Noto Sans"\\n'
-                    '"MS Shell Dlg 2"="Noto Sans"\\n',
-                    encoding="utf-8",
+                export.write_bytes(
+                    (
+                        "Windows Registry Editor Version 5.00\n"
+                        "[HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes]\n"
+                        '"MS Shell Dlg"="Noto Sans"\n'
+                        '"MS Shell Dlg 2"="Noto Sans"\n'
+                    ).encode("utf-16")
                 )
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 

@@ -580,3 +580,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Updated the Troubleshooting copy to state clearly that font substitution affects Windows applications running inside this one Skyrim Proton prefix, including MO2 and Skyrim; it does not affect other prefixes or KDE.
 - Added regression assertions for the HKLM path and rejection of the incorrect HKCU FontSubstitutes path.
 - Commit and CI status: see latest branch head; verify full CI and real Proton regedit import/export before considering the feature validated. No registry was modified in the development environment; the user's existing prefix and saves remain untouched here.
+
+
+## Wine registry export encoding fix (2026-12-16)
+
+- User's diagnostic screenshot showed alternating NUL bytes throughout the exported registry data.
+- Root cause: Wine `regedit /E` exports UTF-16 (normally UTF-16LE with BOM), while Wyrd decoded it as UTF-8. This made valid values fail string verification; it did not prove the import failed.
+- Decode BOM-marked UTF-16 exports with Python's `utf-16` codec; retain UTF-8 fallback for non-BOM exports.
+- Regression test now emulates a UTF-16 export.
+- Verify CI after push. Ask user to retry Apply; preserve existing registry backups. No manual registry editing or prefix reset.
