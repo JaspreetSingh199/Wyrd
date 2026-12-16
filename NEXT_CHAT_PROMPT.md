@@ -695,3 +695,10 @@ Pandora install handler NameError fix (2026-12-15):
 - Added **Open Wine Configuration**, launching `winecfg` through the selected Proton runtime's `runinprefix` in the verified existing Skyrim AppID 489830 compatdata prefix (not system Wine and not a new prefix).
 - Retained the separate MO2 Font Fix and Revert MO2 Font Fix actions.
 - Registry changes and winecfg require Skyrim and MO2 closed; Steam may remain open. Verify CI and UI wiring before user pull.
+
+## Proton winecfg import fix (2026-12-16)
+
+- Fixed startup ImportError: `wine_theme_workflow.py` imported `open_proton_winecfg`, but the helper was absent from `wine_theme.py`.
+- Restored the helper. It validates the exact existing Skyrim AppID 489830 compatdata prefix and selected Proton launcher, then starts `proton runinprefix winecfg` with the existing prefix environment. It does not create/reset a prefix or modify registry values itself.
+- Added regression tests for the Proton command/environment and rejection of a non-Skyrim prefix.
+- Check CI for this head before asking the user to pull. User reported the startup ImportError on the previous head.
