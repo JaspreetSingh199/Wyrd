@@ -435,43 +435,36 @@ class MainWindowPagesMixin:
         registry_panel.layout().addLayout(registry_actions)
         troubleshooting_layout.addWidget(registry_panel)
 
-        wine_theme_panel = panel(
-            "MO2 WINE APPEARANCE",
-            "Apply Wine title-bar/frame colours first. Font substitution is a separate follow-up action. Both affect Windows applications in Skyrim's existing AppID 489830 prefix; close Skyrim and MO2 before applying."
+        mo2_font_panel = panel(
+            "MO2 FONT RENDERING",
+            "Apply the Noto Sans font substitution for Windows dialog-font aliases used by applications in Skyrim's existing AppID 489830 Proton prefix. Close Skyrim and MO2 before applying. This does not change title bars, window decorations or KDE."
         )
-        wine_theme_actions = QHBoxLayout()
-        self.wine_theme_decorations_button = QPushButton("Set Decorations Only")
-        self.wine_theme_decorations_button.setObjectName("primaryAction")
-        self.wine_theme_decorations_button.setToolTip(
-            "Applies only Wyrd's active/inactive Wine title-bar, border, gradient and frame colours. Does not change KDE/KWin."
-        )
-        self.wine_theme_decorations_button.clicked.connect(self.set_wyrd_wine_decorations)
-        wine_theme_actions.addWidget(self.wine_theme_decorations_button)
-        self.wine_theme_appearance_button = QPushButton("Apply MO2 Font + Title Bar")
-        self.wine_theme_appearance_button.setObjectName("secondaryAction")
+        mo2_font_actions = QHBoxLayout()
+        self.wine_theme_appearance_button = QPushButton("Apply MO2 Font Fix")
+        self.wine_theme_appearance_button.setObjectName("primaryAction")
         self.wine_theme_appearance_button.setToolTip(
-            "Separate follow-up: applies the Noto Sans modern dialog-font mapping and compact Wine caption metrics."
+            "Backs up the existing Wine registry, applies the Noto Sans modern dialog-font substitution, and verifies the saved value."
         )
         self.wine_theme_appearance_button.clicked.connect(self.apply_mo2_wine_appearance)
-        wine_theme_actions.addWidget(self.wine_theme_appearance_button)
-        self.wine_theme_revert_button = QPushButton("Revert")
+        mo2_font_actions.addWidget(self.wine_theme_appearance_button)
+        self.wine_theme_revert_button = QPushButton("Revert MO2 Font Fix")
         self.wine_theme_revert_button.setObjectName("secondaryAction")
         self.wine_theme_revert_button.setToolTip(
-            "Restores the newest unused Wyrd Wine registry backup after making a separate safety copy."
+            "Restores the previous MO2 font-fix registry backup after making a separate safety copy."
         )
         self.wine_theme_revert_button.clicked.connect(self.revert_wyrd_wine_theme)
-        wine_theme_actions.addWidget(self.wine_theme_revert_button)
+        mo2_font_actions.addWidget(self.wine_theme_revert_button)
         add_info_button(
-            wine_theme_actions, self, "Wine Decorations",
-            "Applies only the Wyrd active/inactive title, border, gradient and window-frame colours to HKCU\\Control Panel\\Colors in Skyrim's existing AppID 489830 Proton prefix. It does not alter KDE/KWin, fonts, MO2 files, Skyrim files or saves. Wyrd makes a byte-for-byte user.reg backup and verifies the exported registry values."
+            mo2_font_actions, self, "MO2 Font Fix",
+            "Applies only the Noto Sans mapping for the modern Windows dialog-font alias in the existing Skyrim AppID 489830 Proton prefix. It does not change KDE, title bars, window decorations, MO2 files, Skyrim files or saves. Wyrd creates a byte-for-byte user.reg backup and verifies the registry value."
         )
-        wine_theme_actions.addStretch(1)
-        wine_theme_panel.layout().addLayout(wine_theme_actions)
-        self.wine_theme_status = QLabel("Wine decorations have not been changed by Wyrd.")
+        mo2_font_actions.addStretch(1)
+        mo2_font_panel.layout().addLayout(mo2_font_actions)
+        self.wine_theme_status = QLabel("MO2 font rendering has not been changed by Wyrd.")
         self.wine_theme_status.setObjectName("muted")
         self.wine_theme_status.setWordWrap(True)
-        wine_theme_panel.layout().addWidget(self.wine_theme_status)
-        troubleshooting_layout.addWidget(wine_theme_panel)
+        mo2_font_panel.layout().addWidget(self.wine_theme_status)
+        troubleshooting_layout.addWidget(mo2_font_panel)
 
         diagnostics_grid = QGridLayout()
         diagnostics_grid.setHorizontalSpacing(18)

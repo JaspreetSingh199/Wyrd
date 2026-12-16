@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMessageBox
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import _steam_root_for_game
 from steam_prefix import steam_compat_prefix
-from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme, apply_mo2_wine_appearance
+from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme, revert_mo2_wine_appearance, apply_mo2_wine_appearance
 
 
 _THEME_SOURCE = Path(__file__).resolve().parent / "assets" / "wine-themes" / "wyrd-nordic-brass.theme"

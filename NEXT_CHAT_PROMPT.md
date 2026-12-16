@@ -677,3 +677,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Added an informational note to the MO2 Launch page explaining that MO2's title bar and minimize/maximize/close controls are supplied by the desktop environment's window decoration through Wine/Proton, not Wyrd's application theme.
 - The note directs users to desktop environment window-decoration settings and warns that changing them may affect other applications.
 - Informational only: no decoration, Proton flags, Wine registry, Pandora watcher, or window-management behavior changed.
+
+
+## MO2 font-fix controls cleanup (2026-12-16)
+
+- Replaced the old Wine appearance panel with **MO2 FONT RENDERING**.
+- Reused the existing actions as **Apply MO2 Font Fix** and **Revert MO2 Font Fix**; removed the decorations-only button.
+- The apply action now writes only the Noto Sans modern Windows dialog-font alias; CaptionHeight/CaptionWidth writes were removed.
+- Revert now selects only valid, unused `user.reg.wyrd-mo2-appearance-backup-*` backups, creates a separate safety copy, verifies the restored registry, and marks the selected backup as used.
+- Updated UI copy and progress labels. Pandora and window-manager code are untouched.

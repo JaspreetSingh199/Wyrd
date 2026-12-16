@@ -363,8 +363,9 @@ class WineThemeTests(unittest.TestCase):
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(Path(result["backup"]).read_bytes(), before)
-        self.assertIn('"CaptionHeight"="-300"', imported_text["value"])
-        self.assertIn('"CaptionWidth"="-300"', imported_text["value"])
+        self.assertNotIn("WindowMetrics", imported_text["value"])
+        self.assertNotIn("CaptionHeight", imported_text["value"])
+        self.assertNotIn("CaptionWidth", imported_text["value"])
         self.assertIn("HKEY_LOCAL_MACHINE", imported_text["value"])
         self.assertIn("FontSubstitutes", imported_text["value"])
         self.assertIn(r'"MS Shell Dlg 2"="Noto Sans"', imported_text["value"])

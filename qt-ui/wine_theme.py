@@ -289,6 +289,65 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
                 "message": str(error)}
 
 
+
+def revert_mo2_wine_appearance(prefix_root: Path, steam_root: Path) -> dict:
+    """Restore the newest valid unused registry backup; never treat markers as backups."""
+    safety_backup = None
+    try:
+        _prefix, pfx = _validate_prefix(prefix_root, steam_root)
+        registry = pfx / "user.reg"
+        candidates = sorted(
+            (p for p in registry.parent.glob("user.reg.wyrd-mo2-appearance-backup-*")
+             if _is_valid_wine_registry_backup(p)
+             and not Path(str(p) + ".restored").exists()),
+            key=lambda p: p.name, reverse=True,
+        )
+        if not candidates:
+            raise RuntimeError(
+                "No valid unused MO2 font-fix registry backup was found. "
+                "No registry files were changed."
+            )
+        backup = candidates[0]
+        payload = backup.read_bytes()
+        if not payload.startswith(b"WINE REGISTRY Version 2\\n"):
+            raise RuntimeError("Selected backup failed Wine registry header validation.")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        safety_backup = registry.with_name(f"user.reg.wyrd-mo2-appearance-before-revert-{stamp}")
+        shutil.copy2(registry, safety_backup)
+        if safety_backup.read_bytes() != registry.read_bytes():
+            raise RuntimeError("Could not verify the pre-revert safety backup.")
+        temporary = registry.with_name(f"user.reg.wyrd-mo2-appearance-restore-{stamp}.tmp")
+        marker = Path(str(backup) + ".restored")
+        try:
+            with temporary.open("xb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, registry)
+            if registry.read_bytes() != payload or not _is_valid_wine_registry_backup(registry):
+                raise RuntimeError("Restored registry failed Wine header and byte-for-byte verification.")
+            # Marker is metadata only and is never eligible as a registry backup.
+            with marker.open("x", encoding="ascii") as handle:
+                handle.write(stamp + "\\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception:
+            rollback = registry.with_name(f"user.reg.wyrd-mo2-appearance-rollback-{stamp}.tmp")
+            with rollback.open("xb") as handle:
+                handle.write(safety_backup.read_bytes())
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(rollback, registry)
+            raise
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"ok": True, "backup": str(safety_backup),
+                "message": f"Restored and verified pre-font-fix Wine registry from {backup.name}. All backups were retained."}
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "backup": str(safety_backup) if safety_backup and safety_backup.exists() else "",
+                "message": str(error)}
+
+
 def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
                               proton_path: Path) -> dict:
     """Set prefix-wide font substitution and compact Wine title-bar metrics."""
