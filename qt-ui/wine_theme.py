@@ -419,3 +419,38 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
         for temporary in (import_path, export_path):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+
+def open_proton_winecfg(prefix_root: Path, steam_root: Path,
+                        proton_path: Path) -> dict:
+    """Open Wine Configuration through the selected Proton in Skyrim's prefix.
+
+    This is a read/configuration UI launch only: it never creates, resets or
+    replaces the existing compatdata prefix.
+    """
+    try:
+        prefix, _pfx = _validate_prefix(prefix_root, steam_root)
+        proton = Path(proton_path).expanduser()
+        launcher = proton / "proton"
+        if (proton.is_symlink() or launcher.is_symlink()
+                or not launcher.is_file() or not os.access(launcher, os.X_OK)):
+            raise RuntimeError("Selected Proton runtime launcher is missing or unsafe.")
+        env = _runtime_environment(proton, Path(steam_root).resolve(), prefix)
+        env.update({
+            "SteamAppId": APP_ID,
+            "SteamGameId": APP_ID,
+            "STEAM_COMPAT_APP_ID": APP_ID,
+            "STEAM_COMPAT_DATA_PATH": str(prefix),
+        })
+        process = subprocess.Popen(
+            [str(launcher), "runinprefix", "winecfg"],
+            cwd=str(steam_root), env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        return {
+            "ok": True,
+            "message": "Opened Wine Configuration through the selected Proton runtime in Skyrim's existing AppID 489830 prefix.",
+            "pid": process.pid,
+        }
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "message": str(error)}
