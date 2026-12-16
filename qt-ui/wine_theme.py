@@ -293,7 +293,11 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
             raise RuntimeError("Font substitutions were imported, but Wine could not export the machine-wide FontSubstitutes key for verification.")
         exported_text = export_path.read_text(encoding="utf-8-sig", errors="replace")
         if '"MS Shell Dlg"="Noto Sans"' not in exported_text or '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
-            raise RuntimeError("Wine did not retain the Noto Sans font substitutions in the machine-wide registry key. The original user.reg backup was retained.")
+            diagnostic = exported_text.strip()[-1200:] or "<empty registry export>"
+            raise RuntimeError(
+                "Wine did not retain the Noto Sans font substitutions in the machine-wide registry key. "
+                "The original user.reg backup was retained. Exported registry data: " + repr(diagnostic)
+            )
         return {"ok": True, "backup": str(backup_path),
                 "message": "Applied prefix-wide Noto Sans font substitution and compact Wine title-bar metrics. These settings affect Windows applications running in this Skyrim Proton prefix, including MO2 and Skyrim. Restart them to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:

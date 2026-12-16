@@ -103,7 +103,7 @@ class WineThemeTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(list(self.pfx.glob("user.reg.wyrd-theme-backup-*")), [])
 
-    def test_mo2_appearance_uses_prefix_local_font_and_caption_settings(self):
+    def test_mo2_appearance_uses_prefix_wide_font_and_caption_settings(self):
         before = (self.pfx / "user.reg").read_bytes()
         imported_text = {}
 
