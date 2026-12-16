@@ -50,8 +50,8 @@ jobs:
           import main
 
           app = QApplication([])
-          app.setStyle("Fusion")
-          app.setStyleSheet(main.STYLE)
+          # Wyrd deliberately uses the desktop's native Qt style and palette.
+          assert app.styleSheet() == ""
           window = main.MainWindow()
           window.show()
           app.processEvents()
@@ -82,6 +82,10 @@ jobs:
           assert hero is not None and not hero._pixmap.isNull()
           assert hero._artwork_name == "azura_night_hero.jpg"
           assert hero._fit == "cover"
+          theme_guidance = window.findChild(QLabel, "mo2ThemeGuidance")
+          assert theme_guidance is not None
+          assert "changing the theme" in theme_guidance.text().lower()
+          assert "mod organizer 2" in theme_guidance.text().lower()
           assert window.findChild(QLabel, "heroTitle").text() == "MO2 Manager"
           assert window.findChild(QLabel, "heroSubtitle").text() == "Skyrim Special Edition"
           assert window.session_status_label.text() == "Idle"
