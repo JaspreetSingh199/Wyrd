@@ -163,7 +163,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
                 text=True, timeout=120, check=False,
             )
             if added.returncode != 0:
-                details = (added.stdout + "\\n" + added.stderr).strip()
+                details = (added.stdout + "\n" + added.stderr).strip()
                 raise RuntimeError(
                     f"Proton could not set Wine colour value {key}."
                     + (" " + details[-1200:] if details else "")

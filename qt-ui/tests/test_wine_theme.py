@@ -218,6 +218,7 @@ class WineThemeTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(len(calls), len(decoration_keys))
         self.assertTrue(all("add" in call for call in calls))
+        self.assertTrue(all(r"HKCU\Control Panel\Colors" in call for call in calls))
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
     def test_set_refuses_missing_registry_without_creating_backup(self):
