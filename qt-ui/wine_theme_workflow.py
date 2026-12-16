@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMessageBox
 from downgrade_preflight import inspect_downgrade_quiescence
 from proton_runtime import _steam_root_for_game
 from steam_prefix import steam_compat_prefix
-from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme, revert_mo2_wine_appearance, apply_mo2_wine_appearance
+from wine_theme import install_wyrd_theme, set_wyrd_theme, revert_wyrd_theme, revert_mo2_wine_appearance, apply_mo2_wine_appearance, open_proton_winecfg
 
 
 _THEME_SOURCE = Path(__file__).resolve().parent / "assets" / "wine-themes" / "wyrd-nordic-brass.theme"
@@ -36,7 +36,11 @@ class _WineThemeWorker(QThread):
         elif self.operation == "appearance":
             result = apply_mo2_wine_appearance(self.prefix, self.steam, self.proton)
         elif self.operation == "revert":
-            result = revert_wyrd_theme(self.prefix, self.steam)
+            result = revert_mo2_wine_appearance(self.prefix, self.steam)
+        elif self.operation == "revert-decorations":
+            result = revert_wyrd_theme(self.prefix, self.steam, decoration_only=True)
+        elif self.operation == "winecfg":
+            result = open_proton_winecfg(self.prefix, self.steam, self.proton)
         else:
             result = {"ok": False, "message": "Unknown Wine theme operation."}
         self.completed.emit(self.operation, result)
@@ -73,16 +77,16 @@ class WineThemeWorkflowMixin:
                 + quiescence.get("message", "The process scan could not verify that the prefix is idle."),
             )
             return
-        if operation in {"set", "set-full", "set-decorations", "appearance", "revert"}:
+        if operation in {"set", "set-full", "set-decorations", "appearance", "revert", "revert-decorations"}:
             detail = (
                 "Restores the newest unused Wyrd backup after making a separate safety copy of the current registry. No backups are deleted."
-                if operation == "revert" else
+                if operation in {"revert", "revert-decorations"} else
                 "Applies only Wyrd's active/inactive title, border, gradient and frame colours. It does not change fonts or KDE/KWin."
                 if operation == "set-decorations" else
                 "Applies the selected Wine appearance settings after making a byte-for-byte backup of user.reg."
             )
             answer = QMessageBox.question(
-                self, ("Revert Wyrd Wine Theme?" if operation == "revert" else "Apply Wyrd Wine Decorations?" if operation == "set-decorations" else "Apply Wyrd Wine Theme?"),
+                self, ("Revert Wine Colours?" if operation in {"revert", "revert-decorations"} else "Set Title Bar Colours?" if operation == "set-decorations" else "Apply MO2 Font Fix?"),
                 "This changes the Wine user-colour registry in Skyrim's existing AppID 489830 prefix.\n\n"
                 + detail + "\n\nSkyrim files, saves and MO2 data are not reset. Continue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -90,13 +94,13 @@ class WineThemeWorkflowMixin:
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        for name in ("wine_theme_decorations_button", "wine_theme_appearance_button", "wine_theme_revert_button"):
+        for name in ("wine_theme_decorations_button", "wine_theme_decorations_revert_button", "wine_theme_appearance_button", "wine_theme_revert_button", "winecfg_button"):
             button = getattr(self, name, None)
             if button is not None:
                 button.setEnabled(False)
         labels = {"install": "Installing theme file…", "revert": "Restoring previous Wine registry…",
                   "set-decorations": "Applying Wine title-bar/frame colours…",
-                  "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2 font and caption settings…"}
+                  "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2 font fix…"}
         self.wine_theme_status.setText(labels.get(operation, "Working on Wine theme…"))
         worker = _WineThemeWorker(operation, prefix, steam, Path(proton_value), self)
         self._wine_theme_worker = worker
@@ -114,6 +118,12 @@ class WineThemeWorkflowMixin:
 
     def apply_mo2_wine_appearance(self) -> None:
         self._run_wine_theme_action("appearance")
+
+    def revert_wyrd_wine_decorations(self) -> None:
+        self._run_wine_theme_action("revert-decorations")
+
+    def open_proton_winecfg(self) -> None:
+        self._run_wine_theme_action("winecfg")
 
     def revert_wyrd_wine_theme(self) -> None:
         self._run_wine_theme_action("revert")

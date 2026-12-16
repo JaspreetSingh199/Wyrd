@@ -141,7 +141,8 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
             raise RuntimeError("Selected Proton runtime launcher is missing or unsafe.")
         user_registry = pfx / "user.reg"
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup_path = user_registry.with_name(f"user.reg.wyrd-theme-backup-{stamp}")
+        backup_family = "wyrd-decorations-backup" if decoration_only else "wyrd-theme-backup"
+        backup_path = user_registry.with_name(f"user.reg.{backup_family}-{stamp}")
         if backup_path.exists() or backup_path.is_symlink():
             raise RuntimeError("A registry backup with the generated name already exists.")
         shutil.copy2(user_registry, backup_path)
@@ -231,14 +232,15 @@ def _is_valid_wine_registry_backup(path: Path) -> bool:
         return False
 
 
-def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
+def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: bool = False) -> dict:
     """Restore the newest valid unused registry backup; never treat markers as backups."""
     safety_backup = None
     try:
         _prefix, pfx = _validate_prefix(prefix_root, steam_root)
         registry = pfx / "user.reg"
+        backup_pattern = "user.reg.wyrd-decorations-backup-*" if decoration_only else "user.reg.wyrd-theme-backup-*"
         candidates = sorted(
-            (p for p in registry.parent.glob("user.reg.wyrd-theme-backup-*")
+            (p for p in registry.parent.glob(backup_pattern)
              if _is_valid_wine_registry_backup(p)
              and not Path(str(p) + ".restored").exists()),
             key=lambda p: p.name, reverse=True,

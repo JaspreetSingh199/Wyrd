@@ -686,3 +686,12 @@ Pandora install handler NameError fix (2026-12-15):
 - The apply action now writes only the Noto Sans modern Windows dialog-font alias; CaptionHeight/CaptionWidth writes were removed.
 - Revert now selects only valid, unused `user.reg.wyrd-mo2-appearance-backup-*` backups, creates a separate safety copy, verifies the restored registry, and marks the selected backup as used.
 - Updated UI copy and progress labels. Pandora and window-manager code are untouched.
+
+
+## Wine title-bar colours and winecfg controls (2026-12-16)
+
+- Restored **Set Title Bar Colours** using the existing verified Wine colour writer restricted to active/inactive title, gradient, border and frame values. This does not replace minimize/maximize/close glyphs or modify KDE/KWin decorations.
+- Added **Revert Title Bar Colours** using the guarded Wine-registry restore path and its valid unused Wyrd theme backups; the path retains a byte-for-byte pre-revert safety copy.
+- Added **Open Wine Configuration**, launching `winecfg` through the selected Proton runtime's `runinprefix` in the verified existing Skyrim AppID 489830 compatdata prefix (not system Wine and not a new prefix).
+- Retained the separate MO2 Font Fix and Revert MO2 Font Fix actions.
+- Registry changes and winecfg require Skyrim and MO2 closed; Steam may remain open. Verify CI and UI wiring before user pull.

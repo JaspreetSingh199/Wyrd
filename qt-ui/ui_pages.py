@@ -458,9 +458,27 @@ class MainWindowPagesMixin:
             mo2_font_actions, self, "MO2 Font Fix",
             "Applies only the Noto Sans mapping for the modern Windows dialog-font alias in the existing Skyrim AppID 489830 Proton prefix. It does not change KDE, title bars, window decorations, MO2 files, Skyrim files or saves. Wyrd creates a byte-for-byte user.reg backup and verifies the registry value."
         )
+        self.wine_theme_decorations_button = QPushButton("Set Title Bar Colours")
+        self.wine_theme_decorations_button.setObjectName("secondaryAction")
+        self.wine_theme_decorations_button.setToolTip(
+            "Backs up user.reg and applies Wyrd's active/inactive title-bar and frame colours. Does not replace window buttons or alter KDE decorations."
+        )
+        self.wine_theme_decorations_button.clicked.connect(self.set_wyrd_wine_decorations)
+        mo2_font_actions.addWidget(self.wine_theme_decorations_button)
+        self.wine_theme_decorations_revert_button = QPushButton("Revert Title Bar Colours")
+        self.wine_theme_decorations_revert_button.setObjectName("secondaryAction")
+        self.wine_theme_decorations_revert_button.clicked.connect(self.revert_wyrd_wine_decorations)
+        mo2_font_actions.addWidget(self.wine_theme_decorations_revert_button)
+        self.winecfg_button = QPushButton("Open Wine Configuration")
+        self.winecfg_button.setObjectName("secondaryAction")
+        self.winecfg_button.setToolTip(
+            "Opens winecfg through the selected Proton runtime inside Skyrim's existing AppID 489830 prefix."
+        )
+        self.winecfg_button.clicked.connect(self.open_proton_winecfg)
+        mo2_font_actions.addWidget(self.winecfg_button)
         mo2_font_actions.addStretch(1)
         mo2_font_panel.layout().addLayout(mo2_font_actions)
-        self.wine_theme_status = QLabel("MO2 font rendering has not been changed by Wyrd.")
+        self.wine_theme_status = QLabel("MO2 font rendering and Wine title-bar colours have not been changed by Wyrd.")
         self.wine_theme_status.setObjectName("muted")
         self.wine_theme_status.setWordWrap(True)
         mo2_font_panel.layout().addWidget(self.wine_theme_status)
