@@ -263,7 +263,6 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
         reg_text = (
             "Windows Registry Editor Version 5.00\n\n"
             r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]" + "\n"
-            '"MS Shell Dlg"="Noto Sans"\n'
             '"MS Shell Dlg 2"="Noto Sans"\n\n'
             r"[HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics]" + "\n"
             '"CaptionHeight"="-300"\n'
@@ -298,14 +297,14 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
             exported_text = exported_bytes.decode("utf-16")
         else:
             exported_text = exported_bytes.decode("utf-8-sig", errors="replace")
-        if '"MS Shell Dlg"="Noto Sans"' not in exported_text or '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
+        if '"MS Shell Dlg 2"="Noto Sans"' not in exported_text:
             diagnostic = exported_text.strip()[-1200:] or "<empty registry export>"
             raise RuntimeError(
                 "Wine did not retain the Noto Sans font substitutions in the machine-wide registry key. "
                 "The original user.reg backup was retained. Exported registry data: " + repr(diagnostic)
             )
         return {"ok": True, "backup": str(backup_path),
-                "message": "Applied prefix-wide Noto Sans font substitution and compact Wine title-bar metrics. These settings affect Windows applications running in this Skyrim Proton prefix, including MO2 and Skyrim. Restart them to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
+                "message": "Applied prefix-wide Noto Sans modern dialog-font substitution and compact Wine title-bar metrics. The modern MS Shell Dlg 2 mapping is Noto Sans; Wine retains its legacy MS Shell Dlg mapping (Tahoma). These settings affect Windows applications running in this Skyrim Proton prefix, including MO2 and Skyrim. Restart them to see the font change. Caption button artwork is controlled by Wine's visual-style renderer and is not replaced by these settings."}
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         return {"ok": False, "message": str(error),
                 "backup": str(backup_path) if backup_path and backup_path.exists() else ""}

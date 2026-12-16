@@ -589,3 +589,11 @@ Pandora install handler NameError fix (2026-12-15):
 - Decode BOM-marked UTF-16 exports with Python's `utf-16` codec; retain UTF-8 fallback for non-BOM exports.
 - Regression test now emulates a UTF-16 export.
 - Verify CI after push. Ask user to retry Apply; preserve existing registry backups. No manual registry editing or prefix reset.
+
+
+## Wine FontSubstitutes verification follow-up (2026-12-16)
+
+- User retested and provided a decoded Wine registry export. It showed the machine-wide key exists and contains `"MS Shell Dlg"="Tahoma"` and `"MS Shell Dlg 2"="Noto Sans"`.
+- Wine preserves the legacy MS Shell Dlg mapping as Tahoma while applying Noto Sans to MS Shell Dlg 2. Wyrd's previous verification incorrectly required both mappings to be Noto Sans, producing a false failure even though the modern dialog mapping was applied.
+- Import now explicitly sets only `MS Shell Dlg 2=Noto Sans`, leaves the legacy Tahoma mapping intact, and verifies the modern mapping. Success message explains this behavior.
+- CI on commit 7595816 had compile checks passing; fast contract tests failed due one new assertion incorrectly forbidding HKCU anywhere in the .reg file (the valid WindowMetrics section is HKCU) plus four existing failures in MO2 executable registration / KWin tests. Remove the incorrect assertion. Continue tracking unrelated failures separately.
