@@ -262,7 +262,7 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
             raise RuntimeError("Could not verify the MO2 appearance safety backup.")
         reg_text = (
             "Windows Registry Editor Version 5.00\n\n"
-            r"[HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]" + "\n"
+            r"[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes]" + "\n"
             '"MS Shell Dlg"="Noto Sans"\n'
             '"MS Shell Dlg 2"="Noto Sans"\n\n'
             r"[HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics]" + "\n"
@@ -286,7 +286,7 @@ def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,
             export_path = Path(handle.name)
         export_path.unlink(missing_ok=True)
         exported = subprocess.run([str(launcher), "run", "regedit", "/E", str(export_path),
-                                   r"HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes"],
+                                   r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes"],
                                   cwd=str(steam_root), env=env, capture_output=True,
                                   text=True, timeout=120, check=False)
         if exported.returncode != 0:
