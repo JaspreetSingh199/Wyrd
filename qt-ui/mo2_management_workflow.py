@@ -49,7 +49,7 @@ class _Mo2RemovalWorker(QThread):
         self.completed.emit(result)
 
 class Mo2ManagementWorkflowMixin:
-    def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None, *, qt_scale_factor: float | None = None) -> None:
+    def open_mo2_instance(self, instance_name: str | None = None, profile_name: str | None = None) -> None:
         """Open MO2's native instance picker, or a specifically selected instance."""
         # Header-level Open MO2 intentionally does not depend on Wyrd's instance
         # scan. MO2's own Instance Manager is the authority for creating/selecting
@@ -87,7 +87,6 @@ class Mo2ManagementWorkflowMixin:
         self._mo2_steam_launch_pending = {
             "instance_name": instance_name,
             "profile_name": profile_name,
-            "qt_scale_factor": qt_scale_factor,
             "attempts": 0,
             "ready_streak": 0,
             "last_status": None,
@@ -110,11 +109,6 @@ class Mo2ManagementWorkflowMixin:
             "Opening Steam… waiting for its client and UI helper before opening MO2."
         )
         self._mo2_steam_wait_timer.start()
-
-    def launch_mo2_qt_scaled_test(self) -> None:
-        """Launch MO2 once with a temporary Qt scale override."""
-        self._log("Starting MO2 Qt scaling test with QT_SCALE_FACTOR=1.25.")
-        self.open_mo2_instance(qt_scale_factor=1.25)
 
     def _poll_steam_before_mo2_open(self) -> None:
         """Wait for Steam readiness, then open MO2 without launching Skyrim."""
@@ -151,11 +145,10 @@ class Mo2ManagementWorkflowMixin:
             self._mo2_steam_launch_pending = None
             instance_name = pending["instance_name"]
             profile_name = pending.get("profile_name")
-            qt_scale_factor = pending.get("qt_scale_factor")
             self._log("Steam is ready. Checking Skyrim's Bethesda Installed Path before opening MO2.")
             self.progress_label.setText("Steam is ready; checking Skyrim's registry path…")
             self._close_launch_loader("Steam ready", "Checking Skyrim's registry path.")
-            def open_after_mapping(name=instance_name, profile=profile_name, scale=qt_scale_factor):
+            def open_after_mapping(name=instance_name, profile=profile_name):
                 try:
                     game = Path(self.game_state.get("game_dir", "")).expanduser()
                     prefix = _steam_prefix_for_game_path(str(game))
@@ -184,7 +177,7 @@ class Mo2ManagementWorkflowMixin:
                     return
                 self.ensure_skyrim_registry(
                     on_success=lambda: QTimer.singleShot(
-                        0, lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile, qt_scale_factor=scale)
+                        0, lambda: self.launch_mo2_gui(instance_name=name, profile_name=profile)
                     )
                 )
             QTimer.singleShot(0, open_after_mapping)
@@ -410,7 +403,6 @@ class Mo2ManagementWorkflowMixin:
 
     def launch_mo2_gui(
         self, instance_name: str | None = None, profile_name: str | None = None,
-        qt_scale_factor: float | None = None,
     ) -> None:
         """Open MO2's native Instance Manager or a requested instance/profile directly."""
         active_session = (
@@ -491,10 +483,6 @@ class Mo2ManagementWorkflowMixin:
             if not steam_root:
                 raise RuntimeError("Could not identify the Steam library containing Skyrim.")
             env = _runtime_environment(proton, Path(steam_root), prefix)
-            if qt_scale_factor is not None:
-                if not isinstance(qt_scale_factor, (int, float)) or not 1.0 <= float(qt_scale_factor) <= 2.0:
-                    raise ValueError("MO2 Qt scale factor must be between 1.0 and 2.0.")
-                env["QT_SCALE_FACTOR"] = str(float(qt_scale_factor))
             launch_token = uuid.uuid4().hex
             env.update({
                 "SteamAppId": APP_ID,
