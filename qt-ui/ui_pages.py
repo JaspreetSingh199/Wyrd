@@ -351,6 +351,16 @@ class MainWindowPagesMixin:
         )
         setup_layout.addWidget(self.mo2_library_widget, 1)
 
+        decoration_note = QLabel(
+            "WINDOW DECORATIONS  ·  MO2's title bar and minimize, maximize and close buttons "
+            "are drawn by your desktop environment's window decoration (through Wine/Proton), "
+            "not Wyrd's application theme. Change their appearance in your desktop environment's "
+            "window decoration settings. This may also affect other applications."
+        )
+        decoration_note.setObjectName("muted")
+        decoration_note.setWordWrap(True)
+        setup_layout.addWidget(decoration_note)
+
         setup_scroll = QScrollArea()
         setup_scroll.setWidgetResizable(True)
         setup_scroll.setFrameShape(QFrame.Shape.NoFrame)

@@ -670,3 +670,10 @@ Pandora install handler NameError fix (2026-12-15):
 - The per-instance Open MO2 Mod List action verifies the existing Proton drive mapping and synchronizes Skyrim SE General.gamePath before opening MO2.
 - Synchronization covers global instances and the portable instance at the verified MO2 install root (and its instances/ child), using the existing safe INI updater.
 - The launch is fail-closed if the drive mapping, Proton path, or INI synchronization cannot be verified. Other MO2 settings are preserved.
+
+
+## MO2 window decoration guidance (2026-12-16)
+
+- Added an informational note to the MO2 Launch page explaining that MO2's title bar and minimize/maximize/close controls are supplied by the desktop environment's window decoration through Wine/Proton, not Wyrd's application theme.
+- The note directs users to desktop environment window-decoration settings and warns that changing them may affect other applications.
+- Informational only: no decoration, Proton flags, Wine registry, Pandora watcher, or window-management behavior changed.
