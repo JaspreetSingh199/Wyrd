@@ -717,3 +717,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Confirmation copy now distinguishes **Revert MO2 Font Fix?** from **Revert Title Bar Colours?**, with accurate scope text.
 - Added tests for valid/invalid MO2 font backup restoration, preserving live registry on invalid backups, and restored-marker behavior. Existing title-colour revert tests remain.
 - CI must be checked for this head. Do not ask user to retry revert until tests pass; no user prefix was changed by this code fix.
+
+## MO2 Qt scaling test replaces Wine font fix (2026-12-16)
+
+- User asked to try Qt's `QT_SCALE_FACTOR` first because it is a launch-environment override, and explicitly requested replacing the old font button.
+- Replaced **Apply MO2 Font Fix** / **Revert MO2 Font Fix** UI with **Test MO2 Qt Scale (1.25×)**. Panel now explains this is a one-session test.
+- Button opens MO2 through the existing Steam readiness, Skyrim game-path verification, AppID 489830 Proton and virtual-session launch flow, adding only `QT_SCALE_FACTOR=1.25` to that MO2 process environment.
+- Normal MO2 launches do not receive the override. No Wine registry writes, prefix edits, KDE settings, Skyrim changes, or persistent MO2 configuration changes are made by this test.
+- The old registry helper functions remain in code for backup compatibility/tests but are no longer exposed as font-fix UI actions.
+- Check CI and review the exact head before asking user to pull. User should compare the test MO2 window with a normal launch.
