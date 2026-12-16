@@ -33,6 +33,31 @@ class WineThemeTests(unittest.TestCase):
     def _prefix_patch(self):
         return patch.object(wine_theme, "steam_compat_prefix", return_value=self.prefix)
 
+    def test_open_winecfg_uses_selected_proton_and_existing_prefix(self):
+        with (
+            self._prefix_patch(),
+            patch.object(wine_theme, "_runtime_environment", return_value={}) as runtime_env,
+            patch.object(wine_theme.subprocess, "Popen") as popen,
+        ):
+            popen.return_value.pid = 4321
+            result = wine_theme.open_proton_winecfg(self.prefix, self.steam, self.proton)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["pid"], 4321)
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], [str(self.proton / "proton"), "runinprefix", "winecfg"])
+        self.assertEqual(kwargs["cwd"], str(self.steam))
+        self.assertEqual(kwargs["env"]["STEAM_COMPAT_DATA_PATH"], str(self.prefix))
+        runtime_env.assert_called_once()
+
+    def test_open_winecfg_refuses_wrong_prefix_without_launching(self):
+        other = self.root / "not-skyrim"
+        other.mkdir()
+        with self._prefix_patch(), patch.object(wine_theme.subprocess, "Popen") as popen:
+            result = wine_theme.open_proton_winecfg(other, self.steam, self.proton)
+        self.assertFalse(result["ok"])
+        popen.assert_not_called()
+
     def test_theme_palette_is_complete_and_rgb_values_are_valid(self):
         colors = wine_theme._parse_theme(_THEME)
         self.assertGreaterEqual(len(colors), 20)
