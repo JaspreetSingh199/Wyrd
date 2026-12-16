@@ -177,8 +177,8 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         )
         query_output = (query.stdout + "\n" + query.stderr).strip()
         missing_from_query = [
-            key for key in colors
-            if not re.search(rf"^\\s*{re.escape(key)}\\s+REG_SZ\\s+{re.escape(value)}\\s*$",
+            key for key, value in colors.items()
+            if not re.search(rf"^\s*{re.escape(key)}\s+REG_SZ\s+{re.escape(value)}\s*$",
                              query_output, re.IGNORECASE | re.MULTILINE)
         ]
         if query.returncode != 0 or missing_from_query:
