@@ -318,6 +318,32 @@ class WineThemeTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(live.read_bytes(), original)
 
+    def test_revert_mo2_font_fix_restores_only_valid_font_backup(self):
+        live = self.pfx / "user.reg"
+        original = b"WINE REGISTRY Version 2\\n;; before font fix\\n"
+        live.write_bytes(b"WINE REGISTRY Version 2\\n;; after font fix\\n")
+        backup = self.pfx / "user.reg.wyrd-mo2-appearance-backup-20261216T120000Z"
+        backup.write_bytes(original)
+
+        result = wine_theme.revert_mo2_wine_appearance(self.prefix, self.steam)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(live.read_bytes(), original)
+        self.assertTrue(Path(result["backup"]).exists())
+        self.assertTrue(Path(str(backup) + ".restored").exists())
+
+    def test_revert_mo2_font_fix_refuses_invalid_backup_without_changing_live_registry(self):
+        live = self.pfx / "user.reg"
+        original = live.read_bytes()
+        invalid = self.pfx / "user.reg.wyrd-mo2-appearance-backup-20261216T120000Z"
+        invalid.write_text("timestamp marker, not a Wine registry", encoding="ascii")
+
+        result = wine_theme.revert_mo2_wine_appearance(self.prefix, self.steam)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(live.read_bytes(), original)
+        self.assertFalse(Path(str(invalid) + ".restored").exists())
+
     def test_registry_helper_operations_use_runinprefix_not_game_run(self):
         colors = wine_theme._parse_theme(_THEME)
         decoration_keys = {
