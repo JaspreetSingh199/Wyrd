@@ -219,40 +219,57 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
                 temporary.unlink(missing_ok=True)
 
 
+def _is_valid_wine_registry_backup(path: Path) -> bool:
+    """Accept only actual Wine registry files, never .restored marker files."""
+    if path.is_symlink() or not path.is_file() or path.name.endswith(".restored"):
+        return False
+    try:
+        with path.open("rb") as handle:
+            header = handle.readline(256).strip()
+        return header == b"WINE REGISTRY Version 2"
+    except OSError:
+        return False
+
+
 def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
-    """Restore the newest unused Wyrd registry snapshot without deleting backups."""
+    """Restore the newest valid unused registry backup; never treat markers as backups."""
     safety_backup = None
     try:
         _prefix, pfx = _validate_prefix(prefix_root, steam_root)
         registry = pfx / "user.reg"
         candidates = sorted(
             (p for p in registry.parent.glob("user.reg.wyrd-theme-backup-*")
-             if p.is_file() and not p.is_symlink() and not Path(str(p) + ".restored").exists()),
+             if _is_valid_wine_registry_backup(p)
+             and not Path(str(p) + ".restored").exists()),
             key=lambda p: p.name, reverse=True,
         )
         if not candidates:
-            raise RuntimeError("No unused Wyrd Wine theme backup was found.")
+            raise RuntimeError(
+                "No valid unused WINE REGISTRY Version 2 backup was found. "
+                "No registry files were changed."
+            )
         backup = candidates[0]
         payload = backup.read_bytes()
-        if not payload:
-            raise RuntimeError("The selected registry backup is empty.")
+        if not payload.startswith(b"WINE REGISTRY Version 2\\n"):
+            raise RuntimeError("Selected backup failed Wine registry header validation.")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         safety_backup = registry.with_name(f"user.reg.wyrd-theme-before-revert-{stamp}")
         shutil.copy2(registry, safety_backup)
         if safety_backup.read_bytes() != registry.read_bytes():
             raise RuntimeError("Could not verify the pre-revert safety backup.")
         temporary = registry.with_name(f"user.reg.wyrd-theme-restore-{stamp}.tmp")
+        marker = Path(str(backup) + ".restored")
         try:
             with temporary.open("xb") as handle:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, registry)
-            if registry.read_bytes() != payload:
-                raise RuntimeError("Restored registry failed byte-for-byte verification.")
-            marker = Path(str(backup) + ".restored")
-            with marker.open("x", encoding="utf-8") as handle:
-                handle.write(stamp + "\n")
+            if registry.read_bytes() != payload or not _is_valid_wine_registry_backup(registry):
+                raise RuntimeError("Restored registry failed Wine header and byte-for-byte verification.")
+            # Marker is metadata only and is never eligible as a registry backup.
+            with marker.open("x", encoding="ascii") as handle:
+                handle.write(stamp + "\\n")
                 handle.flush()
                 os.fsync(handle.fileno())
         except Exception:
@@ -266,10 +283,10 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path) -> dict:
         finally:
             temporary.unlink(missing_ok=True)
         return {"ok": True, "backup": str(safety_backup),
-                "message": "Previous Wine registry restored and verified. All backups were retained."}
+                "message": f"Restored and verified valid Wine registry from {backup.name}. All backups were retained."}
     except (OSError, ValueError, RuntimeError) as error:
-        return {"ok": False, "message": str(error),
-                "backup": str(safety_backup) if safety_backup and safety_backup.exists() else ""}
+        return {"ok": False, "backup": str(safety_backup) if safety_backup and safety_backup.exists() else "",
+                "message": str(error)}
 
 
 def apply_mo2_wine_appearance(prefix_root: Path, steam_root: Path,

@@ -644,3 +644,13 @@ Pandora install handler NameError fix (2026-12-15):
 - Added an immediate `reg.exe query HKCU\\Control Panel\\Colors` after writes, before regedit export. On mismatch, report query exit code, missing expected values and captured output. This will isolate runtime/prefix context from regedit export behavior.
 - Added mocked regression coverage for query verification. Preserve AppID 489830 backup and all fail-closed checks. Do not change WINEPREFIX, Proton runtime selection, or prefix initialization until diagnostic output identifies the issue.
 - Part 1 still unverified visually; Part 2 remains separate.
+
+
+## Critical Wine theme revert bug found and fixed (2026-12-16)
+
+- User inspected AppID 489830 pfx files. The live `user.reg` contains only an ASCII timestamp, not a Wine registry. Two older backups are valid `WINE REGISTRY Version 2`; later backup-named files also contain only timestamps.
+- Root cause: `revert_wyrd_theme` globbed `user.reg.wyrd-theme-backup-*` and accepted every regular file, including `.restored` marker files. It could then copy a timestamp marker into live `user.reg`. The marker file content matching the current user.reg timestamp corroborates this.
+- Fixed candidate selection to exclude names ending `.restored` and validate exact Wine registry v2 header before selecting. Revalidates restored registry and keeps pre-revert safety copy. Invalid/no candidate fails without modifying live registry.
+- Added regression tests: marker files never selected; invalid timestamp-only backups rejected; valid backup restored; all marker/backups retained.
+- IMPORTANT: User's live registry is currently invalid. Do not launch MO2/Skyrim or run further Proton operations until recovery. Need inspect valid backup sizes/content and restore a known valid copy with explicit user command; preserve all existing backups. Do not auto-restore from latest timestamp.
+- This is an urgent recovery issue. Part 1 appearance remains paused; Part 2 font remains separate.

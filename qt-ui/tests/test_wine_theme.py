@@ -260,6 +260,38 @@ class WineThemeTests(unittest.TestCase):
         self.assertTrue(any("query" in call for call in calls))
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
+    def test_revert_ignores_restored_marker_files_and_rejects_invalid_registry(self):
+        valid = self.pfx / "user.reg.wyrd-theme-backup-20261215T195429544832Z"
+        marker = Path(str(valid) + ".restored")
+        invalid_newer = self.pfx / "user.reg.wyrd-theme-backup-20261216T103808621848Z"
+        valid.write_bytes(b"WINE REGISTRY Version 2\\n;; valid registry\\n")
+        marker.write_text("20261216T100140789248Z", encoding="ascii")
+        invalid_newer.write_text("20261216T102737072792Z", encoding="ascii")
+        live = self.pfx / "user.reg"
+        live.write_text("20261216T103858799828Z", encoding="ascii")
+
+        result = wine_theme.revert_wyrd_theme(self.prefix, self.steam)
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(live.read_bytes(), valid.read_bytes())
+        self.assertTrue(marker.exists())
+        self.assertEqual(invalid_newer.read_text(encoding="ascii"), "20261216T102737072792Z")
+        self.assertTrue(Path(result["backup"]).exists())
+
+    def test_revert_refuses_when_only_marker_or_invalid_files_exist(self):
+        live = self.pfx / "user.reg"
+        original = b"leave current bytes alone\\n"
+        live.write_bytes(original)
+        marker = self.pfx / "user.reg.wyrd-theme-backup-20261216T103808621848Z.restored"
+        marker.write_text("timestamp", encoding="ascii")
+        invalid = self.pfx / "user.reg.wyrd-theme-backup-20261216T103808621848Z"
+        invalid.write_text("timestamp", encoding="ascii")
+
+        result = wine_theme.revert_wyrd_theme(self.prefix, self.steam)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(live.read_bytes(), original)
+
     def test_set_refuses_missing_registry_without_creating_backup(self):
         (self.pfx / "user.reg").unlink()
         with self._prefix_patch():
