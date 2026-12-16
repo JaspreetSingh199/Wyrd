@@ -98,10 +98,10 @@ def synchronize_mo2_instance_game_paths(
                 if not game_name or game_name.group(1).strip().strip('"').casefold() != "skyrim special edition":
                     continue
 
-                game_path_match = re.search(r"(?im)^([ \\t]*gamePath[ \\t]*=[ \\t]*)(.*?)(\\r?)$", general)
+                game_path_match = re.search(r"(?im)^([ \t]*gamePath[ \t]*=[ \t]*)(.*?)(\r?)$", general)
                 # QSettings stores this setting as a QByteArray. Keep that
                 # representation and escape backslashes exactly as Qt INI does.
-                encoded = "@ByteArray(" + windows_game_path.replace("\\\\", "\\\\\\\\") + ")"
+                encoded = "@ByteArray(" + windows_game_path.replace("\\", "\\\\") + ")"
                 if game_path_match and game_path_match.group(2).strip() == encoded:
                     unchanged.append(str(ini))
                     continue
@@ -117,8 +117,8 @@ def synchronize_mo2_instance_game_paths(
                 else:
                     # Newly-created MO2 instances can have a General section
                     # without gamePath. Add only the missing setting.
-                    separator = "" if not general or general.endswith("\\n") else "\\n"
-                    new_general = general + separator + "gamePath=" + encoded + "\\n"
+                    separator = "" if not general or general.endswith("\n") else "\n"
+                    new_general = general + separator + "gamePath=" + encoded + "\n"
                 new_text = (
                     original[:general_match.start(1)]
                     + new_general
