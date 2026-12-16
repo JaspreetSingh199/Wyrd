@@ -157,7 +157,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         for key, value in sorted(colors.items()):
             added = subprocess.run(
                 [str(launcher), "run", "reg.exe", "add",
-                 r"HKCU\\Control Panel\\Colors",
+                 r"HKCU\Control Panel\Colors",
                  "/v", key, "/t", "REG_SZ", "/d", value, "/f"],
                 cwd=str(steam_root), env=env, capture_output=True,
                 text=True, timeout=120, check=False,
@@ -180,7 +180,7 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         )
         if exported.returncode != 0:
             details = (exported.stdout + "\n" + exported.stderr).strip()
-            raise RuntimeError("Wyrd colours were imported, but Wine could not export them for verification." + (" " + details[-1500:] if details else ""))
+            raise RuntimeError("Wyrd colours were written, but Wine could not export them for verification." + (" " + details[-1500:] if details else ""))
         actual = _read_exported_colors(export_path)
         mismatches = [key for key, value in colors.items() if actual.get(key) != value]
         if mismatches:
