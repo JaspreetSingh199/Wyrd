@@ -114,8 +114,10 @@ class WineThemeWorkflowMixin:
         self._run_wine_theme_action("revert")
 
     def _on_wine_theme_completed(self, operation: str, result: dict) -> None:
-        for name in ("wine_theme_install_button", "wine_theme_set_button", "wine_theme_decorations_button", "wine_theme_revert_button"):
-            getattr(self, name).setEnabled(True)
+        for name in ("wine_theme_appearance_button", "wine_theme_revert_button"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(True)
         if result.get("ok"):
             self.wine_theme_status.setText(result.get("message", "Wyrd theme operation completed."))
             self._log("Wyrd Wine theme " + operation + ": " + result.get("message", "completed"))
