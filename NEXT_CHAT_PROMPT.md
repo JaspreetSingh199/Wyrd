@@ -608,3 +608,12 @@ Pandora install handler NameError fix (2026-12-15):
 - Restored a dedicated UI button and safe enable/disable handling. Font action remains separate and is not run as part of Part 1.
 - Added regression test for decoration-only import scope, UTF-16 export verification, backup integrity and unchanged source user.reg.
 - Latest branch head after this work: update after commit. CI/runtime validation pending. Never touch main or reset AppID 489830 prefix/saves.
+
+
+## Wine decorations export parser follow-up (2026-12-16)
+
+- User tested Set Decorations Only; Proton regedit returned success but Wyrd reported all nine decoration keys missing. The title bar remained classic blue, so visual application is not yet confirmed.
+- The previous parser required an exact HKCU section header and decoded UTF-16 only when a BOM was present. Wine may export the underlying HKCU key using a different root alias or UTF-16 without a BOM.
+- Updated parser to detect BOM-marked or NUL-heavy UTF-16 exports and parse only known colour value names. This is safe because the caller exports the specific Control Panel\\Colors key. Failure diagnostics now include parsed names and a short raw-byte preview (no registry contents beyond that preview).
+- CI's dedicated wine_theme tests passed in run 49776822538; overall fast V1 contract suite still has four unrelated failures in MO2 executable registration and KWin tests.
+- Next validation: user retries Set Decorations Only with latest branch; inspect detailed diagnostics if export still fails. Do not claim title-bar visual success until screenshot confirms. Keep Part 2 font separate.

@@ -101,26 +101,25 @@ def install_wyrd_theme(prefix_root: Path, steam_root: Path, theme_source: Path) 
 
 
 def _read_exported_colors(path: Path) -> dict[str, str]:
+    """Read Wine regedit exports, tolerating UTF-16 and root-key aliases.
+
+    The caller exports only HKCU\\Control Panel\\Colors, so known colour
+    values can be parsed regardless of whether Wine writes the section as
+    HKEY_CURRENT_USER or its underlying HKEY_USERS alias.
+    """
     if path.is_symlink() or not path.is_file():
         return {}
     try:
         payload = path.read_bytes()
-        if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
-            text = payload.decode("utf-16")
+        if payload.startswith((b"\\xff\\xfe", b"\\xfe\\xff")) or payload.count(b"\\x00") > max(2, len(payload) // 8):
+            text = payload.decode("utf-16" if payload.startswith((b"\\xff\\xfe", b"\\xfe\\xff")) else "utf-16-le", errors="replace")
         else:
             text = payload.decode("utf-8-sig", errors="replace")
     except (OSError, UnicodeError):
         return {}
     colors = {}
-    section = False
     for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("[") and "]" in stripped:
-            section = stripped[1:stripped.index("]")].replace("\\\\", "\\").casefold() == r"hkey_current_user\control panel\colors"
-            continue
-        if not section:
-            continue
-        match = re.match(r'^"([^"]+)"="([^"]*)"$', stripped)
+        match = re.match(r'^"([^"]+)"="([^"]*)"$', line.strip())
         if match and match.group(1) in _COLOR_KEYS:
             colors[match.group(1)] = match.group(2)
     return colors
@@ -184,7 +183,13 @@ def set_wyrd_theme(prefix_root: Path, steam_root: Path, proton_path: Path,
         actual = _read_exported_colors(export_path)
         mismatches = [key for key, value in colors.items() if actual.get(key) != value]
         if mismatches:
-            raise RuntimeError("Wine registry verification failed for: " + ", ".join(mismatches[:8]) + ". The original user.reg backup was retained.")
+            exported_preview = export_path.read_bytes()[:512]
+            raise RuntimeError(
+                "Wine registry verification failed for: " + ", ".join(mismatches[:8])
+                + ". Parsed colour values: " + ", ".join(sorted(actual)[:12])
+                + ". Export preview (bytes): " + repr(exported_preview)
+                + ". The original user.reg backup was retained."
+            )
         return {"ok": True, "backup": str(backup_path), "message": "Wyrd Nordic Iron & Aged Brass colours applied and verified. Restart Windows applications in this prefix to see the changes."}
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         return {"ok": False, "message": str(error), "backup": str(backup_path) if backup_path and backup_path.exists() else ""}
