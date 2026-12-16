@@ -726,3 +726,11 @@ Pandora install handler NameError fix (2026-12-15):
 - Normal MO2 launches do not receive the override. No Wine registry writes, prefix edits, KDE settings, Skyrim changes, or persistent MO2 configuration changes are made by this test.
 - The old registry helper functions remain in code for backup compatibility/tests but are no longer exposed as font-fix UI actions.
 - Check CI and review the exact head before asking user to pull. User should compare the test MO2 window with a normal launch.
+
+
+## MO2 appearance simplification (2026-12-16)
+
+- Removed the unsuccessful Qt scale test and all `QT_SCALE_FACTOR` launch plumbing. Normal MO2 launch behavior is unchanged.
+- The Troubleshooting appearance panel now asks users to try changing MO2's Style under Settings → Theme when text or controls are difficult to read.
+- Retained Set Title Bar Colours, Revert Title Bar Colours, and Open Wine Configuration controls. No title-bar behavior or registry implementation was changed by this UI cleanup.
+- GitHub Actions are paused by the user's zero-usage budget until 2027-01-01. Validate with local tests only; do not rerun or rely on hosted CI during this pause.
