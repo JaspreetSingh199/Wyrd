@@ -484,6 +484,64 @@ def game_backup_deletion_block_reason(backup_directory: Path) -> str | None:
     return None
 
 
+def _wine_theme_registry_inventory(game: Path) -> list[dict]:
+    """List verified Wine theme/decorations registry snapshots from AppID 489830.
+
+    These backups live beside user.reg in the existing Proton prefix, unlike
+    Wyrd's managed registry snapshot archives. They are inventory-only here:
+    restoration is delegated to wine_theme's guarded, operation-specific path.
+    """
+    try:
+        from proton_runtime import _steam_root_for_game
+        from steam_prefix import steam_compat_prefix
+        from wine_theme import _is_valid_wine_registry_backup
+
+        steam_root = _steam_root_for_game(game, Path.home())
+        prefix = steam_compat_prefix(steam_root)
+        if prefix.is_symlink() or not prefix.is_dir():
+            return []
+        prefix = prefix.resolve(strict=True)
+        pfx = prefix / "pfx"
+        if pfx.is_symlink() or not pfx.is_dir():
+            return []
+        pfx = pfx.resolve(strict=True)
+        if pfx.parent != prefix or prefix.name != "489830":
+            return []
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+    patterns = (
+        ("user.reg.wyrd-theme-backup-*", "wine_theme_registry", "Wine title-bar colours"),
+        ("user.reg.wyrd-decorations-backup-*", "wine_decoration_registry", "Wine decorations"),
+        ("user.reg.wyrd-mo2-appearance-backup-*", "wine_mo2_registry", "MO2 Wine appearance"),
+    )
+    results = []
+    for pattern, kind, label in patterns:
+        for candidate in pfx.glob(pattern):
+            try:
+                if candidate.is_symlink() or not _is_valid_wine_registry_backup(candidate):
+                    continue
+                if Path(str(candidate) + ".restored").exists():
+                    continue
+                info = candidate.stat()
+                results.append({
+                    "kind": kind,
+                    "label": label,
+                    "name": candidate.name,
+                    "path": str(candidate.resolve(strict=True)),
+                    "folder_path": str(pfx),
+                    "state": "Verified Wine registry snapshot · protected; restore through Wine theme workflow",
+                    "created_at": candidate.name.rsplit("-", 1)[-1],
+                    "size_bytes": info.st_size,
+                    "modified_at": info.st_mtime,
+                    "can_restore": True,
+                    "can_delete": False,
+                })
+            except (OSError, RuntimeError, ValueError):
+                continue
+    return results
+
+
 def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
     """Build the central backup inventory without creating or changing storage."""
     results: list[dict] = []
@@ -530,6 +588,7 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
             results.extend(discover_registry_backups(game))
         except (OSError, RuntimeError, ValueError):
             pass
+        results.extend(_wine_theme_registry_inventory(game))
         results.extend(_manifest_inventory(game))
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
