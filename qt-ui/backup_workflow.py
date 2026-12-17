@@ -15,6 +15,7 @@ from backup_manager import (
     delete_manifest_backup,
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
+    delete_wine_theme_registry_backup,
     discover_wyrd_backups,
     game_backup_deletion_block_reason,
 )
