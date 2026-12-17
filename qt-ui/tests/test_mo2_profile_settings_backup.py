@@ -41,6 +41,18 @@ class Mo2ProfileSettingsBackupTests(unittest.TestCase):
             patch("backup_manager._require_mo2_backup_quiescence"),
         )
 
+    def test_settings_ini_output_backup_is_in_central_backup_inventory(self):
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=self.prefix),
+        ):
+            entries = backup_manager._mo2_profile_output_backup_inventory(self.game)
+        matching = [item for item in entries if item["path"] == str(self.backup)]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["kind"], "mo2_profile_settings")
+        self.assertTrue(matching[0]["can_restore"])
+        self.assertTrue(matching[0]["can_delete"])
+
     def test_restore_preserves_current_settings_and_verifies_selected_backup(self):
         with self._patches()[0], self._patches()[1], self._patches()[2]:
             result = backup_manager.restore_mo2_profile_settings_backup(self.game, self.backup)
