@@ -1119,3 +1119,35 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   checks are read-only; repair/reinstall is not implemented.
 - DeepSeek is not needed for this deterministic Qt/Python workflow. No
   AppID 489830 prefix, saves, physical Skyrim files, or `main` were touched.
+
+
+## Repeated local validation and Pandora release identity check (2026-12-17)
+
+- User pulled the handoff update from `a91b11b` to `54bad9c` successfully.
+- User reran the full local venv suite:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`
+- Result: **423 tests passed, 0 failures/errors** (`Ran 423 tests in 0.931s`,
+  `OK`). This independently repeats the earlier 423/423 result.
+- Continued the Pandora health audit and found that the read-only detector
+  verified package file hashes but did not compare the ownership marker's
+  release version and archive digest against Wyrd's currently pinned release.
+  A stale/foreign release marker could therefore appear healthy if its file
+  inventory matched itself.
+- Updated `pandora_health.py` to require both `version == PANDORA_VERSION`
+  and `archive_sha256 == PANDORA_SHA256`; added a regression test for a
+  marker with a mismatched release digest.
+- Commits:
+  - `c0a304a` — verify Pandora health against pinned release.
+  - `6d9fc1c` — test stale Pandora release manifests.
+- **New tests have not yet been run locally.** Run the Pandora-specific tests
+  first, then the full suite. Do not trigger GitHub Actions while quota is
+  paused.
+- Next audit target: transactional rollback if Pandora package installation
+  succeeds but later MO2 registration/output routing/profile activation fails.
+  The current completion handler removes the package on failure, but must be
+  checked for dangling executable registration or profile output settings.
+  Any repair must preserve the user's existing `Pandora Output` directory
+  and its generated contents. Do not overwrite ambiguous package contents.
+- Manual MO2-closed Backup Manager restore/delete validation remains
+  outstanding. DeepSeek is not needed. Never touch `main`, the AppID 489830
+  prefix/saves, or physical Skyrim files.
