@@ -41,6 +41,21 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
             return register_mo2_executable(self.instance, self.prefix, **args)
 
 
+    def test_pandora_registration_persists_create_files_in_mod_and_output_mod(self):
+        result = self.register(
+            title="Pandora Behaviour Engine",
+            binary=r"Z:\\Tools\\Pandora.exe",
+            arguments=r'-o "Z:\\MO2\\mods\\Pandora Output"',
+            create_files_in_mod=True,
+            output_mod="Pandora Output",
+        )
+        self.assertTrue(result["ok"], result.get("message"))
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding="utf-8")
+        section = parser["customExecutables"]
+        self.assertEqual(section.get(r"1\\createFilesInMod"), "true")
+        self.assertEqual(section.get(r"1\\outputMod"), "Pandora Output")
+
     def test_encodes_windows_path_separators_for_qsettings(self):
         result = self.register(binary=r'Z:\Tools\Pandora.exe', arguments=r'-o "Z:\MO2\mods\Pandora Output"', working_directory=r'Z:\Skyrim\Data')
         self.assertTrue(result['ok'], result.get('message'))
