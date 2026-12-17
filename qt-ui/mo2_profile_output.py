@@ -23,15 +23,15 @@ def _profile_ini(instance: dict, prefix_root: Path | str) -> Path:
         raise RuntimeError("The selected MO2 profile directory is missing or unsafe.")
     resolved = profile.resolve(strict=True)
     resolved.relative_to(prefix)
-    ini = resolved / "profile.ini"
+    ini = resolved / "settings.ini"
     if ini.is_symlink():
-        raise RuntimeError("The selected profile.ini is a symlink.")
+        raise RuntimeError("The selected settings.ini is a symlink.")
     if not ini.exists():
-        # MO2 creates profile.ini for profile-specific settings. Do not create
+        # MO2 creates settings.ini for profile-specific settings. Do not create
         # a guessed layout when the selected profile has never persisted one.
-        raise RuntimeError("The selected profile has no profile.ini; open it once in MO2 and retry.")
+        raise RuntimeError("The selected profile has no settings.ini; open it once in MO2 and retry.")
     if not ini.is_file():
-        raise RuntimeError("The selected profile.ini is not a regular file.")
+        raise RuntimeError("The selected settings.ini is not a regular file.")
     return ini
 
 
@@ -99,7 +99,7 @@ def configure_executable_output_mod(
             updated = original.rstrip() + "\n" + block
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = ini.with_name(f"profile.ini.wyrd-output-backup-{stamp}")
+        backup = ini.with_name(f"settings.ini.wyrd-output-backup-{stamp}")
         shutil.copy2(ini, backup)
         fd, temporary = tempfile.mkstemp(prefix=".wyrd-profile-", dir=str(ini.parent))
         try:
@@ -117,7 +117,7 @@ def configure_executable_output_mod(
         actual = verified.get("custom_overwrites", title, fallback="").strip()
         if actual != output_mod:
             shutil.copy2(backup, ini)
-            return {"ok": False, "message": "MO2 profile output setting failed read-back; the original profile.ini was restored."}
+            return {"ok": False, "message": "MO2 profile output setting failed read-back; the original settings.ini was restored."}
         return {"ok": True, "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.", "backup": str(backup)}
     except (OSError, ValueError, configparser.Error, RuntimeError) as error:
         return {"ok": False, "message": f"Could not safely configure the selected MO2 profile: {error}"}
