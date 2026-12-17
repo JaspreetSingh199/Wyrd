@@ -302,7 +302,9 @@ class WineThemeTests(unittest.TestCase):
 
     def test_revert_ignores_restored_marker_files_and_rejects_invalid_registry(self):
         valid = self.pfx / "user.reg.wyrd-theme-backup-20261215T195429544832Z"
-        marker = Path(str(valid) + ".restored")
+        # A standalone restored marker must be ignored, while the valid backup
+        # remains unmarked and therefore eligible for restoration.
+        marker = self.pfx / "user.reg.wyrd-theme-backup-20261214T100140789248Z.restored"
         invalid_newer = self.pfx / "user.reg.wyrd-theme-backup-20261216T103808621848Z"
         valid.write_bytes(b"WINE REGISTRY Version 2\n;; valid registry\n")
         marker.write_text("20261216T100140789248Z", encoding="ascii")
