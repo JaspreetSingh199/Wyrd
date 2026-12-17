@@ -204,25 +204,46 @@ def remove_mo2_executable(
         if len(matches) != 1:
             return {"ok": False, "message": "The exact Wyrd executable registration was not found uniquely; nothing was removed."}
         removed_index = matches[0]
-        header = re.search(r"(?im)^\[customExecutables\][ \t]*$", original)
+        # ConfigParser already confirmed the section exists. Accept harmless
+        # indentation and trailing comments in QSettings' section header.
+        header = re.search(
+            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
+            original,
+        )
         if not header:
-            raise ValueError("MO2 executable settings use an unsupported layout.")
-        following = re.search(r"(?m)^\[", original[header.end():])
+            raise ValueError(
+                "MO2 customExecutables section was parsed but its raw header could not be located safely."
+            )
+        following = re.search(r"(?m)^[ \t]*\[", original[header.end():])
         end = header.end() + following.start() if following else len(original)
         lines = original[header.end():end].splitlines(keepends=True)
         output = []
+        removed_fields = 0
         for line in lines:
-            match = re.match(r"^([1-9][0-9]*)\\([^=]+)=", line)
+            # QSettings array keys are normally N\\field; tolerate extra
+            # escaping and surrounding whitespace without touching other keys.
+            match = re.match(
+                r"^[ \t]*([1-9][0-9]*)\\\\+([^=]+?)\s*=",
+                line,
+            )
             if match:
                 index = int(match.group(1))
                 if index == removed_index:
+                    removed_fields += 1
                     continue
                 if index > removed_index:
-                    line = f"{index - 1}\\{match.group(2)}=" + line[match.end():]
-            size_match = re.match(r"(?i)^size\s*=\s*[0-9]+", line)
+                    newline_prefix = line[:match.start(1)]
+                    separator = line[match.start(2) - 1:match.start(2)]
+                    line = (
+                        newline_prefix + str(index - 1) + separator
+                        + match.group(2) + "=" + line[match.end():]
+                    )
+            size_match = re.match(r"(?i)^([ \t]*size\s*=\s*)[0-9]+", line)
             if size_match:
-                line = line[:size_match.start()] + f"size={size - 1}" + line[size_match.end():]
+                line = line[:size_match.start()] + size_match.group(1) + str(size - 1) + line[size_match.end():]
             output.append(line)
+        if removed_fields == 0:
+            raise ValueError("The reserved executable entry was identified but no raw fields could be safely removed.")
         updated = original[:header.end()] + "".join(output) + original[end:]
         backup = _create_verified_backup(config_path, original_bytes)
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-mo2-", dir=str(config_path.parent))
