@@ -9,6 +9,7 @@ import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 from process_monitor import detect_mo2_processes
 
@@ -42,7 +43,13 @@ def read_executable_output_mod(instance: dict, prefix_root: Path | str, title: s
     parser.read(ini, encoding="utf-8-sig")
     if not parser.has_section("custom_overwrites"):
         return ""
-    return parser["custom_overwrites"].get(title, "").strip()
+    # MO2 stores executable-title keys URL-encoded (spaces become %20).
+    # Decode keys before comparing so verification matches MO2's own format.
+    wanted = str(title or "").strip().casefold()
+    for key, value in parser.items("custom_overwrites", raw=True):
+        if unquote(key).strip().casefold() == wanted:
+            return value.strip()
+    return ""
 
 
 def _create_verified_output_settings_backup(ini: Path, original_bytes: bytes, stamp: str) -> Path:
@@ -102,9 +109,16 @@ def configure_executable_output_mod(
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
         parser.read_string(original)
+        title_key = quote(str(title).strip(), safe="")
         if parser.has_section("custom_overwrites"):
-            section = parser["custom_overwrites"]
-            if section.get(title, "").strip() == output_mod:
+            existing_value = next(
+                (
+                    value.strip() for key, value in parser.items("custom_overwrites", raw=True)
+                    if unquote(key).strip().casefold() == str(title).strip().casefold()
+                ),
+                "",
+            )
+            if existing_value == output_mod:
                 return {
                     "ok": True, "changed": False,
                     "message": f"'{title}' already outputs to '{output_mod}'.",
@@ -121,13 +135,14 @@ def configure_executable_output_mod(
             replaced = False
             for index, line in enumerate(lines):
                 stripped = line.lstrip()
-                if stripped.startswith(title + "=") or stripped.startswith(title + " ="):
+                key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
+                if unquote(key).strip().casefold() == str(title).strip().casefold():
                     newline = "\r\n" if line.endswith("\r\n") else "\n"
-                    lines[index] = f"{title}={output_mod}{newline}"
+                    lines[index] = f"{title_key}={output_mod}{newline}"
                     replaced = True
                     break
             if not replaced:
-                lines.append(f"{title}={output_mod}\n")
+                lines.append(f"{title_key}={output_mod}\n")
             updated = original[:start] + "".join(lines) + original[end:]
         else:
             block = f"\n[custom_overwrites]\n{title}={output_mod}\n"
@@ -152,7 +167,7 @@ def configure_executable_output_mod(
             verified = configparser.ConfigParser(interpolation=None, strict=False)
             verified.optionxform = str
             verified.read(ini, encoding="utf-8-sig")
-            actual = verified.get("custom_overwrites", title, fallback="").strip()
+            actual = read_executable_output_mod(instance, prefix_root, title)
             if actual != output_mod:
                 raise RuntimeError("MO2 did not return the configured custom_overwrites value.")
         except Exception as verification_error:
