@@ -21,6 +21,7 @@ def _encode_qsettings_value(value: str) -> str:
 def register_mo2_executable(
     instance: dict, prefix_root: Path | str, *, title: str, binary: str,
     arguments: str = "", working_directory: str = "",
+    create_files_in_mod: bool = False, output_mod: str = "",
 ) -> dict:
     """Append one executable to exactly the selected instance's MO2 INI."""
     title = str(title or "").strip()
@@ -82,6 +83,8 @@ def register_mo2_executable(
                 for key, value in (
                     ("title", title), ("binary", binary),
                     ("arguments", arguments), ("workingDirectory", working_directory),
+                    *(("createFilesInMod", "true"), ("outputMod", output_mod)) if create_files_in_mod else (),
+                    *(("createFilesInMod", "true"), ("outputMod", output_mod)) if create_files_in_mod else (),
                 )
             )
             updated = original[:header.end()] + section_text.rstrip("\r\n") + "\n" + entry_lines + original[end:]
