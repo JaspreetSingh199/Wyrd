@@ -1588,3 +1588,14 @@ cd qt-ui
 - The previous handoff's expected full suite count of 447 is now **448 tests** after the added output rollback test. No local tests were run here; run the three commands listed in the preceding section. GitHub Actions remain paused; DeepSeek not needed.
 
 - Final follow-up: read-back parsing errors (not only a mismatched returned value) now also enter the same byte-guarded rollback path. Commit `6b2a8f6`; the existing read-back failure test covers the rollback branch.
+
+
+## Local validation follow-up: profile settings backup test fixes (2026-12-17)
+
+- User ran all three focused suites and the full suite after pulling `4ab0916`.
+- Results: `test_mo2_profile_output.py` **6/6 passed**; `test_backup_workflow.py` **4/4 passed**. Full suite ran **448 tests**, with 7 errors and 1 failure isolated to two stale test fixtures/expectations.
+- Fixed the new settings-backup test fixture to create the complete `steam/steamapps/compatdata/489830` parent chain (`mkdir(parents=True)`); all seven setup errors had the same missing-parent cause.
+- Updated the existing inventory test: verified SHA-256 profile settings backups are now intentionally `can_restore=True` and `can_delete=True`, because the guarded restore/delete actions are implemented. Legacy and hash-mismatched backups remain protected and have their own assertions.
+- Production behavior unchanged; only tests updated. User's untracked experiments, MO2 crash dumps and caches remain untouched.
+- Latest code commits are recorded by GitHub after these changes. Validation still pending: run the two affected focused suites and the complete suite. Expected total remains **448 tests** (no new tests added). Do not claim green until user supplies the rerun output.
+- GitHub Actions remain paused until 2027-01-01; DeepSeek not needed. Preserve all safety boundaries: never modify `main`, AppID 489830 prefix/saves, physical Skyrim files or existing Pandora Output contents.
