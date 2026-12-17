@@ -946,3 +946,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Commits: cache implementation `f664804d75a077c6735f675dc040d269eb0ee7e4`; tests `7e39cd4683ab25ddd33ae5a856c850cd60c8c013`; workflow logging `4a76de75a0f0f3a35a1eb1877bf0cfc7d5f29560`.
 - Backup Manager policy remains: profile modlist backups created by Pandora must be inventoried under MO2/Profile (not Skyrim). This is still a follow-up; do not create additional persistent backup writers without wiring them into Backup Manager.
 - Tests not run in this editing session. GitHub Actions remain paused through 2027-01-01.
+
+
+### Pandora release upgrade cache test (2026-12-17)
+
+- Added `test_updated_release_uses_new_versioned_cache_and_preserves_old_archive` in `qt-ui/tests/test_pandora_manager.py`.
+- Simulates a pinned upgrade from the current release to 5.1.0 with a new SHA-256. Verifies the new version gets a distinct versioned cache filename and is downloaded, while the old verified release archive remains intact for reuse/rollback.
+- Cache behavior already keys archive names by `PANDORA_VERSION` and verifies content against `PANDORA_SHA256`; an upgrade must update `PANDORA_VERSION`, `PANDORA_URL` and `PANDORA_SHA256` together. Do not silently accept a changed archive under an old version key.
+- Commit: `a5cb8883837a9b318096dca36cc28cf5a9209c69`.
+- Tests not run here; user should run local venv suite. No GitHub Actions.
