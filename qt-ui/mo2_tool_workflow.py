@@ -20,7 +20,7 @@ from mo2_executable_registration import register_mo2_executable, remove_mo2_exec
 from mo2_profile_output import configure_executable_output_mod, rollback_executable_output_mod
 from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_manager import (
-    PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
+    PANDORA_MOD_DIR, PandoraInstallError, verify_pandora_package,
     install_pandora, remove_pandora, enable_pandora_in_selected_profile,
     rollback_pandora_profile_activation,
 )
@@ -724,19 +724,8 @@ class Mo2ToolWorkflowMixin:
             self._require_mo2_closed_for_pandora(prefix)
             _instance_path, mods_path = self._pandora_instance_paths(instance)
             mod_path = mods_path / PANDORA_MOD_DIR
-            marker_path = mod_path / PANDORA_MARKER
-            if mod_path.is_symlink() or marker_path.is_symlink() or not marker_path.is_file():
-                raise PandoraInstallError("Wyrd's Pandora ownership marker is missing or unsafe; refusing to rewrite MO2.")
-            import json
-            marker = json.loads(marker_path.read_text(encoding="utf-8"))
-            if marker.get("owner") != "Wyrd" or marker.get("tool") != "pandora-behaviour-engine-plus":
-                raise PandoraInstallError("The ownership marker does not identify Wyrd's managed Pandora installation.")
-            relative_exe = Path(str(marker.get("executable") or ""))
-            if relative_exe.is_absolute() or ".." in relative_exe.parts:
-                raise PandoraInstallError("The ownership marker contains an unsafe executable path.")
-            executable = mod_path / relative_exe
-            if executable.is_symlink() or not executable.is_file():
-                raise PandoraInstallError("The managed Pandora executable is missing or unsafe.")
+            verified_package = verify_pandora_package(mod_path)
+            executable = Path(verified_package["executable"])
             output_path = mods_path / "Pandora Output"
             if output_path.is_symlink() or not output_path.is_dir():
                 raise PandoraInstallError("Pandora Output is missing or unsafe; nothing was changed.")
