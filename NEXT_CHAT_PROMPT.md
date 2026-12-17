@@ -1353,3 +1353,18 @@ restore/delete action by design.
   Actions while CI quota is paused.
 - DeepSeek is not needed. No local Proton prefix, MO2 configuration, Skyrim
   files or saves were accessed or modified during this repository-only change.
+
+
+### Follow-up implementation corrections
+
+- The first generated MO2 INI inventory regex and its registration test assertion
+  contained over-escaped backslashes. Corrected both to match literal filename
+  separators/dots and the timestamp/hash format.
+- Correction commits:
+  - `ce3a815` — correct MO2 INI inventory pattern.
+  - `c674c7b` — correct registration backup filename assertion.
+- Final source inspection confirms the inventory regex accepts both the
+  timestamp-only legacy format and the new timestamp-plus-10-hex-digest format.
+- Latest branch head after these corrections:
+  `c674c7b87fa47574ec9ce58b6624c86c1a4beef4`.
+- Local validation is still pending. Expected full suite: **435 tests**.
