@@ -324,7 +324,12 @@ class Mo2ToolWorkflowMixin:
             )
             return
         self.mo2_tools_instance_combo.setCurrentIndex(index)
-        self.troubleshoot_pandora_from_page()
+        # Repair the Bethesda Installed Path first when needed. The existing
+        # guarded workflow skips writes when correct and resumes Pandora checks
+        # only after the registry repair has been verified.
+        self.repair_skyrim_registry(
+            on_success=self.troubleshoot_pandora_from_page
+        )
 
     @staticmethod
     def _tool_count_text(entries: list[dict]) -> str:
