@@ -358,6 +358,36 @@ class BackupManagerTests(unittest.TestCase):
                 backup_manager.delete_mo2_ini_backup(self.game, backup)
         self.assertEqual(backup.read_bytes(), payload)
 
+    def test_mo2_backup_restore_refuses_when_steam_mo2_or_skyrim_is_running(self):
+        with patch(
+            "downgrade_preflight.inspect_downgrade_quiescence",
+            return_value={"ok": False, "message": "MO2 is running"},
+        ):
+            with self.assertRaisesRegex(RuntimeError, "MO2 is running"):
+                backup_manager.restore_mo2_profile_modlist_backup(
+                    self.root / "missing-game", self.root / "missing-backup"
+                )
+
+    def test_mo2_profile_backup_delete_refuses_when_not_quiescent(self):
+        with patch(
+            "downgrade_preflight.inspect_downgrade_quiescence",
+            return_value={"ok": False, "message": "Steam is running"},
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Steam is running"):
+                backup_manager.delete_mo2_profile_modlist_backup(
+                    self.root / "missing-game", self.root / "missing-backup"
+                )
+
+    def test_mo2_ini_backup_delete_refuses_when_not_quiescent(self):
+        with patch(
+            "downgrade_preflight.inspect_downgrade_quiescence",
+            return_value={"ok": False, "message": "Skyrim is running"},
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Skyrim is running"):
+                backup_manager.delete_mo2_ini_backup(
+                    self.root / "missing-game", self.root / "missing-backup"
+                )
+
     def test_mo2_ini_backup_can_be_deleted_after_hash_revalidation(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         pfx = prefix / "pfx" / "drive_c" / "MO2"
