@@ -88,8 +88,8 @@ class BackupManagerTests(unittest.TestCase):
         backup.write_bytes(original)
 
         with (
-            patch("registry_backup._steam_root_for_game", return_value=self.root / "steam"),
-            patch("registry_backup.steam_compat_prefix", return_value=prefix),
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
         ):
             entries = backup_manager.discover_wyrd_backups(self.game)
 
