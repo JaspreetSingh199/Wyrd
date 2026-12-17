@@ -784,3 +784,14 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Commit: `7d9fa1c8d59a6f6a9df5b2a93663f6258b13222d`.
 - Not yet rerun locally. User should pull and run `./.venv/bin/python -m unittest discover -s tests -v` from `qt-ui`, then share the result.
 - GitHub Actions remain paused until 2027-01-01. Do not run CI. Never touch `main`, AppID 489830 prefix, or saves.
+
+
+### Fourth local test rerun and fixture correction (2026-12-17)
+
+- User's latest local venv run: 403 tests, 1 failure (402 pass).
+- The remaining failure was `test_revert_ignores_restored_marker_files_and_rejects_invalid_registry`.
+- The fixture attached a `.restored` sidecar to the valid backup and then expected that same backup to be selected. Production correctly excludes any backup with a `.restored` sidecar, because it has already been consumed. Do not weaken this safety rule.
+- Corrected the test fixture only: its standalone `.restored` marker now has no corresponding backup file, while the valid older Wine registry backup remains unmarked and eligible. The newer timestamp-only invalid backup remains present and must still be rejected.
+- Production restore/validation code is unchanged. This is a test-only correction; it has NOT been rerun locally in this editing session.
+- Rerun from `qt-ui`: `./.venv/bin/python -m unittest discover -s tests -v`. Do not run GitHub Actions before 2027-01-01.
+- Preserve AppID 489830 prefix and saves; do not perform Proton operations as part of this test rerun.
