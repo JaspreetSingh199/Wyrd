@@ -17,7 +17,7 @@ class Mo2ProfileSettingsBackupTests(unittest.TestCase):
         self.game = self.root / "Skyrim"
         self.game.mkdir()
         self.prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
-        self.prefix.mkdir()
+        self.prefix.mkdir(parents=True)
         self.profile = self.prefix / "pfx" / "drive_c" / "MO2" / "profiles" / "Default"
         self.profile.mkdir(parents=True)
         (self.profile / "modlist.txt").write_text("+Pandora\n", encoding="utf-8")
