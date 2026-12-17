@@ -325,6 +325,8 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
     match = re.fullmatch(r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
     if not match or resolved.parent.is_symlink():
         raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
+    if match.group(2) is None:
+        raise RuntimeError("Legacy MO2 profile backups have no embedded SHA-256 and are protected from restore.")
     try:
         resolved.parent.relative_to(prefix)
     except ValueError as error:
@@ -368,6 +370,8 @@ def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -
     match = re.fullmatch(r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
     if not match:
         raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
+    if match.group(2) is None:
+        raise RuntimeError("Legacy MO2 profile backups have no embedded SHA-256 and are protected from deletion.")
     try:
         resolved.parent.relative_to(prefix)
     except ValueError as error:
