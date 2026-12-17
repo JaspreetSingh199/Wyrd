@@ -45,7 +45,7 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         result = self.register(binary=r'Z:\Tools\Pandora.exe', arguments=r'-o "Z:\MO2\mods\Pandora Output"', working_directory=r'Z:\Skyrim\Data')
         self.assertTrue(result['ok'], result.get('message'))
         raw = self.ini.read_text(encoding='utf-8')
-        self.assertIn(r'Z:\\Tools\\Pandora.exe', raw)
+        self.assertIn(r'Z:\Tools\Pandora.exe', raw)
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(self.ini, encoding='utf-8')
         self.assertEqual(parser['customExecutables'].get(r'1\binary'), r'Z:\Tools\Pandora.exe')
