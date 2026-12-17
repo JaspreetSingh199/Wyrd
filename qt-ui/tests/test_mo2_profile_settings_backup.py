@@ -64,6 +64,18 @@ class Mo2ProfileSettingsBackupTests(unittest.TestCase):
         self.assertEqual(self.settings.read_bytes(), self.original)
         self.assertEqual(result["removed_path"], str(self.backup))
 
+    def test_restore_refuses_if_live_settings_change_during_quiescence_scan(self):
+        def concurrent_edit():
+            self.settings.write_bytes(b"[General]\nuser_change=keep\n")
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=self.prefix),
+            patch("backup_manager._require_mo2_backup_quiescence", side_effect=concurrent_edit),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "changed during restore preflight"):
+                backup_manager.restore_mo2_profile_settings_backup(self.game, self.backup)
+        self.assertEqual(self.settings.read_bytes(), b"[General]\nuser_change=keep\n")
+
     def test_restore_rejects_hash_mismatch_without_changing_live_settings(self):
         self.backup.write_bytes(b"tampered")
         with self._patches()[0], self._patches()[1], self._patches()[2]:
