@@ -194,7 +194,7 @@ def remove_mo2_executable(
         # comments. Normalize only this header in a parser-only copy; preserve
         # the original bytes/text for the surgical edit below.
         normalized_for_parser = re.sub(
-            r"(?im)^[ \\t]*\\[customExecutables\\][ \\t]*(?:[;#].*)?$",
+            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
             "[customExecutables]",
             original,
         )
