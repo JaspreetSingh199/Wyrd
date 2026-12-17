@@ -1826,3 +1826,25 @@ cd qt-ui
 - **Validation pending:** expected full suite is now **473 tests**. Run focused Pandora tests and then the full suite locally. Do not claim these commits pass until the user reports the run.
 - GitHub Actions remain paused until 2027-01-01; do not trigger. DeepSeek is not needed.
 - Preserve all Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and untracked local experiments/crash dumps/caches. No destructive cleanup or live-instance repair has been performed in this pass.
+
+
+## Local Pandora Output validation passed (2026-12-17)
+
+- User pulled the updated branch and ran all requested focused suites plus the complete test suite on CachyOS.
+- Results:
+  - `test_mo2_tool_integration.py`: **20 passed**.
+  - `test_pandora_health.py`: **9 passed**.
+  - `test_pandora_troubleshooter_contract.py`: **8 passed**.
+  - `test_mo2_pandora_transaction.py`: **2 passed**.
+  - Full suite: **473 passed, 0 failures, 0 errors** in 0.864s.
+- This validates the profile activation expectation, required Pandora Output health gate, missing/disabled output regressions, troubleshooter contract, and transaction tests in the local automated suite.
+- Next phase is real application acceptance, not more fixture edits:
+  1. Refresh/reopen Wyrd after each troubleshooting session so displayed status is not stale.
+  2. Open the exact intended MO2 instance and verify both `Pandora Behaviour Engine` and `Pandora Output` are enabled in the selected profile.
+  3. Verify the selected profile's MO2 Output setting routes to the dedicated `Pandora Output` mod.
+  4. Verify Pandora's registered executable has no `-o` argument.
+  5. Launch Pandora once; confirm Wyrd shows a live progress/loader state rather than a frozen "Not Responding" UI.
+  6. After completion, inspect generated files in `Pandora Output`; do not clean, replace, or overwrite existing output.
+  7. If any step fails, capture the complete dialog and relevant Wyrd log, then troubleshoot the specific failure. Refresh Wyrd after each troubleshooting session.
+- Do not repeatedly reinstall Pandora. Do not run GitHub Actions (paused until 2027-01-01). DeepSeek not needed.
+- Preserve Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and all untracked local work.
