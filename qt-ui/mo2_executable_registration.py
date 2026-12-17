@@ -15,6 +15,9 @@ from process_monitor import detect_mo2_processes
 def _encode_qsettings_value(value: str) -> str:
     """Encode a scalar value for MO2's QSettings INI array representation."""
     value = str(value or "")
+    # QSettings INI values treat backslashes as escape introducers. Normalize
+    # Windows paths before writing so sequences such as \\t and \\u survive.
+    value = value.replace("\\", "/")
     return value.replace("\n", "\\n").replace("\r", "\\r")
 
 
