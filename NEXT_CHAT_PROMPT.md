@@ -1440,3 +1440,32 @@ restore/delete action by design.
   `git clean`, reset, or destructive cleanup. GitHub Actions remains paused.
   DeepSeek is not needed. Do not modify `main`, AppID 489830 prefix/saves,
   physical Skyrim files, or Pandora Output user data.
+
+## Backend MO2 backup quiescence enforcement (2026-12-17)
+
+- Restore/delete UI already required Steam, MO2 and Skyrim to be closed, but
+  direct calls to the underlying backup functions could bypass that UI check.
+- Added `_require_mo2_backup_quiescence()` in `backup_manager.py`, using the
+  existing read-only `inspect_downgrade_quiescence()` process scan. It fails
+  closed if the process table cannot be inspected or any protected process runs.
+- Enforced the backend guard before MO2 profile modlist restore, MO2 profile
+  backup deletion, and MO2 INI backup deletion. Inventory remains read-only;
+  no UI layout change.
+- Added three direct-call regression tests for Steam/MO2/Skyrim blockers.
+- Commits:
+  - `082b56768c726d651f2610583a4770bf28b3a09e` — backend quiescence guard.
+  - `cd20a3ade79de5f143d232d29bffb043a9c325d8` — guard regression tests.
+- Local validation pending. Previous revision passed **437/437**; expected
+  total is now **440 tests**. Run:
+  ```bash
+  cd ~/Desktop/HW/Wyrd
+  git status --short
+  git pull
+  cd qt-ui
+  ./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
+  ./.venv/bin/python -m unittest discover -s tests -v
+  ```
+- Keep untracked `experiments/`, MO2 `.dmp` files and `__pycache__` untouched.
+  No `git clean`, reset, or destructive cleanup. GitHub Actions remains paused.
+  DeepSeek not needed. Do not modify `main`, AppID 489830 prefix/saves, physical
+  Skyrim files, or Pandora Output user data.
