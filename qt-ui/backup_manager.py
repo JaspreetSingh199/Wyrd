@@ -526,7 +526,7 @@ def _validate_mo2_profile_settings_backup(game_directory: Path, backup_file: Pat
             raise RuntimeError("The selected MO2 profile path contains a symlink.")
         cursor = cursor.parent
     if cursor != resolved_prefix or candidate.parent.resolve(strict=True) != resolved.parent:
-        raise RuntimeError("The selected MO2 profile path is not a direct safe path inside the prefix.")
+        raise RuntimeError("The selected MO2 profile path is outside the prefix or contains an unsafe path component.")
     if not resolved.parent.resolve(strict=True).is_relative_to(resolved_prefix):
         raise RuntimeError("The selected profile settings backup is outside Skyrim's existing Proton prefix.")
     modlist = resolved.parent / "modlist.txt"
