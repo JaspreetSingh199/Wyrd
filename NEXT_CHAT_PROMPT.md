@@ -1737,3 +1737,11 @@ cd qt-ui
 ### Follow-up: registration writer uses the same tolerant INI section locator
 
 - Applied the same whitespace/comment-tolerant raw section-boundary logic to executable registration, not just removal. This is required because repair removes and recreates the reserved entry; fixing only removal would still fail on the recreate step for a non-canonical section header.
+
+
+## Fix follow-up from local executable registration tests (2026-12-17)
+
+- User ran 11 MO2 executable registration tests: 8 passed, 3 removal tests failed. Pandora troubleshooter contract tests passed 8/8.
+- Root causes: the raw QSettings array-key regex required at least two backslashes, while normal MO2 keys use one; additionally, ConfigParser did not recognize an indented/commented section header even though the raw section locator did.
+- Removal now normalizes only the customExecutables section header in a parser-only copy, preserving the original text for the surgical edit, and the array-key matcher accepts one or more backslashes.
+- Re-run the focused tests before any runtime repair. No GitHub Actions; DeepSeek not needed.
