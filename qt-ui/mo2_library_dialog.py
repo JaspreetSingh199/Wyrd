@@ -216,10 +216,10 @@ class Mo2LibraryDialog(QFrame):
             )
             pandora_health.setToolTip("Pandora · " + (
                 "All checks passed." if health.get("ok") else "Needs attention."
-            ) + "\\n\\n" + str(health.get("tooltip") or "No diagnostic details available."))
+            ) + "\n\n" + str(health.get("tooltip") or "No diagnostic details available."))
             identity_row.addWidget(pandora_health)
             if not health.get("ok"):
-                repair_pandora = QPushButton("Troubleshoot")
+                repair_pandora = QPushButton("🔧")
                 repair_pandora.setObjectName("secondaryAction")
                 repair_pandora.setMinimumHeight(30)
                 repair_pandora.setToolTip(
