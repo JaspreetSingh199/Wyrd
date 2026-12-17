@@ -657,16 +657,21 @@ class Mo2ToolWorkflowMixin:
                         "Pandora transaction rollback: removed the exact executable registration. "
                         f"Recovery backup: {removed.get('backup') or 'not reported'}"
                     )
-            if installed:
+            if installed and not rollback_issues:
                 try:
-                    removed_package = remove_pandora(Path(installed["mod_path"]).parent)
+                    remove_pandora(Path(installed["mod_path"]).parent)
                     self._log(
                         "Pandora transaction rollback: removed the verified Wyrd-owned package; "
                         "Pandora Output was not touched."
                     )
                 except Exception as cleanup_error:
                     rollback_issues.append("Managed Pandora package: " + str(cleanup_error))
-            if context and context.get("output_created"):
+            elif installed:
+                # Keep the package if any MO2 compensation failed; this avoids
+                # leaving a known-broken registration/profile pointing at a
+                # package that Wyrd has just deleted.
+                self._log("Pandora transaction rollback: retained the managed package because another rollback step needs attention.")
+            if context and context.get("output_created") and not rollback_issues:
                 try:
                     output_path = Path(context["output_path"])
                     if output_path.is_dir() and not output_path.is_symlink():
@@ -675,6 +680,8 @@ class Mo2ToolWorkflowMixin:
                 except OSError:
                     # Preserve it if another process/user has populated it.
                     self._log("Pandora transaction rollback: retained the newly created Pandora Output folder because it is no longer empty or could not be safely removed.")
+            elif context and context.get("output_created") and rollback_issues:
+                self._log("Pandora transaction rollback: retained Pandora Output because another rollback step needs attention.")
             detail = str(error)
             if rollback_issues:
                 detail += "\n\nRollback needs attention:\n- " + "\n- ".join(rollback_issues)
