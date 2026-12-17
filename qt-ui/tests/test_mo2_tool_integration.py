@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import mo2_tool_integration as tools
+from pandora_manager import enable_pandora_in_selected_profile, PANDORA_MOD_DIR
 
 
 class Mo2ToolFixture(unittest.TestCase):
@@ -58,6 +59,40 @@ class Mo2ToolFixture(unittest.TestCase):
         self.pandora_exe.write_bytes(b"Pandora fixture")
         self.output_mod = self.mods / "Pandora Output"
         self.output_mod.mkdir()
+
+
+    def test_pandora_install_enables_only_wyrd_mod_in_selected_profile(self):
+        original = "+Pandora Behaviour Engine\n+BodySlide and Outfit Studio\n"
+        modlist = self.profile / "modlist.txt"
+        modlist.write_text(original, encoding="utf-8")
+        result = enable_pandora_in_selected_profile(self.instance, self.prefix)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["changed"])
+        updated = modlist.read_text(encoding="utf-8")
+        self.assertIn("+" + PANDORA_MOD_DIR, updated)
+        self.assertIn("+Pandora Behaviour Engine", updated)
+        self.assertIn("+BodySlide and Outfit Studio", updated)
+        self.assertEqual(Path(result["backup"]).read_text(encoding="utf-8"), original)
+
+    def test_pandora_profile_activation_reenables_existing_disabled_entry(self):
+        modlist = self.profile / "modlist.txt"
+        modlist.write_text("-" + PANDORA_MOD_DIR + "\n+Other Mod\n", encoding="utf-8")
+        result = enable_pandora_in_selected_profile(self.instance, self.prefix)
+        self.assertTrue(result["changed"])
+        self.assertEqual(modlist.read_text(encoding="utf-8"), "+" + PANDORA_MOD_DIR + "\n+Other Mod\n")
+
+    def test_pandora_profile_activation_refuses_unverified_or_external_profile(self):
+        outside = self.root / "outside-profile"
+        outside.mkdir()
+        outside_modlist = outside / "modlist.txt"
+        outside_modlist.write_text("+Other Mod\n", encoding="utf-8")
+        instance = dict(self.instance, selected_profile_path=str(outside))
+        with self.assertRaises(Exception):
+            enable_pandora_in_selected_profile(instance, self.prefix)
+        self.assertEqual(outside_modlist.read_text(encoding="utf-8"), "+Other Mod\n")
+        unverified = dict(self.instance, selected_profile_status="unverified")
+        with self.assertRaises(Exception):
+            enable_pandora_in_selected_profile(unverified, self.prefix)
 
     def win(self, path: Path, drive: str | None = None) -> str:
         if drive is None:
