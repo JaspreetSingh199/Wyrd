@@ -520,8 +520,31 @@ class Mo2ToolWorkflowMixin:
             existing = inspect_mo2_tool_entries(instance, prefix, install, game)
             if not existing.get("ok"):
                 raise PandoraInstallError(existing.get("message", "Could not verify the selected MO2 executable list."))
-            if any(entry.get("tool_id") == "pandora" for entry in existing.get("entries", [])):
-                raise PandoraInstallError("A Pandora executable is already registered in this MO2 instance.")
+            # An executable registration is independent from the package.
+            # If one already exists, remove only the unique Wyrd-reserved
+            # Pandora title; the installer will recreate it from verified paths.
+            existing_pandora = [
+                entry for entry in existing.get("entries", [])
+                if entry.get("title", "").strip().casefold() == "pandora behaviour engine"
+            ]
+            if existing_pandora:
+                if len(existing_pandora) != 1:
+                    raise PandoraInstallError(
+                        "Multiple Pandora executable registrations exist in this instance. "
+                        "Wyrd will not guess which entry to replace."
+                    )
+                removed_registration = remove_mo2_executable(
+                    instance, prefix, title="Pandora Behaviour Engine", binary="",
+                )
+                if not removed_registration.get("ok"):
+                    raise PandoraInstallError(
+                        "Could not safely replace the stale Pandora executable registration: "
+                        + removed_registration.get("message", "unknown error")
+                    )
+                self._log(
+                    "Removed stale Pandora executable registration before reinstall; "
+                    + "backup: " + str(removed_registration.get("backup") or "created")
+                )
             output_path = mods_path / "Pandora Output"
             if output_path.is_symlink():
                 raise PandoraInstallError("Pandora Output is a symlink; refusing to use it.")
