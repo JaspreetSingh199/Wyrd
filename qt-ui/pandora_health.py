@@ -5,7 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from pandora_manager import PANDORA_MARKER, PANDORA_MOD_DIR
+from pandora_manager import (
+    PANDORA_MARKER, PANDORA_MOD_DIR, PANDORA_SHA256, PANDORA_VERSION,
+)
 
 
 def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: Path) -> dict:
@@ -28,6 +30,8 @@ def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: 
         marker = json.loads(marker_path.read_text(encoding="utf-8"))
         if marker.get("owner") != "Wyrd" or marker.get("tool") != "pandora-behaviour-engine-plus":
             raise OSError("Ownership manifest does not identify a Wyrd Pandora installation.")
+        if marker.get("version") != PANDORA_VERSION or marker.get("archive_sha256") != PANDORA_SHA256:
+            raise OSError("Ownership manifest does not match the currently pinned Pandora release.")
         files = marker.get("files")
         if not isinstance(files, list) or not files:
             raise OSError("Ownership manifest has no file inventory.")
