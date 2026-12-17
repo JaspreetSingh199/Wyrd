@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
+import uuid
 from datetime import datetime, timezone
 import urllib.request
 import zipfile
@@ -86,6 +87,48 @@ def _download_verified(destination: Path, progress_callback=None) -> None:
     if digest.hexdigest() != PANDORA_SHA256:
         raise PandoraInstallError("Pandora archive SHA-256 did not match the pinned official release.")
 
+
+def _cached_verified_archive(progress_callback=None) -> tuple[Path, bool]:
+    """Return Wyrd's persistent, checksum-verified Pandora release archive."""
+    from proton_runtime import managed_paths
+
+    root = Path(managed_paths()["root"]).expanduser()
+    cache_root = root / "downloads" / "pandora"
+    for component in (root, root / "downloads", cache_root):
+        if component.is_symlink():
+            raise PandoraInstallError(f"Refusing symlink in Pandora download cache: {component}")
+        if component.exists() and not component.is_dir():
+            raise PandoraInstallError(f"Pandora download cache path is not a directory: {component}")
+        if not component.exists():
+            component.mkdir()
+    cache_root = cache_root.resolve(strict=True)
+    archive = cache_root / f"Pandora_Behaviour_Engine_{PANDORA_VERSION}.zip"
+
+    def valid_cached_file(path: Path) -> bool:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_ARCHIVE_BYTES:
+            return False
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest() == PANDORA_SHA256
+
+    if archive.exists() or archive.is_symlink():
+        if valid_cached_file(archive):
+            if progress_callback:
+                progress_callback("Reusing checksum-verified Pandora download from Wyrd's cache…", 45)
+            return archive, True
+        if archive.is_symlink() or not archive.is_file():
+            raise PandoraInstallError("Pandora cache entry is not a safe regular file; refusing to replace it.")
+        archive.unlink()
+
+    temporary = cache_root / f".{archive.name}.{uuid.uuid4().hex}.part"
+    try:
+        _download_verified(temporary, progress_callback)
+        os.replace(temporary, archive)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return archive, False
 
 def _extract_checked(archive: Path, destination: Path, progress_callback=None) -> list[dict]:
     inventory: list[dict] = []
@@ -244,9 +287,8 @@ def install_pandora(instance: dict, progress_callback=None) -> dict:
     if progress_callback:
         progress_callback("Preparing a private staging folder…", 2)
     try:
-        archive = staging_parent / f".wyrd-pandora-{PANDORA_VERSION}.zip.part"
+        archive, reused_archive = _cached_verified_archive(progress_callback)
         try:
-            _download_verified(archive, progress_callback)
             payload = staging / "payload"
             payload.mkdir()
             inventory = _extract_checked(archive, payload, progress_callback)
@@ -275,12 +317,8 @@ def install_pandora(instance: dict, progress_callback=None) -> dict:
                 "ok": True, "mod_path": str(target),
                 "executable": str(target / Path(exe)),
                 "version": PANDORA_VERSION, "file_count": len(inventory),
+                "archive": str(archive), "archive_reused": reused_archive,
             }
-        finally:
-            try:
-                archive.unlink()
-            except FileNotFoundError:
-                pass
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
