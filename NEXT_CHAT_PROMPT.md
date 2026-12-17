@@ -1692,3 +1692,12 @@ cd qt-ui
 - Added source-contract coverage for panel removal, inline ordering, conditional visibility and exact-instance routing.
 - Previous user-validated baseline: **464/464 tests passed**. This UI correction adds/updates two source-contract tests; expected full suite remains **464 tests**. Await the user's local rerun before claiming the new revision passes.
 - GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve untracked experiments, crash dumps and caches. Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files, or Pandora Output/generated data.
+
+
+## Home-page recovery hub and Pandora routing correction (2026-12-17)
+
+- User reported that clicking the Pandora spanner navigated away from Launch and produced a dead-end missing-directory error. Corrected the instance-specific Pandora route to stay on the Launch page while opening the existing guarded troubleshooter.
+- The Pandora troubleshooter now distinguishes a missing managed package from a registration-only fault. It explicitly says the registration may be stale and that registration must not be rebuilt until the package has been reinstalled and verified. It does not create, delete, or overwrite the package or Pandora Output.
+- Added a collapsed TROUBLESHOOTING & RECOVERY section directly on the Launch page with existing supported actions: read-only environment refresh, verified Skyrim Bethesda Installed Path repair, and selected MO2 instance repair routing. Actions reuse existing guarded workflows; no new broad filesystem repair behavior is introduced.
+- Added contract assertions for Launch-page placement, Skyrim path repair availability, and no navigation to Modding Tools from the Pandora spanner.
+- Validation pending. Do not trigger GitHub Actions; DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and untracked local data.
