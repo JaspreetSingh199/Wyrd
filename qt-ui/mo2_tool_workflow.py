@@ -312,126 +312,20 @@ class Mo2ToolWorkflowMixin:
         )
 
 
-    def refresh_main_tool_health(self) -> None:
-        """Render read-only tool health and expose repair only for failed checks."""
-        layout = getattr(self, "main_tool_health_rows", None)
-        if layout is None:
-            return
-        while layout.count():
-            item = layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-
-        instances = list(self.instance_state.get("skyrim_instances", []))
-        instance = instances[0] if instances else None
-        prefix, install, game, _proton = self._mo2_tool_paths()
-        if not instance or not prefix or not install or not game:
-            self.main_tool_health_status.setText(
-                "Select a detected Skyrim MO2 instance and complete the environment checks to inspect tools."
-            )
-            return
-        result = inspect_mo2_tool_entries(instance, prefix, install, game)
-        if not result.get("ok"):
-            self.main_tool_health_status.setText(
-                result.get("message", "MO2 tool health could not be verified.")
-            )
-            self._add_main_tool_health_row(
-                "MO2 tool registrations", False, "Verification unavailable", "refresh"
-            )
-            return
-
-        entries = result.get("entries", [])
-        known = {}
-        for entry in entries:
-            tool_id = str(entry.get("tool_id") or "custom")
-            known.setdefault(tool_id, []).append(entry)
-        labels = {
-            "pandora": "Pandora Behaviour Engine",
-            "bodyslide": "BodySlide",
-            "outfit_studio": "Outfit Studio",
-            "texgen": "TexGen",
-            "dyndolod": "DynDOLOD",
-        }
-        for tool_id, tool_entries in known.items():
-            label = labels.get(tool_id, tool_entries[0].get("tool_name") or "Custom executable")
-            passed = all(bool(item.get("run_allowed")) for item in tool_entries)
-            detail = (
-                f"{sum(bool(item.get('run_allowed')) for item in tool_entries)}/{len(tool_entries)} entries verified"
-                if passed else next(
-                    (str(item.get("reason") or "Executable verification failed")
-                     for item in tool_entries if not item.get("run_allowed")),
-                    "Executable verification failed",
-                )
-            )
-            if tool_id == "pandora" and len(tool_entries) == 1:
-                health = inspect_pandora_instance(instance, prefix, install, game)
-                failed = [check for check in health.get("checks", []) if not check.get("ok")]
-                passed = not failed
-                detail = "Package, profile, registration and output routing verified" if passed else failed[0].get("detail", "Pandora needs attention")
-            self._add_main_tool_health_row(label, passed, detail, tool_id)
-
-        if not known:
-            self._add_main_tool_health_row(
-                "MO2 executable tools", True, "No registered generator tools", "refresh",
-                show_repair=False,
-            )
-        self.main_tool_health_status.setText(
-            "Read-only checks for the first discovered Skyrim MO2 instance. Repairs require confirmation."
-        )
-
-    def _add_main_tool_health_row(
-        self, label: str, healthy: bool, detail: str, tool_id: str,
-        *, show_repair: bool = True,
-    ) -> None:
-        row = QWidget(self.main_tool_health_panel)
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(2, 1, 2, 1)
-        row_layout.setSpacing(8)
-        dot = QLabel("●")
-        dot.setStyleSheet("color: #54c58a;" if healthy else "color: #e16b6b;")
-        dot.setToolTip("Verified healthy" if healthy else "Needs attention / could not verify")
-        row_layout.addWidget(dot)
-        name = QLabel(label)
-        name.setObjectName("environmentHeading")
-        row_layout.addWidget(name)
-        status = QLabel(detail)
-        status.setObjectName("muted")
-        status.setWordWrap(True)
-        row_layout.addWidget(status, 1)
-        repair = QToolButton()
-        repair.setText("🔧")
-        repair.setCursor(Qt.CursorShape.PointingHandCursor)
-        repair.setToolTip("Open the guarded repair workflow for " + label)
-        repair.setAccessibleName("Repair " + label)
-        repair.setVisible(bool(show_repair and not healthy))
-        repair.clicked.connect(
-            lambda _checked=False, selected=tool_id: self.open_main_tool_repair(selected)
-        )
-        row_layout.addWidget(repair)
-        self.main_tool_health_rows.addWidget(row)
-
-    def open_main_tool_repair(self, tool_id: str) -> None:
-        """Route a failed tool to its existing, tool-specific recovery surface."""
-        if tool_id == "pandora":
-            self._select_page(5)
-            self._refresh_mo2_tool_instance_picker()
-            instances = list(self.instance_state.get("skyrim_instances", []))
-            if instances:
-                index = self.mo2_tools_instance_combo.findData(str(instances[0].get("path") or ""))
-                if index >= 0:
-                    self.mo2_tools_instance_combo.setCurrentIndex(index)
-            self.troubleshoot_pandora_from_page()
-            return
-        if tool_id == "refresh":
-            self.refresh_all()
-            return
+    def open_pandora_troubleshooter_for_instance(self, instance: dict) -> None:
+        """Open Pandora's guarded troubleshooter for the exact MO2 instance row."""
         self._select_page(5)
-        self.mo2_tools_context_status.setText(
-            "Review the failed tool in MO2 Tools. Wyrd will not rewrite its files automatically; "
-            "use the tool's available manager or repair action after reviewing the verification details."
-        )
-        self.refresh_mo2_tool_inventory()
+        self._refresh_mo2_tool_instance_picker()
+        instance_path = str(instance.get("path") or "")
+        index = self.mo2_tools_instance_combo.findData(instance_path)
+        if index < 0:
+            QMessageBox.warning(
+                self, "Pandora Troubleshooter",
+                "This MO2 instance is no longer available. Refresh the environment and try again.",
+            )
+            return
+        self.mo2_tools_instance_combo.setCurrentIndex(index)
+        self.troubleshoot_pandora_from_page()
 
     @staticmethod
     def _tool_count_text(entries: list[dict]) -> str:
