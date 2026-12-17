@@ -155,6 +155,26 @@ def discover_registry_backups(game_directory: Path) -> list[dict]:
     return results
 
 
+def delete_registry_backup(game_directory: Path, backup_directory: Path) -> dict:
+    """Delete one ownership- and hash-verified Wyrd Proton registry snapshot."""
+    prefix = _prefix_for_game(game_directory)
+    root = _managed_backup_root()
+    candidate = Path(backup_directory).expanduser()
+    if candidate.is_symlink() or not candidate.is_dir():
+        raise RuntimeError("Selected registry backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != root:
+        raise RuntimeError("Selected registry backup is outside Wyrd registry storage.")
+    item = next((entry for entry in discover_registry_backups(game_directory) if Path(entry["path"]) == resolved), None)
+    if item is None:
+        raise RuntimeError("Registry backup failed ownership or SHA-256 verification.")
+    metadata = json.loads((resolved / "backup.json").read_text(encoding="utf-8"))
+    if Path(metadata.get("prefix_path", "")).resolve(strict=False) != prefix:
+        raise RuntimeError("Registry backup belongs to a different Proton prefix.")
+    size = sum(p.stat().st_size for p in resolved.iterdir() if p.is_file() and not p.is_symlink())
+    shutil.rmtree(resolved)
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": size}
+
 def restore_registry_backup(game_directory: Path, backup_directory: Path) -> dict:
     prefix = _prefix_for_game(game_directory)
     root = _managed_backup_root()
