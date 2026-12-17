@@ -503,9 +503,11 @@ def _validate_mo2_profile_settings_backup(game_directory: Path, backup_file: Pat
     from proton_runtime import _steam_root_for_game
     from steam_prefix import steam_compat_prefix
     prefix = steam_compat_prefix(_steam_root_for_game(game.resolve(strict=True), Path.home()))
-    if prefix.is_symlink() or not prefix.is_dir() or prefix.resolve(strict=True).name != "489830":
+    if prefix.is_symlink() or not prefix.is_dir():
         raise RuntimeError("Skyrim's existing AppID 489830 Proton prefix is missing or unsafe.")
     resolved_prefix = prefix.resolve(strict=True)
+    if resolved_prefix.name != "489830" or resolved_prefix.parent.name != "compatdata":
+        raise RuntimeError("Refusing to restore outside the existing Steam AppID 489830 compatdata prefix.")
     candidate = Path(backup_file).expanduser()
     if candidate.is_symlink() or not candidate.is_file():
         raise RuntimeError("The selected MO2 profile settings backup is missing or unsafe.")
@@ -566,7 +568,14 @@ def restore_mo2_profile_settings_backup(game_directory: Path, backup_file: Path)
                 raise RuntimeError("Restored MO2 profile settings failed byte-for-byte verification.")
         except Exception as error:
             try:
-                if settings.is_symlink() or not settings.is_file() or settings.read_bytes() != payload:
+                if settings.is_symlink() or (settings.exists() and not settings.is_file()):
+                    raise RuntimeError("The live settings.ini became unsafe after the failed restore.")
+                live_failed = settings.read_bytes() if settings.exists() else None
+                if live_failed == current:
+                    raise RuntimeError(
+                        "The restore failed before changing settings.ini; the previous file remains intact."
+                    ) from error
+                if live_failed != payload:
                     raise RuntimeError("The live settings.ini changed after the failed restore; preserving the newer file.")
                 if current is None:
                     settings.unlink()
@@ -589,9 +598,9 @@ def restore_mo2_profile_settings_backup(game_directory: Path, backup_file: Path)
                         raise RuntimeError("Automatic settings.ini rollback failed byte-for-byte verification.")
             except Exception as rollback_error:
                 raise RuntimeError(
-                    "MO2 profile settings restore failed and automatic rollback could not be verified. "
+                    "MO2 profile settings restore failed; rollback was not applied or could not be verified. "
                     f"Safety backup: {safety or 'No prior settings.ini existed'}. "
-                    f"Restore error: {error}; rollback error: {rollback_error}"
+                    f"Restore error: {error}; recovery detail: {rollback_error}"
                 ) from rollback_error
             raise RuntimeError(
                 "MO2 profile settings restore failed; the previous settings.ini was restored and verified. "
