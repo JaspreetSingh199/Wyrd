@@ -136,34 +136,7 @@ def _validate_generator_arguments(
     """Return blocking reasons and non-blocking setup reminders for generator args."""
     reasons: list[str] = []
     warnings: list[str] = []
-    if tool_id == "pandora":
-        raw_output = _extract_option_path(arguments, "-o")
-        if not raw_output:
-            reasons.append("Pandora requires an explicit -o output path to a dedicated MO2 output mod.")
-            return reasons, warnings
-        from mo2_instances import _resolve_windows_path
-        if _windows_path_has_symlink(raw_output, prefix_root):
-            reasons.append("Pandora's output path contains a symlink.")
-            return reasons, warnings
-        output = _resolve_windows_path(raw_output, prefix_root, game_path)
-        if output is None or not output.is_dir() or output.is_symlink():
-            reasons.append("Pandora's -o destination must be an existing, verified output folder.")
-            return reasons, warnings
-        if mods_root is None or not _is_within(output, mods_root):
-            reasons.append("Pandora output must be a dedicated folder inside this instance's MO2 Mods directory.")
-            return reasons, warnings
-        try:
-            relative = output.resolve(strict=True).relative_to(mods_root.resolve(strict=True))
-        except (OSError, ValueError, RuntimeError):
-            reasons.append("Pandora output is not inside the selected instance's MO2 Mods directory.")
-            return reasons, warnings
-        if len(relative.parts) != 1 or "output" not in output.name.casefold():
-            reasons.append("Pandora -o must point to a dedicated top-level MO2 mod folder whose name includes 'Output'.")
-        if source_mod and output.name.casefold() == source_mod.casefold():
-            reasons.append("Pandora cannot write generated files back into its own source mod.")
-        if output.name.casefold() == "overwrite":
-            reasons.append("Pandora must not write into MO2's shared Overwrite folder.")
-    elif tool_id in {"texgen", "dyndolod"}:
+    if tool_id in {"texgen", "dyndolod"}:
         if not _has_flag(arguments, "-sse"):
             reasons.append(f"{_TOOL_NAMES[tool_id]} must include the -sse game-mode argument.")
         raw_data = _extract_option_path(arguments, "-d")
@@ -307,6 +280,15 @@ def verify_mo2_tool_entry(
             "application-specific arguments, output paths or generated files."
         )
     if tool_id == "pandora":
+        output_mod = mods_root / "Pandora Output" if mods_root is not None else None
+        if output_mod is None or output_mod.is_symlink() or not output_mod.is_dir():
+            reasons.append("Pandora Output mod is missing or unsafe in this MO2 instance.")
+        else:
+            enabled_mods, profile_error = _enabled_mod_names(instance, prefix)
+            if profile_error:
+                reasons.append(profile_error)
+            elif "pandora output" not in enabled_mods:
+                reasons.append("Pandora Output mod is not enabled in the selected MO2 profile.")
         try:
             from mo2_profile_output import read_executable_output_mod
             configured_output = read_executable_output_mod(instance, prefix, title)
