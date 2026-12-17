@@ -1,8 +1,6 @@
 """Read-only per-instance health checks for Wyrd-managed Pandora installs."""
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 
 from pandora_manager import (
@@ -25,7 +23,7 @@ def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: 
         if mod.is_symlink() or not mod.is_dir():
             raise OSError("Pandora mod folder is missing.")
         package = verify_pandora_package(mod)
-        checks.append(("Package files and ownership", True, f"Verified {len(files)} managed files ({marker.get('version', 'unknown version')})."))
+        checks.append(("Package files and ownership", True, f"Verified {package['file_count']} managed files ({package['version']})."))
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         checks.append(("Package files and ownership", False, str(error)))
 
