@@ -434,7 +434,7 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
         return []
 
     pattern = re.compile(
-        r"ModOrganizer\.ini\.wyrd-backup-(\d{8}T\d{12}Z)-([a-f0-9]{10})$"
+        r"ModOrganizer\\.ini\\.wyrd-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?$"
     )
     results = []
     for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
@@ -453,7 +453,10 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
                 if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
                     continue
                 digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
-                if digest[:10] != match.group(2):
+                embedded_digest = match.group(2)
+                if embedded_digest is None:
+                    state = "Legacy timestamp-only MO2 INI backup · protected"
+                elif digest[:10] != embedded_digest:
                     state = "Backup hash mismatch; protected"
                 else:
                     state = "Verified byte-for-byte MO2 INI backup · protected"
@@ -469,7 +472,7 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
                     "size_bytes": info.st_size,
                     "modified_at": info.st_mtime,
                     "can_restore": False,
-                    "can_delete": digest[:10] == match.group(2),
+                    "can_delete": embedded_digest is not None and digest[:10] == embedded_digest,
                 })
             except (OSError, RuntimeError):
                 continue
