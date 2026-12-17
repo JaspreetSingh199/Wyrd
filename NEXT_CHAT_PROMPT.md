@@ -763,5 +763,5 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Added missing game/proton state and mocked the verified game-path mapping in the MO2 workflow test fixture.
 - Updated Wine theme test doubles for the current native `reg.exe add` + `reg.exe query` + export-verification flow. The old UTF-16 import test was replaced with UTF-16 export verification. The parser fixture now uses real line breaks and a valid HKU alias.
 - These are source/test edits only. No local execution environment was available to rerun the test suite from this editing session. Do not report the suite as passing. User must rerun the full venv command and share the new complete output.
-- Latest known branch commit from the final file update: `8d1874d0ecb58617be781efc75522e0c55fd7b74`. Confirm live branch HEAD before further edits.
+- Latest known branch commit from the final file update: `6e1c96121457862c237ab9de0724ae920c4ff085`. Confirm live branch HEAD before further edits.
 - Keep GitHub Actions disabled until 2027-01-01. Never weaken prefix/library ownership checks to make fixtures pass. Do not touch AppID 489830 prefix or saves.
