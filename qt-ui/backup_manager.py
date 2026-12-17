@@ -525,7 +525,7 @@ def _validate_mo2_profile_settings_backup(game_directory: Path, backup_file: Pat
         raise RuntimeError("The backup is not beside a regular MO2 profile modlist.")
     settings = resolved.parent / "settings.ini"
     if settings.is_symlink() or (settings.exists() and not settings.is_file()):
-        raise RuntimeError("The live profile settings.ini is missing-safe check failed.")
+        raise RuntimeError("The live profile settings.ini is unsafe.")
     payload = resolved.read_bytes()
     if hashlib.sha256(payload).hexdigest()[:10] != match.group(2):
         raise RuntimeError("The selected profile settings backup failed its SHA-256 check.")
@@ -538,6 +538,17 @@ def restore_mo2_profile_settings_backup(game_directory: Path, backup_file: Path)
     profile = resolved.parent.resolve(strict=True)
     current = settings.read_bytes() if settings.exists() else None
     _require_mo2_backup_quiescence()
+    # Recheck both the selected recovery bytes and live settings after the
+    # process scan, immediately before creating recovery state or replacing files.
+    if settings.is_symlink() or (settings.exists() and not settings.is_file()):
+        raise RuntimeError("The live profile settings.ini became unsafe before restore.")
+    live_now = settings.read_bytes() if settings.exists() else None
+    if live_now != current:
+        raise RuntimeError("The live profile settings.ini changed during restore preflight; preserving the newer state.")
+    if resolved.is_symlink() or not resolved.is_file():
+        raise RuntimeError("The selected profile settings backup changed or disappeared during restore preflight.")
+    if hashlib.sha256(resolved.read_bytes()).hexdigest()[:10] != resolved.name.rsplit("-", 1)[-1]:
+        raise RuntimeError("The selected profile settings backup changed during restore preflight.")
     safety = None
     if current is not None:
         from mo2_profile_output import _create_verified_output_settings_backup
@@ -555,9 +566,10 @@ def restore_mo2_profile_settings_backup(game_directory: Path, backup_file: Path)
                 raise RuntimeError("Restored MO2 profile settings failed byte-for-byte verification.")
         except Exception as error:
             try:
+                if settings.is_symlink() or not settings.is_file() or settings.read_bytes() != payload:
+                    raise RuntimeError("The live settings.ini changed after the failed restore; preserving the newer file.")
                 if current is None:
-                    if settings.is_file() and not settings.is_symlink():
-                        settings.unlink()
+                    settings.unlink()
                     if settings.exists():
                         raise RuntimeError("Could not remove the settings.ini created by failed restore.")
                 else:
@@ -599,6 +611,10 @@ def delete_mo2_profile_settings_backup(game_directory: Path, backup_file: Path) 
     """Delete one hash-verified profile settings backup after process quiescence."""
     resolved, _settings, payload = _validate_mo2_profile_settings_backup(game_directory, backup_file)
     _require_mo2_backup_quiescence()
+    if resolved.is_symlink() or not resolved.is_file():
+        raise RuntimeError("The selected profile settings backup changed or disappeared before deletion.")
+    if hashlib.sha256(resolved.read_bytes()).hexdigest()[:10] != resolved.name.rsplit("-", 1)[-1]:
+        raise RuntimeError("The selected profile settings backup changed before deletion.")
     size = len(payload)
     resolved.unlink()
     return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": size}
@@ -659,8 +675,8 @@ def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
                     "created_at": match.group(1),
                     "size_bytes": info.st_size,
                     "modified_at": info.st_mtime,
-                    "can_restore": False,
-                    "can_delete": False,
+                    "can_restore": embedded is not None and digest[:10] == embedded,
+                    "can_delete": embedded is not None and digest[:10] == embedded,
                 })
             except (OSError, RuntimeError):
                 continue
