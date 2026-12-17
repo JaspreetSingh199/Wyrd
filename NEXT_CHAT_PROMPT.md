@@ -1599,3 +1599,17 @@ cd qt-ui
 - Production behavior unchanged; only tests updated. User's untracked experiments, MO2 crash dumps and caches remain untouched.
 - Latest code commits are recorded by GitHub after these changes. Validation still pending: run the two affected focused suites and the complete suite. Expected total remains **448 tests** (no new tests added). Do not claim green until user supplies the rerun output.
 - GitHub Actions remain paused until 2027-01-01; DeepSeek not needed. Preserve all safety boundaries: never modify `main`, AppID 489830 prefix/saves, physical Skyrim files or existing Pandora Output contents.
+
+
+## Local validation confirmed: MO2 profile settings backup (2026-12-17)
+
+- User pulled the branch updates and reran the focused and complete local test suites.
+- `test_mo2_profile_settings_backup.py`: **7/7 passed**.
+- `test_backup_manager.py`: **27/27 passed**.
+- Full `unittest discover -s tests -v`: **448/448 passed**, zero failures/errors (0.884 seconds).
+- This confirms the fixture parent-directory correction and the updated inventory expectations for verified profile settings backups. Production code was not changed by those two corrections.
+- User's local `git status --short` showed untracked `experiments/`, six MO2 crash dumps, and Python cache directories. Preserve them; do not run `git clean`, reset, or broad cleanup.
+- Next: continue the Pandora lifecycle/safety audit and identify the next bounded improvement. Prioritize preserving pre-existing Pandora Output and generated contents through install, repair, remove, and profile-switch paths. Add focused regression tests for any discovered gap.
+- Validation here is the user's local report, not a CI result. GitHub Actions remain paused until 2027-01-01; do not trigger workflows. DeepSeek is not needed for deterministic code/test work.
+- Physical CachyOS/Proton/MO2 acceptance remains separate and pending. For destructive restore/delete acceptance, use a disposable MO2 profile first.
+- Never modify `main`, the existing AppID 489830 prefix/saves, physical Skyrim game files, or existing Pandora Output/generated user data.
