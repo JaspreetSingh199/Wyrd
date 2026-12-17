@@ -289,12 +289,26 @@ class Mo2ToolWorkflowMixin:
             key = entry.get("tool_id")
             if key in counts:
                 counts[key].append(entry)
-        pandora_installed = bool(counts["pandora"])
+        selected_instance = self._selected_mo2_tools_instance()
+        pandora_installed = False
+        if selected_instance:
+            storage = selected_instance.get("storage") or {}
+            mods_record = storage.get("mods") or {}
+            mods_path = (
+                Path(str(mods_record.get("path"))).expanduser()
+                if mods_record.get("status") == "available" and mods_record.get("path")
+                else Path(str(selected_instance.get("path") or "")).expanduser() / "mods"
+            )
+            package_path = mods_path / PANDORA_MOD_DIR
+            pandora_installed = package_path.exists() or package_path.is_symlink()
         self.mo2_pandora_install_button.setVisible(not pandora_installed)
         self.mo2_pandora_remove_button.setVisible(pandora_installed)
         self.mo2_tool_pandora_state.setText(
             self._tool_count_text(counts["pandora"])
-            if pandora_installed else "Not installed in this MO2 instance"
+            if counts["pandora"] else (
+                "Installed; executable registration needs attention"
+                if pandora_installed else "Not installed in this MO2 instance"
+            )
         )
         self.mo2_tool_bodyslide_state.setText(
             self._tool_count_text(counts["bodyslide"] + counts["outfit_studio"])
