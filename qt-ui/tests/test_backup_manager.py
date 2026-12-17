@@ -74,7 +74,7 @@ class BackupManagerTests(unittest.TestCase):
         self.assertTrue(item["can_delete"])
         self.assertIn("Verified", item["state"])
 
-    def test_mo2_profile_settings_backup_is_inventoried_and_protected(self):
+    def test_mo2_profile_settings_backup_is_inventoried_and_recoverable(self):
         prefix, profile = self._profile_prefix()
         (profile / "modlist.txt").write_bytes(b"+Pandora source\n")
         payload = b"[General]\n[custom_overwrites]\nPandora Behaviour Engine=Pandora Output\n"
@@ -92,8 +92,8 @@ class BackupManagerTests(unittest.TestCase):
         self.assertEqual(Path(item["path"]), backup)
         self.assertEqual(Path(item["profile_path"]), profile)
         self.assertIn("Verified profile settings backup", item["state"])
-        self.assertFalse(item["can_restore"])
-        self.assertFalse(item["can_delete"])
+        self.assertTrue(item["can_restore"])
+        self.assertTrue(item["can_delete"])
 
     def test_legacy_and_hash_mismatched_profile_settings_backups_stay_protected(self):
         prefix, profile = self._profile_prefix()
