@@ -63,6 +63,37 @@ class PandoraHealthTests(unittest.TestCase):
         output_check = next(check for check in result["checks"] if check["name"] == "Pandora Output mod")
         self.assertTrue(output_check["ok"], output_check["detail"])
 
+    def test_absent_pandora_is_optional_when_no_registration_exists(self):
+        import shutil
+        shutil.rmtree(self.mod)
+        with patch(
+            "mo2_tool_integration.inspect_mo2_tool_entries",
+            return_value={"ok": True, "entries": []},
+        ):
+            result = inspect_pandora_instance(
+                self.instance, self.prefix, self.install, self.game
+            )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "not_installed")
+        self.assertEqual(result["checks"], [])
+        self.assertIn("not installed", result["tooltip"])
+
+    def test_absent_pandora_with_stale_registration_is_not_marked_uninstalled(self):
+        import shutil
+        shutil.rmtree(self.mod)
+        with patch(
+            "mo2_tool_integration.inspect_mo2_tool_entries",
+            return_value={
+                "ok": True,
+                "entries": [{"tool_id": "pandora", "run_allowed": False}],
+            },
+        ):
+            result = inspect_pandora_instance(
+                self.instance, self.prefix, self.install, self.game
+            )
+        self.assertNotEqual(result["status"], "not_installed")
+        self.assertFalse(result["ok"])
+
     def test_detects_missing_executable_registration(self):
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", return_value={"ok": True, "entries": []}):
             result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
