@@ -814,3 +814,6 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Restore is routed through the matching guarded Wine workflow (title-bar/theme, decorations, or MO2 appearance), which creates its own safety copy and verifies restoration. It is distinct from the separate managed registry snapshot archive restore path.
 - Added inventory coverage for valid, invalid, and already-restored Wine registry backup files. Code changes have not been run locally in this session.
 - After pulling, run from `qt-ui`: `./.venv/bin/python -m unittest discover -s tests -v`. Do not run GitHub Actions before 2027-01-01. Never modify AppID 489830 prefix or saves without explicit user approval.
+
+
+- Follow-up safety refinement: Backup Manager passes the exact selected Wine backup path into the restore functions. They validate that it is a regular valid registry file of the expected backup family, in the validated prefix, and not already marked restored; they no longer silently restore the newest backup when the user selected a different row.
