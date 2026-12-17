@@ -15,11 +15,13 @@ from backup_manager import (
     delete_manifest_backup,
     delete_mo2_ini_backup,
     delete_mo2_profile_modlist_backup,
+    delete_mo2_profile_settings_backup,
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
     delete_wine_theme_registry_backup,
     discover_wyrd_backups,
     restore_mo2_profile_modlist_backup,
+    restore_mo2_profile_settings_backup,
     game_backup_deletion_block_reason,
 )
 from content_catalog_recovery import restore_catalog
@@ -296,6 +298,9 @@ class BackupManagerWorkflowMixin:
             return
         if kind == "mo2_profile":
             self._restore_mo2_profile_backup_item(item)
+            return
+        if kind == "mo2_profile_settings":
+            self._restore_mo2_profile_settings_backup_item(item)
             return
         if kind == "manifest":
             self._restore_manifest_backup_item(item)
@@ -599,6 +604,9 @@ class BackupManagerWorkflowMixin:
         if kind == "mo2_profile":
             self._delete_mo2_profile_backup_item(item)
             return
+        if kind == "mo2_profile_settings":
+            self._delete_mo2_profile_settings_backup_item(item)
+            return
         if kind == "mo2_ini":
             self._delete_mo2_ini_backup_item(item)
             return
@@ -609,6 +617,75 @@ class BackupManagerWorkflowMixin:
             self._delete_wine_theme_registry_backup_item(item)
             return
 
+
+
+
+    def _restore_mo2_profile_settings_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring MO2 profile settings.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring MO2 profile settings.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Restore MO2 profile settings?",
+            f"Restore this verified profile settings.ini backup?\n\n{item['name']}\n\n"
+            "Wyrd will preserve the current settings.ini as another verified recovery copy first. "
+            "Only this profile's settings.ini is replaced; modlist.txt, other profiles, game files and saves are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = restore_mo2_profile_settings_backup(
+                Path(self.game_state["game_dir"]), Path(item["path"])
+            )
+        except Exception as error:
+            QMessageBox.warning(self, "MO2 profile settings restore refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(
+            f"Restored MO2 profile settings.ini. Safety backup: "
+            f"{result.get('safety_backup') or 'no prior settings.ini existed'}"
+        )
+        QMessageBox.information(
+            self, "MO2 profile settings restored",
+            f"Restored {result['restored_path']}\n"
+            f"Safety backup: {result.get('safety_backup') or 'No prior settings.ini existed'}",
+        )
+        self.refresh_backup_inventory()
+
+    def _delete_mo2_profile_settings_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before deleting MO2 profile settings backups.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before deleting MO2 profile settings backups.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete MO2 profile settings backup?",
+            f"Permanently delete this verified profile settings.ini backup?\n\n{item['name']}\n\n"
+            "Only the selected recovery copy is removed. The live settings.ini and other profile files are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_mo2_profile_settings_backup(
+                Path(self.game_state["game_dir"]), Path(item["path"])
+            )
+        except Exception as error:
+            QMessageBox.warning(self, "MO2 profile settings backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted MO2 profile settings backup: {Path(result['removed_path']).name}")
+        self.refresh_backup_inventory()
 
     def _restore_mo2_profile_backup_item(self, item: dict) -> None:
         if not self.game_state.get("found"):
