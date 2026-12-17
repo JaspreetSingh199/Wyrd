@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import os
 import re
 import shutil
@@ -100,10 +101,16 @@ def register_mo2_executable(
             updated = original.rstrip() + "\n\n" + block
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = config_path.with_name(config_path.name + f".wyrd-backup-{timestamp}")
+        original_digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
+        backup = config_path.with_name(
+            config_path.name + f".wyrd-backup-{timestamp}-{original_digest[:10]}"
+        )
         if backup.exists():
-            return {"ok": False, "message": "A backup with this timestamp already exists; refusing to overwrite it."}
+            return {"ok": False, "message": "A backup with this timestamp and digest already exists; refusing to overwrite it."}
         shutil.copy2(config_path, backup)
+        if hashlib.sha256(backup.read_bytes()).hexdigest() != original_digest:
+            backup.unlink(missing_ok=True)
+            return {"ok": False, "message": "MO2 INI backup failed SHA-256 verification; configuration was not changed."}
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-mo2-", dir=str(config_path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -202,10 +209,16 @@ def remove_mo2_executable(
             output.append(line)
         updated = original[:header.end()] + "".join(output) + original[end:]
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = config_path.with_name(config_path.name + f".wyrd-backup-{timestamp}")
+        original_digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
+        backup = config_path.with_name(
+            config_path.name + f".wyrd-backup-{timestamp}-{original_digest[:10]}"
+        )
         if backup.exists():
-            return {"ok": False, "message": "A backup with this timestamp already exists; refusing to overwrite it."}
+            return {"ok": False, "message": "A backup with this timestamp and digest already exists; refusing to overwrite it."}
         shutil.copy2(config_path, backup)
+        if hashlib.sha256(backup.read_bytes()).hexdigest() != original_digest:
+            backup.unlink(missing_ok=True)
+            return {"ok": False, "message": "MO2 INI backup failed SHA-256 verification; configuration was not changed."}
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-mo2-", dir=str(config_path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
