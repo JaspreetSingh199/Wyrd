@@ -217,6 +217,8 @@ class OpenMo2ActionTests(unittest.TestCase):
 
     def _open_mo2_window(self, instances):
         window = SimpleNamespace(
+            game_state={"game_dir": "/fixture/Skyrim Special Edition"},
+            proton_combo=SimpleNamespace(currentData=Mock(return_value="/fixture/Proton")),
             instance_state={"skyrim_instances": instances},
             mo2_library_widget=SimpleNamespace(preferred_instance_id=""),
             launch_mo2_gui=Mock(),
