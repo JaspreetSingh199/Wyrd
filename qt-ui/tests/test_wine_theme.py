@@ -165,10 +165,10 @@ class WineThemeTests(unittest.TestCase):
     def test_color_export_parser_accepts_utf16_without_bom_and_hku_alias(self):
         colors = wine_theme._parse_theme(_THEME)
         payload = (
-            "Windows Registry Editor Version 5.00\\n"
-            "[HKEY_USERS\\\\S-1-5-21-123\\\\Control Panel\\\\Colors]\\n"
-            + f'"ActiveTitle"="{colors["ActiveTitle"]}"\\n'
-            + f'"InactiveTitle"="{colors["InactiveTitle"]}"\\n'
+            "Windows Registry Editor Version 5.00\n"
+            "[HKEY_USERS\\S-1-5-21-123\\Control Panel\\Colors]\n"
+            + f'"ActiveTitle"="{colors["ActiveTitle"]}"\n'
+            + f'"InactiveTitle"="{colors["InactiveTitle"]}"\n'
         ).encode("utf-16-le")
         export = self.root / "colors.reg"
         export.write_bytes(payload)
