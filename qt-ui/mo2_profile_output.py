@@ -95,6 +95,8 @@ def configure_executable_output_mod(
         return {"ok": False, "message": "Close MO2 before changing profile-specific output settings."}
 
     try:
+        if ini.is_symlink() or (ini.exists() and not ini.is_file()):
+            raise RuntimeError("The selected profile settings.ini became unsafe during preflight.")
         original_bytes = ini.read_bytes() if ini.exists() else None
         original = original_bytes.decode("utf-8-sig") if original_bytes is not None else ""
         parser = configparser.ConfigParser(interpolation=None, strict=False)
@@ -133,6 +135,9 @@ def configure_executable_output_mod(
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = _create_verified_output_settings_backup(ini, original_bytes, stamp) if original_bytes is not None else None
+        live_now = ini.read_bytes() if ini.exists() else None
+        if ini.is_symlink() or live_now != original_bytes:
+            raise RuntimeError("The selected profile settings.ini changed during configuration; preserving the newer state.")
         fd, temporary = tempfile.mkstemp(prefix=".wyrd-profile-", dir=str(ini.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -148,11 +153,16 @@ def configure_executable_output_mod(
         verified.read(ini, encoding="utf-8-sig")
         actual = verified.get("custom_overwrites", title, fallback="").strip()
         if actual != output_mod:
-            if backup is not None and backup.exists():
-                shutil.copy2(backup, ini)
-            else:
-                ini.unlink(missing_ok=True)
-            return {"ok": False, "message": "MO2 profile output setting failed read-back; the original settings.ini was restored."}
+            rollback = rollback_executable_output_mod(
+                instance, prefix_root,
+                expected_bytes=updated.encode("utf-8"),
+                original_bytes=original_bytes,
+            )
+            detail = rollback.get("message", "rollback status unavailable")
+            return {
+                "ok": False,
+                "message": "MO2 profile output setting failed read-back. " + detail,
+            }
         return {
             "ok": True, "changed": True,
             "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.",
