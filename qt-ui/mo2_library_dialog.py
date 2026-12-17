@@ -13,6 +13,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
+    QDialog, QDialogButtonBox, QMessageBox,
 )
 from ui_components import style_combo_popup
 from pandora_health import inspect_pandora_instance
@@ -261,6 +262,18 @@ class Mo2LibraryDialog(QFrame):
                 lambda _checked=False, record=dict(instance): self._open_instance_folder(record)
             )
             action_row.addWidget(open_folder)
+
+            repair_mo2 = QPushButton("⚙  Repair")
+            repair_mo2.setObjectName("secondaryAction")
+            repair_mo2.setMinimumHeight(36)
+            repair_mo2.setToolTip(
+                "Run the MO2 instance troubleshooter. It checks the instance configuration "
+                "and standard storage folders, then offers safe repairs for missing folders."
+            )
+            repair_mo2.clicked.connect(
+                lambda _checked=False, record=dict(instance): self._repair_mo2_instance(record)
+            )
+            action_row.addWidget(repair_mo2)
             action_row.addStretch(1)
 
             profile_picker = QComboBox()
@@ -403,6 +416,100 @@ class Mo2LibraryDialog(QFrame):
         launch = getattr(self._owner_window, "start_skyrim", None)
         if callable(launch):
             launch(instance_name=instance_name, profile_name=profile_name)
+
+    def _repair_mo2_instance(self, instance: dict) -> None:
+        """Run a conservative, per-instance MO2 troubleshooter."""
+        from pathlib import Path
+
+        raw_path = str(instance.get("path") or "").strip()
+        checks: list[tuple[str, bool, str]] = []
+        missing: list[Path] = []
+        root: Path | None = None
+        try:
+            candidate = Path(raw_path).expanduser()
+            if not raw_path or candidate.is_symlink() or not candidate.is_dir():
+                raise OSError("The instance folder is missing or unsafe.")
+            root = candidate.resolve(strict=True)
+            if root.is_symlink() or not (root / "ModOrganizer.ini").is_file():
+                checks.append((
+                    "Instance configuration",
+                    False,
+                    "ModOrganizer.ini is missing. Automatic repair is disabled because this may be a non-standard or incomplete instance.",
+                ))
+            else:
+                checks.append(("Instance configuration", True, "ModOrganizer.ini is present."))
+            for folder_name in ("mods", "profiles", "downloads", "overwrite"):
+                folder = root / folder_name
+                if folder.is_symlink():
+                    checks.append((folder_name, False, "Folder is a symlink; Wyrd will not follow or replace it."))
+                elif folder.is_dir():
+                    checks.append((folder_name, True, "Folder is present."))
+                elif folder.exists():
+                    checks.append((folder_name, False, "A non-directory item occupies this storage path."))
+                else:
+                    checks.append((folder_name, False, "Folder is missing."))
+                    missing.append(folder)
+        except (OSError, RuntimeError, ValueError) as error:
+            checks.append(("Instance path", False, str(error)))
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("MO2 Troubleshooter")
+        dialog.setMinimumWidth(520)
+        dialog_layout = QVBoxLayout(dialog)
+        heading = QLabel(f"Troubleshooting · {instance.get('name') or 'MO2 instance'}")
+        heading.setObjectName("instanceSectionTitle")
+        dialog_layout.addWidget(heading)
+        intro = QLabel(
+            "Wyrd checks this instance without changing your mods, profiles, downloads, "
+            "executable registrations or game files. Only missing standard storage folders "
+            "inside a verified instance can be created automatically."
+        )
+        intro.setWordWrap(True)
+        intro.setObjectName("muted")
+        dialog_layout.addWidget(intro)
+        report = QListWidget()
+        report.setMinimumHeight(190)
+        for name, passed, detail in checks:
+            marker = "✓" if passed else "⚠"
+            item = QListWidgetItem(f"{marker}  {name}: {detail}")
+            report.addItem(item)
+        dialog_layout.addWidget(report)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        repair_button = buttons.addButton("Repair missing folders", QDialogButtonBox.ButtonRole.ActionRole)
+        repair_button.setObjectName("primaryAction")
+        repair_allowed = bool(root and (root / "ModOrganizer.ini").is_file() and missing)
+        repair_button.setEnabled(repair_allowed)
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(dialog.accept)
+        buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(dialog.accept)
+        dialog_layout.addWidget(buttons)
+
+        def repair_missing() -> None:
+            if root is None or root.is_symlink() or not (root / "ModOrganizer.ini").is_file():
+                QMessageBox.warning(dialog, "Repair blocked", "The instance could not be verified safely.")
+                return
+            created: list[Path] = []
+            try:
+                for folder in missing:
+                    if folder.parent.resolve(strict=True) != root or folder.is_symlink() or folder.exists():
+                        raise OSError(f"Refusing to create an unsafe or changed path: {folder}")
+                    folder.mkdir()
+                    created.append(folder)
+            except OSError as error:
+                QMessageBox.warning(
+                    dialog, "Repair incomplete",
+                    f"Created {len(created)} folder(s), then stopped safely:\n{error}",
+                )
+            else:
+                QMessageBox.information(
+                    dialog, "Repair complete",
+                    "Created missing standard folders:\n" + "\n".join(path.name for path in created),
+                )
+            dialog.accept()
+            self.discover()
+
+        repair_button.clicked.connect(repair_missing)
+        dialog.exec()
 
     def _open_instance_folder(self, instance: dict) -> None:
         raw_path = instance.get("path")
