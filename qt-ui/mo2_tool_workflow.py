@@ -289,7 +289,10 @@ class Mo2ToolWorkflowMixin:
             key = entry.get("tool_id")
             if key in counts:
                 counts[key].append(entry)
-        self.mo2_tool_pandora_state.setText(self._tool_count_text(counts["pandora"]))
+        self.mo2_tool_pandora_state.setText(
+            self._tool_count_text(counts["pandora"])
+            if counts["pandora"] else "Not installed in this MO2 instance"
+        )
         self.mo2_tool_bodyslide_state.setText(
             self._tool_count_text(counts["bodyslide"] + counts["outfit_studio"])
         )
