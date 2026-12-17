@@ -37,6 +37,12 @@ class BackupManagerTests(unittest.TestCase):
         )
         self.managed_patch.start()
         self.addCleanup(self.managed_patch.stop)
+        self.quiescence_patch = patch(
+            "downgrade_preflight.inspect_downgrade_quiescence",
+            return_value={"ok": True},
+        )
+        self.quiescence_patch.start()
+        self.addCleanup(self.quiescence_patch.stop)
 
     def _profile_prefix(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830" / "pfx"
