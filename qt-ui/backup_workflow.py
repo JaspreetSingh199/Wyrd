@@ -588,6 +588,37 @@ class BackupManagerWorkflowMixin:
         if kind == "enb_state":
             self._delete_enb_state_archive(item)
             return
+        if kind in {"wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"}:
+            self._delete_wine_theme_registry_backup_item(item)
+            return
+
+    def _delete_wine_theme_registry_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before deleting a Wine registry backup.")
+            return
+        answer = QMessageBox.warning(
+            self, "Delete Wine registry backup?",
+            f"Permanently delete this verified Wyrd recovery copy?\\n\\n{item['name']}\\n{item['path']}\\n\\n"
+            "This removes only the selected backup file. The live user.reg, Proton prefix configuration, game files and saves are not changed. This backup will no longer be available for rollback.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_wine_theme_registry_backup(
+                Path(self.game_state["game_dir"]), Path(item["path"])
+            )
+        except Exception as error:
+            QMessageBox.warning(self, "Wine registry backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted Wine registry backup: {Path(result['removed_path']).name}")
+        QMessageBox.information(
+            self, "Backup deleted",
+            f"Reclaimed {self._format_backup_size(result['reclaimed_bytes'])}.",
+        )
+        self.refresh_backup_inventory()
 
     def _delete_orphaned_compiler_backup(self, item: dict) -> None:
         answer = QMessageBox.warning(
