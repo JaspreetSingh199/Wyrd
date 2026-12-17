@@ -104,6 +104,9 @@ class WineThemeTests(unittest.TestCase):
             if "query" in args:
                 output = "\n".join(f"{key}    REG_SZ    {value}" for key, value in colors.items())
                 return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
+            if "query" in args:
+                output = "\n".join(f"{key}    REG_SZ    {value}" for key, value in colors.items())
+                return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = [
@@ -185,19 +188,24 @@ class WineThemeTests(unittest.TestCase):
         self.assertEqual(actual["ActiveTitle"], colors["ActiveTitle"])
         self.assertEqual(actual["InactiveTitle"], colors["InactiveTitle"])
 
-    def test_decoration_import_is_written_as_bom_marked_utf16(self):
+    def test_decoration_export_is_verified_when_encoded_as_utf16(self):
+        colors = wine_theme._parse_theme(_THEME)
+        keys = {"ActiveBorder", "ActiveTitle", "GradientActiveTitle", "GradientInactiveTitle",
+                "InactiveBorder", "InactiveTitle", "InactiveTitleText", "TitleText", "WindowFrame"}
         before = (self.pfx / "user.reg").read_bytes()
-        imported = {}
+        calls = []
 
         def fake_run(args, **kwargs):
-            if "/S" in args:
-                payload = Path(args[-1]).read_bytes()
-                imported["payload"] = payload
-                imported["text"] = payload.decode("utf-16")
+            calls.append(args)
+            if "query" in args:
+                output = "\n".join(f"{key}    REG_SZ    {colors[key]}" for key in keys)
+                return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
-                values = self._exported_color_registry()
-                export.write_bytes(values.encode("utf-16"))
+                lines = ["Windows Registry Editor Version 5.00", "",
+                         r"[HKEY_CURRENT_USER\Control Panel\Colors]"]
+                lines.extend(f'"{key}"="{colors[key]}"' for key in keys)
+                export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         with (
@@ -210,8 +218,7 @@ class WineThemeTests(unittest.TestCase):
             )
 
         self.assertTrue(result["ok"], result)
-        self.assertTrue(imported["payload"].startswith((b"\xff\xfe", b"\xfe\xff")))
-        self.assertIn("HKEY_CURRENT_USER\\Control Panel\\Colors", imported["text"])
+        self.assertTrue(any("reg.exe" in call and "add" in call for call in calls))
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
     def test_set_decorations_only_uses_reg_add_for_each_color(self):
@@ -235,7 +242,7 @@ class WineThemeTests(unittest.TestCase):
                     r"[HKEY_CURRENT_USER\\Control Panel\\Colors]",
                 ]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
-                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+                export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         with (
@@ -277,7 +284,7 @@ class WineThemeTests(unittest.TestCase):
                 lines = ["Windows Registry Editor Version 5.00", "",
                          r"[HKEY_CURRENT_USER\\Control Panel\\Colors]"]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
-                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+                export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         with (
@@ -371,7 +378,7 @@ class WineThemeTests(unittest.TestCase):
                 lines = ["Windows Registry Editor Version 5.00", "",
                          r"[HKEY_CURRENT_USER\\Control Panel\\Colors]"]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
-                export.write_bytes(("\\n".join(lines) + "\\n").encode("utf-16"))
+                export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
         with (
