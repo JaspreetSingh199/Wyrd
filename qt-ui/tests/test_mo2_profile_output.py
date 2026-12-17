@@ -20,7 +20,7 @@ class Mo2ProfileOutputTests(unittest.TestCase):
         self.profile.mkdir(parents=True)
         self.mods.mkdir()
         (self.mods / "Pandora Output").mkdir()
-        self.ini = self.profile / "profile.ini"
+        self.ini = self.profile / "settings.ini"
         self.ini.write_text("[General]\nfoo=bar\n", encoding="utf-8")
         self.instance = {
             "selected_profile_status": "verified",
