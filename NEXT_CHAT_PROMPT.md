@@ -1015,3 +1015,14 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   - `a5b2791` — nudge unmodded Steam indicator upward.
 - Tests were not run here. GitHub Actions were not triggered; user has paused
   CI to conserve quota.
+
+## Canonical development branch (2026-12-17)
+
+- **The sole active Wyrd development branch is** `feature/pandora-output-registry-backups`:
+  https://github.com/JaspreetSingh199/Wyrd/tree/feature/pandora-output-registry-backups
+- Treat this branch as the canonical working branch for all future Wyrd changes.
+- Do not create or switch to other feature/work branches. Do not work on `main`.
+- Make all feature commits and handoff updates directly on `feature/pandora-output-registry-backups`.
+- The other development branches are being retired; do not rely on them as active sources of truth. Their remaining differences were audited separately and any explicitly outstanding integration must be resolved on this canonical branch.
+- Preserve the existing Steam AppID 489830 Proton prefix, saves, physical Skyrim game files and local MO2 data. Do not run GitHub Actions while the user's CI quota is being conserved; use local tests.
+- Keep this file current after each substantial development push, including the latest commit, completed work, outstanding work, test results and whether DeepSeek is needed.
