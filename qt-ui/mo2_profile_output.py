@@ -148,11 +148,14 @@ def configure_executable_output_mod(
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
-        verified = configparser.ConfigParser(interpolation=None, strict=False)
-        verified.optionxform = str
-        verified.read(ini, encoding="utf-8-sig")
-        actual = verified.get("custom_overwrites", title, fallback="").strip()
-        if actual != output_mod:
+        try:
+            verified = configparser.ConfigParser(interpolation=None, strict=False)
+            verified.optionxform = str
+            verified.read(ini, encoding="utf-8-sig")
+            actual = verified.get("custom_overwrites", title, fallback="").strip()
+            if actual != output_mod:
+                raise RuntimeError("MO2 did not return the configured custom_overwrites value.")
+        except Exception as verification_error:
             rollback = rollback_executable_output_mod(
                 instance, prefix_root,
                 expected_bytes=updated.encode("utf-8"),
@@ -161,7 +164,7 @@ def configure_executable_output_mod(
             detail = rollback.get("message", "rollback status unavailable")
             return {
                 "ok": False,
-                "message": "MO2 profile output setting failed read-back. " + detail,
+                "message": f"MO2 profile output setting failed read-back: {verification_error}. {detail}",
             }
         return {
             "ok": True, "changed": True,
