@@ -338,11 +338,12 @@ class BackupManagerWorkflowMixin:
             steam_root = _steam_root_for_game(game, Path.home())
             prefix_root = game
             if operation == "wine_mo2_registry":
-                result = revert_mo2_wine_appearance(prefix_root, steam_root)
+                result = revert_mo2_wine_appearance(prefix_root, steam_root, backup_path=Path(item["path"]))
             else:
                 result = revert_wyrd_theme(
                     prefix_root, steam_root,
                     decoration_only=(operation == "wine_decoration_registry"),
+                    backup_path=Path(item["path"]),
                 )
             if not result.get("ok"):
                 raise RuntimeError(result.get("message", "Wine registry restore failed."))
