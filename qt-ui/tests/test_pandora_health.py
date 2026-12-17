@@ -40,7 +40,8 @@ class PandoraHealthTests(unittest.TestCase):
             }],
         }
         (self.mod / PANDORA_MARKER).write_text(json.dumps(self.marker), encoding="utf-8")
-        (self.profile / "modlist.txt").write_text("+" + PANDORA_MOD_DIR + "\n", encoding="utf-8")
+        (self.profile / "modlist.txt").write_text("+" + PANDORA_MOD_DIR + "\n+Pandora Output\n", encoding="utf-8")
+        (self.mods / "Pandora Output").mkdir()
         self.instance = {
             "name": "Portable",
             "path": str(self.install),
@@ -58,7 +59,9 @@ class PandoraHealthTests(unittest.TestCase):
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
             result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
         self.assertTrue(result["ok"], result["tooltip"])
-        self.assertEqual(len(result["checks"]), 3)
+        self.assertEqual(len(result["checks"]), 4)
+        output_check = next(check for check in result["checks"] if check["name"] == "Pandora Output mod")
+        self.assertTrue(output_check["ok"], output_check["detail"])
 
     def test_detects_missing_executable_registration(self):
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", return_value={"ok": True, "entries": []}):
