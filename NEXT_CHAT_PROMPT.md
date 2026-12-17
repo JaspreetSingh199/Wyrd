@@ -1752,3 +1752,9 @@ cd qt-ui
 - The remaining indented-header regression was caused by the post-write verifier parsing the raw customExecutables header without applying the same whitespace/comment normalization used by the initial read. It falsely reported the section missing and restored the backup.
 - The removal verifier now normalizes only that section header in its parser copy before read-back; the actual INI text remains unchanged apart from the intended entry removal/reindexing.
 - Added a regression test that removes Pandora from an indented/commented section containing a second unrelated executable, then verifies the unrelated entry survives and the array size is correct.
+
+
+### Follow-up: correct the original indented-header regression test
+
+- User's latest run shows the production removal and read-back now succeed; the remaining ERROR is in the test's own assertion. It reparses the intentionally preserved indented INI header with raw ConfigParser, which rejects that formatting, instead of using the same parser-only normalization as the production code and the adjacent regression test.
+- Updated the test to normalize the section header in a temporary parser string, while asserting the original indentation/comment is still preserved in the actual INI.
