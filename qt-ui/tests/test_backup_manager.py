@@ -116,6 +116,29 @@ class BackupManagerTests(unittest.TestCase):
         self.assertTrue(item["can_restore"])
         self.assertFalse(item["can_delete"])
 
+    def test_wine_theme_registry_backups_are_inventoried(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
+        pfx = prefix / "pfx"
+        pfx.mkdir(parents=True)
+        (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\\n")
+        theme = pfx / "user.reg.wyrd-theme-backup-20261216T100000123456Z"
+        theme.write_bytes(b"WINE REGISTRY Version 2\\n;; prior title colours\\n")
+        (pfx / "user.reg.wyrd-theme-backup-20261215T100000123456Z").write_bytes(
+            b"not a registry"
+        )
+        restored = pfx / "user.reg.wyrd-theme-backup-20261214T100000123456Z"
+        restored.write_bytes(b"WINE REGISTRY Version 2\\n")
+        Path(str(restored) + ".restored").write_text("restored", encoding="ascii")
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "wine_theme_registry")
+        self.assertEqual(Path(item["path"]), theme)
+        self.assertTrue(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
     def test_manifest_backup_is_listed_and_verified(self):
         backup = self._manifest_backup()
         with patch("depotdownloader.list_managed_jobs", return_value=[]):
