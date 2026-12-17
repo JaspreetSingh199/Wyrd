@@ -1613,3 +1613,14 @@ cd qt-ui
 - Validation here is the user's local report, not a CI result. GitHub Actions remain paused until 2027-01-01; do not trigger workflows. DeepSeek is not needed for deterministic code/test work.
 - Physical CachyOS/Proton/MO2 acceptance remains separate and pending. For destructive restore/delete acceptance, use a disposable MO2 profile first.
 - Never modify `main`, the existing AppID 489830 prefix/saves, physical Skyrim game files, or existing Pandora Output/generated user data.
+
+
+## Pandora removal complete-tree ownership check (2026-12-17)
+
+- Follow-up lifecycle audit found that `remove_pandora()` compared only regular-file/symlink paths against the ownership manifest. Unexpected empty directories and special filesystem entries were not represented in that comparison, so `shutil.rmtree()` could remove entries Wyrd had not installed.
+- Hardened removal to derive the exact expected parent-directory set from the verified file manifest, enumerate every descendant, reject symlinks and unsupported special entries, and require the complete actual tree to equal the manifest-owned files plus their required parent directories before deletion.
+- Added two focused tests: an unexpected empty user directory causes removal to refuse while preserving the directory/package; an exact verified package tree remains removable.
+- Commits: `b707913ac6be372b16f6a53a5c2358364246c3a4` (implementation), `b911eb03f87beedc413e8d789970c67099096083` (tests). Latest branch head after this change: `b911eb03f87beedc413e8d789970c67099096083`.
+- Validation pending: user should pull and run `test_pandora_manager.py`, `test_mo2_pandora_transaction.py`, then the full suite. Expected total is **450 tests** (448 prior + 2 new); this is an expected count, not a test result. Do not trigger GitHub Actions.
+- The user's previous local validation passed **448/448** before this change. Preserve untracked experiments, MO2 crash dumps and caches. DeepSeek not needed.
+- Preserve Pandora Output and generated files, AppID 489830 prefix/saves, physical Skyrim files, and `main`. Physical CachyOS/Proton/MO2 acceptance remains pending.
