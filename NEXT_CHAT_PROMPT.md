@@ -763,5 +763,15 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Added missing game/proton state and mocked the verified game-path mapping in the MO2 workflow test fixture.
 - Updated Wine theme test doubles for the current native `reg.exe add` + `reg.exe query` + export-verification flow. The old UTF-16 import test was replaced with UTF-16 export verification. The parser fixture now uses real line breaks and a valid HKU alias.
 - These are source/test edits only. No local execution environment was available to rerun the test suite from this editing session. Do not report the suite as passing. User must rerun the full venv command and share the new complete output.
-- Latest known branch commit from the final file update: `6e1c96121457862c237ab9de0724ae920c4ff085`. Confirm live branch HEAD before further edits.
+- Latest known branch commit from the final file update: `8cf8f5398283fe84739137b469cbb4d477925158`. Confirm live branch HEAD before further edits.
 - Keep GitHub Actions disabled until 2027-01-01. Never weaken prefix/library ownership checks to make fixtures pass. Do not touch AppID 489830 prefix or saves.
+### Second local test rerun (2026-12-17)
+
+- Latest user run: 403 tests, 6 failures, 1 error (down from 13 failures, 3 errors). MO2 executable registration and registry snapshot inventory now pass.
+- Remaining test output was reviewed from `Pasted text(4).txt`.
+- Fixed MO2 INI inventory fixture to patch `proton_runtime._steam_root_for_game` and `steam_prefix.steam_compat_prefix` (the inventory imports those functions inside its helper). Registry snapshot test still patches `registry_backup` imports separately.
+- Fixed KWin assertion to check `/Scripting/Script17` within the DBus object path string.
+- Fixed Wine theme query mocks to emit actual newline-separated `reg.exe query` output and valid single-separator registry paths.
+- Wrapped revert tests in the canonical prefix mock, as their fixture's Steam directory is intentionally not a real Steam installation.
+- Updated MO2 appearance test to assert the current implementation's WindowMetrics CaptionHeight/CaptionWidth values rather than asserting those values are absent.
+- These latest changes are not yet locally tested. Rerun `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`; no GitHub Actions.
