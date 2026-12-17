@@ -1745,3 +1745,10 @@ cd qt-ui
 - Root causes: the raw QSettings array-key regex required at least two backslashes, while normal MO2 keys use one; additionally, ConfigParser did not recognize an indented/commented section header even though the raw section locator did.
 - Removal now normalizes only the customExecutables section header in a parser-only copy, preserving the original text for the surgical edit, and the array-key matcher accepts one or more backslashes.
 - Re-run the focused tests before any runtime repair. No GitHub Actions; DeepSeek not needed.
+
+
+### Follow-up: normalize the MO2 INI read-back verifier
+
+- The remaining indented-header regression was caused by the post-write verifier parsing the raw customExecutables header without applying the same whitespace/comment normalization used by the initial read. It falsely reported the section missing and restored the backup.
+- The removal verifier now normalizes only that section header in its parser copy before read-back; the actual INI text remains unchanged apart from the intended entry removal/reindexing.
+- Added a regression test that removes Pandora from an indented/commented section containing a second unrelated executable, then verifies the unrelated entry survives and the array size is correct.
