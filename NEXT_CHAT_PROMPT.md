@@ -870,3 +870,11 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Production code unchanged.
 - Commit: `4251fdf4fb5a9818d01a3a6d9916aaade31d8ab1`.
 - Pull and rerun local venv unit suite. No GitHub Actions.
+
+
+## Backup Manager tab classification correction (2026-12-17)
+
+- User clarified that the Skyrim tab is exclusively for Skyrim game backups. Wine registry backups belong only in Registry; MO2 INI backups belong only in MO2.
+- Changed `_BACKUP_TAB_KINDS["game"]` to contain only `game`. Registry still contains managed registry plus Wine theme/decorations/MO2 appearance registry backups. No discovery, deletion, restore or ownership logic changed.
+- Commit: `61ee891221e78abe974fd631ab7fd674077892bd`.
+- Next project priority: resume Pandora MO2 integration. Existing groundwork: pinned/verified Pandora installer, ownership manifest, MO2 executable registration, dedicated Pandora Output, loader workflow. Connect Pandora as a managed mod and executable for a selected MO2 instance; preserve per-instance isolation and user files.
