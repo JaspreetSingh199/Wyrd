@@ -80,6 +80,39 @@ class BackupManagerTests(unittest.TestCase):
         self.assertFalse(backup.exists())
         self.assertTrue(Path(deletion["removed_path"]).name.startswith("modlist.txt.wyrd-pandora-backup-"))
 
+    def test_mo2_profile_restore_rolls_back_when_readback_verification_fails(self):
+        prefix, profile = self._profile_prefix()
+        modlist = profile / "modlist.txt"
+        saved = b"+Saved Mod\\n"
+        current = b"+Current Mod\\n"
+        modlist.write_bytes(saved)
+        backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, saved)
+        modlist.write_bytes(current)
+        real_replace = os.replace
+        replace_calls = 0
+
+        def corrupt_first_restore(source, destination):
+            nonlocal replace_calls
+            real_replace(source, destination)
+            replace_calls += 1
+            if replace_calls == 1:
+                modlist.write_bytes(b"+Corrupted Mod\\n")
+
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+            patch("backup_manager.os.replace", side_effect=corrupt_first_restore),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "previous modlist was restored and verified"):
+                backup_manager.restore_mo2_profile_modlist_backup(self.game, backup)
+
+        self.assertEqual(modlist.read_bytes(), current)
+        safety_copies = list(profile.glob("modlist.txt.wyrd-pandora-backup-*"))
+        self.assertEqual(len(safety_copies), 2)
+        self.assertTrue(any(path.read_bytes() == current for path in safety_copies))
+        self.assertFalse(list(profile.glob(".wyrd-modlist-restore-*")))
+        self.assertFalse(list(profile.glob(".wyrd-modlist-rollback-*")))
+
     def test_mo2_profile_backup_refuses_profile_outside_prefix_and_stale_bytes(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
