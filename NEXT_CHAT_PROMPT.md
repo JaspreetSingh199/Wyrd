@@ -753,3 +753,15 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Registry backup/restore should be tested against a disposable copy first. Never reset the AppID 489830 prefix or touch saves. Keep Steam, MO2 and Skyrim closed for snapshot/restore.
 
 - MO2 upstream source inspection confirmed the profile settings file is `settings.ini` (Profile constructs QSettings from the selected profile directory's settings.ini), not `profile.ini`. The implementation was corrected accordingly; do not regress this.
+## Local test-failure follow-up (2026-12-17)
+
+- User's venv run was `403 tests`, with 13 failures and 3 errors. The raw log is in the conversation upload `Pasted text(3).txt`.
+- Correct invocation remains `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. Do not use system Python; PySide6 is only in the project venv.
+- Fixed a real MO2 executable-registration defect: `_encode_qsettings_value` no longer doubles literal Windows path separators in INI values. QSettings array keys still use the single `index\field` separator. Regression assertions/fixtures were adjusted for raw Windows path values.
+- Corrected the KWin test double to recognize the full D-Bus method name containing `loadScript`.
+- Corrected registry-backup inventory fixture mocks to patch the names imported by `registry_backup` itself, rather than the source modules.
+- Added missing game/proton state and mocked the verified game-path mapping in the MO2 workflow test fixture.
+- Updated Wine theme test doubles for the current native `reg.exe add` + `reg.exe query` + export-verification flow. The old UTF-16 import test was replaced with UTF-16 export verification. The parser fixture now uses real line breaks and a valid HKU alias.
+- These are source/test edits only. No local execution environment was available to rerun the test suite from this editing session. Do not report the suite as passing. User must rerun the full venv command and share the new complete output.
+- Latest known branch commit from the final file update: `8d1874d0ecb58617be781efc75522e0c55fd7b74`. Confirm live branch HEAD before further edits.
+- Keep GitHub Actions disabled until 2027-01-01. Never weaken prefix/library ownership checks to make fixtures pass. Do not touch AppID 489830 prefix or saves.
