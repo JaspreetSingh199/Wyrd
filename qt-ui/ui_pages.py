@@ -1753,6 +1753,13 @@ class MainWindowPagesMixin:
         self.mo2_pandora_remove_button.setObjectName("secondaryAction")
         self.mo2_pandora_remove_button.clicked.connect(self.remove_pandora_from_page)
         pandora_actions.addWidget(self.mo2_pandora_remove_button)
+        self.mo2_pandora_troubleshoot_button = QPushButton("Troubleshoot / Repair")
+        self.mo2_pandora_troubleshoot_button.setObjectName("secondaryAction")
+        self.mo2_pandora_troubleshoot_button.setToolTip(
+            "Check Pandora package integrity, selected-profile activation, output folder and MO2 registration, then offer safe confirmed repairs."
+        )
+        self.mo2_pandora_troubleshoot_button.clicked.connect(self.troubleshoot_pandora_from_page)
+        pandora_actions.addWidget(self.mo2_pandora_troubleshoot_button)
         self.mo2_pandora_repair_button = QPushButton("Repair Pandora registration")
         self.mo2_pandora_repair_button.setObjectName("secondaryAction")
         self.mo2_pandora_repair_button.setToolTip(
