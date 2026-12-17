@@ -1701,3 +1701,14 @@ cd qt-ui
 - Added a collapsed TROUBLESHOOTING & RECOVERY section directly on the Launch page with existing supported actions: read-only environment refresh, verified Skyrim Bethesda Installed Path repair, and selected MO2 instance repair routing. Actions reuse existing guarded workflows; no new broad filesystem repair behavior is introduced.
 - Added contract assertions for Launch-page placement, Skyrim path repair availability, and no navigation to Modding Tools from the Pandora spanner.
 - Validation pending. Do not trigger GitHub Actions; DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and untracked local data.
+
+
+## Unified spanner repair flow includes Skyrim game-path repair (2026-12-17)
+
+- User clarified that the instance-row spanner's repairer must also cover Skyrim's Bethesda Installed Path, not leave that as a separate homepage repair button.
+- Removed the entire Launch-page TROUBLESHOOTING & RECOVERY strip and its three redundant controls/handlers. The instance-row spanner remains the entry point.
+- The Pandora spanner now invokes the existing guarded `repair_skyrim_registry(on_success=...)` workflow first. It validates the detected game, exact AppID 489830 prefix, selected Proton runtime and dynamically verified Windows drive mapping. If the registry path is already correct, it proceeds directly to Pandora diagnostics; if not, the existing explicit confirmation and asynchronous repair run, and Pandora troubleshooting resumes only after successful persisted-value verification.
+- A failed/cancelled Skyrim path repair does not proceed to Pandora writes. The existing registry workflow preserves the prefix, saves, MO2 data and game files.
+- Updated source-contract tests for removal of the extra panel and sequencing of game-path repair before Pandora troubleshooting.
+- This is an incremental step: the Pandora package/registration/output repair transaction still needs the robust missing-package and MO2 INI-layout repair improvements discussed with the user. Do not claim those are solved by this change.
+- GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve `main`, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files, and all untracked local data.
