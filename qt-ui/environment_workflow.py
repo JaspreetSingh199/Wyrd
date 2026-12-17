@@ -508,8 +508,12 @@ class EnvironmentWorkflowMixin:
             message = existing_registry.get(
                 "message", "Skyrim's Bethesda Installed Path already matches the detected game."
             )
-            self._log("Manual registry repair skipped: " + message)
-            QMessageBox.information(self, "Registry Path Already Correct", message)
+            self._log("Skyrim registry preflight: " + message)
+            continuation = on_success if callable(on_success) else None
+            if continuation is not None:
+                continuation()
+            else:
+                QMessageBox.information(self, "Registry Path Already Correct", message)
             return
 
         if not confirmed:
