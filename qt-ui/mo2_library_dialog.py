@@ -12,7 +12,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout, QVBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
+    QListWidgetItem, QPushButton, QToolButton, QWidget, QFrame, QComboBox, QSizePolicy,
     QDialog, QDialogButtonBox, QMessageBox,
 )
 from ui_components import style_combo_popup
@@ -217,6 +217,24 @@ class Mo2LibraryDialog(QFrame):
                 "All checks passed." if health.get("ok") else "Needs attention."
             ) + "\\n\\n" + str(health.get("tooltip") or "No diagnostic details available."))
             identity_row.addWidget(pandora_health)
+            if not health.get("ok"):
+                repair_pandora = QToolButton()
+                repair_pandora.setObjectName("instanceToolRepair")
+                repair_pandora.setText("🔧")
+                repair_pandora.setCursor(Qt.CursorShape.PointingHandCursor)
+                repair_pandora.setAutoRaise(True)
+                repair_pandora.setToolTip(
+                    "Troubleshoot Pandora for this MO2 instance. Wyrd checks the package, "
+                    "profile and registration, then asks before any supported repair."
+                )
+                repair_pandora.setAccessibleName(
+                    "Repair Pandora in " + str(instance.get("name") or "this MO2 instance")
+                )
+                repair_pandora.clicked.connect(
+                    lambda _checked=False, record=dict(instance):
+                        self._open_pandora_troubleshooter(record)
+                )
+                identity_row.addWidget(repair_pandora)
             meta = QLabel(f"◈  {mode}")
             meta.setObjectName("instanceMeta")
             identity_row.addWidget(meta)
@@ -341,6 +359,16 @@ class Mo2LibraryDialog(QFrame):
             if errors:
                 message += "\n\nRead errors:\n" + "\n".join(errors[:6])
             self.setup_status.setText(message)
+
+    def _open_pandora_troubleshooter(self, instance: dict) -> None:
+        handler = getattr(self._owner_window, "open_pandora_troubleshooter_for_instance", None)
+        if callable(handler):
+            handler(dict(instance))
+        else:
+            QMessageBox.warning(
+                self, "Pandora Troubleshooter",
+                "The Pandora troubleshooter is unavailable. Refresh Wyrd and try again.",
+            )
 
     def _open_selected_mo2(self) -> None:
         """Delegate to the established MainWindow Open MO2 workflow.
