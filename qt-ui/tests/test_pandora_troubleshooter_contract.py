@@ -66,6 +66,15 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn("continuation()", completion)
         self.assertIn("on_success=self.troubleshoot_pandora_from_page", workflow)
 
+    def test_missing_pandora_package_hands_off_to_standard_installer(self):
+        source = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
+        troubleshoot = source.split("def troubleshoot_pandora_from_page", 1)[1]
+        troubleshoot = troubleshoot.split("def repair_pandora_registration_from_page", 1)[0]
+        self.assertIn("if mod_path.is_symlink():", troubleshoot)
+        self.assertIn("if not mod_path.exists():", troubleshoot)
+        self.assertIn("self.install_pandora_from_page()", troubleshoot)
+        self.assertIn("starting the standard install flow", troubleshoot)
+
     def test_registration_repair_requires_full_package_verification(self):
         source = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
         repair = source.split("def repair_pandora_registration_from_page", 1)[1]
