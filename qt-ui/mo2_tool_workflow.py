@@ -244,7 +244,7 @@ class Mo2ToolWorkflowMixin:
         reason = str(entry.get("reason") or "").casefold()
         return (
             entry.get("tool_id") == "pandora"
-            and "output folder" in reason
+            and ("output folder" in reason or "pandora output mod is missing" in reason)
             and self._pandora_output_repair_target(entry) is not None
         )
 
@@ -388,7 +388,7 @@ class Mo2ToolWorkflowMixin:
                     title_edit.setText(Path(selected).stem)
                 # Pandora's common MO2 setup uses Skyrim's Data directory as
                 # its working directory. Keep this as an editable suggestion;
-                # its dedicated -o output argument remains a separate setting.
+                # Pandora writes to the dedicated MO2 output mod; no -o argument is used.
                 if not working_edit.text().strip() and Path(selected).stem.casefold().startswith("pandora"):
                     _prefix, _install, game, _proton = self._mo2_tool_paths()
                     data_directory = game / "Data" if game else None
