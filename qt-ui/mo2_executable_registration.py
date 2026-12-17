@@ -21,16 +21,13 @@ def _encode_qsettings_value(value: str) -> str:
 def register_mo2_executable(
     instance: dict, prefix_root: Path | str, *, title: str, binary: str,
     arguments: str = "", working_directory: str = "",
-    create_files_in_mod: bool = False, output_mod: str = "",
 ) -> dict:
     """Append one executable to exactly the selected instance's MO2 INI."""
     title = str(title or "").strip()
     binary = str(binary or "").strip()
     if not title or not binary.lower().endswith(".exe"):
         return {"ok": False, "message": "Enter a title and select a Windows .exe file."}
-    if create_files_in_mod and not str(output_mod).strip():
-        return {"ok": False, "message": "An output mod name is required when MO2 output redirection is enabled."}
-    if any(ord(char) < 32 for value in (title, binary, arguments, working_directory, output_mod) for char in str(value)):
+    if any(ord(char) < 32 for value in (title, binary, arguments, working_directory) for char in str(value)):
         return {"ok": False, "message": "Executable fields cannot contain control characters."}
 
     prefix = Path(prefix_root).expanduser()
@@ -80,15 +77,12 @@ def register_mo2_executable(
             if not size_match:
                 raise ValueError("MO2 executable array has no recognizable size field.")
             section_text = section_text[:size_match.start()] + f"size={next_index}" + section_text[size_match.end():]
-            fields = (
-                ("title", title), ("binary", binary),
-                ("arguments", arguments), ("workingDirectory", working_directory),
-            )
-            if create_files_in_mod:
-                fields += (("createFilesInMod", "true"), ("outputMod", output_mod))
             entry_lines = "".join(
                 f"{next_index}\\{key}={_encode_qsettings_value(value)}\n"
-                for key, value in fields
+                for key, value in (
+                    ("title", title), ("binary", binary),
+                    ("arguments", arguments), ("workingDirectory", working_directory),
+                )
             )
             updated = original[:header.end()] + section_text.rstrip("\r\n") + "\n" + entry_lines + original[end:]
         else:
@@ -123,10 +117,7 @@ def register_mo2_executable(
         section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
         saved_title = section.get(f"{next_index}\\title", "").strip()
         saved_binary = section.get(f"{next_index}\\binary", "").strip()
-        saved_create = section.get(f"{next_index}\\createFilesInMod", "").strip().casefold()
-        saved_output = section.get(f"{next_index}\\outputMod", "").strip()
-        if (saved_title != title or saved_binary != _encode_qsettings_value(binary)
-                or (create_files_in_mod and (saved_create not in {"true", "1"} or saved_output != output_mod))):
+        if saved_title != title or saved_binary != _encode_qsettings_value(binary):
             shutil.copy2(backup, config_path)
             return {"ok": False, "message": "MO2 registration read-back did not match. Original configuration was restored from backup."}
         return {"ok": True, "message": f"Added '{title}' to the selected MO2 instance.", "backup": str(backup)}
