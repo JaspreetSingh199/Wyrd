@@ -16,7 +16,7 @@ class Mo2ProfileSettingsBackupTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.game = self.root / "Skyrim"
         self.game.mkdir()
-        self.prefix = self.root / "489830"
+        self.prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         self.prefix.mkdir()
         self.profile = self.prefix / "pfx" / "drive_c" / "MO2" / "profiles" / "Default"
         self.profile.mkdir(parents=True)
