@@ -254,6 +254,10 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary_name, modlist)
+            if modlist.read_bytes() != updated:
+                raise PandoraInstallError(
+                    f"Profile activation did not pass byte-for-byte verification. Backup retained at {backup}."
+                )
         finally:
             if os.path.exists(temporary_name):
                 os.unlink(temporary_name)
@@ -283,10 +287,6 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
                 f"Backup retained at {backup}. Details: {rollback_error}"
             ) from error
         raise
-    if modlist.read_bytes() != updated:
-        raise PandoraInstallError(
-            f"Profile activation did not pass byte-for-byte verification. Backup retained at {backup}."
-        )
     return {
         "ok": True, "changed": True, "profile": str(profile),
         "backup": str(backup), "written_sha256": hashlib.sha256(updated).hexdigest(),
