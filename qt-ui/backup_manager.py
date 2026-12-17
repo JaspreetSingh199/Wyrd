@@ -475,6 +475,69 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
                 continue
     return results
 
+def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
+    """Inventory Pandora output-routing settings backups as protected profile data."""
+    try:
+        from proton_runtime import _steam_root_for_game
+        from steam_prefix import steam_compat_prefix
+        steam_root = _steam_root_for_game(game, Path.home())
+        prefix = steam_compat_prefix(steam_root)
+        if prefix.is_symlink() or not prefix.is_dir():
+            return []
+        prefix = prefix.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return []
+
+    pattern = re.compile(
+        r"settings\.ini\.wyrd-output-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?$"
+    )
+    results = []
+    for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
+        parent = Path(current)
+        directory_names[:] = [
+            name for name in directory_names
+            if not (parent / name).is_symlink()
+        ]
+        for name in file_names:
+            match = pattern.fullmatch(name)
+            if not match:
+                continue
+            candidate = parent / name
+            try:
+                info = candidate.lstat()
+                if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    continue
+                profile_modlist = parent / "modlist.txt"
+                if profile_modlist.is_symlink() or not profile_modlist.is_file():
+                    continue
+                digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                embedded = match.group(2)
+                if embedded is None:
+                    state = "Legacy profile settings backup · timestamp only · protected"
+                elif digest[:10] != embedded:
+                    state = "Profile settings backup hash mismatch · protected"
+                else:
+                    state = "Verified profile settings backup · protected pending guarded restore"
+                results.append({
+                    "kind": "mo2_profile_settings",
+                    "label": "MO2 profile settings",
+                    "name": name,
+                    "path": str(candidate.resolve(strict=True)),
+                    "folder_path": str(parent.resolve(strict=True)),
+                    "profile_path": str(parent.resolve(strict=True)),
+                    "settings_path": str((parent / "settings.ini").resolve(strict=False)),
+                    "state": state,
+                    "created_at": match.group(1),
+                    "size_bytes": info.st_size,
+                    "modified_at": info.st_mtime,
+                    "can_restore": False,
+                    "can_delete": False,
+                })
+            except (OSError, RuntimeError):
+                continue
+    return results
+
+
 def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
     """Delete one hash-verified Wyrd MO2 INI backup inside Skyrim's prefix."""
     game = Path(game_directory).expanduser()
@@ -861,6 +924,7 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
         results.extend(_mo2_ini_backup_inventory(game))
+        results.extend(_mo2_profile_output_backup_inventory(game))
     if game is not None:
         results.extend(_mo2_profile_backup_inventory(game))
     results.extend(_compiler_inventory(allow_restore=game is not None))
