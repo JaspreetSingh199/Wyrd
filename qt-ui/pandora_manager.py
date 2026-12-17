@@ -325,7 +325,9 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
         if not isinstance(item, dict):
             raise PandoraInstallError("Pandora ownership manifest contains an invalid file record.")
         raw = str(item.get("path") or "")
-        relative = PurePosixPath(raw.replace("\\\\", "/"))
+        if "\\\\" in raw:
+            raise PandoraInstallError("Pandora ownership manifest contains a non-portable path.")
+        relative = PurePosixPath(raw)
         if (not raw or relative.is_absolute() or not relative.parts
                 or any(part in ("", ".", "..") for part in relative.parts)):
             raise PandoraInstallError("Pandora ownership manifest contains an unsafe path.")
