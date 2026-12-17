@@ -33,6 +33,16 @@ class BackupWorkflowTests(unittest.TestCase):
         self.assertIn("restore_registry_backup", source)
         self.assertIn("create_registry_backup", source)
 
+    def test_mo2_profile_backups_have_their_own_tab_and_guarded_actions(self):
+        self.assertEqual(
+            BackupManagerWorkflowMixin._BACKUP_TAB_KINDS["mo2_profile"],
+            {"mo2_profile"},
+        )
+        source = inspect.getsource(BackupManagerWorkflowMixin)
+        self.assertIn("_restore_mo2_profile_backup_item", source)
+        self.assertIn("_delete_mo2_profile_backup_item", source)
+        self.assertIn("Close Steam, MO2 and Skyrim", source)
+
     def test_file_backups_open_their_containing_managed_folder(self):
         source = inspect.getsource(BackupManagerWorkflowMixin.open_selected_backup_folder)
         self.assertIn('item.get("folder_path") or item["path"]', source)
