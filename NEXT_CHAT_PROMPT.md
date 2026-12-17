@@ -903,3 +903,13 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Updated that test's read-back assertion to expect the normalized forward-slash path.
 - Commit: `f9d5f06747885a218b6ea0a2abcccdcf0b2081dd`.
 - User should pull/reconcile this commit and rerun the local venv suite. No tests run here; GitHub Actions remain paused.
+
+
+### Pandora repair backup-name collision (2026-12-17)
+
+- User screenshot shows repair removed the old Pandora executable entry, then failed while adding replacement because remove and register both generated `ModOrganizer.ini.wyrd-backup-20261217T083812Z` at second precision.
+- The original INI is preserved at the backup path shown in the user's screenshot. The broken/old Pandora entry was removed; replacement was not written. User can retry repair after pulling the following changes.
+- Changed both MO2 executable register/remove backup timestamps to microsecond precision (`%Y%m%dT%H%M%S%fZ`) to prevent same-second collisions.
+- Repair workflow now tolerates the exact "not found uniquely" result from removal and proceeds to create the registration. This covers the current state where the prior attempt already removed the old entry. Ambiguous/other errors still abort.
+- Commits: `99a18fbaeb1321f26982558d3961a3ee4742e511` (timestamp collision), `ee328a611abbcc9ede0d0943fd5f71bf7730fc39` (repair retry).
+- Not locally tested. No GitHub Actions.
