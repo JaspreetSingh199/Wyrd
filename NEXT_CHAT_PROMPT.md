@@ -3,7 +3,7 @@
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Canonical working branch: `feature/pandora-output-registry-backups`
 Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).
-Current code HEAD before this handoff update: `e78055cb40c69c130f62abf635ba5da99caf8442`.
+Current code HEAD before this handoff update: `80ba4846d8ecb61b7beb14caab1952b9265e4f39`.
 
 Do not modify `main`. Keep all work on the canonical branch above. Do not
 create or switch to other feature/work branches. Do not merge or open a PR
@@ -1288,6 +1288,22 @@ not the subsequent profile-settings inventory changes listed below.
   - `86fa5d4`, `6b67a13` — initial regression fixture correction commits (superseded by the clean fixture-only follow-up below).
   - `e859bcf`, `e78055c` — preserve all pre-existing test fixtures and retain only the new backup-inventory / hashed-backup assertions.
 - Current code head after those changes: `e78055cb40c69c130f62abf635ba5da99caf8442`.
+
+### Pandora transaction failure-injection coverage
+
+- Added `qt-ui/tests/test_mo2_pandora_transaction.py` with two focused
+  workflow-level failure-injection tests:
+  - If selected-profile activation fails after executable registration and
+    output mapping, Wyrd compensates output settings, removes the exact
+    registration, removes the verified managed package, and removes only the
+    empty output folder created by that transaction.
+  - If output-setting rollback refuses because later user changes exist,
+    Wyrd still attempts registration compensation but retains the managed
+    package and preserves existing Pandora Output contents.
+- The test uses mocked MO2/Proton operations and does not launch Steam, MO2,
+  Skyrim or Pandora.
+- Commit: `80ba484`.
+- No tests have been run on this new revision yet.
 
 ### Required local validation now
 
