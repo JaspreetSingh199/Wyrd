@@ -35,8 +35,8 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn('meta = QLabel(f"◈  {mode}")', dialog)
         self.assertIn("self._open_pandora_troubleshooter(record)", dialog)
         self.assertIn("def open_pandora_troubleshooter_for_instance", workflow)
-        self.assertIn("TROUBLESHOOTING & RECOVERY", dialog)
-        self.assertIn("Repair Skyrim path", dialog)
+        self.assertNotIn("TROUBLESHOOTING & RECOVERY", dialog)
+        self.assertNotIn("Repair Skyrim path", dialog)
         self.assertNotIn("refresh_main_tool_health", environment)
 
     def test_instance_repair_targets_the_exact_selected_mo2_instance(self):
@@ -48,9 +48,23 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn("findData(instance_path)", route)
         self.assertNotIn("_select_page(5)", route)
         self.assertIn("setCurrentIndex(index)", route)
-        self.assertIn("troubleshoot_pandora_from_page()", route)
+        self.assertIn("repair_skyrim_registry(", route)
+        self.assertIn("on_success=self.troubleshoot_pandora_from_page", route)
         self.assertIn("if not health.get(\"ok\"):", dialog)
         self.assertNotIn("def refresh_main_tool_health", workflow)
+
+    def test_skyrim_registry_repair_continues_into_pandora_troubleshooting(self):
+        environment = (ROOT / "environment_workflow.py").read_text(encoding="utf-8")
+        workflow = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
+        already_correct = environment.split("if existing_registry.get(\"ok\"):", 1)[1]
+        already_correct = already_correct.split("if not confirmed:", 1)[0]
+        self.assertIn("if continuation is not None:", already_correct)
+        self.assertIn("continuation()", already_correct)
+        completion = environment.split("def _on_skyrim_registry_repair_completed", 1)[1]
+        completion = completion.split("def _update_active_instance_from_scan", 1)[0]
+        self.assertIn("if callable(continuation):", completion)
+        self.assertIn("continuation()", completion)
+        self.assertIn("on_success=self.troubleshoot_pandora_from_page", workflow)
 
     def test_registration_repair_requires_full_package_verification(self):
         source = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
