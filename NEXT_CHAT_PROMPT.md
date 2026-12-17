@@ -1722,3 +1722,13 @@ cd qt-ui
 - Added source-contract coverage for the missing-package-to-installer handoff.
 - Important remaining issue: if a stale reserved Pandora executable entry already exists in the selected instance's MO2 INI, the standard installer currently refuses a duplicate title. The separate MO2 INI unsupported-layout removal/repair defect must be fixed before automatic reinstall can recover that case. Do not bypass its safeguards or edit unrelated entries.
 - GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and untracked local data.
+
+
+## Pandora component reconciliation and MO2 INI removal hardening (2026-12-17)
+
+- User reported the first and second MO2 instances can retain a Pandora executable registration after the Pandora mod folder or executable has been deleted. A registration is not proof that the package exists.
+- Pandora install now treats the unique reserved executable entry as independently replaceable: after verifying the selected instance, MO2 is closed, and the MO2 executable inventory is readable, it removes only the unique reserved Pandora title before installing/re-registering from the verified package. Multiple reserved entries remain a hard stop rather than guessing.
+- Hardened raw INI section discovery to tolerate leading whitespace and trailing comments. Removal tolerates QSettings array key escaping/spacing and verifies that fields for the identified entry were actually removed before writing. Other entries are reindexed and preserved.
+- Added tests for indented/commented section headers and stale reserved registration reconciliation.
+- Important: this is not a complete independent component repair transaction yet. Package, output mod, profile activation, executable registration and profile output mapping still need explicit per-component reconciliation/read-back and rollback boundaries. In particular, if later install/registration steps fail after stale registration removal, the verified INI backup must be used for recovery. Validate locally before relying on this.
+- GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and all untracked local data.
