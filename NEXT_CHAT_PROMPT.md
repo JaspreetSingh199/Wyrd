@@ -1551,3 +1551,27 @@ cd qt-ui
   cleanup. GitHub Actions remain paused until 2027-01-01; DeepSeek not needed.
   Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files,
   or Pandora Output data.
+
+
+## MO2 profile settings backup restore/delete integration (2026-12-17)
+
+- Completed the guarded restore/delete path for Pandora profile `settings.ini` backups in the central Backup Manager.
+- Verified hash-suffixed `settings.ini.wyrd-output-backup-*` entries in the MO2 Profile tab now expose Restore and Delete. Legacy timestamp-only and hash-mismatched files remain visible but protected.
+- Added direct backend validation for the exact existing Steam AppID 489830 `compatdata` prefix, profile containment, symlink-free profile path, sibling regular `modlist.txt`, regular settings file, recognized backup name and embedded SHA-256.
+- Restore requires Steam, MO2 and Skyrim to be closed. It snapshots the current `settings.ini` through the existing verified backup writer when one exists, rechecks source and live bytes after quiescence, atomically replaces only the selected profile's `settings.ini`, and verifies byte-for-byte readback. Failed writes restore only when the live file still matches Wyrd's attempted bytes; concurrent user changes are preserved.
+- Delete revalidates the exact selected backup and SHA-256 after quiescence, then removes only that backup file. It never changes the live settings, modlist, other profiles, Pandora Output or generated files.
+- Added `qt-ui/tests/test_mo2_profile_settings_backup.py` with seven direct tests: verified restore + safety snapshot, restore when no current settings file exists, selected-backup deletion, hash mismatch rejection, legacy backup rejection, outside-prefix rejection, and concurrent-change preservation.
+- Extended Backup Manager workflow source assertions to require the new restore/delete handlers.
+- Commits on `feature/pandora-output-registry-backups`: `b5216d9`, `e1b9847`, `ffd43fb`, `d50c0ad`, `0219995`, `fe83e3d`, `0ed0497`, `8b7680a`; latest UI-copy follow-up is recorded in this handoff commit.
+- Validation: not run in this editing session. Previous user-validated suite was 440/440. New module contains 7 tests, so expected full suite is **447 tests**. Run:
+  ```bash
+  cd ~/Desktop/HW/Wyrd
+  git status --short
+  git pull
+  cd qt-ui
+  ./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_profile_settings_backup.py' -v
+  ./.venv/bin/python -m unittest discover -s tests -p 'test_backup_workflow.py' -v
+  ./.venv/bin/python -m unittest discover -s tests -v
+  ```
+- Keep untracked experiments, MO2 crash dumps and caches untouched; no `git clean`, reset or destructive cleanup. GitHub Actions remain paused until 2027-01-01. DeepSeek is not needed. Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files, or existing Pandora Output data.
+- Remaining physical acceptance: with Steam/MO2/Skyrim closed, test restore/delete against a disposable MO2 profile settings backup first; confirm the selected profile's `custom_overwrites` mapping is restored exactly and the newly created safety backup appears in the MO2 Profile tab. Do not use the real active profile for the first destructive test.
