@@ -746,13 +746,22 @@ class Mo2ToolWorkflowMixin:
             self._require_mo2_closed_for_pandora(prefix)
             _instance_path, mods_path = self._pandora_instance_paths(instance)
             mod_path = mods_path / PANDORA_MOD_DIR
-            if not mod_path.exists():
+            if mod_path.is_symlink():
                 raise PandoraInstallError(
-                    "Pandora package is missing from this MO2 instance. "
-                    "The reserved executable registration may be stale; do not repair registration "
-                    "until the package has been reinstalled and verified. Use Install Pandora from "
-                    "MO2 Tools after reviewing the instance and preserving Pandora Output."
+                    "The Pandora package path is a symlink. Wyrd will not install over or follow it."
                 )
+            if not mod_path.exists():
+                # The instance-row spanner already selected this exact instance
+                # in the MO2 Tools picker. Hand off to the normal installer so
+                # package download, .NET checks, Output preservation, profile
+                # activation and MO2 registration all use the established flow.
+                self._log(
+                    "Pandora repair: package is missing for "
+                    + str(instance.get("name") or instance.get("path") or "selected instance")
+                    + "; starting the standard install flow."
+                )
+                self.install_pandora_from_page()
+                return
             package = verify_pandora_package(mod_path)
             output_path = mods_path / "Pandora Output"
             if output_path.is_symlink() or (output_path.exists() and not output_path.is_dir()):
