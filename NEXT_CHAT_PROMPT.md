@@ -817,3 +817,7 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 
 
 - Follow-up safety refinement: Backup Manager passes the exact selected Wine backup path into the restore functions. They validate that it is a regular valid registry file of the expected backup family, in the validated prefix, and not already marked restored; they no longer silently restore the newest backup when the user selected a different row.
+
+- Restore workflow passes the actual resolved `steam_compat_prefix(steam_root)` as `prefix_root` to Wine restore APIs; do not substitute the Skyrim game install directory.
+- Latest implementation commits: inventory `28334572faf196a9ed7cd250c510a2970a34ebdf`; UI tabs `1cfef6dc99b2e7465723cd14cdc6085cf796a657`; inventory test `3c3d7e029fbce2a4454580ae30e5e1b8236aa79`; exact selected restore API `58917369578c86b25d83355c354e532ac75d702b`; restore workflow `c1df50c5e8b03f9f6e7f7dd2b9d7df3d2f84d276`; validated prefix callsite `c62881e9ee7cbaca2196ba6e9005098a2fcffaff`.
+- Latest handoff update follows the implementation; run local venv unit suite after pulling. No CI.
