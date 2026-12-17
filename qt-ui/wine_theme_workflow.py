@@ -112,7 +112,9 @@ class WineThemeWorkflowMixin:
         labels = {"install": "Installing theme file…", "revert": "Restoring previous Wine registry…",
                   "set-decorations": "Applying Wine title-bar/frame colours…",
                   "set-full": "Applying full Wyrd Wine palette…", "appearance": "Applying MO2 font fix…"}
-        self.wine_theme_status.setText(labels.get(operation, "Working on Wine theme…"))
+        status = getattr(self, "wine_theme_status", None)
+        if status is not None:
+            status.setText(labels.get(operation, "Working on Wine theme…"))
         worker = _WineThemeWorker(operation, prefix, steam, Path(proton_value), self)
         self._wine_theme_worker = worker
         worker.completed.connect(self._on_wine_theme_completed)
@@ -145,7 +147,9 @@ class WineThemeWorkflowMixin:
             if button is not None:
                 button.setEnabled(True)
         if result.get("ok"):
-            self.wine_theme_status.setText(result.get("message", "Wyrd theme operation completed."))
+            status = getattr(self, "wine_theme_status", None)
+            if status is not None:
+                status.setText(result.get("message", "Wyrd theme operation completed."))
             self._log("Wyrd Wine theme " + operation + ": " + result.get("message", "completed"))
             QMessageBox.information(self, "Wyrd Wine Theme", result.get("message", "Completed."))
         else:
@@ -153,6 +157,8 @@ class WineThemeWorkflowMixin:
             backup = result.get("backup")
             if backup:
                 message += "\n\nRegistry backup retained at:\n" + backup
-            self.wine_theme_status.setText("Theme operation failed: " + message)
+            status = getattr(self, "wine_theme_status", None)
+            if status is not None:
+                status.setText("Theme operation failed: " + message)
             self._log("Wyrd Wine theme " + operation + " failed: " + message)
             QMessageBox.warning(self, "Wyrd Wine Theme", message)
