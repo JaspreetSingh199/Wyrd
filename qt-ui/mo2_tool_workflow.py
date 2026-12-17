@@ -314,7 +314,6 @@ class Mo2ToolWorkflowMixin:
 
     def open_pandora_troubleshooter_for_instance(self, instance: dict) -> None:
         """Open Pandora's guarded troubleshooter for the exact MO2 instance row."""
-        self._select_page(5)
         self._refresh_mo2_tool_instance_picker()
         instance_path = str(instance.get("path") or "")
         index = self.mo2_tools_instance_combo.findData(instance_path)
@@ -742,6 +741,13 @@ class Mo2ToolWorkflowMixin:
             self._require_mo2_closed_for_pandora(prefix)
             _instance_path, mods_path = self._pandora_instance_paths(instance)
             mod_path = mods_path / PANDORA_MOD_DIR
+            if not mod_path.exists():
+                raise PandoraInstallError(
+                    "Pandora package is missing from this MO2 instance. "
+                    "The reserved executable registration may be stale; do not repair registration "
+                    "until the package has been reinstalled and verified. Use Install Pandora from "
+                    "MO2 Tools after reviewing the instance and preserving Pandora Output."
+                )
             package = verify_pandora_package(mod_path)
             output_path = mods_path / "Pandora Output"
             if output_path.is_symlink() or (output_path.exists() and not output_path.is_dir()):
