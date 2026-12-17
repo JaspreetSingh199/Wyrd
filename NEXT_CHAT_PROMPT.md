@@ -1521,3 +1521,33 @@ cd qt-ui
   `git clean`, reset, or destructive cleanup. GitHub Actions remain
   paused until 2027-01-01. DeepSeek is not needed. Do not touch `main`,
   AppID 489830 prefix/saves, physical Skyrim files, or Pandora Output data.
+
+## MO2 backup quiescence guard-test fixture correction (2026-12-17)
+
+- User reran the focused and full suites after the prior correction. Ordinary
+  mutation-path tests now pass and no longer inspect the live host process table.
+- Exactly three tests still failed: the shared `setUp` fixture mocked
+  `backup_manager._require_mo2_backup_quiescence`, so the new direct
+  guard tests accidentally invoked that mock instead of the real helper. Their
+  mocked process-inspection responses were therefore never consumed.
+- Corrected the fixture to retain the original guard method before applying the
+  ordinary-test patch. The three blocker tests now invoke that saved real method
+  while mocking `downgrade_preflight.inspect_downgrade_quiescence`.
+  This preserves deterministic ordinary tests and exercises the production guard.
+- Production code and its fail-closed mutation ordering are unchanged.
+- User log confirms the other 24 focused tests passed; the full suite had only
+  these same 3 failures (437 other tests passed). Expected focused result: 27/27;
+  expected full result: 440/440. Await fresh local validation; do not claim passed.
+- Commands:
+  ```bash
+cd ~/Desktop/HW/Wyrd
+git status --short
+git pull
+cd qt-ui
+./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
+./.venv/bin/python -m unittest discover -s tests -v
+```
+- Preserve untracked experiments, MO2 crash dumps and caches. No destructive
+  cleanup. GitHub Actions remain paused until 2027-01-01; DeepSeek not needed.
+  Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files,
+  or Pandora Output data.
