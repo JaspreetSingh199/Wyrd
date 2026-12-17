@@ -2,7 +2,8 @@
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Canonical working branch: `feature/pandora-output-registry-backups`
-Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).\nCurrent branch HEAD before this handoff update: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
+Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).
+Current branch HEAD before this handoff update: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
 
 Do not modify `main`. Keep all work on the canonical branch above. Do not
 create or switch to other feature/work branches. Do not merge or open a PR
