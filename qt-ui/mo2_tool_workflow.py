@@ -608,16 +608,15 @@ class Mo2ToolWorkflowMixin:
             game = context["game"]
             output_path = context["output_path"]
             binary_win = self._mo2_host_path_to_windows(Path(installed["executable"]), prefix)
-            output_win = self._mo2_host_path_to_windows(output_path, prefix)
-            if not binary_win or not output_win:
-                raise PandoraInstallError("Pandora executable or output folder is not reachable through a verified Proton drive mapping.")
+            if not binary_win:
+                raise PandoraInstallError("Pandora executable is not reachable through a verified Proton drive mapping.")
             data_path = game / "Data"
             working_win = ""
             if data_path.is_dir() and not data_path.is_symlink():
                 working_win = self._mo2_host_path_to_windows(data_path, prefix) or ""
             registered = register_mo2_executable(
                 context["instance"], prefix, title="Pandora Behaviour Engine",
-                binary=binary_win, arguments=f'-o "{output_win}"',
+                binary=binary_win, arguments="",
                 working_directory=working_win,
             )
             if not registered.get("ok"):
@@ -657,8 +656,8 @@ class Mo2ToolWorkflowMixin:
                 self, "Pandora installed",
                 "Pandora is installed and registered in the selected MO2 instance.\n"
                 f"Windows .NET Desktop Runtime: {result.get('dotnet', {}).get('version', 'verified')}.\n\n"
-                "Wyrd - Pandora Behaviour Engine is enabled in the selected MO2 profile. "
-                "MO2 routes generated files directly into Pandora Output for this profile. Enable Pandora Output separately when you want to use generated behaviours. "
+                "Wyrd - Pandora Behaviour Engine and Pandora Output are enabled in the selected MO2 profile. "
+                "Generated files are routed to Pandora Output for this profile. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
             )
             self.refresh_mo2_tool_inventory()
@@ -807,13 +806,13 @@ class Mo2ToolWorkflowMixin:
                 )
                 self.refresh_mo2_tool_inventory()
                 return
-            profile_failure = next((item for item in failed if item["name"] == "Selected profile activation"), None)
+            profile_failure = next((item for item in failed if item["name"] in {"Selected profile activation", "Pandora Output mod"}), None)
             if profile_failure:
                 if instance.get("selected_profile_status") != "verified":
                     raise PandoraInstallError("The selected MO2 profile is not verified. Select a verified profile in MO2/Wyrd and run the troubleshooter again.")
                 if QMessageBox.question(
                     self, "Enable Pandora in profile",
-                    "Pandora's package is intact, but it is not enabled in the selected profile. Enable only the Wyrd-managed Pandora mod? A byte-for-byte profile backup will be created.",
+                    "Pandora's source or output mod is missing/disabled in the selected profile. Enable only Wyrd's 'Pandora Behaviour Engine' and 'Pandora Output' entries? A byte-for-byte profile backup will be created.",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                     QMessageBox.StandardButton.Cancel,
                 ) != QMessageBox.StandardButton.Yes:
@@ -860,11 +859,10 @@ class Mo2ToolWorkflowMixin:
             if output_path.is_symlink() or not output_path.is_dir():
                 raise PandoraInstallError("Pandora Output is missing or unsafe; nothing was changed.")
             binary_win = self._mo2_host_path_to_windows(executable, prefix)
-            output_win = self._mo2_host_path_to_windows(output_path, prefix)
             data_path = game / "Data"
             working_win = self._mo2_host_path_to_windows(data_path, prefix) if data_path.is_dir() and not data_path.is_symlink() else ""
-            if not binary_win or not output_win:
-                raise PandoraInstallError("Pandora paths are not reachable through verified Proton drive mappings.")
+            if not binary_win:
+                raise PandoraInstallError("Pandora executable is not reachable through verified Proton drive mappings.")
             if QMessageBox.question(
                 self, "Repair Pandora registration",
                 "Rewrite only the reserved 'Pandora Behaviour Engine' executable entry using paths from Wyrd's verified installation?\n\n"
@@ -903,7 +901,7 @@ class Mo2ToolWorkflowMixin:
             self._log(f"Repaired Pandora executable registration. INI backup: {registered.get('backup')}")
             QMessageBox.information(
                 self, "Pandora registration repaired",
-                "Pandora's Binary, Start in and -o paths were rebuilt from Wyrd's managed installation and saved using forward slashes. Refresh & Verify, then launch through MO2."
+                "Pandora's Binary and Start in paths were rebuilt from Wyrd's managed installation. Pandora Output is selected as the profile output mod. Refresh & Verify, then launch through MO2."
             )
             self.refresh_mo2_tool_inventory()
         except Exception as error:
