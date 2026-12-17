@@ -288,37 +288,36 @@ def install_pandora(instance: dict, progress_callback=None) -> dict:
         progress_callback("Preparing a private staging folder…", 2)
     try:
         archive, reused_archive = _cached_verified_archive(progress_callback)
-        try:
-            payload = staging / "payload"
-            payload.mkdir()
-            inventory = _extract_checked(archive, payload, progress_callback)
-            exe = next(
-                item["path"] for item in inventory
-                if Path(item["path"]).suffix.casefold() == ".exe"
-                and Path(item["path"]).stem.casefold() == "pandora behaviour engine+"
-            )
-            marker = {
-                "owner": "Wyrd",
-                "tool": "pandora-behaviour-engine-plus",
-                "version": PANDORA_VERSION,
-                "archive_sha256": PANDORA_SHA256,
-                "executable": exe,
-                "files": inventory,
-            }
-            (payload / PANDORA_MARKER).write_text(
-                json.dumps(marker, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-            )
-            if progress_callback:
-                progress_callback("Installing verified files into the MO2 mod folder…", 95)
-            os.replace(payload, target)
-            if progress_callback:
-                progress_callback("Pandora package installed. Preparing MO2 registration…", 100)
-            return {
-                "ok": True, "mod_path": str(target),
-                "executable": str(target / Path(exe)),
-                "version": PANDORA_VERSION, "file_count": len(inventory),
-                "archive": str(archive), "archive_reused": reused_archive,
-            }
+        payload = staging / "payload"
+        payload.mkdir()
+        inventory = _extract_checked(archive, payload, progress_callback)
+        exe = next(
+            item["path"] for item in inventory
+            if Path(item["path"]).suffix.casefold() == ".exe"
+            and Path(item["path"]).stem.casefold() == "pandora behaviour engine+"
+        )
+        marker = {
+            "owner": "Wyrd",
+            "tool": "pandora-behaviour-engine-plus",
+            "version": PANDORA_VERSION,
+            "archive_sha256": PANDORA_SHA256,
+            "executable": exe,
+            "files": inventory,
+        }
+        (payload / PANDORA_MARKER).write_text(
+            json.dumps(marker, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        if progress_callback:
+            progress_callback("Installing verified files into the MO2 mod folder…", 95)
+        os.replace(payload, target)
+        if progress_callback:
+            progress_callback("Pandora package installed. Preparing MO2 registration…", 100)
+        return {
+            "ok": True, "mod_path": str(target),
+            "executable": str(target / Path(exe)),
+            "version": PANDORA_VERSION, "file_count": len(inventory),
+            "archive": str(archive), "archive_reused": reused_archive,
+        }
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
