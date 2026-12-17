@@ -61,6 +61,48 @@ class BackupManagerTests(unittest.TestCase):
         self.assertTrue(item["can_delete"])
         self.assertIn("Verified", item["state"])
 
+    def test_mo2_profile_settings_backup_is_inventoried_and_protected(self):
+        prefix, profile = self._profile_prefix()
+        (profile / "modlist.txt").write_bytes(b"+Pandora source\\n")
+        payload = b"[General]\\n[custom_overwrites]\\nPandora Behaviour Engine=Pandora Output\\n"
+        digest = hashlib.sha256(payload).hexdigest()[:10]
+        backup = profile / (
+            "settings.ini.wyrd-output-backup-20261217T100000123456Z-" + digest
+        )
+        backup.write_bytes(payload)
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(item for item in entries if item["kind"] == "mo2_profile_settings")
+        self.assertEqual(Path(item["path"]), backup)
+        self.assertEqual(Path(item["profile_path"]), profile)
+        self.assertIn("Verified profile settings backup", item["state"])
+        self.assertFalse(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
+    def test_legacy_and_hash_mismatched_profile_settings_backups_stay_protected(self):
+        prefix, profile = self._profile_prefix()
+        (profile / "modlist.txt").write_bytes(b"+Pandora source\\n")
+        legacy = profile / "settings.ini.wyrd-output-backup-20261217T100000123456Z"
+        legacy.write_bytes(b"legacy settings")
+        mismatched = profile / (
+            "settings.ini.wyrd-output-backup-20261217T100001123456Z-" + "0" * 10
+        )
+        mismatched.write_bytes(b"changed settings")
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+        items = [item for item in entries if item["kind"] == "mo2_profile_settings"]
+        self.assertEqual(len(items), 2)
+        states = {item["name"]: item["state"] for item in items}
+        self.assertIn("timestamp only", states[legacy.name])
+        self.assertIn("hash mismatch", states[mismatched.name])
+        self.assertTrue(all(not item["can_restore"] and not item["can_delete"] for item in items))
+
     def test_mo2_profile_restore_preserves_current_modlist_and_delete_revalidates(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
