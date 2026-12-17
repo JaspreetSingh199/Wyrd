@@ -436,13 +436,7 @@ class Mo2LibraryDialog(QFrame):
         if not instance:
             self.recovery_summary.setText("Select an MO2 instance first.")
             return
-        repair = getattr(self._owner_window, "open_mo2_instance_troubleshooter", None)
-        if callable(repair):
-            repair(dict(instance))
-        else:
-            self.recovery_summary.setText(
-                "MO2 instance repair is unavailable. Use the repair action on the instance row."
-            )
+        self._repair_mo2_instance(dict(instance))
 
     def _open_pandora_troubleshooter(self, instance: dict) -> None:
         handler = getattr(self._owner_window, "open_pandora_troubleshooter_for_instance", None)
