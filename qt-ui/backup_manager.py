@@ -299,8 +299,8 @@ def _mo2_profile_backup_inventory(game: Path) -> list[dict]:
                     "created_at": match.group(1),
                     "size_bytes": info.st_size,
                     "modified_at": info.st_mtime,
-                    "can_restore": bool(verified or embedded is None) and not (parent / "modlist.txt").is_symlink(),
-                    "can_delete": bool(verified or embedded is None),
+                    "can_restore": bool(verified) and not (parent / "modlist.txt").is_symlink(),
+                    "can_delete": bool(verified),
                 })
             except (OSError, RuntimeError):
                 continue
