@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from pandora_manager import (
-    PANDORA_MARKER, PANDORA_MOD_DIR, PANDORA_SHA256, PANDORA_VERSION,
+    PANDORA_MOD_DIR, verify_pandora_package,
 )
 
 
@@ -24,34 +24,7 @@ def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: 
         mods = mods.resolve(strict=True)
         if mod.is_symlink() or not mod.is_dir():
             raise OSError("Pandora mod folder is missing.")
-        marker_path = mod / PANDORA_MARKER
-        if marker_path.is_symlink() or not marker_path.is_file():
-            raise OSError("Wyrd ownership manifest is missing or unsafe.")
-        marker = json.loads(marker_path.read_text(encoding="utf-8"))
-        if marker.get("owner") != "Wyrd" or marker.get("tool") != "pandora-behaviour-engine-plus":
-            raise OSError("Ownership manifest does not identify a Wyrd Pandora installation.")
-        if marker.get("version") != PANDORA_VERSION or marker.get("archive_sha256") != PANDORA_SHA256:
-            raise OSError("Ownership manifest does not match the currently pinned Pandora release.")
-        files = marker.get("files")
-        if not isinstance(files, list) or not files:
-            raise OSError("Ownership manifest has no file inventory.")
-        expected = {PANDORA_MARKER}
-        for item in files:
-            relative = Path(str(item.get("path") or ""))
-            if relative.is_absolute() or not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
-                raise OSError("Ownership manifest contains an unsafe path.")
-            target = mod.joinpath(*relative.parts)
-            if target.is_symlink() or not target.is_file():
-                raise OSError(f"Managed file is missing or unsafe: {relative.as_posix()}")
-            if target.stat().st_size != item.get("size"):
-                raise OSError(f"Managed file size changed: {relative.as_posix()}")
-            digest = hashlib.sha256(target.read_bytes()).hexdigest()
-            if digest != item.get("sha256"):
-                raise OSError(f"Managed file checksum changed: {relative.as_posix()}")
-            expected.add(relative.as_posix())
-        actual = {item.relative_to(mod).as_posix() for item in mod.rglob("*") if item.is_file() or item.is_symlink()}
-        if actual != expected:
-            raise OSError("Pandora folder contains unexpected or missing files.")
+        package = verify_pandora_package(mod)
         checks.append(("Package files and ownership", True, f"Verified {len(files)} managed files ({marker.get('version', 'unknown version')})."))
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         checks.append(("Package files and ownership", False, str(error)))
