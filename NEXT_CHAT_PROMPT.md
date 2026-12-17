@@ -1712,3 +1712,13 @@ cd qt-ui
 - Updated source-contract tests for removal of the extra panel and sequencing of game-path repair before Pandora troubleshooting.
 - This is an incremental step: the Pandora package/registration/output repair transaction still needs the robust missing-package and MO2 INI-layout repair improvements discussed with the user. Do not claim those are solved by this change.
 - GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve `main`, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files, and all untracked local data.
+
+
+## Instance-row spanner automatically hands missing Pandora package to installer (2026-12-17)
+
+- User clarified that the second MO2 instance must be handled by the row spanner directly: when Pandora is missing, trigger the existing Install Pandora flow instead of showing instructions to navigate to MO2 Tools.
+- The row handler already resolves the exact clicked instance path into the MO2 Tools instance picker before invoking the repair sequence. The missing-package branch now hands off to `install_pandora_from_page()`, which consumes that selected instance and runs the established guarded download/.NET/install/registration/profile/output workflow.
+- Symlinked Pandora package paths remain a hard stop. Existing Pandora Output is preserved; the installer creates it only when absent.
+- Added source-contract coverage for the missing-package-to-installer handoff.
+- Important remaining issue: if a stale reserved Pandora executable entry already exists in the selected instance's MO2 INI, the standard installer currently refuses a duplicate title. The separate MO2 INI unsupported-layout removal/repair defect must be fixed before automatic reinstall can recover that case. Do not bypass its safeguards or edit unrelated entries.
+- GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and untracked local data.
