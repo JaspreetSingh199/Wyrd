@@ -1972,3 +1972,9 @@ User clarified the desired scope: no broader UI polish now. Only make the Pandor
   python -m unittest tests.test_mo2_profile_settings_backup
   \`\`\`
 - UI checks: selected instance without package shows Install only; selected instance with package shows Remove only, including broken registration; a health warning on the home instance card exposes Troubleshoot; Pandora page has only one Troubleshoot / Repair action.
+
+### 2026-12-17 — Final small Pandora UI correction
+- Home instance-card Pandora Troubleshoot button now displays a spanner icon (\`🔧\`) instead of the word label; its tooltip and accessible name retain the Troubleshoot meaning.
+- Fixed the Pandora health tooltip separator: source had a double-escaped \`\\n\\n\`, which displayed literal backslash-n characters. It now uses real Python newline escapes (\`"\n\n"\`) so the detail begins on a new paragraph.
+- User confirmed Pandora install and removal both work correctly. Do not reopen or refactor those workflows.
+- Commit: \`841c9a7\`.
