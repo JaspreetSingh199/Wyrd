@@ -300,9 +300,7 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
     Read-only validation of pinned release metadata, manifest file sizes and
     hashes, launcher ownership, and every filesystem entry in the package tree.
     """
-    mod = Path(mod_directory).expanduser()
-    if mod.is_symlink() or not mod.is_dir():
-        raise PandoraInstallError("Wyrd-managed Pandora mod folder is missing or unsafe.")
+    mod = _safe_regular_directory(Path(mod_directory).expanduser())
     marker_path = mod / PANDORA_MARKER
     if marker_path.is_symlink() or not marker_path.is_file():
         raise PandoraInstallError("Pandora ownership marker is missing or unsafe.")
@@ -310,6 +308,8 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
         marker = json.loads(marker_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError) as error:
         raise PandoraInstallError(f"Pandora ownership marker is invalid: {error}") from error
+    if not isinstance(marker, dict):
+        raise PandoraInstallError("Pandora ownership marker must contain a JSON object.")
     if (marker.get("owner") != "Wyrd"
             or marker.get("tool") != "pandora-behaviour-engine-plus"
             or marker.get("version") != PANDORA_VERSION
@@ -319,6 +319,7 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
     if not isinstance(files, list) or not files:
         raise PandoraInstallError("Pandora ownership manifest has no file inventory.")
     expected: set[str] = {PANDORA_MARKER}
+    folded_paths: set[str] = {PANDORA_MARKER.casefold()}
     launcher = str(marker.get("executable") or "")
     launcher_matches = 0
     for item in files:
@@ -332,8 +333,12 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
                 or any(part in ("", ".", "..") for part in relative.parts)):
             raise PandoraInstallError("Pandora ownership manifest contains an unsafe path.")
         normalized = relative.as_posix()
-        if normalized in expected:
-            raise PandoraInstallError(f"Pandora ownership manifest contains a duplicate path: {normalized}")
+        if normalized.casefold() in folded_paths:
+            raise PandoraInstallError(f"Pandora ownership manifest contains a duplicate or case-colliding path: {normalized}")
+        if not isinstance(item.get("size"), int) or item["size"] < 0:
+            raise PandoraInstallError(f"Pandora ownership manifest has an invalid size: {normalized}")
+        if not isinstance(item.get("sha256"), str) or len(item["sha256"]) != 64:
+            raise PandoraInstallError(f"Pandora ownership manifest has an invalid SHA-256: {normalized}")
         target = mod.joinpath(*relative.parts)
         if target.is_symlink() or not target.is_file():
             raise PandoraInstallError(f"Managed Pandora file is missing or unsafe: {normalized}")
@@ -349,6 +354,7 @@ def verify_pandora_package(mod_directory: Path | str) -> dict:
         if normalized == launcher:
             launcher_matches += 1
         expected.add(normalized)
+        folded_paths.add(normalized.casefold())
     if launcher_matches != 1:
         raise PandoraInstallError("Pandora launcher path is not uniquely present in the verified file manifest.")
     expected_dirs: set[str] = set()
