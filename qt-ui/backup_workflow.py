@@ -47,7 +47,7 @@ class _BackupInventoryWorker(QThread):
 
 class BackupManagerWorkflowMixin:
     _BACKUP_TAB_KINDS = {
-        "game": {"game", "wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"},
+        "game": {"game"},
         "mo2": {"mo2_ini"},
         "manifest": {"manifest"},
         "catalog": {"catalog", "catalog_displaced"},
