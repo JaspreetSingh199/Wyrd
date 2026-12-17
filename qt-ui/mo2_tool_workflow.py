@@ -21,7 +21,7 @@ from mo2_profile_output import configure_executable_output_mod
 from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
-    install_pandora, remove_pandora,
+    install_pandora, remove_pandora, enable_pandora_in_selected_profile,
 )
 
 
@@ -585,6 +585,12 @@ class Mo2ToolWorkflowMixin:
                 if not rollback.get("ok"):
                     detail += " The executable registration rollback also failed: " + rollback.get("message", "unknown error")
                 raise PandoraInstallError(detail)
+            profile_activation = enable_pandora_in_selected_profile(context["instance"], prefix)
+            self._log(
+                "Enabled Wyrd - Pandora Behaviour Engine in selected MO2 profile "
+                f"{context['instance'].get('selected_profile', 'selected')}. "
+                f"Profile backup: {profile_activation.get('backup') or 'not needed'}"
+            )
             self._log(
                 f"Installed Pandora {installed['version']} as an MO2 mod and registered it. "
                 f"MO2 INI backup: {registered.get('backup')}"
@@ -596,8 +602,8 @@ class Mo2ToolWorkflowMixin:
                 self, "Pandora installed",
                 "Pandora is installed and registered in the selected MO2 instance.\n"
                 f"Windows .NET Desktop Runtime: {result.get('dotnet', {}).get('version', 'verified')}.\n\n"
-                "Enable 'Wyrd - Pandora Behaviour Engine' in the selected MO2 profile. "
-                "MO2 is configured to route generated files directly into Pandora Output for the selected profile instead of Overwrite. Enable Pandora Output in the profile to use the generated behaviours. "
+                "Wyrd - Pandora Behaviour Engine is enabled in the selected MO2 profile. "
+                "MO2 routes generated files directly into Pandora Output for this profile. Enable Pandora Output separately when you want to use generated behaviours. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
             )
             self.refresh_mo2_tool_inventory()
