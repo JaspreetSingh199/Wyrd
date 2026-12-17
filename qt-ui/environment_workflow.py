@@ -64,6 +64,7 @@ class EnvironmentWorkflowMixin:
             self._discover_mo2_instance_inventory()
             self._present_mo2_installation()
             self._finalize_environment_readiness()
+            self.refresh_main_tool_health()
             scan_completed = True
         finally:
             # A failed stage must not leave the combo permanently signal-blocked
