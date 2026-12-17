@@ -1901,3 +1901,51 @@ User confirmed Pandora removal from the second MO2 instance works and its status
 - Verify no recursion: `_refresh_mo2_tool_instance_picker()` must continue to call `refresh_mo2_tool_inventory()`; `_refresh_pandora_environment()` calls `refresh_all()`, then picker, then inventory.
 - Local tests have NOT yet been run after these refresh changes. Run the relevant Pandora/MO2 tests and manually confirm install/remove refresh the instance status without a manual refresh click.
 - Preserve Pandora Output and generated data. No GitHub Actions until 2027-01-01; DeepSeek not needed.
+
+## 2026-12-17 — Pandora UI polish and backup inventory verification
+
+Active branch remains \`feature/pandora-output-registry-backups\`. Do not touch \`main\`.
+
+### User-verified Pandora state
+- Pandora health error handling is behaving correctly.
+- Pandora troubleshooting/repair works as expected.
+- Pandora removal from a second MO2 instance correctly returns its indicator to neutral/green.
+- Targeted local suites passed after correcting a malformed test fixture:
+  - \`python -m unittest tests.test_mo2_profile_output\`: 7/7 passed.
+  - \`python -m unittest tests.test_pandora_health\`: 11/11 passed.
+- Earlier full discovery ran 369 tests but could not import 18 Qt-dependent test modules because the invoked system Python lacked PySide6. It also exposed the fixture issue above, now fixed. Do not treat those PySide6 import errors as production failures.
+- Automatic full environment refresh after Pandora install/remove was wired in commits \`51d8aeb\`, \`45d68d2\`; user still needs to validate this behavior in the running UI.
+
+### UI changes in this session
+- Removed the duplicate generic per-instance MO2 Repair button and its now-unused folder-repair dialog code: \`7e4d66c\`.
+- Pandora page now displays only one of Install Pandora / Remove Pandora based on the selected instance's executable inventory:
+  - No Pandora executable registered: show Install, hide Remove.
+  - Pandora executable registered: show Remove, hide Install.
+  - Remove defaults hidden before the first inventory refresh.
+- Updated stale Pandora description: output routing is through MO2 profile output routing; do not add a Pandora \`-o\` argument.
+- Commits: \`fdedd2d\`, \`7cf69e0\`, \`05e476a\`.
+
+### Backup Manager audit
+- Pandora profile \`settings.ini.wyrd-output-backup-<timestamp>-<sha256-prefix>\` files are already discovered by \`backup_manager._mo2_profile_output_backup_inventory()\`.
+- They are surfaced as \`MO2 profile settings\` entries in the central Backup Manager via \`discover_wyrd_backups()\`.
+- Valid hash-suffixed backups are restorable/deletable after process-quiescence checks; legacy timestamp-only or hash-mismatched copies remain protected.
+- Restore preserves the current \`settings.ini\` as a safety backup before replacing it, and verifies bytes. Existing tests cover this workflow.
+- Added explicit inventory regression test: \`test_settings_ini_output_backup_is_in_central_backup_inventory\`, commit \`6ff4d7f\`.
+- Other MO2 recovery families already counted include profile modlist backups and MO2 configuration INI backups. Registry hive backups, Wine appearance/decorations snapshots, Skyrim installation backups, Steam manifest backups, ContentCatalog recovery, ENB state backups and compiler backups are also part of the central inventory where applicable.
+- Do not create another backup family or duplicate settings.ini backup mechanism; existing coverage is present.
+
+### Next validation
+Run from \`qt-ui/\` using the project's configured Python environment:
+\`\`\`bash
+python -m unittest tests.test_mo2_profile_settings_backup
+python -m unittest tests.test_mo2_profile_output
+python -m unittest tests.test_pandora_health
+\`\`\`
+Then launch Wyrd and confirm:
+1. An instance without Pandora shows Install only.
+2. An instance with Pandora shows Remove only.
+3. Troubleshoot / Repair and Repair Pandora registration remain available and functional.
+4. Pandora install/remove still triggers a full environment refresh.
+5. Backup Manager lists the Pandora profile settings.ini recovery copies.
+
+Do not run GitHub Actions until 2027-01-01. DeepSeek is not needed for this UI/backup verification. Preserve all existing safety rules: never touch Skyrim AppID 489830 prefix or saves without explicit approval, never alter physical Skyrim game files, preserve generated Pandora Output data, and do not reinstall Pandora just for testing.
