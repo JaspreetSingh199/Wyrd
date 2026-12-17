@@ -270,7 +270,13 @@ def remove_mo2_executable(
             if os.path.exists(temporary_name):
                 os.unlink(temporary_name)
         verify = configparser.ConfigParser(interpolation=None, strict=False)
-        verify.read(config_path, encoding="utf-8")
+        verified_text = config_path.read_text(encoding="utf-8")
+        verified_text = re.sub(
+            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
+            "[customExecutables]",
+            verified_text,
+        )
+        verify.read_string(verified_text)
         verified_section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
         if int(verified_section.get("size", "-1")) != size - 1:
             shutil.copy2(backup, config_path)
