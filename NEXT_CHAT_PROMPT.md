@@ -1779,3 +1779,17 @@ cd qt-ui
 - Do not trigger GitHub Actions (paused until 2027-01-01). DeepSeek not needed. Preserve Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and all untracked local data.
 
 - Final matcher review retained the existing leading-space/tab indentation tolerance as well as the new CRLF support. Final code commit: `61ed12df4609f87b3aa6d5bf44a77b235f3710e4`. Documentation already records the investigation and test plan; this line supersedes the earlier intermediate code-head reference.
+
+
+## User validation result — MO2 CRLF registration fix (2026-12-17)
+
+- User pulled the branch successfully: `96660d5..26e1201` fast-forward.
+- Focused command: `./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_executable_registration.py' -v`
+  - **14 tests passed**, 0 failures/errors, 0.015s.
+  - Both new CRLF tests passed: registration and stale-registration removal.
+  - Existing indented/commented section tests also passed.
+- Full command: `./.venv/bin/python -m unittest discover -s tests -v`
+  - **471 tests passed**, 0 failures/errors, 0.932s.
+- This validates the INI matching fix and all current automated tests on the user's CachyOS environment.
+- Still not validated: actual Pandora installation and repair against the user's live MO2 instance(s). Next action: retry Pandora installation once, then exercise the inline repair action if needed. Confirm the stale-registration error is gone. If a new error appears, capture the complete dialog and relevant Wyrd log. Do not repeatedly reinstall or alter Pandora Output data.
+- No CI was run. GitHub Actions remains paused until 2027-01-01. DeepSeek not required.
