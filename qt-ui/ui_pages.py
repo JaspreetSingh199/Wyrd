@@ -351,25 +351,6 @@ class MainWindowPagesMixin:
         )
         setup_layout.addWidget(self.mo2_library_widget, 1)
 
-        # Compact tool-health summary on the Launch page. The status dot is
-        # read-only; the adjacent spanner opens the tool's guarded recovery flow.
-        self.main_tool_health_panel = QFrame()
-        self.main_tool_health_panel.setObjectName("statusPanel")
-        health_layout = QVBoxLayout(self.main_tool_health_panel)
-        health_layout.setContentsMargins(16, 11, 16, 11)
-        health_layout.setSpacing(7)
-        health_heading = QLabel("TOOL HEALTH")
-        health_heading.setObjectName("section")
-        health_layout.addWidget(health_heading)
-        self.main_tool_health_rows = QVBoxLayout()
-        self.main_tool_health_rows.setSpacing(5)
-        health_layout.addLayout(self.main_tool_health_rows)
-        self.main_tool_health_status = QLabel("Tool checks will appear after the environment scan.")
-        self.main_tool_health_status.setObjectName("muted")
-        self.main_tool_health_status.setWordWrap(True)
-        health_layout.addWidget(self.main_tool_health_status)
-        setup_layout.addWidget(self.main_tool_health_panel)
-
         decoration_note = QLabel(
             "WINDOW DECORATIONS  ·  MO2's title bar and minimize, maximize and close buttons "
             "are drawn by your desktop environment's window decoration (through Wine/Proton), "
