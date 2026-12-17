@@ -20,6 +20,7 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn("verify_pandora_package(mod_path)", source)
         self.assertIn("inspect_pandora_instance(instance, prefix, install, game)", source)
         self.assertIn("enable_pandora_in_selected_profile(instance, prefix)", source)
+        self.assertIn("Pandora Output mod", source)
         self.assertIn("self.repair_pandora_registration_from_page()", source)
 
     def test_repair_spanner_is_inline_on_unhealthy_mo2_instance(self):
@@ -89,6 +90,7 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         repair = source.split("def repair_pandora_registration_from_page", 1)[1]
         repair = repair.split("def remove_pandora_from_page", 1)[0]
         self.assertIn("verify_pandora_package(mod_path)", repair)
+        self.assertNotIn("arguments=f'-o", repair)
         self.assertNotIn("marker_path.read_text", repair)
 
 
