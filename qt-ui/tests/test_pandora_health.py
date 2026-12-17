@@ -69,6 +69,26 @@ class PandoraHealthTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("Expected exactly one Pandora executable registration", result["tooltip"])
 
+    def test_detects_missing_pandora_output_folder(self):
+        (self.mods / "Pandora Output").rmdir()
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        output_check = next(check for check in result["checks"] if check["name"] == "Pandora Output mod")
+        self.assertFalse(output_check["ok"])
+        self.assertIn("missing or unsafe", output_check["detail"])
+
+    def test_detects_disabled_pandora_output_mod(self):
+        (self.profile / "modlist.txt").write_text(
+            "+" + PANDORA_MOD_DIR + "\\n-Pandora Output\\n", encoding="utf-8"
+        )
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        output_check = next(check for check in result["checks"] if check["name"] == "Pandora Output mod")
+        self.assertFalse(output_check["ok"])
+        self.assertIn("not enabled", output_check["detail"])
+
     def test_detects_disabled_profile_mod(self):
         (self.profile / "modlist.txt").write_text("-" + PANDORA_MOD_DIR + "\n", encoding="utf-8")
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
