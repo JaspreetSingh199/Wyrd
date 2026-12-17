@@ -257,10 +257,40 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
         finally:
             if os.path.exists(temporary_name):
                 os.unlink(temporary_name)
-    except OSError:
-        backup.unlink(missing_ok=True)
+    except Exception as error:
+        # Keep the verified Backup Manager copy. If the atomic replacement
+        # partially succeeded, restore only while the live bytes match our
+        # intended write; otherwise leave the user's newer data untouched.
+        try:
+            if modlist.is_file() and not modlist.is_symlink() and modlist.read_bytes() == updated:
+                fd, rollback_name = tempfile.mkstemp(prefix=".wyrd-pandora-modlist-rollback-", dir=str(profile))
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(original)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    os.replace(rollback_name, modlist)
+                finally:
+                    if os.path.exists(rollback_name):
+                        os.unlink(rollback_name)
+                if modlist.read_bytes() != original:
+                    raise PandoraInstallError(
+                        f"Profile activation failed and rollback verification failed. Backup retained at {backup}."
+                    ) from error
+        except Exception as rollback_error:
+            raise PandoraInstallError(
+                f"Profile activation failed; automatic rollback needs attention. "
+                f"Backup retained at {backup}. Details: {rollback_error}"
+            ) from error
         raise
-    return {"ok": True, "changed": True, "profile": str(profile), "backup": str(backup)}
+    if modlist.read_bytes() != updated:
+        raise PandoraInstallError(
+            f"Profile activation did not pass byte-for-byte verification. Backup retained at {backup}."
+        )
+    return {
+        "ok": True, "changed": True, "profile": str(profile),
+        "backup": str(backup), "written_sha256": hashlib.sha256(updated).hexdigest(),
+    }
 
 
 def install_pandora(instance: dict, progress_callback=None) -> dict:
@@ -358,3 +388,58 @@ def remove_pandora(mods_directory: Path | str) -> dict:
         raise PandoraInstallError("Pandora mod contains unexpected files; refusing destructive cleanup.")
     shutil.rmtree(target)
     return {"ok": True, "removed": str(target), "preserved_output": True}
+
+
+
+def rollback_pandora_profile_activation(
+    instance: dict, prefix_root: Path | str, *, backup_path: Path | str,
+    expected_sha256: str,
+) -> dict:
+    """Restore the exact pre-install modlist only if no later edit replaced Wyrd's write."""
+    prefix = Path(prefix_root).expanduser()
+    profile_value = str(instance.get("selected_profile_path") or "").strip()
+    if instance.get("selected_profile_status") != "verified" or not profile_value:
+        return {"ok": False, "message": "The selected MO2 profile is no longer verified."}
+    profile = Path(profile_value).expanduser()
+    backup = Path(backup_path).expanduser()
+    try:
+        if prefix.is_symlink() or not prefix.is_dir() or profile.is_symlink() or not profile.is_dir():
+            raise PandoraInstallError("The Proton prefix or selected profile is missing or unsafe.")
+        resolved_prefix = prefix.resolve(strict=True)
+        resolved_profile = profile.resolve(strict=True)
+        resolved_profile.relative_to(resolved_prefix)
+        if backup.is_symlink() or not backup.is_file() or backup.resolve(strict=True).parent != resolved_profile:
+            raise PandoraInstallError("The profile recovery backup is missing, unsafe or outside the selected profile.")
+        import re
+        match = re.fullmatch(
+            r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)-([a-f0-9]{10})",
+            backup.name,
+        )
+        if not match:
+            raise PandoraInstallError("The profile recovery backup has an unrecognized name.")
+        original = backup.read_bytes()
+        if hashlib.sha256(original).hexdigest()[:10] != match.group(2):
+            raise PandoraInstallError("The profile recovery backup failed its embedded SHA-256 check.")
+        modlist = resolved_profile / "modlist.txt"
+        if modlist.is_symlink() or not modlist.is_file():
+            raise PandoraInstallError("The live profile modlist is missing or unsafe.")
+        current = modlist.read_bytes()
+        if hashlib.sha256(current).hexdigest() != expected_sha256:
+            raise PandoraInstallError("The profile modlist changed after Pandora activation; preserving the newer user changes.")
+        fd, temporary = tempfile.mkstemp(prefix=".wyrd-pandora-rollback-", dir=str(resolved_profile))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(original)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, modlist)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        if modlist.read_bytes() != original:
+            raise PandoraInstallError(
+                f"Restored profile modlist failed byte-for-byte verification. Recovery backup retained at {backup}."
+            )
+        return {"ok": True, "message": "Restored the exact pre-install profile modlist.", "backup": str(backup)}
+    except (OSError, ValueError, RuntimeError) as error:
+        return {"ok": False, "message": str(error)}
