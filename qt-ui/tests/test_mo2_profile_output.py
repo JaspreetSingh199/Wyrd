@@ -75,7 +75,7 @@ class Mo2ProfileOutputTests(unittest.TestCase):
                 self.instance, self.prefix, title="Pandora Behaviour Engine",
                 output_mod="Pandora Output", mods_root=self.mods,
             )
-            self.ini.write_text("[General]\nuser_change=keep\n", encoding="utf-8")
+            self.ini.write_text("[General]\\nuser_change=keep\\n", encoding="utf-8")
             rolled_back = rollback_executable_output_mod(
                 self.instance, self.prefix,
                 expected_bytes=configured["expected_bytes"],
