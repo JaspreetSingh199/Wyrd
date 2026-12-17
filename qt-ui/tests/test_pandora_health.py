@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from pandora_manager import PANDORA_MARKER, PANDORA_MOD_DIR
+from pandora_health import inspect_pandora_instance
+
+
+class PandoraHealthTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.prefix = self.root / "prefix"
+        self.install = self.root / "mo2"
+        self.game = self.root / "game"
+        self.mods = self.install / "mods"
+        self.profile = self.install / "profiles" / "Default"
+        for path in (self.prefix, self.install, self.game, self.mods, self.profile):
+            path.mkdir(parents=True, exist_ok=True)
+        self.mod = self.mods / PANDORA_MOD_DIR
+        self.mod.mkdir()
+        payload = self.mod / "Pandora Behaviour Engine+.exe"
+        payload.write_bytes(b"pandora fixture")
+        self.marker = {
+            "owner": "Wyrd",
+            "tool": "pandora-behaviour-engine-plus",
+            "version": "test",
+            "files": [{
+                "path": payload.name,
+                "size": payload.stat().st_size,
+                "sha256": hashlib.sha256(payload.read_bytes()).hexdigest(),
+            }],
+        }
+        (self.mod / PANDORA_MARKER).write_text(json.dumps(self.marker), encoding="utf-8")
+        (self.profile / "modlist.txt").write_text("+" + PANDORA_MOD_DIR + "\n", encoding="utf-8")
+        self.instance = {
+            "name": "Portable",
+            "path": str(self.install),
+            "selected_profile_status": "verified",
+            "selected_profile_path": str(self.profile),
+            "storage": {"mods": {"path": str(self.mods), "status": "available"}},
+        }
+
+    def _registered(self, instance, prefix, install, game):
+        return {"ok": True, "entries": [{
+            "tool_id": "pandora", "run_allowed": True, "reason": ""
+        }]}
+
+    def test_reports_healthy_only_when_package_profile_and_registration_pass(self):
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertTrue(result["ok"], result["tooltip"])
+        self.assertEqual(len(result["checks"]), 3)
+
+    def test_detects_missing_executable_registration(self):
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", return_value={"ok": True, "entries": []}):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("Expected exactly one Pandora executable registration", result["tooltip"])
+
+    def test_detects_disabled_profile_mod(self):
+        (self.profile / "modlist.txt").write_text("-" + PANDORA_MOD_DIR + "\n", encoding="utf-8")
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("disabled", result["tooltip"])
+
+    def test_detects_modified_managed_file(self):
+        (self.mod / "Pandora Behaviour Engine+.exe").write_bytes(b"changed")
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("size changed", result["tooltip"])
+
+
+if __name__ == "__main__":
+    unittest.main()
