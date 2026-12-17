@@ -117,7 +117,7 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("message"))
         backup = Path(result["backup"])
         self.assertTrue(backup.is_file())
-        self.assertRegex(backup.name, r"^ModOrganizer\\.ini\\.wyrd-backup-\\d{8}T\\d{12}Z-[a-f0-9]{10}$")
+        self.assertRegex(backup.name, r"^ModOrganizer\.ini\.wyrd-backup-\d{8}T\d{12}Z-[a-f0-9]{10}$")
         self.assertEqual(
             hashlib.sha256(backup.read_bytes()).hexdigest()[:10],
             backup.name.rsplit("-", 1)[-1],
