@@ -232,7 +232,7 @@ def _is_valid_wine_registry_backup(path: Path) -> bool:
         return False
 
 
-def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: bool = False) -> dict:
+def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: bool = False, backup_path: Path | None = None) -> dict:
     """Restore the newest valid unused registry backup; never treat markers as backups."""
     safety_backup = None
     try:
@@ -245,12 +245,20 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: b
              and not Path(str(p) + ".restored").exists()),
             key=lambda p: p.name, reverse=True,
         )
-        if not candidates:
-            raise RuntimeError(
-                "No valid unused WINE REGISTRY Version 2 backup was found. "
-                "No registry files were changed."
-            )
-        backup = candidates[0]
+        if backup_path is not None:
+            selected = Path(backup_path).expanduser()
+            if selected.is_symlink() or selected.resolve(strict=True).parent != registry.parent.resolve(strict=True):
+                raise RuntimeError("Selected Wine registry backup is outside the validated AppID 489830 prefix.")
+            if selected not in candidates:
+                raise RuntimeError("Selected Wine registry backup is invalid, already restored, or has the wrong backup type.")
+            backup = selected
+        else:
+            if not candidates:
+                raise RuntimeError(
+                    "No valid unused WINE REGISTRY Version 2 backup was found. "
+                    "No registry files were changed."
+                )
+            backup = candidates[0]
         payload = backup.read_bytes()
         if not _is_valid_wine_registry_backup(backup):
             raise RuntimeError("Selected backup failed Wine registry header validation.")
@@ -292,7 +300,7 @@ def revert_wyrd_theme(prefix_root: Path, steam_root: Path, *, decoration_only: b
 
 
 
-def revert_mo2_wine_appearance(prefix_root: Path, steam_root: Path) -> dict:
+def revert_mo2_wine_appearance(prefix_root: Path, steam_root: Path, *, backup_path: Path | None = None) -> dict:
     """Restore the newest valid unused registry backup; never treat markers as backups."""
     safety_backup = None
     try:
@@ -304,12 +312,20 @@ def revert_mo2_wine_appearance(prefix_root: Path, steam_root: Path) -> dict:
              and not Path(str(p) + ".restored").exists()),
             key=lambda p: p.name, reverse=True,
         )
-        if not candidates:
-            raise RuntimeError(
-                "No valid unused MO2 font-fix registry backup was found. "
-                "No registry files were changed."
-            )
-        backup = candidates[0]
+        if backup_path is not None:
+            selected = Path(backup_path).expanduser()
+            if selected.is_symlink() or selected.resolve(strict=True).parent != registry.parent.resolve(strict=True):
+                raise RuntimeError("Selected MO2 appearance backup is outside the validated AppID 489830 prefix.")
+            if selected not in candidates:
+                raise RuntimeError("Selected MO2 appearance backup is invalid or already restored.")
+            backup = selected
+        else:
+            if not candidates:
+                raise RuntimeError(
+                    "No valid unused MO2 font-fix registry backup was found. "
+                    "No registry files were changed."
+                )
+            backup = candidates[0]
         payload = backup.read_bytes()
         if not _is_valid_wine_registry_backup(backup):
             raise RuntimeError("Selected backup failed Wine registry header validation.")
