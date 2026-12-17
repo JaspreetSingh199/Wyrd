@@ -632,7 +632,7 @@ class BackupManagerWorkflowMixin:
         answer = QMessageBox.warning(
             self, "Restore MO2 profile settings?",
             f"Restore this verified profile settings.ini backup?\n\n{item['name']}\n\n"
-            "Wyrd will preserve the current settings.ini as another verified recovery copy first. "
+            "If settings.ini currently exists, Wyrd will preserve its exact bytes as another verified recovery copy first. "
             "Only this profile's settings.ini is replaced; modlist.txt, other profiles, game files and saves are untouched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
