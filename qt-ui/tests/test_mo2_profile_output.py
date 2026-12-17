@@ -6,7 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mo2_profile_output import configure_executable_output_mod, read_executable_output_mod
+from mo2_profile_output import (
+    configure_executable_output_mod, read_executable_output_mod,
+    rollback_executable_output_mod,
+)
 
 
 class Mo2ProfileOutputTests(unittest.TestCase):
@@ -39,6 +42,54 @@ class Mo2ProfileOutputTests(unittest.TestCase):
             read_executable_output_mod(self.instance, self.prefix, "Pandora Behaviour Engine"),
             "Pandora Output",
         )
+
+
+    def test_rollback_restores_exact_original_settings_bytes(self):
+        original = self.ini.read_bytes()
+        with patch("mo2_profile_output.detect_mo2_processes", return_value={"ok": True, "processes": []}):
+            configured = configure_executable_output_mod(
+                self.instance, self.prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=self.mods,
+            )
+            rolled_back = rollback_executable_output_mod(
+                self.instance, self.prefix,
+                expected_bytes=configured["expected_bytes"],
+                original_bytes=configured["original_bytes"],
+            )
+        self.assertTrue(configured["changed"])
+        self.assertTrue(rolled_back["ok"], rolled_back.get("message"))
+        self.assertEqual(self.ini.read_bytes(), original)
+
+    def test_rollback_refuses_to_overwrite_settings_changed_after_configuration(self):
+        with patch("mo2_profile_output.detect_mo2_processes", return_value={"ok": True, "processes": []}):
+            configured = configure_executable_output_mod(
+                self.instance, self.prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=self.mods,
+            )
+            self.ini.write_text("[General]\\nuser_change=keep\\n", encoding="utf-8")
+            rolled_back = rollback_executable_output_mod(
+                self.instance, self.prefix,
+                expected_bytes=configured["expected_bytes"],
+                original_bytes=configured["original_bytes"],
+            )
+        self.assertFalse(rolled_back["ok"])
+        self.assertIn("changed since Wyrd", rolled_back["message"])
+        self.assertIn("user_change=keep", self.ini.read_text(encoding="utf-8"))
+
+    def test_rollback_removes_only_settings_file_created_by_configuration(self):
+        self.ini.unlink()
+        with patch("mo2_profile_output.detect_mo2_processes", return_value={"ok": True, "processes": []}):
+            configured = configure_executable_output_mod(
+                self.instance, self.prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=self.mods,
+            )
+            rolled_back = rollback_executable_output_mod(
+                self.instance, self.prefix,
+                expected_bytes=configured["expected_bytes"],
+                original_bytes=configured["original_bytes"],
+            )
+        self.assertTrue(rolled_back["ok"], rolled_back.get("message"))
+        self.assertFalse(self.ini.exists())
 
     def test_rejects_unverified_profile_and_missing_output_mod(self):
         unverified = dict(self.instance, selected_profile_status="unverified")
