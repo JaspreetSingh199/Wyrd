@@ -669,8 +669,10 @@ class Mo2ToolWorkflowMixin:
             ) != QMessageBox.StandardButton.Yes:
                 return
             removed = remove_mo2_executable(instance, prefix, title="Pandora Behaviour Engine", binary="")
-            if not removed.get("ok"):
+            if not removed.get("ok") and "not found uniquely" not in removed.get("message", "").casefold():
                 raise PandoraInstallError(removed.get("message", "Could not uniquely remove the reserved Pandora entry."))
+            if not removed.get("ok"):
+                self._log("No existing Pandora executable entry remained; creating the verified registration.")
             registered = register_mo2_executable(
                 instance, prefix, title="Pandora Behaviour Engine",
                 binary=binary_win, arguments=f'-o "{output_win}"',
