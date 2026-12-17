@@ -80,7 +80,7 @@ class Mo2ToolFixture(unittest.TestCase):
         modlist.write_text("-" + PANDORA_MOD_DIR + "\n+Other Mod\n", encoding="utf-8")
         result = enable_pandora_in_selected_profile(self.instance, self.prefix)
         self.assertTrue(result["changed"])
-        self.assertEqual(modlist.read_text(encoding="utf-8"), "+" + PANDORA_MOD_DIR + "\n+Other Mod\n")
+        self.assertEqual(modlist.read_text(encoding="utf-8"), "+" + PANDORA_MOD_DIR + "\n+Other Mod\n+Pandora Output\n")
 
     def test_pandora_profile_activation_refuses_unverified_or_external_profile(self):
         outside = self.root / "outside-profile"
