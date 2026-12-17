@@ -32,6 +32,7 @@ class PandoraHealthTests(unittest.TestCase):
             "tool": "pandora-behaviour-engine-plus",
             "version": PANDORA_VERSION,
             "archive_sha256": PANDORA_SHA256,
+            "executable": payload.name,
             "files": [{
                 "path": payload.name,
                 "size": payload.stat().st_size,
