@@ -232,7 +232,7 @@ class WineThemeTests(unittest.TestCase):
             if "query" in args:
                 output = "\n".join(f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys))
                 return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
-            if "reg.exe" in args:
+            if "add" in args:
                 calls.append(args)
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
