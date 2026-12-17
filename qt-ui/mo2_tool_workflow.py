@@ -624,39 +624,48 @@ class Mo2ToolWorkflowMixin:
             # failed recovery never prevents later safe cleanup attempts.
             activation = transaction.get("profile_activation")
             if activation and activation.get("backup") and activation.get("written_sha256"):
-                restored = rollback_pandora_profile_activation(
-                    context["instance"], context["prefix"],
-                    backup_path=activation["backup"],
-                    expected_sha256=activation["written_sha256"],
-                )
-                if not restored.get("ok"):
-                    rollback_issues.append("Profile modlist: " + restored.get("message", "rollback failed"))
-                else:
-                    self._log("Pandora transaction rollback: " + restored.get("message", "profile restored"))
+                try:
+                    restored = rollback_pandora_profile_activation(
+                        context["instance"], context["prefix"],
+                        backup_path=activation["backup"],
+                        expected_sha256=activation["written_sha256"],
+                    )
+                    if not restored.get("ok"):
+                        rollback_issues.append("Profile modlist: " + restored.get("message", "rollback failed"))
+                    else:
+                        self._log("Pandora transaction rollback: " + restored.get("message", "profile restored"))
+                except Exception as rollback_error:
+                    rollback_issues.append("Profile modlist: " + str(rollback_error))
             output_state = transaction.get("output_setting")
             if output_state:
-                restored = rollback_executable_output_mod(
-                    context["instance"], context["prefix"],
-                    expected_bytes=output_state["expected_bytes"],
-                    original_bytes=output_state.get("original_bytes"),
-                )
-                if not restored.get("ok"):
-                    rollback_issues.append("Profile output setting: " + restored.get("message", "rollback failed"))
-                else:
-                    self._log("Pandora transaction rollback: " + restored.get("message", "output setting restored"))
+                try:
+                    restored = rollback_executable_output_mod(
+                        context["instance"], context["prefix"],
+                        expected_bytes=output_state["expected_bytes"],
+                        original_bytes=output_state.get("original_bytes"),
+                    )
+                    if not restored.get("ok"):
+                        rollback_issues.append("Profile output setting: " + restored.get("message", "rollback failed"))
+                    else:
+                        self._log("Pandora transaction rollback: " + restored.get("message", "output setting restored"))
+                except Exception as rollback_error:
+                    rollback_issues.append("Profile output setting: " + str(rollback_error))
             registered_binary = transaction.get("registered_binary")
             if registered_binary and context is not None:
-                removed = remove_mo2_executable(
-                    context["instance"], context["prefix"],
-                    title="Pandora Behaviour Engine", binary=registered_binary,
-                )
-                if not removed.get("ok"):
-                    rollback_issues.append("MO2 executable registration: " + removed.get("message", "rollback failed"))
-                else:
-                    self._log(
-                        "Pandora transaction rollback: removed the exact executable registration. "
-                        f"Recovery backup: {removed.get('backup') or 'not reported'}"
+                try:
+                    removed = remove_mo2_executable(
+                        context["instance"], context["prefix"],
+                        title="Pandora Behaviour Engine", binary=registered_binary,
                     )
+                    if not removed.get("ok"):
+                        rollback_issues.append("MO2 executable registration: " + removed.get("message", "rollback failed"))
+                    else:
+                        self._log(
+                            "Pandora transaction rollback: removed the exact executable registration. "
+                            f"Recovery backup: {removed.get('backup') or 'not reported'}"
+                        )
+                except Exception as rollback_error:
+                    rollback_issues.append("MO2 executable registration: " + str(rollback_error))
             if installed and not rollback_issues:
                 try:
                     remove_pandora(Path(installed["mod_path"]).parent)
