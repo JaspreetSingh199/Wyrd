@@ -1408,3 +1408,35 @@ restore/delete action by design.
   passes those exact bytes to the shared helper. This prevents an undefined local
   and ensures both registration and removal use the same exclusive backup path.
 - Correction commit: `5b3f457b5324a9d8402b1b2fe3b29b3684d44a3c`.
+
+## MO2 INI backup deletion ownership audit (2026-12-17)
+
+- Audited `delete_mo2_ini_backup()` as a direct API, not just through the UI.
+- It already revalidates the existing AppID 489830 prefix, rejects symlink/non-regular
+  backup leaves, requires the Wyrd hash-suffixed filename, and verifies the embedded
+  SHA-256 prefix immediately before deletion.
+- Added an additional ownership boundary: a candidate backup must sit beside a
+  regular, non-symlink `ModOrganizer.ini` that resolves inside the same existing
+  Skyrim prefix. A correctly named/hash-matching file elsewhere in the prefix is
+  no longer enough to authorize deletion.
+- Corrected the inventory docstring: these backups are produced by Wyrd's MO2
+  workflows, not only SKSE cleanup. Restore remains disabled.
+- Added regression test proving a validly named and hashed file in an unrelated
+  prefix directory is refused and preserved.
+- Commits:
+  - `88449e711a54f8acfd50366f196c584bb2d28ea5` — require sibling MO2 config ownership.
+  - `cd3ec015ff1af4c7ed1debd683e1c3076c32f9a5` — test direct deletion ownership boundary.
+- Local validation pending. Previous revision passed **436/436**. Expected full
+  suite is now **437 tests**. Run focused Backup Manager tests and then full suite:
+  ```bash
+  cd ~/Desktop/HW/Wyrd
+  git status --short
+  git pull
+  cd qt-ui
+  ./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
+  ./.venv/bin/python -m unittest discover -s tests -v
+  ```
+- Keep untracked experiments, crash dumps, and caches untouched; do not run
+  `git clean`, reset, or destructive cleanup. GitHub Actions remains paused.
+  DeepSeek is not needed. Do not modify `main`, AppID 489830 prefix/saves,
+  physical Skyrim files, or Pandora Output user data.
