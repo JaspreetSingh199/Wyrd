@@ -41,6 +41,9 @@ class BackupManagerTests(unittest.TestCase):
         # table. Patch the exact backend guard called by mutation paths; the
         # dedicated guard tests below exercise the real helper with a mocked
         # process-inspection result.
+        # Keep the real guard for the three direct blocker tests before
+        # replacing it for ordinary mutation-path tests.
+        self.real_quiescence_guard = backup_manager._require_mo2_backup_quiescence
         self.quiescence_patch = patch(
             "backup_manager._require_mo2_backup_quiescence",
             return_value=None,
@@ -374,7 +377,7 @@ class BackupManagerTests(unittest.TestCase):
             return_value={"ok": False, "message": "MO2 is running"},
         ):
             with self.assertRaisesRegex(RuntimeError, "MO2 is running"):
-                backup_manager._require_mo2_backup_quiescence()
+                self.real_quiescence_guard()
 
     def test_mo2_backup_guard_refuses_when_steam_is_running(self):
         with patch(
@@ -382,7 +385,7 @@ class BackupManagerTests(unittest.TestCase):
             return_value={"ok": False, "message": "Steam is running"},
         ):
             with self.assertRaisesRegex(RuntimeError, "Steam is running"):
-                backup_manager._require_mo2_backup_quiescence()
+                self.real_quiescence_guard()
 
     def test_mo2_backup_guard_refuses_when_skyrim_is_running(self):
         with patch(
@@ -390,7 +393,7 @@ class BackupManagerTests(unittest.TestCase):
             return_value={"ok": False, "message": "Skyrim is running"},
         ):
             with self.assertRaisesRegex(RuntimeError, "Skyrim is running"):
-                backup_manager._require_mo2_backup_quiescence()
+                self.real_quiescence_guard()
 
     def test_mo2_ini_backup_can_be_deleted_after_hash_revalidation(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
