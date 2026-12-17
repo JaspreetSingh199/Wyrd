@@ -64,14 +64,18 @@ def configure_executable_output_mod(
         return {"ok": False, "message": "Close MO2 before changing profile-specific output settings."}
 
     try:
-        original = ini.read_text(encoding="utf-8-sig") if ini.exists() else ""
+        original_bytes = ini.read_bytes() if ini.exists() else None
+        original = original_bytes.decode("utf-8-sig") if original_bytes is not None else ""
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
         parser.read_string(original)
         if parser.has_section("custom_overwrites"):
             section = parser["custom_overwrites"]
             if section.get(title, "").strip() == output_mod:
-                return {"ok": True, "message": f"'{title}' already outputs to '{output_mod}'."}
+                return {
+                    "ok": True, "changed": False,
+                    "message": f"'{title}' already outputs to '{output_mod}'.",
+                }
             header = "[custom_overwrites]"
             position = original.casefold().find(header.casefold())
             if position < 0:
@@ -120,6 +124,53 @@ def configure_executable_output_mod(
             else:
                 ini.unlink(missing_ok=True)
             return {"ok": False, "message": "MO2 profile output setting failed read-back; the original settings.ini was restored."}
-        return {"ok": True, "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.", "backup": str(backup) if backup.exists() else None}
+        return {
+            "ok": True, "changed": True,
+            "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.",
+            "backup": str(backup) if backup.exists() else None,
+            # Internal transaction snapshot: rollback is allowed only while the
+            # live file still exactly matches the bytes Wyrd wrote.
+            "original_bytes": original_bytes,
+            "expected_bytes": updated.encode("utf-8"),
+        }
     except (OSError, ValueError, configparser.Error, RuntimeError) as error:
         return {"ok": False, "message": f"Could not safely configure the selected MO2 profile: {error}"}
+
+
+
+def rollback_executable_output_mod(
+    instance: dict, prefix_root: Path | str, *, expected_bytes: bytes,
+    original_bytes: bytes | None,
+) -> dict:
+    """Undo Wyrd's output mapping only if settings.ini is still byte-identical to its write."""
+    ini = _profile_ini(instance, prefix_root)
+    scan = detect_mo2_processes(Path(prefix_root))
+    if not scan.get("ok"):
+        return {"ok": False, "message": scan.get("message", "Could not verify MO2 is closed.")}
+    if scan.get("processes"):
+        return {"ok": False, "message": "MO2 is running; refusing to roll back profile output settings."}
+    try:
+        if ini.is_symlink() or not ini.is_file():
+            return {"ok": False, "message": "The settings.ini written by Wyrd is missing or unsafe; it was not changed."}
+        if ini.read_bytes() != expected_bytes:
+            return {"ok": False, "message": "settings.ini has changed since Wyrd configured Pandora; preserving the newer user changes."}
+        if original_bytes is None:
+            ini.unlink()
+            if ini.exists():
+                return {"ok": False, "message": "The newly created settings.ini could not be removed."}
+            return {"ok": True, "message": "Removed the settings.ini created by this Pandora install."}
+        fd, temporary = tempfile.mkstemp(prefix=".wyrd-profile-rollback-", dir=str(ini.parent))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(original_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, ini)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        if ini.read_bytes() != original_bytes:
+            return {"ok": False, "message": "Restored settings.ini failed byte-for-byte verification; retain its backup for manual recovery."}
+        return {"ok": True, "message": "Restored the exact pre-install settings.ini bytes."}
+    except OSError as error:
+        return {"ok": False, "message": f"Could not safely roll back profile output settings: {error}"}
