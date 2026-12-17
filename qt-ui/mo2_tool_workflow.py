@@ -110,7 +110,7 @@ class Mo2ToolWorkflowMixin:
         combo.setEnabled(bool(instances))
         combo.blockSignals(False)
         self._update_mo2_tool_profile_label()
-        self._refresh_pandora_environment()
+        self.refresh_mo2_tool_inventory()
 
     def _update_mo2_tool_profile_label(self) -> None:
         label = getattr(self, "mo2_tools_profile_label", None)
@@ -484,7 +484,7 @@ class Mo2ToolWorkflowMixin:
             )
         # Keep the tool table/card synchronized even if the broader scan failed.
         self._refresh_mo2_tool_instance_picker()
-        self._refresh_pandora_environment()
+        self.refresh_mo2_tool_inventory()
 
     def _require_mo2_closed_for_pandora(self, prefix: Path) -> None:
         scan = detect_mo2_processes(prefix)
