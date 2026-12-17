@@ -110,7 +110,7 @@ class Mo2ToolWorkflowMixin:
         combo.setEnabled(bool(instances))
         combo.blockSignals(False)
         self._update_mo2_tool_profile_label()
-        self.refresh_mo2_tool_inventory()
+        self._refresh_pandora_environment()
 
     def _update_mo2_tool_profile_label(self) -> None:
         label = getattr(self, "mo2_tools_profile_label", None)
@@ -274,7 +274,7 @@ class Mo2ToolWorkflowMixin:
         else:
             self._log(f"Created missing Pandora output folder after explicit confirmation: {target}")
             QMessageBox.information(self, "Pandora Output", "Pandora Output folder created. Refreshing MO2 tool verification.")
-        self.refresh_mo2_tool_inventory()
+        self._refresh_pandora_environment()
 
     def _set_mo2_tool_card_status(self, entries: list[dict]) -> None:
         cards = {
@@ -454,7 +454,7 @@ class Mo2ToolWorkflowMixin:
         QMessageBox.information(self, "MO2 executable added",
             result["message"] + "\nBackup: " + str(result.get("backup", "")) +
             "\n\nOpen MO2 for this instance to confirm the entry appears, then refresh Wyrd.")
-        self.refresh_mo2_tool_inventory()
+        self._refresh_pandora_environment()
 
 
     def _pandora_instance_paths(self, instance: dict):
@@ -472,6 +472,19 @@ class Mo2ToolWorkflowMixin:
         except (OSError, ValueError, RuntimeError) as error:
             raise PandoraInstallError("The selected MO2 Mods directory is not safely inside this instance.") from error
         return instance_path, mods_path
+
+    def _refresh_pandora_environment(self) -> None:
+        """Refresh detected instances and the MO2 tools inventory after Pandora changes."""
+        try:
+            self.refresh_all()
+        except Exception as refresh_error:
+            self._log(
+                "Pandora operation completed, but the full environment refresh failed: "
+                + str(refresh_error)
+            )
+        # Keep the tool table/card synchronized even if the broader scan failed.
+        self._refresh_mo2_tool_instance_picker()
+        self._refresh_pandora_environment()
 
     def _require_mo2_closed_for_pandora(self, prefix: Path) -> None:
         scan = detect_mo2_processes(prefix)
@@ -649,7 +662,7 @@ class Mo2ToolWorkflowMixin:
                 "Generated files are routed to Pandora Output for this profile. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
             )
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         except Exception as error:
             rollback_issues = []
             # Compensate in reverse order. Each step is independent so one
@@ -728,7 +741,7 @@ class Mo2ToolWorkflowMixin:
                 detail += "\n\nRollback needs attention:\n- " + "\n- ".join(rollback_issues)
             self._log(f"Pandora installation failed: {detail}")
             QMessageBox.warning(self, "Pandora installation failed", detail)
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         finally:
             if progress is not None:
                 progress.close()
@@ -793,7 +806,7 @@ class Mo2ToolWorkflowMixin:
                     self, "Pandora Repair Troubleshooter",
                     "Pandora is healthy. Package integrity, selected-profile activation, MO2 executable registration and output routing all passed.",
                 )
-                self.refresh_mo2_tool_inventory()
+                self._refresh_pandora_environment()
                 return
             profile_failure = next((item for item in failed if item["name"] in {"Selected profile activation", "Pandora Output mod"}), None)
             if profile_failure:
@@ -823,7 +836,7 @@ class Mo2ToolWorkflowMixin:
             final = inspect_pandora_instance(instance, prefix, install, game)
             details = "\n".join(("✓ " if item["ok"] else "✗ ") + item["name"] + ": " + item["detail"] for item in final["checks"])
             QMessageBox.information(self, "Pandora troubleshooting result", details)
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         except Exception as error:
             self._log(f"Pandora troubleshooter: {error}")
             QMessageBox.warning(self, "Pandora Repair Troubleshooter", str(error))
@@ -892,7 +905,7 @@ class Mo2ToolWorkflowMixin:
                 self, "Pandora registration repaired",
                 "Pandora's Binary and Start in paths were rebuilt from Wyrd's managed installation. Pandora Output is selected as the profile output mod. Refresh & Verify, then launch through MO2."
             )
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         except Exception as error:
             self._log(f"Pandora registration repair failed: {error}")
             QMessageBox.warning(self, "Pandora registration repair failed", str(error))
@@ -970,11 +983,11 @@ class Mo2ToolWorkflowMixin:
                 "Wyrd's Pandora mod and its exact MO2 executable registration were removed. "
                 "Pandora Output and all generated files were left untouched."
             )
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         except Exception as error:
             self._log(f"Pandora removal refused/failed: {error}")
             QMessageBox.warning(self, "Pandora removal failed", str(error))
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
 
     def open_selected_mo2_tools_instance(self) -> None:
         instance = self._selected_mo2_tools_instance()
@@ -1135,7 +1148,7 @@ class Mo2ToolWorkflowMixin:
             self._mo2_tool_monitor.stop()
             self._set_mo2_tool_controls_enabled(True)
             self._log(message)
-            self.refresh_mo2_tool_inventory()
+            self._refresh_pandora_environment()
         elif wrapper.get("state") in {"exited", "invalid"} and elapsed >= 45:
             session["state"] = "failed"
             message = (
