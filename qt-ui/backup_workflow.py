@@ -45,13 +45,13 @@ class _BackupInventoryWorker(QThread):
 
 class BackupManagerWorkflowMixin:
     _BACKUP_TAB_KINDS = {
-        "game": {"game"},
+        "game": {"game", "wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"},
         "mo2": {"mo2_ini"},
         "manifest": {"manifest"},
         "catalog": {"catalog", "catalog_displaced"},
         "reshade": {"compiler", "compiler_orphan"},
         "enb": {"enb_revision", "enb_state"},
-        "registry": {"registry"},
+        "registry": {"registry", "wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"},
     }
 
     def _select_backup_inventory_tab(self, index: int) -> None:
@@ -147,18 +147,12 @@ class BackupManagerWorkflowMixin:
         for record in inventory:
             key = f"{record['kind']}:{record['path']}"
             self._backup_inventory_by_key[key] = record
-            category = next(
-                (name for name, kinds in self._BACKUP_TAB_KINDS.items()
-                 if record.get("kind") in kinds),
-                None,
-            )
-            if category is None:
+            categories = [
+                name for name, kinds in self._BACKUP_TAB_KINDS.items()
+                if record.get("kind") in kinds
+            ]
+            if not categories:
                 continue
-            table = tables.get(category)
-            if table is None:
-                continue
-            row = table.rowCount()
-            table.insertRow(row)
             modified = record.get("modified_at")
             try:
                 modified_text = datetime.fromtimestamp(float(modified)).astimezone().strftime("%Y-%m-%d %H:%M")
@@ -171,15 +165,21 @@ class BackupManagerWorkflowMixin:
                 self._format_backup_size(int(record.get("size_bytes", 0))),
                 str(record.get("state", "Unknown")),
             ]
-            for column, value in enumerate(values):
-                cell = QTableWidgetItem(value)
-                cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                cell.setToolTip(str(record["path"]))
-                if column == 0:
-                    cell.setData(Qt.ItemDataRole.UserRole, key)
-                table.setItem(row, column, cell)
-            if key == selected_key:
-                table.selectRow(row)
+            for category in categories:
+                table = tables.get(category)
+                if table is None:
+                    continue
+                row = table.rowCount()
+                table.insertRow(row)
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(value)
+                    cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    cell.setToolTip(str(record["path"]))
+                    if column == 0:
+                        cell.setData(Qt.ItemDataRole.UserRole, key)
+                    table.setItem(row, column, cell)
+                if key == selected_key:
+                    table.selectRow(row)
             if record.get("kind") == "game" and version_table is not None:
                 version_row = version_table.rowCount()
                 version_table.insertRow(version_row)
@@ -301,6 +301,58 @@ class BackupManagerWorkflowMixin:
         if kind == "registry":
             self._restore_registry_backup_item(item)
             return
+        if kind in {"wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"}:
+            self._restore_wine_theme_registry_item(item)
+            return
+
+    def _restore_wine_theme_registry_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring its Proton registry.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring registry hives.",
+        ):
+            return
+        operation = item.get("kind")
+        descriptions = {
+            "wine_theme_registry": "Restore the saved Wine title-bar colour registry snapshot?",
+            "wine_decoration_registry": "Restore the saved Wine decoration registry snapshot?",
+            "wine_mo2_registry": "Restore the saved MO2 Wine appearance registry snapshot?",
+        }
+        if operation not in descriptions:
+            QMessageBox.warning(self, "Restore unavailable", "This Wine registry backup type is not recognized.")
+            return
+        answer = QMessageBox.warning(
+            self, "Restore Wine registry snapshot",
+            descriptions[operation] + "\\n\\nWyrd will create a separate safety copy of the current user.reg first. Only the selected registry snapshot is restored; game files and saves are not changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from proton_runtime import _steam_root_for_game
+            from wine_theme import revert_mo2_wine_appearance, revert_wyrd_theme
+            game = Path(self.game_state["game_dir"])
+            steam_root = _steam_root_for_game(game, Path.home())
+            prefix_root = game
+            if operation == "wine_mo2_registry":
+                result = revert_mo2_wine_appearance(prefix_root, steam_root)
+            else:
+                result = revert_wyrd_theme(
+                    prefix_root, steam_root,
+                    decoration_only=(operation == "wine_decoration_registry"),
+                )
+            if not result.get("ok"):
+                raise RuntimeError(result.get("message", "Wine registry restore failed."))
+        except Exception as error:
+            QMessageBox.warning(self, "Wine registry restore failed", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(result.get("message", "Restored Wine registry snapshot."))
+        QMessageBox.information(self, "Wine registry restored", result.get("message", "Wine registry restored."))
+        self.refresh_backup_inventory()
 
     def create_registry_backup_from_manager(self) -> None:
         if not self.game_state.get("found"):
