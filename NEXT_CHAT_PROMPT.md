@@ -1151,3 +1151,44 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Manual MO2-closed Backup Manager restore/delete validation remains
   outstanding. DeepSeek is not needed. Never touch `main`, the AppID 489830
   prefix/saves, or physical Skyrim files.
+
+
+
+## Pandora health validation — 2026-12-17
+
+- User pulled the pinned-release health check and regression test through
+  commit `dd3fffe`.
+- The first targeted test command,
+  `python -m unittest test_pandora_health -v`, was run from `qt-ui/`
+  and failed at test discovery because the test module is under `tests/`.
+  This is a command-path issue, not a test failure.
+- Correct targeted invocation:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -p 'test_pandora_health.py' -v`.
+- The full suite completed successfully immediately afterward:
+  **424 tests passed, 0 failures/errors** (`Ran 424 tests in 0.895s`, `OK`).
+  This includes the new mismatched pinned-release manifest regression test.
+- Continue from the canonical branch
+  `feature/pandora-output-registry-backups`; never work on `main`.
+- Pandora transaction audit confirmed a remaining compensation gap:
+  after package installation and successful MO2 executable registration/output
+  routing, failure while enabling Pandora in the selected profile can leave
+  the executable registration and profile output mapping behind. The outer
+  exception handler currently removes the Wyrd-owned package but does not
+  compensate those earlier MO2 changes.
+- Next development task: implement a narrowly scoped, fail-closed rollback
+  transaction for this install sequence. Track which stages actually changed
+  state; restore only the exact selected profile's pre-install settings and
+  modlist using verified backups/atomic read-back; remove only the exact
+  Pandora executable registration; and remove only the verified Wyrd-owned
+  Pandora package. If any compensation fails, retain recovery backups and
+  report every remaining artifact clearly. Do not overwrite concurrent/user
+  edits, do not restore a whole stale INI blindly, and never touch
+  `Pandora Output` or its generated contents.
+- Existing MO2 Profile backup helper is now available in Backup Manager;
+  use/reuse it for persistent profile recovery copies rather than introducing
+  an untracked backup family. Check helper semantics before wiring rollback.
+- Manual Backup Manager restore/delete with Steam, MO2 and Skyrim closed
+  remains outstanding.
+- GitHub Actions remain paused until 2027-01-01; do not trigger CI.
+  DeepSeek is not needed for this deterministic Python/Qt transaction work.
+  Preserve the existing AppID 489830 prefix, saves and physical Skyrim files.
