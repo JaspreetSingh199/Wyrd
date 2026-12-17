@@ -3,7 +3,7 @@
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Canonical working branch: `feature/pandora-output-registry-backups`
 Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).
-Current branch HEAD before this handoff update: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
+Current code HEAD before this handoff update: `e78055cb40c69c130f62abf635ba5da99caf8442`.
 
 Do not modify `main`. Keep all work on the canonical branch above. Do not
 create or switch to other feature/work branches. Do not merge or open a PR
@@ -1285,8 +1285,8 @@ not the subsequent profile-settings inventory changes listed below.
   - `8b7c47b` — inventory regression tests.
   - `0e91c82` — tab membership regression test.
   - `fe056f0` — import digest helper.
-  - `86fa5d4`, `6b67a13` — correct regression fixture escaping and verify backup naming.
-- Current branch head after those code commits: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
+  - `86fa5d4`, `6b67a13` — initial regression fixture correction commits (superseded by the clean fixture-only follow-up below).\n  - `e859bcf`, `e78055c` — preserve all pre-existing test fixtures and retain only the new backup-inventory / hashed-backup assertions.
+- Current code head after those changes: `e78055cb40c69c130f62abf635ba5da99caf8442`.
 
 ### Required local validation now
 
