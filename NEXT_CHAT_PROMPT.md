@@ -1370,3 +1370,35 @@ restore/delete action by design.
 - Latest branch HEAD including this handoff update:
   `efa27ba2943e9a81603b995a8f25b4ec550a8201`.
 - Local validation is still pending. Expected full suite: **435 tests**.
+
+## MO2 INI backup destination hardening (2026-12-17)
+
+- Follow-up security audit found that `Path.exists()` returns false for a dangling
+  symlink. The old `shutil.copy2()` backup path could follow such a pre-planted
+  symlink and create the backup payload at its external target.
+- Added a shared `_create_verified_backup()` helper used by both MO2 executable
+  registration and removal:
+  - Creates the backup with `O_CREAT | O_EXCL` and `O_NOFOLLOW` where supported.
+  - Uses the exact original INI bytes read before parsing/modification.
+  - Writes and fsyncs the backup, then verifies its full SHA-256 before allowing
+    the live INI update.
+  - A pre-existing file or symlink (including a dangling symlink) is a hard
+    collision; it is never followed or overwritten.
+- Added a regression test that plants a dangling backup symlink to a path outside
+  the MO2 instance and verifies that neither the outside target nor live INI is
+  modified.
+- Commits:
+  - `4756b698886665fb6b48bbd869d614ff85901394` — exclusive no-follow MO2 INI backups.
+  - `945e830a1fc5f8ec0aae27a235353c2e7f103cd4` — dangling-symlink regression test.
+- **Local validation pending:** previous user run passed 435/435 before this
+  follow-up. Expected full suite is now **436 tests**. Run:
+  ```bash
+  cd ~/Desktop/HW/Wyrd
+  git pull
+  cd qt-ui
+  ./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_executable_registration.py' -v
+  ./.venv/bin/python -m unittest discover -s tests -v
+  ```
+- Do not run GitHub Actions; CI quota remains paused until 2027-01-01.
+  DeepSeek is not needed. Never modify `main`, AppID 489830 prefix/saves,
+  physical Skyrim files, or pre-existing Pandora Output data.
