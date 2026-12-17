@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -140,6 +141,49 @@ class PandoraProfileRollbackTests(unittest.TestCase):
         self.assertFalse(rolled_back["ok"])
         self.assertIn("changed after Pandora activation", rolled_back["message"])
         self.assertEqual(self.modlist.read_bytes(), user_edit)
+
+class PandoraRemovalOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.mods = self.root / "mods"
+        self.target = self.mods / pandora_manager.PANDORA_MOD_DIR
+        self.payload = self.target / "bin" / "Pandora Behaviour Engine+.exe"
+        self.payload.parent.mkdir(parents=True)
+        self.payload.write_bytes(b"verified launcher")
+        digest = hashlib.sha256(self.payload.read_bytes()).hexdigest()
+        marker = {
+            "owner": "Wyrd",
+            "tool": "pandora-behaviour-engine-plus",
+            "archive_sha256": pandora_manager.PANDORA_SHA256,
+            "files": [{
+                "path": "bin/Pandora Behaviour Engine+.exe",
+                "size": self.payload.stat().st_size,
+                "sha256": digest,
+            }],
+        }
+        (self.target / pandora_manager.PANDORA_MARKER).write_text(
+            json.dumps(marker), encoding="utf-8"
+        )
+
+    def test_remove_refuses_and_preserves_unexpected_empty_directory(self):
+        unexpected = self.target / "user-notes"
+        unexpected.mkdir()
+
+        with self.assertRaises(pandora_manager.PandoraInstallError):
+            pandora_manager.remove_pandora(self.mods)
+
+        self.assertTrue(unexpected.is_dir())
+        self.assertTrue(self.payload.is_file())
+        self.assertTrue((self.target / pandora_manager.PANDORA_MARKER).is_file())
+
+    def test_remove_succeeds_for_exact_verified_package_tree(self):
+        result = pandora_manager.remove_pandora(self.mods)
+
+        self.assertTrue(result["ok"])
+        self.assertFalse(self.target.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
