@@ -1807,3 +1807,22 @@ cd qt-ui
 
 
 - Follow-up audit removed the remaining -o dependency from the dedicated missing-output-folder repair helper and Pandora registration-repair dialog. The repair helper now targets only the fixed `Pandora Output` folder under the selected instance's verified Mods directory. The manual executable-add comment no longer recommends a Pandora -o argument. Regression test also asserts that profile activation enables Pandora Output.
+
+
+## Pandora Output test-fixture correction (2026-12-17)
+
+- User pulled `ba4dd92` and ran the full local suite: **469 passed, 2 failed** (471 total).
+- Both failures were stale fixtures/assertions introduced by the new required-output contract, not evidence that the production checks should be weakened:
+  - `test_pandora_profile_activation_reenables_existing_disabled_entry` expected only the Pandora source mod to be enabled, but the approved behavior also enables `Pandora Output`.
+  - `test_reports_healthy_only_when_package_profile_and_registration_pass` built a healthy fixture without a `Pandora Output` directory or enabled profile entry, so the new health check correctly marked it unhealthy.
+- Updated `qt-ui/tests/test_mo2_tool_integration.py` to expect both managed profile entries while preserving unrelated entries.
+- Updated `qt-ui/tests/test_pandora_health.py` healthy fixture to create the dedicated output directory and enable it; the healthy result now expects four checks and asserts the output check passes.
+- Added explicit health regressions for a missing output directory and a disabled `Pandora Output` profile entry.
+- Commits made on the canonical branch only:
+  - `96df0740d8b77044d2410cc3970fd8d3596ae0ff` — update profile activation expectation.
+  - `c0e8bd5b49d35020e61fd0f628efd15ef087369f` — correct healthy Pandora health fixture.
+  - `4d37e69671b6d9ec8fcbae910be4efd60025a484` — add missing/disabled output health tests.
+  - `9bbead12d0df3c8120a715bc004dcdef050ddfd1` — correct newline escaping in the disabled-output test fixture.
+- **Validation pending:** expected full suite is now **473 tests**. Run focused Pandora tests and then the full suite locally. Do not claim these commits pass until the user reports the run.
+- GitHub Actions remain paused until 2027-01-01; do not trigger. DeepSeek is not needed.
+- Preserve all Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and untracked local experiments/crash dumps/caches. No destructive cleanup or live-instance repair has been performed in this pass.
