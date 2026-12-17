@@ -1758,3 +1758,22 @@ cd qt-ui
 
 - User's latest run shows the production removal and read-back now succeed; the remaining ERROR is in the test's own assertion. It reparses the intentionally preserved indented INI header with raw ConfigParser, which rejects that formatting, instead of using the same parser-only normalization as the production code and the adjacent regression test.
 - Updated the test to normalize the section header in a temporary parser string, while asserting the original indentation/comment is still preserved in the actual INI.
+
+
+## MO2 CRLF executable-registration regression fix (2026-12-17)
+
+- User reported Pandora installation and registration repair both failing with:
+  `MO2 customExecutables section was parsed but its raw header could not be located safely.`
+- Root cause identified in the shared raw-section header regex: it accepted LF section lines but did not consume the carriage return in Windows-style CRLF lines. Python ConfigParser could parse the section, while the raw locator failed, producing the contradictory fail-closed error shown in both dialogs.
+- Updated all four raw-header/normalization matchers in `qt-ui/mo2_executable_registration.py` (register, remove, and both read-back paths) to accept CRLF while retaining strict section-name matching and optional trailing comments.
+- Added two regression tests in `qt-ui/tests/test_mo2_executable_registration.py`: registration against a CRLF INI and removal of a stale Pandora registration from a CRLF INI. The fixtures use QSettings' single-backslash array keys.
+- Commits:
+  - `9a781c9` initial no-op file update (no source change; ignore).
+  - `9127c09` intermediate matcher edit superseded immediately.
+  - `73d7f38` corrected CRLF-aware matcher.
+  - `7a4ac11` CRLF regression tests.
+  - `bdba584` test escaping adjustment (superseded by final fixture correction).
+  - Latest branch HEAD: `a539830d0ead78637aa93bb7c1b0d51a97ef78e2`.
+- Validation has NOT been run in this editing session. Ask user to pull and run `./.venv/bin/python -m unittest tests.test_mo2_executable_registration -v` from `qt-ui` (or `./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_executable_registration.py' -v`), then the full suite. Latest user-reported full-suite baseline was 469/469; with two new tests, expected count is 471, pending actual run.
+- If the CRLF tests pass but the user's actual INI still fails, request only the exact `[customExecutables]` section including its raw line endings/nearby header, with personal paths redacted. Do not weaken the safety gate further without inspecting the real layout.
+- Do not trigger GitHub Actions (paused until 2027-01-01). DeepSeek not needed. Preserve Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and all untracked local data.
