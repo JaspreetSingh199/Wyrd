@@ -51,6 +51,33 @@ class PandoraArchiveCacheTests(unittest.TestCase):
         self.assertEqual(result.read_bytes(), self.payload)
         download.assert_called_once()
 
+    def test_updated_release_uses_new_versioned_cache_and_preserves_old_archive(self):
+        cache = self.root / "downloads" / "pandora"
+        cache.mkdir(parents=True)
+        old_version = pandora_manager.PANDORA_VERSION
+        old_archive = cache / f"Pandora_Behaviour_Engine_{old_version}.zip"
+        old_bytes = b"previous verified release"
+        old_archive.write_bytes(old_bytes)
+        new_payload = b"new verified Pandora release"
+        new_digest = hashlib.sha256(new_payload).hexdigest()
+
+        def download_new(destination, progress_callback=None):
+            destination.write_bytes(new_payload)
+
+        with (
+            patch("proton_runtime.managed_paths", return_value={"root": self.root}),
+            patch.object(pandora_manager, "PANDORA_VERSION", "5.1.0"),
+            patch.object(pandora_manager, "PANDORA_SHA256", new_digest),
+            patch.object(pandora_manager, "_download_verified", side_effect=download_new) as download,
+        ):
+            new_archive, reused = pandora_manager._cached_verified_archive()
+
+        self.assertFalse(reused)
+        self.assertEqual(new_archive.name, "Pandora_Behaviour_Engine_5.1.0.zip")
+        self.assertEqual(new_archive.read_bytes(), new_payload)
+        self.assertTrue(old_archive.is_file())
+        self.assertEqual(old_archive.read_bytes(), old_bytes)
+        download.assert_called_once()
     def test_symlink_cache_entry_is_refused(self):
         cache = self.root / "downloads" / "pandora"
         cache.mkdir(parents=True)
