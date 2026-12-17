@@ -246,6 +246,46 @@ class BackupManagerTests(unittest.TestCase):
         self.assertFalse(item["can_restore"])
         self.assertTrue(item["can_delete"])
 
+    def test_legacy_mo2_ini_backup_is_listed_but_protected(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830" / "pfx"
+        config_dir = prefix / "drive_c" / "MO2"
+        config_dir.mkdir(parents=True)
+        (config_dir / "ModOrganizer.ini").write_bytes(b"current config")
+        legacy = config_dir / "ModOrganizer.ini.wyrd-backup-20261215T120000123456Z"
+        legacy.write_bytes(b"legacy original config")
+
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+
+        item = next(entry for entry in entries if entry["kind"] == "mo2_ini")
+        self.assertEqual(Path(item["path"]), legacy)
+        self.assertIn("Legacy timestamp-only", item["state"])
+        self.assertFalse(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
+    def test_mismatched_mo2_ini_backup_is_listed_but_protected(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830" / "pfx"
+        config_dir = prefix / "drive_c" / "MO2"
+        config_dir.mkdir(parents=True)
+        (config_dir / "ModOrganizer.ini").write_bytes(b"current config")
+        backup = config_dir / "ModOrganizer.ini.wyrd-backup-20261215T120000123456Z-0000000000"
+        backup.write_bytes(b"not matching embedded digest")
+
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+
+        item = next(entry for entry in entries if entry["kind"] == "mo2_ini")
+        self.assertEqual(Path(item["path"]), backup)
+        self.assertIn("hash mismatch", item["state"])
+        self.assertFalse(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
     def test_registry_snapshots_are_included_in_central_inventory(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         pfx = prefix / "pfx"
