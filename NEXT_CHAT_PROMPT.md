@@ -861,3 +861,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Wine registry inventory now advertises `can_delete=True` for validated, unused backup files; the delete helper revalidates AppID 489830, exact prefix parent, regular-file status, valid Wine header, recognized filename family and restored marker before unlinking.
 - Commits: Wine inventory delete flag `aff4cd54da7a2f96814f9cd1174b898996b084c4`; test fixture/expectation `3c95c3118be8b493fa88aa18dc054c8be1ce0585`.
 - Not locally tested here. Pull and rerun venv suite. No GitHub Actions.
+
+
+### Stale Wine inventory assertion (2026-12-17)
+
+- User's latest local run: 406 tests, one failure in `test_wine_theme_registry_backups_are_inventoried`.
+- The fixture still asserted `can_delete=False`, from the earlier inventory-only policy. Updated it to assert `can_delete=True` for a valid, unused Wine registry backup, matching the implemented guarded deletion behavior.
+- Production code unchanged.
+- Commit: `4251fdf4fb5a9818d01a3a6d9916aaade31d8ab1`.
+- Pull and rerun local venv unit suite. No GitHub Actions.
