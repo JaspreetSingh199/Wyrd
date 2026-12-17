@@ -520,6 +520,13 @@ def _validate_mo2_profile_settings_backup(game_directory: Path, backup_file: Pat
         raise RuntimeError("The selected file is not a recognized hashed Wyrd profile settings backup.")
     if resolved.parent.is_symlink() or not resolved.parent.is_dir():
         raise RuntimeError("The selected MO2 profile directory is missing or unsafe.")
+    cursor = candidate.parent
+    while cursor != resolved_prefix and resolved_prefix in cursor.parents:
+        if cursor.is_symlink():
+            raise RuntimeError("The selected MO2 profile path contains a symlink.")
+        cursor = cursor.parent
+    if cursor != resolved_prefix or candidate.parent.resolve(strict=True) != resolved.parent:
+        raise RuntimeError("The selected MO2 profile path is not a direct safe path inside the prefix.")
     if not resolved.parent.resolve(strict=True).is_relative_to(resolved_prefix):
         raise RuntimeError("The selected profile settings backup is outside Skyrim's existing Proton prefix.")
     modlist = resolved.parent / "modlist.txt"
@@ -671,7 +678,7 @@ def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
                 elif digest[:10] != embedded:
                     state = "Profile settings backup hash mismatch · protected"
                 else:
-                    state = "Verified profile settings backup · protected pending guarded restore"
+                    state = "Verified profile settings backup · restorable and deletable when MO2 is closed"
                 results.append({
                     "kind": "mo2_profile_settings",
                     "label": "MO2 profile settings",
