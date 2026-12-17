@@ -40,10 +40,10 @@ class Mo2ProfileOutputTests(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("message"))
         self.assertTrue(Path(result["backup"]).is_file())
         backup = Path(result["backup"])
-        original = b"[General]\\nfoo=bar\\n"
+        original = b"[General]\nfoo=bar\n"
         self.assertRegex(
             backup.name,
-            r"settings\\.ini\\.wyrd-output-backup-\\d{8}T\\d{12}Z-[a-f0-9]{10}",
+            r"settings\.ini\.wyrd-output-backup-\d{8}T\d{12}Z-[a-f0-9]{10}",
         )
         self.assertEqual(hashlib.sha256(original).hexdigest()[:10], backup.name.rsplit("-", 1)[-1])
         self.assertEqual(backup.read_bytes(), original)
@@ -75,7 +75,7 @@ class Mo2ProfileOutputTests(unittest.TestCase):
                 self.instance, self.prefix, title="Pandora Behaviour Engine",
                 output_mod="Pandora Output", mods_root=self.mods,
             )
-            self.ini.write_text("[General]\\nuser_change=keep\\n", encoding="utf-8")
+            self.ini.write_text("[General]\nuser_change=keep\n", encoding="utf-8")
             rolled_back = rollback_executable_output_mod(
                 self.instance, self.prefix,
                 expected_bytes=configured["expected_bytes"],
