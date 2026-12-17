@@ -415,6 +415,12 @@ class Mo2ToolWorkflowMixin:
         """Route a failed tool to its existing, tool-specific recovery surface."""
         if tool_id == "pandora":
             self._select_page(5)
+            self._refresh_mo2_tool_instance_picker()
+            instances = list(self.instance_state.get("skyrim_instances", []))
+            if instances:
+                index = self.mo2_tools_instance_combo.findData(str(instances[0].get("path") or ""))
+                if index >= 0:
+                    self.mo2_tools_instance_combo.setCurrentIndex(index)
             self.troubleshoot_pandora_from_page()
             return
         if tool_id == "refresh":
