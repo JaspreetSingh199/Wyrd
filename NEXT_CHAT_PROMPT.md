@@ -3,7 +3,7 @@
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Canonical working branch: `feature/pandora-output-registry-backups`
 Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).
-Current code HEAD before this handoff update: `80ba4846d8ecb61b7beb14caab1952b9265e4f39`.
+Current code HEAD before this handoff update: `1321c48f2fed72d8a4ab10ee9d673a35ebca8f49`.
 
 Do not modify `main`. Keep all work on the canonical branch above. Do not
 create or switch to other feature/work branches. Do not merge or open a PR
@@ -1302,7 +1302,7 @@ not the subsequent profile-settings inventory changes listed below.
     package and preserves existing Pandora Output contents.
 - The test uses mocked MO2/Proton operations and does not launch Steam, MO2,
   Skyrim or Pandora.
-- Commit: `80ba484`.
+- Commits: `80ba484` (failure-injection tests), `4fc4912` (isolate exceptions from each compensation step), and `a133181`, `1321c48` (assert exceptions do not stop later compensation and are reported).
 - No tests have been run on this new revision yet.
 
 ### Required local validation now
