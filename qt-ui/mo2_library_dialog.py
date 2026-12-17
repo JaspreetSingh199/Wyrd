@@ -220,7 +220,6 @@ class Mo2LibraryDialog(QFrame):
             identity_row.addWidget(pandora_health)
             if not health.get("ok"):
                 repair_pandora = QPushButton("Troubleshoot")
-                repair_pandora.setObjectName("instanceToolRepair")
                 repair_pandora.setObjectName("secondaryAction")
                 repair_pandora.setMinimumHeight(30)
                 repair_pandora.setToolTip(
