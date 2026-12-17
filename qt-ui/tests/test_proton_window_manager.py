@@ -95,7 +95,7 @@ class ProtonWindowManagerTests(unittest.TestCase):
 
     def test_kwin_script_matches_pid_and_caption_then_sets_no_border(self):
         def fake_run(args, **kwargs):
-            if "loadScript" in args:
+            if any("loadScript" in str(arg) for arg in args):
                 script_path = Path(args[4])
                 source = script_path.read_text(encoding="utf-8")
                 self.assertIn("win.pid === targetPid", source)
