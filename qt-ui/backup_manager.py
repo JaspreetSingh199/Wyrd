@@ -251,6 +251,8 @@ def create_mo2_profile_modlist_backup(profile_directory: Path, prefix_root: Path
             handle.write(original_bytes)
             handle.flush()
             os.fsync(handle.fileno())
+        if backup.read_bytes() != original_bytes:
+            raise RuntimeError("MO2 profile backup failed byte-for-byte verification.")
     except Exception:
         backup.unlink(missing_ok=True)
         raise
@@ -339,13 +341,42 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
         raise RuntimeError("The profile's current modlist is missing or unsafe.")
     current = modlist.read_bytes()
     safety = create_mo2_profile_modlist_backup(resolved.parent, prefix, modlist, current)
+    safety_payload = safety.read_bytes()
     fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-modlist-restore-", dir=str(resolved.parent))
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_name, modlist)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, modlist)
+            if modlist.read_bytes() != payload:
+                raise RuntimeError("Restored MO2 profile modlist failed byte-for-byte verification.")
+        except Exception as error:
+            rollback_fd, rollback_name = tempfile.mkstemp(
+                prefix=".wyrd-modlist-rollback-", dir=str(resolved.parent)
+            )
+            try:
+                with os.fdopen(rollback_fd, "wb") as handle:
+                    handle.write(safety_payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(rollback_name, modlist)
+                if modlist.read_bytes() != safety_payload:
+                    raise RuntimeError("Automatic rollback did not pass byte-for-byte verification.")
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "MO2 profile restore failed and automatic rollback could not be verified. "
+                    f"The safety backup was retained at {safety}. "
+                    f"Restore error: {error}; rollback error: {rollback_error}"
+                ) from rollback_error
+            finally:
+                if os.path.exists(rollback_name):
+                    os.unlink(rollback_name)
+            raise RuntimeError(
+                "MO2 profile restore failed; the previous modlist was restored and verified. "
+                f"Safety backup retained at {safety}."
+            ) from error
     finally:
         if os.path.exists(temporary_name):
             os.unlink(temporary_name)
