@@ -29,6 +29,9 @@ class BackupWorkflowTests(unittest.TestCase):
         self.assertIn("delete_displaced_catalog_backup", source)
         self.assertIn("delete_manifest_backup", source)
         self.assertIn("delete_enb_revision", source)
+        self.assertIn("_restore_registry_backup_item", source)
+        self.assertIn("restore_registry_backup", source)
+        self.assertIn("create_registry_backup", source)
 
     def test_file_backups_open_their_containing_managed_folder(self):
         source = inspect.getsource(BackupManagerWorkflowMixin.open_selected_backup_folder)
