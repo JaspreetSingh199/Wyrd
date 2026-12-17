@@ -121,6 +121,37 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         parser.read(self.ini, encoding="utf-8")
         self.assertEqual(parser["customExecutables"].get("size"), "0")
 
+    def test_indented_commented_section_survives_remove_readback(self):
+        self.ini.write_text(
+            "[General]\ngameName=Skyrim Special Edition\n"
+            "  [customExecutables] ; QSettings section\n"
+            "size=2\n"
+            r"1\title=Pandora Behaviour Engine" "\n"
+            r"1\binary=Z:/stale/Pandora.exe" "\n"
+            r"2\title=Other Tool" "\n"
+            r"2\binary=Z:/tools/Other.exe" "\n",
+            encoding="utf-8",
+        )
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": []}):
+            result = remove_mo2_executable(
+                self.instance, self.prefix,
+                title="Pandora Behaviour Engine", binary="",
+            )
+        self.assertTrue(result["ok"], result.get("message"))
+        text = self.ini.read_text(encoding="utf-8")
+        self.assertIn("  [customExecutables] ; QSettings section", text)
+        parser_text = re.sub(
+            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
+            "[customExecutables]",
+            text,
+        )
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(parser_text)
+        section = parser["customExecutables"]
+        self.assertEqual(section.get("size"), "1")
+        self.assertEqual(section.get(r"1\title"), "Other Tool")
+
     def test_remove_refuses_when_mo2_is_running(self):
         self.register()
         with patch("mo2_executable_registration.detect_mo2_processes",
