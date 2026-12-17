@@ -269,7 +269,7 @@ def _mo2_profile_backup_inventory(game: Path) -> list[dict]:
         prefix = prefix.resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
         return []
-    pattern = re.compile(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?$")
+    pattern = re.compile(r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?$")
     results = []
     for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
         parent = Path(current)
@@ -322,7 +322,7 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
     if candidate.is_symlink() or not candidate.is_file():
         raise RuntimeError("The selected MO2 profile backup is missing or unsafe.")
     resolved = candidate.resolve(strict=True)
-    match = re.fullmatch(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
+    match = re.fullmatch(r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
     if not match or resolved.parent.is_symlink():
         raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
     try:
@@ -365,7 +365,7 @@ def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -
     if candidate.is_symlink() or not candidate.is_file():
         raise RuntimeError("The selected MO2 profile backup is missing or unsafe.")
     resolved = candidate.resolve(strict=True)
-    match = re.fullmatch(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
+    match = re.fullmatch(r"modlist\.txt\.wyrd-pandora-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
     if not match:
         raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
     try:
