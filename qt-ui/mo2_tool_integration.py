@@ -301,6 +301,11 @@ def verify_mo2_tool_entry(
         elif resolved_working is None or not resolved_working.is_dir():
             warnings.append("MO2's Start in directory could not be resolved by Wyrd; review it in MO2 before running.")
 
+    if tool_id == "pandora":
+        if not bool(entry.get("create_files_in_mod")):
+            reasons.append("MO2 is not configured to create Pandora files in a dedicated mod; generated files would go to Overwrite.")
+        elif str(entry.get("output_mod") or "").strip().casefold() != "pandora output":
+            reasons.append("MO2 must direct Pandora generated files to the dedicated 'Pandora Output' mod.")
     if tool_id == "custom":
         warnings.append(
             "Custom executable: Wyrd verifies its file and MO2 profile/mod context, but does not validate "
