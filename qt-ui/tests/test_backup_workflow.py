@@ -36,7 +36,7 @@ class BackupWorkflowTests(unittest.TestCase):
     def test_mo2_profile_backups_have_their_own_tab_and_guarded_actions(self):
         self.assertEqual(
             BackupManagerWorkflowMixin._BACKUP_TAB_KINDS["mo2_profile"],
-            {"mo2_profile"},
+            {"mo2_profile", "mo2_profile_settings"},
         )
         source = inspect.getsource(BackupManagerWorkflowMixin)
         self.assertIn("_restore_mo2_profile_backup_item", source)
