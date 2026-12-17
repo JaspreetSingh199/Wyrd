@@ -47,7 +47,7 @@ class BackupManagerTests(unittest.TestCase):
     def test_mo2_profile_backup_is_inventoried_and_hash_verified(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
-        original = b"+Example Mod\n"
+        original = b"+Example Mod\\n"
         modlist.write_bytes(original)
         backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, original)
         with (
@@ -106,8 +106,8 @@ class BackupManagerTests(unittest.TestCase):
     def test_mo2_profile_restore_preserves_current_modlist_and_delete_revalidates(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
-        saved = b"+Saved Mod\n"
-        current = b"-Current Mod\n"
+        saved = b"+Saved Mod\\n"
+        current = b"-Current Mod\\n"
         modlist.write_bytes(saved)
         backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, saved)
         modlist.write_bytes(current)
@@ -125,8 +125,8 @@ class BackupManagerTests(unittest.TestCase):
     def test_mo2_profile_restore_rolls_back_when_readback_verification_fails(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
-        saved = b"+Saved Mod\n"
-        current = b"+Current Mod\n"
+        saved = b"+Saved Mod\\n"
+        current = b"+Current Mod\\n"
         modlist.write_bytes(saved)
         backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, saved)
         modlist.write_bytes(current)
@@ -138,7 +138,7 @@ class BackupManagerTests(unittest.TestCase):
             real_replace(source, destination)
             replace_calls += 1
             if replace_calls == 1:
-                modlist.write_bytes(b"+Corrupted Mod\n")
+                modlist.write_bytes(b"+Corrupted Mod\\n")
 
         with (
             patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
@@ -171,9 +171,9 @@ class BackupManagerTests(unittest.TestCase):
     def test_legacy_mo2_profile_backup_is_protected_from_direct_restore_and_delete(self):
         prefix, profile = self._profile_prefix()
         modlist = profile / "modlist.txt"
-        modlist.write_bytes(b"+Current Mod\n")
+        modlist.write_bytes(b"+Current Mod\\n")
         legacy = profile / "modlist.txt.wyrd-pandora-backup-20261217T100000123456Z"
-        legacy.write_bytes(b"+Legacy Mod\n")
+        legacy.write_bytes(b"+Legacy Mod\\n")
         with (
             patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
             patch("steam_prefix.steam_compat_prefix", return_value=prefix),
@@ -182,7 +182,7 @@ class BackupManagerTests(unittest.TestCase):
                 backup_manager.restore_mo2_profile_modlist_backup(self.game, legacy)
             with self.assertRaisesRegex(RuntimeError, "no embedded SHA-256"):
                 backup_manager.delete_mo2_profile_modlist_backup(self.game, legacy)
-        self.assertEqual(modlist.read_bytes(), b"+Current Mod\n")
+        self.assertEqual(modlist.read_bytes(), b"+Current Mod\\n")
         self.assertTrue(legacy.exists())
 
     def _manifest_backup(self):
