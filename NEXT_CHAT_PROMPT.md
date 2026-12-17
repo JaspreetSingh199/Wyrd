@@ -963,3 +963,30 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Removed the orphan `try:` and corrected indentation; the outer staging-directory `try/finally` remains responsible for cleanup. Persistent cached archive is retained.
 - Fix commit: `2e0e08cce7c8d8c4780474e471d3f3f9c930a0db`.
 - The reported 391 other tests ran, but two test modules could not import. Must rerun full local venv suite after pulling this fix. No local test execution here and no GitHub Actions.
+
+
+## Per-instance Pandora health detection (2026-12-17)
+
+- Added `qt-ui/pandora_health.py`, a read-only detector that independently
+  checks each discovered Skyrim MO2 instance:
+  - Wyrd ownership marker and every managed Pandora file's size/SHA-256.
+  - Exact inventory match (detects missing or unexpected files).
+  - Pandora enabled exactly once in the selected verified profile.
+  - Exactly one valid MO2 Pandora executable registration, including its
+    arguments, working directory, and profile-specific Pandora Output routing.
+- MO2 instance cards now show a small green dot when all Pandora checks pass
+  and a red dot otherwise. Hovering the dot shows each check and its reason.
+  This is separate from the existing Skyrim launch-readiness badge.
+- Added `qt-ui/tests/test_pandora_health.py` for healthy state, missing
+  executable registration, disabled profile entry, and modified package file.
+- Commits:
+  - `46c25ee` — read-only Pandora health detector.
+  - `d354aaf` — per-instance green/red health indicators.
+  - `420bc7b` — detector regression tests.
+- **Follow-up still required:** add a per-instance repair/reinstall action.
+  Do not automatically delete or overwrite an unhealthy mod folder. Reinstall
+  must first prove Wyrd ownership and preserve any ambiguous/modified content
+  through a safe recovery path. Existing Pandora Output data must never be
+  cleared, replaced, or deleted. Do not report reinstall as implemented yet.
+- Tests have not been run in this environment. GitHub Actions were not
+  triggered; user has paused CI to conserve quota.
