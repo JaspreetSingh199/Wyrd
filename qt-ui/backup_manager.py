@@ -493,6 +493,117 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
                 continue
     return results
 
+
+
+def _validate_mo2_profile_settings_backup(game_directory: Path, backup_file: Path) -> tuple[Path, Path, bytes]:
+    """Validate one hashed Pandora profile settings backup and its exact profile owner."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
+    from proton_runtime import _steam_root_for_game
+    from steam_prefix import steam_compat_prefix
+    prefix = steam_compat_prefix(_steam_root_for_game(game.resolve(strict=True), Path.home()))
+    if prefix.is_symlink() or not prefix.is_dir() or prefix.resolve(strict=True).name != "489830":
+        raise RuntimeError("Skyrim's existing AppID 489830 Proton prefix is missing or unsafe.")
+    resolved_prefix = prefix.resolve(strict=True)
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected MO2 profile settings backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    match = re.fullmatch(
+        r"settings\.ini\.wyrd-output-backup-(\d{8}T\d{12}Z)-([a-f0-9]{10})",
+        resolved.name,
+    )
+    if not match or not stat.S_ISREG(resolved.lstat().st_mode):
+        raise RuntimeError("The selected file is not a recognized hashed Wyrd profile settings backup.")
+    if resolved.parent.is_symlink() or not resolved.parent.is_dir():
+        raise RuntimeError("The selected MO2 profile directory is missing or unsafe.")
+    if not resolved.parent.resolve(strict=True).is_relative_to(resolved_prefix):
+        raise RuntimeError("The selected profile settings backup is outside Skyrim's existing Proton prefix.")
+    modlist = resolved.parent / "modlist.txt"
+    if modlist.is_symlink() or not modlist.is_file():
+        raise RuntimeError("The backup is not beside a regular MO2 profile modlist.")
+    settings = resolved.parent / "settings.ini"
+    if settings.is_symlink() or (settings.exists() and not settings.is_file()):
+        raise RuntimeError("The live profile settings.ini is missing-safe check failed.")
+    payload = resolved.read_bytes()
+    if hashlib.sha256(payload).hexdigest()[:10] != match.group(2):
+        raise RuntimeError("The selected profile settings backup failed its SHA-256 check.")
+    return resolved, settings, payload
+
+
+def restore_mo2_profile_settings_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Restore one verified profile settings.ini, preserving current bytes first."""
+    resolved, settings, payload = _validate_mo2_profile_settings_backup(game_directory, backup_file)
+    profile = resolved.parent.resolve(strict=True)
+    current = settings.read_bytes() if settings.exists() else None
+    _require_mo2_backup_quiescence()
+    safety = None
+    if current is not None:
+        from mo2_profile_output import _create_verified_output_settings_backup
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        safety = _create_verified_output_settings_backup(settings, current, stamp)
+    fd, temporary = tempfile.mkstemp(prefix=".wyrd-settings-restore-", dir=str(profile))
+    try:
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, settings)
+            if settings.read_bytes() != payload:
+                raise RuntimeError("Restored MO2 profile settings failed byte-for-byte verification.")
+        except Exception as error:
+            try:
+                if current is None:
+                    if settings.is_file() and not settings.is_symlink():
+                        settings.unlink()
+                    if settings.exists():
+                        raise RuntimeError("Could not remove the settings.ini created by failed restore.")
+                else:
+                    rollback_fd, rollback_name = tempfile.mkstemp(
+                        prefix=".wyrd-settings-rollback-", dir=str(profile)
+                    )
+                    try:
+                        with os.fdopen(rollback_fd, "wb") as handle:
+                            handle.write(current)
+                            handle.flush()
+                            os.fsync(handle.fileno())
+                        os.replace(rollback_name, settings)
+                    finally:
+                        if os.path.exists(rollback_name):
+                            os.unlink(rollback_name)
+                    if settings.read_bytes() != current:
+                        raise RuntimeError("Automatic settings.ini rollback failed byte-for-byte verification.")
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "MO2 profile settings restore failed and automatic rollback could not be verified. "
+                    f"Safety backup: {safety or 'No prior settings.ini existed'}. "
+                    f"Restore error: {error}; rollback error: {rollback_error}"
+                ) from rollback_error
+            raise RuntimeError(
+                "MO2 profile settings restore failed; the previous settings.ini was restored and verified. "
+                f"Safety backup: {safety or 'No prior settings.ini existed'}."
+            ) from error
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return {
+        "ok": True, "restored_path": str(settings),
+        "safety_backup": str(safety) if safety else None,
+        "source_backup": str(resolved),
+    }
+
+
+def delete_mo2_profile_settings_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Delete one hash-verified profile settings backup after process quiescence."""
+    resolved, _settings, payload = _validate_mo2_profile_settings_backup(game_directory, backup_file)
+    _require_mo2_backup_quiescence()
+    size = len(payload)
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": size}
+
+
 def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
     """Inventory Pandora output-routing settings backups as protected profile data."""
     try:
