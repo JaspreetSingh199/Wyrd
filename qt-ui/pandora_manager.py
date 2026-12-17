@@ -432,67 +432,12 @@ def install_pandora(instance: dict, progress_callback=None) -> dict:
 
 
 def remove_pandora(mods_directory: Path | str) -> dict:
-    """Remove only an intact Wyrd-owned Pandora mod; generated output is untouched."""
+    """Remove only a fully verified Wyrd-owned Pandora mod; preserve all output."""
     mods = _safe_regular_directory(Path(mods_directory))
     target = mods / PANDORA_MOD_DIR
-    if target.is_symlink() or not target.is_dir():
-        raise PandoraInstallError("Wyrd-managed Pandora mod was not found or is unsafe.")
-    marker_path = target / PANDORA_MARKER
-    if marker_path.is_symlink() or not marker_path.is_file():
-        raise PandoraInstallError("Pandora ownership marker is missing; refusing to remove this mod.")
-    try:
-        marker = json.loads(marker_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise PandoraInstallError(f"Pandora ownership marker is invalid: {error}") from error
-    if (marker.get("owner") != "Wyrd"
-            or marker.get("tool") != "pandora-behaviour-engine-plus"
-            or marker.get("archive_sha256") != PANDORA_SHA256
-            or not isinstance(marker.get("files"), list)):
-        raise PandoraInstallError("Pandora ownership marker does not match the pinned Wyrd package.")
-    expected: set[str] = {PANDORA_MARKER}
-    for item in marker["files"]:
-        relative = PurePosixPath(str(item.get("path") or ""))
-        if relative.is_absolute() or not relative.parts or any(p in ("", ".", "..") for p in relative.parts):
-            raise PandoraInstallError("Pandora ownership manifest contains an unsafe path.")
-        file_path = target.joinpath(*relative.parts)
-        if file_path.is_symlink() or not file_path.is_file():
-            raise PandoraInstallError(f"Managed Pandora file is missing or unsafe: {relative}")
-        if file_path.stat().st_size != item.get("size"):
-            raise PandoraInstallError(f"Managed Pandora file was modified: {relative}")
-        digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
-        if digest != item.get("sha256"):
-            raise PandoraInstallError(f"Managed Pandora file was modified: {relative}")
-        expected.add(relative.as_posix())
-    # Verify the complete tree, not just regular files. An unexpected empty
-    # directory or special filesystem entry is user data too; do not silently
-    # remove it as part of Wyrd's package cleanup.
-    expected_directories: set[str] = set()
-    for relative_name in expected:
-        parent = PurePosixPath(relative_name).parent
-        while parent.parts:
-            expected_directories.add(parent.as_posix())
-            parent = parent.parent
-
-    actual_entries: set[str] = set()
-    for entry in target.rglob("*"):
-        relative_name = entry.relative_to(target).as_posix()
-        if entry.is_symlink():
-            raise PandoraInstallError(
-                f"Pandora mod contains an unexpected symlink: {relative_name}; refusing destructive cleanup."
-            )
-        if entry.is_dir():
-            actual_entries.add(relative_name)
-        elif entry.is_file():
-            actual_entries.add(relative_name)
-        else:
-            raise PandoraInstallError(
-                f"Pandora mod contains an unsupported filesystem entry: {relative_name}; refusing destructive cleanup."
-            )
-
-    if actual_entries != expected | expected_directories:
-        raise PandoraInstallError(
-            "Pandora mod contains unexpected files or directories; refusing destructive cleanup."
-        )
+    verify_pandora_package(target)
+    # Verification covers every file, directory, symlink and special entry
+    # before deletion. Pandora Output is a sibling and is never traversed.
     shutil.rmtree(target)
     return {"ok": True, "removed": str(target), "preserved_output": True}
 
