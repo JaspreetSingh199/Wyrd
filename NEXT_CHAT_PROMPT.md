@@ -1192,3 +1192,66 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - GitHub Actions remain paused until 2027-01-01; do not trigger CI.
   DeepSeek is not needed for this deterministic Python/Qt transaction work.
   Preserve the existing AppID 489830 prefix, saves and physical Skyrim files.
+
+
+## Pandora install transaction rollback implementation (2026-12-17)
+
+- Implemented staged compensation for failures after Pandora package extraction
+  and during MO2 integration.
+- `mo2_profile_output.py` now returns an in-memory before/after byte snapshot
+  when it changes the selected profile's `settings.ini`. The new
+  `rollback_executable_output_mod()` restores original bytes atomically only
+  if the live file still exactly matches Wyrd's written bytes; if the settings
+  file did not exist before install, it removes only the file Wyrd created.
+  It refuses to overwrite later user edits and verifies restoration.
+- `pandora_manager.py` now verifies selected-profile modlist activation
+  byte-for-byte. If its atomic write fails after landing, it attempts guarded
+  rollback to the original bytes while retaining the verified Backup Manager
+  recovery copy. The new `rollback_pandora_profile_activation()` validates
+  prefix containment, backup filename/hash, and the live modlist SHA-256
+  before restoring.
+- `mo2_tool_workflow.py` tracks which install stages actually changed state
+  and compensates in reverse order: profile modlist, profile output setting,
+  exact Pandora executable registration, then the verified Wyrd-owned
+  package. Each stage is independently attempted. If rollback fails, the
+  package and newly-created output folder are retained to avoid leaving
+  known-broken MO2 references pointing at deleted content.
+- Existing `Pandora Output` directories are never cleared, overwritten or
+  deleted. A folder created by this transaction is removed only if it remains
+  empty. No Skyrim game files are involved.
+- Regression tests added:
+  - Output rollback restores exact original bytes.
+  - Output rollback refuses to overwrite a later user edit.
+  - Rollback removes only a `settings.ini` created by this transaction.
+  - Profile activation can be restored from its verified Backup Manager
+    backup.
+  - Profile rollback refuses to overwrite a later modlist edit.
+- Commits:
+  - `6cfb6b0` — guarded output-setting rollback.
+  - `3b7eab4` — guarded profile-modlist rollback.
+  - `7791383` — transactional workflow compensation.
+  - `982118a` — output rollback regression tests.
+  - `3ac0901` — profile rollback regression tests.
+  - `08481df` — retain package when rollback is incomplete.
+  - `ee6a04b` — verify profile activation inside rollback guard.
+  - `2c23fea`, `785efe2` — make output rollback fail closed and return
+    validation errors without aborting subsequent compensation.
+- **Validation pending:** user previously ran 424/424 tests before these
+  five new regression tests and subsequent rollback refinements. Expected
+  suite count is now 429, but this has NOT been run locally. Run targeted
+  tests first:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_profile_output.py' -v`
+  and
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -p 'test_pandora_manager.py' -v`,
+  then the full suite:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`.
+- Follow-up audit: existing `settings.ini.wyrd-output-backup-*` files are
+  created by the output-mapping writer but are not yet inventoried in Backup
+  Manager. Add a dedicated MO2 Profile settings backup inventory/restore
+  policy or consolidate these backups with the central manager before
+  treating backup management as complete.
+- Manual Backup Manager restore/delete with Steam, MO2 and Skyrim closed
+  remains outstanding. GitHub Actions remain paused until 2027-01-01; do not
+  trigger CI. DeepSeek is not needed. Never modify `main`, the existing
+  AppID 489830 prefix/saves, physical Skyrim files, or pre-existing Pandora
+  Output data.
