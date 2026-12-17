@@ -97,7 +97,7 @@ class BackupManagerTests(unittest.TestCase):
         self.assertEqual(Path(item["path"]), backup)
         self.assertIn("Verified byte-for-byte", item["state"])
         self.assertFalse(item["can_restore"])
-        self.assertFalse(item["can_delete"])
+        self.assertTrue(item["can_delete"])
 
     def test_registry_snapshots_are_included_in_central_inventory(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
@@ -143,9 +143,9 @@ class BackupManagerTests(unittest.TestCase):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         pfx = prefix / "pfx"
         pfx.mkdir(parents=True)
-        (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\\n")
+        (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\n")
         backup = pfx / "user.reg.wyrd-theme-backup-20261216T100000123456Z"
-        backup.write_bytes(b"WINE REGISTRY Version 2\\n;; prior title colours\\n")
+        backup.write_bytes(b"WINE REGISTRY Version 2\n;; prior title colours\n")
         with (
             patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
             patch("steam_prefix.steam_compat_prefix", return_value=prefix),
