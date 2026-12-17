@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +39,14 @@ class Mo2ProfileOutputTests(unittest.TestCase):
             )
         self.assertTrue(result["ok"], result.get("message"))
         self.assertTrue(Path(result["backup"]).is_file())
+        backup = Path(result["backup"])
+        original = b"[General]\\nfoo=bar\\n"
+        self.assertRegex(
+            backup.name,
+            r"settings\\.ini\\.wyrd-output-backup-\\d{8}T\\d{12}Z-[a-f0-9]{10}",
+        )
+        self.assertEqual(hashlib.sha256(original).hexdigest()[:10], backup.name.rsplit("-", 1)[-1])
+        self.assertEqual(backup.read_bytes(), original)
         self.assertEqual(
             read_executable_output_mod(self.instance, self.prefix, "Pandora Behaviour Engine"),
             "Pandora Output",
