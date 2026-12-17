@@ -155,6 +155,25 @@ class BackupManagerTests(unittest.TestCase):
         self.assertFalse(backup.exists())
         self.assertTrue((pfx / "user.reg").is_file())
 
+    def test_mo2_ini_backup_can_be_deleted_after_hash_revalidation(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
+        pfx = prefix / "pfx" / "drive_c" / "MO2"
+        pfx.mkdir(parents=True)
+        live = pfx / "ModOrganizer.ini"
+        live.write_text("live config", encoding="utf-8")
+        payload = b"backup config"
+        digest = hashlib.sha256(payload).hexdigest()[:10]
+        backup = pfx / f"ModOrganizer.ini.wyrd-backup-20261216T100000000000Z-{digest}"
+        backup.write_bytes(payload)
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            result = backup_manager.delete_mo2_ini_backup(self.game, backup)
+        self.assertTrue(result["ok"])
+        self.assertFalse(backup.exists())
+        self.assertEqual(live.read_text(encoding="utf-8"), "live config")
+
     def test_manifest_backup_is_listed_and_verified(self):
         backup = self._manifest_backup()
         with patch("depotdownloader.list_managed_jobs", return_value=[]):
