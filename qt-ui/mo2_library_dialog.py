@@ -89,51 +89,6 @@ class Mo2LibraryDialog(QFrame):
         self.instances.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         layout.addWidget(self.instances, 1)
 
-        self.recovery_toggle = QToolButton()
-        self.recovery_toggle.setObjectName("disclosureToggle")
-        self.recovery_toggle.setText("TROUBLESHOOTING & RECOVERY")
-        self.recovery_toggle.setCheckable(True)
-        self.recovery_toggle.setChecked(False)
-        self.recovery_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.recovery_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self.recovery_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.recovery_toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.recovery_toggle.clicked.connect(self._toggle_recovery_panel)
-        layout.addWidget(self.recovery_toggle)
-        self.recovery_panel = QFrame()
-        self.recovery_panel.setObjectName("statusPanel")
-        recovery_layout = QVBoxLayout(self.recovery_panel)
-        recovery_layout.setContentsMargins(12, 10, 12, 10)
-        recovery_layout.setSpacing(8)
-        self.recovery_summary = QLabel(
-            "Run read-only checks first. Wyrd will show the detected issue and only offer repairs "
-            "that are supported for the selected Skyrim/MO2 environment."
-        )
-        self.recovery_summary.setObjectName("muted")
-        self.recovery_summary.setWordWrap(True)
-        recovery_layout.addWidget(self.recovery_summary)
-        recovery_actions = QHBoxLayout()
-        self.recovery_refresh_button = QPushButton("Refresh checks")
-        self.recovery_refresh_button.setObjectName("secondaryAction")
-        self.recovery_refresh_button.clicked.connect(self._refresh_recovery_checks)
-        recovery_actions.addWidget(self.recovery_refresh_button)
-        self.recovery_skyrim_button = QPushButton("Repair Skyrim path")
-        self.recovery_skyrim_button.setObjectName("secondaryAction")
-        self.recovery_skyrim_button.setToolTip(
-            "Uses Wyrd's verified Proton mapping to repair only Skyrim's Bethesda Installed Path "
-            "in the existing AppID 489830 prefix."
-        )
-        self.recovery_skyrim_button.clicked.connect(self._repair_skyrim_path)
-        recovery_actions.addWidget(self.recovery_skyrim_button)
-        self.recovery_mo2_button = QPushButton("Repair MO2 instance")
-        self.recovery_mo2_button.setObjectName("secondaryAction")
-        self.recovery_mo2_button.clicked.connect(self._repair_selected_mo2)
-        recovery_actions.addWidget(self.recovery_mo2_button)
-        recovery_actions.addStretch(1)
-        recovery_layout.addLayout(recovery_actions)
-        self.recovery_panel.hide()
-        layout.addWidget(self.recovery_panel)
-
         unmodded_panel = QFrame()
         unmodded_panel.setObjectName("unmoddedLaunchPanel")
         unmodded_row = QHBoxLayout(unmodded_panel)
@@ -405,38 +360,6 @@ class Mo2LibraryDialog(QFrame):
             if errors:
                 message += "\n\nRead errors:\n" + "\n".join(errors[:6])
             self.setup_status.setText(message)
-
-    def _toggle_recovery_panel(self, expanded: bool) -> None:
-        self.recovery_panel.setVisible(bool(expanded))
-        self.recovery_toggle.setArrowType(
-            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow
-        )
-        if expanded:
-            self._refresh_recovery_checks()
-
-    def _refresh_recovery_checks(self) -> None:
-        refresh = getattr(self._owner_window, "refresh_all", None)
-        if callable(refresh):
-            self.recovery_summary.setText(
-                "Running Wyrd's read-only Skyrim, Proton, MO2 and instance checks…"
-            )
-            refresh()
-        else:
-            self.recovery_summary.setText("Environment refresh is unavailable.")
-
-    def _repair_skyrim_path(self) -> None:
-        repair = getattr(self._owner_window, "repair_skyrim_registry", None)
-        if callable(repair):
-            repair()
-        else:
-            self.recovery_summary.setText("Skyrim path repair is unavailable.")
-
-    def _repair_selected_mo2(self) -> None:
-        instance = self.selected_instance_record
-        if not instance:
-            self.recovery_summary.setText("Select an MO2 instance first.")
-            return
-        self._repair_mo2_instance(dict(instance))
 
     def _open_pandora_troubleshooter(self, instance: dict) -> None:
         handler = getattr(self._owner_window, "open_pandora_troubleshooter_for_instance", None)
