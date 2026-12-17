@@ -236,7 +236,7 @@ def remove_mo2_executable(
             # QSettings array keys are normally N\\field; tolerate extra
             # escaping and surrounding whitespace without touching other keys.
             match = re.match(
-                r"^[ \t]*([1-9][0-9]*)\\\\+([^=]+?)\s*=",
+                r"^[ \t]*([1-9][0-9]*)\\+([^=]+?)\s*=",
                 line,
             )
             if match:
