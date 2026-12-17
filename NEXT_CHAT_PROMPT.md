@@ -990,3 +990,28 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   cleared, replaced, or deleted. Do not report reinstall as implemented yet.
 - Tests have not been run in this environment. GitHub Actions were not
   triggered; user has paused CI to conserve quota.
+
+
+## MO2 instance troubleshooter and unmodded indicator polish (2026-12-17)
+
+- Nudged the Steam/unmodded launch dot upward by 3 px; retained the compact
+  icon-to-label spacing from the preceding UI adjustment.
+- Added a Windows-style **Repair** action immediately after **Open Folder** on
+  every MO2 instance card.
+- Repair opens a per-instance MO2 Troubleshooter report. It checks the instance
+  root and the standard `mods`, `profiles`, `downloads`, and `overwrite`
+  directories.
+- Current safe repair scope is intentionally conservative: if
+  `ModOrganizer.ini` proves the instance root and standard storage directories
+  are missing, the user can explicitly create only those missing directories.
+  Symlinks, conflicting files, missing/unsafe roots and non-standard layouts
+  are not followed, overwritten or auto-repaired.
+- It does not currently rewrite MO2 INI values, touch user profiles/modlists,
+  modify executable registrations, repair game paths, or change game files.
+  Expand repair coverage only with separate verified checks, backups and
+  explicit per-fix confirmation. Keep it instance-scoped.
+- Commits:
+  - `be1bbcb` — add MO2 troubleshooter and safe missing-folder repair.
+  - `a5b2791` — nudge unmodded Steam indicator upward.
+- Tests were not run here. GitHub Actions were not triggered; user has paused
+  CI to conserve quota.
