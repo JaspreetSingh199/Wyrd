@@ -591,9 +591,14 @@ class Mo2ToolWorkflowMixin:
                 f"{context['instance'].get('selected_profile', 'selected')}. "
                 f"Profile backup: {profile_activation.get('backup') or 'not needed'}"
             )
+            archive_status = (
+                "reused Wyrd's verified local download cache"
+                if installed.get("archive_reused")
+                else "downloaded and saved a verified archive in Wyrd's local cache"
+            )
             self._log(
-                f"Installed Pandora {installed['version']} as an MO2 mod and registered it. "
-                f"MO2 INI backup: {registered.get('backup')}"
+                f"Installed Pandora {installed['version']} as an MO2 mod and registered it; {archive_status}. "
+                f"Archive: {installed.get('archive')}. MO2 INI backup: {registered.get('backup')}"
             )
             if progress is not None:
                 progress.setLabelText("Pandora installed and registered successfully.")
