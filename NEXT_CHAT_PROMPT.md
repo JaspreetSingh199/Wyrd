@@ -1657,3 +1657,23 @@ cd qt-ui
 - Previous user-reported local baseline: **450/450**. This pass adds 12 tests, so expected full suite is **462 tests**. This is not a test result; no local runtime or test suite was executed in this editing session. Run focused Pandora manager/health/troubleshooter/transaction suites, then the full suite.
 - GitHub Actions remain paused until 2027-01-01; do not trigger. DeepSeek not needed.
 - Physical CachyOS/Proton/MO2 acceptance remains pending. Preserve existing Pandora Output/generated data, all user-owned unexpected files/directories in the managed package (the verifier blocks removal if found), AppID 489830 prefix/saves, physical Skyrim game files, untracked experiments/crash dumps/caches, and `main`.
+
+## Launch-page tool health and repair shortcuts (2026-12-17)
+
+- Added a compact **TOOL HEALTH** panel to the main Launch page, below the MO2 installation card.
+- After each environment scan, Wyrd performs read-only inspection of the first discovered Skyrim MO2 instance's registered executable tools. It shows a green dot for verified-ready tools and a red dot when verification fails or Pandora health checks report a problem.
+- A small 🔧 shortcut appears only beside failed/unverified rows. Pandora routes directly to the existing guarded Pandora Repair Troubleshooter; it does not create a second repair implementation. Other registered MO2 tools route to the Modding Tools page for review rather than performing generic destructive repair.
+- Health refresh is read-only and does not alter MO2 configuration, packages, profiles or generated output. No registered tools produces an informational healthy row; missing environment/instance context is reported without guessing.
+- Files changed:
+  - `qt-ui/ui_pages.py` — Launch-page health panel.
+  - `qt-ui/mo2_tool_workflow.py` — read-only tool-health rows, red/green indicators, conditional spanner and repair routing.
+  - `qt-ui/environment_workflow.py` — refresh health panel after environment scan.
+  - `qt-ui/tests/test_pandora_troubleshooter_contract.py` — source-contract coverage for UI, routing and read-only checks.
+- Commits:
+  - `50912ff` — main-page tool health panel.
+  - `44eb8d8` — guarded repair shortcuts and read-only health inspection.
+  - `39e8f49` — refresh health after scans.
+  - `f960518` — regression contract tests.
+- Validation has not been run in this editing session. Expected test count increases by 2 from the previously expected 462 to **464**, pending local run. GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek is not needed.
+- Current scope: registered MO2 tools (Pandora, BodySlide/Outfit Studio, TexGen/DynDOLOD and custom executables). Pandora gets its full package/profile/registration/output health check and existing guarded troubleshooter. Other MO2 tool rows use existing executable verification and route to Modding Tools; they do not claim an automated repair exists. ReShade/SKSE/ENB are not yet included in this panel because their managers have separate inventories and need dedicated health adapters before showing accurate dots.
+- Safety: never modify `main`, AppID 489830 prefix/saves, physical Skyrim files, or Pandora Output/generated data. Preserve all untracked experiments, crash dumps and caches. No `git clean`, reset, or destructive cleanup.
