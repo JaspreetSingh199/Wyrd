@@ -1869,3 +1869,20 @@ User supplied three profile `settings.ini` files after the Pandora health indica
 - Separate known UX/health issue: third MO2 instance has no Pandora installation, but Wyrd paints its Pandora status red and lists missing package/profile/registration as errors. Desired behavior: an instance without Pandora installed should be neutral `Not installed`, not `Needs attention`. Do not install Pandora into that instance. Audit the per-instance health/UI aggregation and add tests for this neutral state.
 - User's first instance is the only instance being tested for Pandora runtime. Do not ask them to reinstall, modify unrelated profiles, or launch Pandora until the updated reader is pulled and the first-instance status is rechecked.
 - Preserve all existing output data, MO2 profile settings and backups. No GitHub Actions; user paused Actions until 2027-01-01. DeepSeek is not needed.
+
+
+## 2026-12-17 — Optional Pandora state for other MO2 instances
+
+User confirmed the URL-encoded output-routing fix appears to work. Next requested behavior: other MO2 instances where Pandora was never installed, or where Wyrd-managed Pandora was completely removed, must not show red health errors.
+
+Implemented on `feature/pandora-output-registry-backups`:
+- `qt-ui/pandora_health.py`: when the Pandora package folder is genuinely absent and MO2 executable inventory is readable with no Pandora registration, return `ok=True`, `status="not_installed"`, empty checks, and a neutral explanatory tooltip. If a stale Pandora executable registration remains or inventory cannot be verified, normal attention checks continue; do not misclassify partial installs as absent.
+- `qt-ui/tests/test_pandora_health.py`: added tests for absent package + no registration (neutral) and absent package + stale registration (still needs attention).
+- `qt-ui/mo2_tool_workflow.py`: Pandora tool card now says `Not installed in this MO2 instance` when no Pandora executable is registered, rather than a generic zero-registration warning.
+- Commits:
+  - `dd22a716973c3c9d0cf804d66d417965c0c89b12` health optional state.
+  - `f6398cc8c47030323c2d9c7617203599313ae05e` regression tests.
+  - `fd827f7bdf51d20c6c02ab3d81be65db6a639951` neutral card label.
+- These tests have NOT been run locally yet. Ask user to pull and run `python -m unittest tests.test_pandora_health` from `qt-ui` (or their normal project test command) before claiming validation.
+- Verify UI for (a) instance never had Pandora, (b) instance after Wyrd Remove Pandora, (c) partially removed package with stale registration. Expected: (a)/(b) neutral Not installed; (c) Needs attention.
+- Do not install Pandora into other instances. Preserve Pandora Output and generated files. No CI until 2027-01-01; DeepSeek not needed.
