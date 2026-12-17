@@ -795,3 +795,13 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Production restore/validation code is unchanged. This is a test-only correction; it has NOT been rerun locally in this editing session.
 - Rerun from `qt-ui`: `./.venv/bin/python -m unittest discover -s tests -v`. Do not run GitHub Actions before 2027-01-01.
 - Preserve AppID 489830 prefix and saves; do not perform Proton operations as part of this test rerun.
+
+
+## Wine theme workflow status-label crash (2026-12-17)
+
+- User reported a crash when invoking Set Title Bar Colours: `MainWindow` has no `wine_theme_status` attribute. The workflow unconditionally updated that label before starting the worker and again on completion.
+- The current UI no longer creates that status widget. Made status-label updates optional via `getattr(self, "wine_theme_status", None)`; the operation's logging and QMessageBox feedback remain.
+- Commit: `d4862a14f4ffdcf0e4f7be08f79d970220e04d98`.
+- This is a UI crash fix only. Not locally tested in this editing session. Pull and rerun the action with Skyrim/MO2 closed; inspect backup creation and registry verification before considering title-bar colors applied.
+- Answer to user: yes, **Set Title Bar Colours changes Wine's user-colour registry values** (active/inactive title, borders, gradients and frame) inside the existing Skyrim AppID 489830 Proton prefix. It takes a pre-change `user.reg` backup and verifies the exported values. It does not change KDE/KWin desktop decorations, fonts, Skyrim files or saves.
+- GitHub Actions remain paused until 2027-01-01. Never touch `main`, AppID 489830 prefix or saves without explicit approval.
