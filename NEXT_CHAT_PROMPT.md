@@ -1793,3 +1793,14 @@ cd qt-ui
 - This validates the INI matching fix and all current automated tests on the user's CachyOS environment.
 - Still not validated: actual Pandora installation and repair against the user's live MO2 instance(s). Next action: retry Pandora installation once, then exercise the inline repair action if needed. Confirm the stale-registration error is gone. If a new error appears, capture the complete dialog and relevant Wyrd log. Do not repeatedly reinstall or alter Pandora Output data.
 - No CI was run. GitHub Actions remains paused until 2027-01-01. DeepSeek not required.
+
+
+## Pandora output handling adjustment (2026-12-17)
+
+- User explicitly requested removing Pandora's -o command-line argument and adding a health/verification error whenever the dedicated Pandora Output MO2 mod is missing or unchecked.
+- Removed Pandora-specific -o validation and stopped adding -o to Pandora executable registration during install and registration repair. Other tools' argument validation is unchanged.
+- Pandora executable verification now requires the exact selected instance's Pandora Output directory to exist safely and requires +Pandora Output in that instance's verified selected profile. It retains the existing MO2 profile output-mod mapping check.
+- Pandora health reports a distinct Pandora Output mod check, with actionable errors for missing, duplicate, disabled, or unverified-profile states.
+- Profile activation now enables both Pandora Behaviour Engine and Pandora Output, preserving unrelated modlist entries and creating the existing byte-for-byte backup. Troubleshooter treats either source/output activation failure as a profile repair case.
+- Installer and registration repair otherwise retain their existing workflows. No output data is removed or overwritten.
+- Added/updated regression coverage for no -o, missing output folder, and unchecked output mod. Tests not run in this editing session; run focused Pandora/MO2 tests and then the full suite locally. GitHub Actions remain paused until 2027-01-01. DeepSeek not needed.
