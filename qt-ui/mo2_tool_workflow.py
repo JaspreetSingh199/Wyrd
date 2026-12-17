@@ -568,6 +568,7 @@ class Mo2ToolWorkflowMixin:
                 context["instance"], prefix, title="Pandora Behaviour Engine",
                 binary=binary_win, arguments=f'-o "{output_win}"',
                 working_directory=working_win,
+                create_files_in_mod=True, output_mod="Pandora Output",
             )
             if not registered.get("ok"):
                 raise PandoraInstallError(registered.get("message", "Could not register Pandora in MO2."))
@@ -583,7 +584,7 @@ class Mo2ToolWorkflowMixin:
                 "Pandora is installed and registered in the selected MO2 instance.\n"
                 f"Windows .NET Desktop Runtime: {result.get('dotnet', {}).get('version', 'verified')}.\n\n"
                 "Enable 'Wyrd - Pandora Behaviour Engine' in the selected MO2 profile. "
-                "Keep 'Pandora Output' as a separate mod and enable it when you want to use generated behaviours. "
+                "MO2 is configured to route generated files directly into the Pandora Output mod instead of Overwrite. Enable that output mod in the active profile to use the generated behaviours. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
             )
             self.refresh_mo2_tool_inventory()
