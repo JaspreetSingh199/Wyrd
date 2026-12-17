@@ -157,12 +157,12 @@ class PandoraInstallTransactionTests(unittest.TestCase):
             ),
             patch(
                 "mo2_tool_workflow.rollback_executable_output_mod",
-                return_value={"ok": False, "message": "settings.ini changed after Wyrd wrote it"},
-            ),
+                side_effect=RuntimeError("injected output rollback exception"),
+            ) as rollback_output,
             patch(
                 "mo2_tool_workflow.remove_mo2_executable",
-                return_value={"ok": True, "backup": "registration-recovery"},
-            ),
+                side_effect=RuntimeError("injected registration rollback exception"),
+            ) as remove_registration,
             patch("mo2_tool_workflow.remove_pandora") as remove_package,
             patch("mo2_tool_workflow.QMessageBox.warning") as warning,
         ):
@@ -172,12 +172,15 @@ class PandoraInstallTransactionTests(unittest.TestCase):
                 "dotnet": {"version": "verified"},
             })
 
+        rollback_output.assert_called_once()
+        remove_registration.assert_called_once()
         remove_package.assert_not_called()
         warning.assert_called_once()
         self.assertTrue(host.output.is_dir())
         self.assertEqual(marker.read_text(encoding="utf-8"), "preserve")
         self.assertTrue(host.pandora_mod.is_dir(), "package remains while a rollback step needs attention")
         self.assertTrue(any("retained the managed package" in line for line in host.logs))
+        self.assertTrue(any("injected output rollback exception" in line for line in host.logs) is False)
         self.assertTrue(host.progress.closed)
 
 
