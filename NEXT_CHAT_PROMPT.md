@@ -775,3 +775,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Wrapped revert tests in the canonical prefix mock, as their fixture's Steam directory is intentionally not a real Steam installation.
 - Updated MO2 appearance test to assert the current implementation's WindowMetrics CaptionHeight/CaptionWidth values rather than asserting those values are absent.
 - These latest changes are not yet locally tested. Rerun `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`; no GitHub Actions.
+
+### Third local test rerun (2026-12-17)
+
+- User's latest venv run: 403 tests, 2 failures; all other 401 tests pass.
+- Both failures were in `qt-ui/tests/test_wine_theme.py` revert-backup tests. Production correctly rejected the test backup candidates because their fixture bytes used a literal backslash+n sequence after the Wine header (`b"WINE REGISTRY Version 2\\\\n..."`), not an actual newline. The strict header validator reads the first line and must remain strict.
+- Corrected only those three fixture byte strings (theme valid backup, MO2 pre-font backup, MO2 live post-font registry) to use actual newline escapes in Python source. No production registry validation or restore logic was weakened.
+- Commit: `7d9fa1c8d59a6f6a9df5b2a93663f6258b13222d`.
+- Not yet rerun locally. User should pull and run `./.venv/bin/python -m unittest discover -s tests -v` from `qt-ui`, then share the result.
+- GitHub Actions remain paused until 2027-01-01. Do not run CI. Never touch `main`, AppID 489830 prefix, or saves.
