@@ -38,7 +38,7 @@ class Mo2ToolFixture(unittest.TestCase):
         (self.profile / "modlist.txt").write_text(
             "+Pandora Behaviour Engine\n+BodySlide and Outfit Studio\n", encoding="utf-8"
         )
-        (self.profile / "profile.ini").write_text(
+        (self.profile / "settings.ini").write_text(
             "[custom_overwrites]\nPandora Behaviour Engine=Pandora Output\n", encoding="utf-8"
         )
         self.instance = {
