@@ -293,6 +293,87 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
     }
 
 
+
+def verify_pandora_package(mod_directory: Path | str) -> dict:
+    """Verify the complete Wyrd-owned Pandora package before repair.
+
+    Read-only validation of pinned release metadata, manifest file sizes and
+    hashes, launcher ownership, and every filesystem entry in the package tree.
+    """
+    mod = Path(mod_directory).expanduser()
+    if mod.is_symlink() or not mod.is_dir():
+        raise PandoraInstallError("Wyrd-managed Pandora mod folder is missing or unsafe.")
+    marker_path = mod / PANDORA_MARKER
+    if marker_path.is_symlink() or not marker_path.is_file():
+        raise PandoraInstallError("Pandora ownership marker is missing or unsafe.")
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise PandoraInstallError(f"Pandora ownership marker is invalid: {error}") from error
+    if (marker.get("owner") != "Wyrd"
+            or marker.get("tool") != "pandora-behaviour-engine-plus"
+            or marker.get("version") != PANDORA_VERSION
+            or marker.get("archive_sha256") != PANDORA_SHA256):
+        raise PandoraInstallError("Pandora ownership marker does not match the pinned Wyrd release.")
+    files = marker.get("files")
+    if not isinstance(files, list) or not files:
+        raise PandoraInstallError("Pandora ownership manifest has no file inventory.")
+    expected: set[str] = {PANDORA_MARKER}
+    launcher = str(marker.get("executable") or "")
+    launcher_matches = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise PandoraInstallError("Pandora ownership manifest contains an invalid file record.")
+        raw = str(item.get("path") or "")
+        relative = PurePosixPath(raw.replace("\\\\", "/"))
+        if (not raw or relative.is_absolute() or not relative.parts
+                or any(part in ("", ".", "..") for part in relative.parts)):
+            raise PandoraInstallError("Pandora ownership manifest contains an unsafe path.")
+        normalized = relative.as_posix()
+        if normalized in expected:
+            raise PandoraInstallError(f"Pandora ownership manifest contains a duplicate path: {normalized}")
+        target = mod.joinpath(*relative.parts)
+        if target.is_symlink() or not target.is_file():
+            raise PandoraInstallError(f"Managed Pandora file is missing or unsafe: {normalized}")
+        try:
+            size = target.stat().st_size
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        except OSError as error:
+            raise PandoraInstallError(f"Could not verify managed Pandora file {normalized}: {error}") from error
+        if size != item.get("size"):
+            raise PandoraInstallError(f"Managed Pandora file size changed: {normalized}")
+        if digest != item.get("sha256"):
+            raise PandoraInstallError(f"Managed Pandora file checksum changed: {normalized}")
+        if normalized == launcher:
+            launcher_matches += 1
+        expected.add(normalized)
+    if launcher_matches != 1:
+        raise PandoraInstallError("Pandora launcher path is not uniquely present in the verified file manifest.")
+    expected_dirs: set[str] = set()
+    for name in expected:
+        parent = PurePosixPath(name).parent
+        while parent.parts:
+            expected_dirs.add(parent.as_posix())
+            parent = parent.parent
+    actual: set[str] = set()
+    for entry in mod.rglob("*"):
+        name = entry.relative_to(mod).as_posix()
+        if entry.is_symlink():
+            raise PandoraInstallError(f"Pandora package contains a symlink: {name}")
+        if entry.is_dir() or entry.is_file():
+            actual.add(name)
+        else:
+            raise PandoraInstallError(f"Pandora package contains an unsupported filesystem entry: {name}")
+    if actual != expected | expected_dirs:
+        raise PandoraInstallError("Pandora package contains unexpected or missing files or directories.")
+    return {
+        "ok": True, "marker": marker, "mod_path": str(mod),
+        "executable": str(mod.joinpath(*PurePosixPath(launcher).parts)),
+        "file_count": len(files), "version": PANDORA_VERSION,
+    }
+
+
+
 def install_pandora(instance: dict, progress_callback=None) -> dict:
     """Install the pinned Pandora release as a Wyrd-owned mod in the selected instance."""
     instance_path = _safe_regular_directory(Path(str(instance.get("path") or "")))
