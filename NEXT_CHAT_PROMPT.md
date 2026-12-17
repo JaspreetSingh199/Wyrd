@@ -1681,3 +1681,14 @@ cd qt-ui
 
 - Follow-up routing fix: the Launch-page Pandora spanner now explicitly populates the Modding Tools instance picker and selects the same first discovered Skyrim MO2 instance used by the health summary before invoking the troubleshooter. This avoids opening the troubleshooter with an empty instance selector when the Modding Tools page has never been visited. Commit: `e6ef90b`.
 - The implementation is **not yet locally validated**. The two new source-contract tests bring the expected suite from 462 to **464**. Run the focused contract test and full suite after pulling; do not trigger GitHub Actions.
+
+
+## Launch-page tool-health panel removed; Pandora repair moved inline (2026-12-17)
+
+- User clarified the intended placement after reviewing the UI: remove the large full-width TOOL HEALTH panel entirely. The repair spanner belongs in each MO2 instance identity row, directly between the red/green Pandora health dot and the diamond instance-type marker.
+- Removed the Launch-page TOOL HEALTH card, its row widgets, its environment-scan refresh hook, and the obsolete first-instance-only health summary/routing methods.
+- Added a compact 🔧 QToolButton beside the Pandora status dot in each affected MO2 instance row. It is visible only when that instance's Pandora health check fails. Healthy rows retain only the status dot and diamond marker.
+- The spanner routes to the existing guarded Pandora troubleshooter and selects the exact MO2 instance represented by the clicked row; it does not silently target the first discovered instance.
+- Added source-contract coverage for panel removal, inline ordering, conditional visibility and exact-instance routing.
+- Previous user-validated baseline: **464/464 tests passed**. This UI correction adds/updates two source-contract tests; expected full suite remains **464 tests**. Await the user's local rerun before claiming the new revision passes.
+- GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve untracked experiments, crash dumps and caches. Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files, or Pandora Output/generated data.
