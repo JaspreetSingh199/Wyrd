@@ -894,3 +894,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   - `68ae9fd3212554cf5f226abcb88edbae6ab98fef` — persistent Pandora panel button
   - `b2ad778143bd2c748b3e719ca2b661ae9ea459cb` — update path serialization test
 - Next: verify all four commits are in user's checkout (local HEAD was 5d681fe at report time), preserve uncommitted work, run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. If failures occur, fix locally/branch-side only after reviewing exact output. Then manually verify the INI path values and Pandora launch in MO2.
+
+
+### Follow-up: remaining path serialization test expectation (2026-12-17)
+
+- User ran 406 tests after the QSettings forward-slash normalization and reported one failure: `test_adds_executable_to_selected_instance_and_creates_backup` expected the old backslash form `Z:\\Tools\\WyrdHi.exe`.
+- Production behavior is intentional: registration now stores `Z:/Tools/WyrdHi.exe` to prevent Qt QSettings escape corruption.
+- Updated that test's read-back assertion to expect the normalized forward-slash path.
+- Commit: `f9d5f06747885a218b6ea0a2abcccdcf0b2081dd`.
+- User should pull/reconcile this commit and rerun the local venv suite. No tests run here; GitHub Actions remain paused.
