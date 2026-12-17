@@ -309,8 +309,23 @@ def _mo2_profile_backup_inventory(game: Path) -> list[dict]:
     return results
 
 
+
+def _require_mo2_backup_quiescence() -> None:
+    """Refuse MO2 backup mutations unless Steam, MO2 and Skyrim are stopped."""
+    from downgrade_preflight import inspect_downgrade_quiescence
+    state = inspect_downgrade_quiescence()
+    if not state.get("ok"):
+        raise RuntimeError(
+            state.get(
+                "message",
+                "Steam, MO2 and Skyrim must be closed before changing MO2 backups.",
+            )
+        )
+
+
 def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
     """Restore one verified profile modlist, preserving the current file first."""
+    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
@@ -385,6 +400,7 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
 
 def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
     """Delete one verified Wyrd profile modlist backup inside Skyrim's prefix."""
+    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
@@ -542,6 +558,7 @@ def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
 
 def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
     """Delete one hash-verified Wyrd MO2 INI backup inside Skyrim's prefix."""
+    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("Detected Skyrim installation is missing or unsafe.")
