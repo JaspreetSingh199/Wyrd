@@ -933,3 +933,16 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Keep this behavior. Add/retain an explicit test with a pre-populated existing Pandora Output directory proving its contents survive install/setup and that no second output directory is created.
 - **Backup Manager backlog (important):** Pandora profile activation now creates `modlist.txt.wyrd-pandora-backup-<timestamp>` beside the selected profile's `modlist.txt`. This backup is currently not inventoried/deletable through Backup Manager. Add a MO2/Profile category (or suitable MO2 tab) to Backup Manager to discover, display, validate, restore/delete profile modlist backups. Reuse a shared safe backup helper from Backup Manager for new backup creation instead of adding bespoke backup writers in feature workflows. Migrate Pandora's profile backup creation to that helper when implemented. Do not put profile backups under Skyrim game backups; the Skyrim tab is for game backups only.
 - Any future feature that creates persistent recovery copies must update Backup Manager inventory/action support in the same change, or explicitly document the missing integration.
+
+
+## Persistent verified Pandora release cache (2026-12-17)
+
+- User asked whether the Pandora download is retained and requested that Wyrd keep and reuse it.
+- Previous behavior: `install_pandora()` downloaded to a temporary file in the selected MO2 Mods directory and deleted the archive after extraction. So it was NOT retained.
+- New behavior: `_cached_verified_archive()` stores the pinned archive under `managed_paths()["root"]/downloads/pandora/Pandora_Behaviour_Engine_<version>.zip`.
+- On every install, Wyrd checks the cache path for symlinks/non-regular files, enforces the archive size limit, computes SHA-256 against the pinned release digest, and reuses only an exact checksum match. Missing/corrupt regular cache entries are downloaded again to a unique temporary file, verified by existing streaming downloader, then atomically moved into cache. Cache symlink/unsafe path is refused. The cached archive is no longer deleted after extraction.
+- Installer result includes `archive` and `archive_reused`; workflow logs whether it downloaded and saved or reused the verified local archive.
+- Added `qt-ui/tests/test_pandora_manager.py` tests for first download then reuse, corrupt-cache replacement, and symlink refusal.
+- Commits: cache implementation `f664804d75a077c6735f675dc040d269eb0ee7e4`; tests `7e39cd4683ab25ddd33ae5a856c850cd60c8c013`; workflow logging `4a76de75a0f0f3a35a1eb1877bf0cfc7d5f29560`.
+- Backup Manager policy remains: profile modlist backups created by Pandora must be inventoried under MO2/Profile (not Skyrim). This is still a follow-up; do not create additional persistent backup writers without wiring them into Backup Manager.
+- Tests not run in this editing session. GitHub Actions remain paused through 2027-01-01.
