@@ -94,5 +94,52 @@ class PandoraArchiveCacheTests(unittest.TestCase):
         self.assertEqual(outside.read_bytes(), self.payload)
 
 
+
+class PandoraProfileRollbackTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.prefix = self.root / "pfx"
+        self.profile = self.prefix / "drive_c" / "MO2" / "profiles" / "Default"
+        self.profile.mkdir(parents=True)
+        self.modlist = self.profile / "modlist.txt"
+        self.original = b"+Unofficial Skyrim Special Edition Patch\\n-Some Other Mod\\n"
+        self.modlist.write_bytes(self.original)
+        self.instance = {
+            "selected_profile_status": "verified",
+            "selected_profile_path": str(self.profile),
+        }
+
+    def test_profile_activation_can_be_safely_rolled_back_from_verified_backup(self):
+        activation = pandora_manager.enable_pandora_in_selected_profile(
+            self.instance, self.prefix
+        )
+        self.assertTrue(activation["changed"])
+        self.assertIn(b"+" + pandora_manager.PANDORA_MOD_DIR.encode(), self.modlist.read_bytes())
+        rolled_back = pandora_manager.rollback_pandora_profile_activation(
+            self.instance, self.prefix,
+            backup_path=activation["backup"],
+            expected_sha256=activation["written_sha256"],
+        )
+        self.assertTrue(rolled_back["ok"], rolled_back.get("message"))
+        self.assertEqual(self.modlist.read_bytes(), self.original)
+        self.assertTrue(Path(activation["backup"]).is_file())
+
+    def test_profile_rollback_preserves_modlist_changed_after_activation(self):
+        activation = pandora_manager.enable_pandora_in_selected_profile(
+            self.instance, self.prefix
+        )
+        user_edit = self.modlist.read_bytes() + b"+User Added Mod\\n"
+        self.modlist.write_bytes(user_edit)
+        rolled_back = pandora_manager.rollback_pandora_profile_activation(
+            self.instance, self.prefix,
+            backup_path=activation["backup"],
+            expected_sha256=activation["written_sha256"],
+        )
+        self.assertFalse(rolled_back["ok"])
+        self.assertIn("changed after Pandora activation", rolled_back["message"])
+        self.assertEqual(self.modlist.read_bytes(), user_edit)
+
 if __name__ == "__main__":
     unittest.main()
