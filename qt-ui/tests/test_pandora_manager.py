@@ -201,6 +201,26 @@ class PandoraRemovalOwnershipTests(unittest.TestCase):
         with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "pinned Wyrd release"):
             pandora_manager.verify_pandora_package(self.target)
 
+
+    def test_package_verifier_rejects_case_colliding_manifest_paths(self):
+        marker_path = self.target / pandora_manager.PANDORA_MARKER
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        duplicate = dict(marker["files"][0], path="BIN/Pandora Behaviour Engine+.exe")
+        marker["files"].append(duplicate)
+        marker_path.write_text(json.dumps(marker), encoding="utf-8")
+        with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "duplicate or case-colliding"):
+            pandora_manager.verify_pandora_package(self.target)
+
+    def test_remove_preserves_sibling_pandora_output_and_generated_data(self):
+        output = self.mods / "Pandora Output"
+        output.mkdir()
+        generated = output / "generated.hkx"
+        generated.write_bytes(b"user-generated output")
+        result = pandora_manager.remove_pandora(self.mods)
+        self.assertTrue(result["ok"])
+        self.assertEqual(generated.read_bytes(), b"user-generated output")
+        self.assertTrue(output.is_dir())
+
     def test_remove_refuses_and_preserves_unexpected_empty_directory(self):
         unexpected = self.target / "user-notes"
         unexpected.mkdir()
