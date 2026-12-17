@@ -830,3 +830,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Corrected the test fixture byte strings to contain actual newline escapes. Production validation and inventory behavior are unchanged.
 - Commit: `eb160e5927f4987746f84ea20153cf824afd2bd3`.
 - Pull and rerun locally: `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. No GitHub Actions.
+
+
+## Wine registry backup deletion support (2026-12-17)
+
+- User reported Delete disabled for all Wine title-bar/decorations/MO2 appearance backups in Backup Manager.
+- Enabled deletion only for verified, unused Wine registry backups in the validated existing Skyrim AppID 489830 prefix. Discovery still excludes invalid files, symlinks and backups already marked restored.
+- Added guarded deletion that revalidates exact parent directory, AppID, WINE REGISTRY Version 2 header and recognized Wyrd filename family immediately before unlinking. It deletes only the selected backup file; live user.reg, prefix configuration, game files and saves are untouched. The UI asks for explicit confirmation and explains rollback is lost.
+- Added a unit test proving the backup is removed while live user.reg remains.
+- Not locally tested in this editing session. Run venv unit suite after pull; no GitHub Actions.
