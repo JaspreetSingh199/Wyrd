@@ -80,7 +80,7 @@ class PandoraHealthTests(unittest.TestCase):
 
     def test_detects_disabled_pandora_output_mod(self):
         (self.profile / "modlist.txt").write_text(
-            "+" + PANDORA_MOD_DIR + "\\n-Pandora Output\\n", encoding="utf-8"
+            "+" + PANDORA_MOD_DIR + "\n-Pandora Output\n", encoding="utf-8"
         )
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
             result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
