@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem, QPushButton, QWidget, QFrame, QComboBox, QSizePolicy,
 )
 from ui_components import style_combo_popup
+from pandora_health import inspect_pandora_instance
 
 
 def _instance_label(instance: dict) -> str:
@@ -190,6 +191,29 @@ class Mo2LibraryDialog(QFrame):
             name = QLabel(instance.get("name") or "Unnamed MO2 instance")
             name.setObjectName("instanceName")
             identity_row.addWidget(name)
+            # Tool health is independent of Skyrim launch readiness. Inspect
+            # Pandora separately for every discovered MO2 instance.
+            try:
+                health = inspect_pandora_instance(
+                    instance,
+                    Path(self.prefix_path),
+                    Path(self.install_path),
+                    Path(self.game_path),
+                )
+            except Exception as error:
+                health = {
+                    "ok": False,
+                    "tooltip": f"Pandora health could not be checked: {error}",
+                }
+            pandora_health = QLabel("●")
+            pandora_health.setObjectName("toolHealthIndicator")
+            pandora_health.setStyleSheet(
+                "color: #55c982;" if health.get("ok") else "color: #ef6262;"
+            )
+            pandora_health.setToolTip("Pandora · " + (
+                "All checks passed." if health.get("ok") else "Needs attention."
+            ) + "\\n\\n" + str(health.get("tooltip") or "No diagnostic details available."))
+            identity_row.addWidget(pandora_health)
             meta = QLabel(f"◈  {mode}")
             meta.setObjectName("instanceMeta")
             identity_row.addWidget(meta)
