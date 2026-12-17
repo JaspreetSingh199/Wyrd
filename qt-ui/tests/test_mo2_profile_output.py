@@ -53,6 +53,20 @@ class Mo2ProfileOutputTests(unittest.TestCase):
         )
 
 
+    def test_reads_mo2_url_encoded_executable_title_key(self):
+        self.ini.write_text(
+            "[General]\\n"
+            "[custom_overwrites]\\n"
+            "Pandora%20Behaviour%20Engine=Pandora Output\\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            read_executable_output_mod(
+                self.instance, self.prefix, "Pandora Behaviour Engine"
+            ),
+            "Pandora Output",
+        )
+
     def test_readback_failure_rolls_back_exact_original_settings_bytes(self):
         original = self.ini.read_bytes()
         with (
