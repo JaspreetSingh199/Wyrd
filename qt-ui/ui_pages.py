@@ -1761,13 +1761,6 @@ class MainWindowPagesMixin:
         )
         self.mo2_pandora_troubleshoot_button.clicked.connect(self.troubleshoot_pandora_from_page)
         pandora_actions.addWidget(self.mo2_pandora_troubleshoot_button)
-        self.mo2_pandora_repair_button = QPushButton("Repair Pandora registration")
-        self.mo2_pandora_repair_button.setObjectName("secondaryAction")
-        self.mo2_pandora_repair_button.setToolTip(
-            "Rebuild the reserved Pandora executable entry from Wyrd's verified installation, even if MO2 cannot parse its current path."
-        )
-        self.mo2_pandora_repair_button.clicked.connect(self.repair_pandora_registration_from_page)
-        pandora_actions.addWidget(self.mo2_pandora_repair_button)
         pandora_panel.layout().addLayout(pandora_actions)
         add_info_button(
             pandora_actions, self, "Pandora title-bar workaround",
