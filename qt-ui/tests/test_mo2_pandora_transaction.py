@@ -180,7 +180,8 @@ class PandoraInstallTransactionTests(unittest.TestCase):
         self.assertEqual(marker.read_text(encoding="utf-8"), "preserve")
         self.assertTrue(host.pandora_mod.is_dir(), "package remains while a rollback step needs attention")
         self.assertTrue(any("retained the managed package" in line for line in host.logs))
-        self.assertTrue(any("injected output rollback exception" in line for line in host.logs) is False)
+        self.assertTrue(any("injected output rollback exception" in line for line in host.logs))
+        self.assertTrue(any("injected registration rollback exception" in line for line in host.logs))
         self.assertTrue(host.progress.closed)
 
 
