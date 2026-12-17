@@ -525,8 +525,11 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
             except (OSError, RuntimeError, ValueError):
                 pass
     if game is not None:
-        from registry_backup import discover_registry_backups
-        results.extend(discover_registry_backups(game))
+        try:
+            from registry_backup import discover_registry_backups
+            results.extend(discover_registry_backups(game))
+        except (OSError, RuntimeError, ValueError):
+            pass
         results.extend(_manifest_inventory(game))
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
