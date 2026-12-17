@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pandora_manager import PANDORA_MARKER, PANDORA_MOD_DIR
+from pandora_manager import PANDORA_MARKER, PANDORA_MOD_DIR, PANDORA_SHA256, PANDORA_VERSION
 from pandora_health import inspect_pandora_instance
 
 
@@ -30,7 +30,8 @@ class PandoraHealthTests(unittest.TestCase):
         self.marker = {
             "owner": "Wyrd",
             "tool": "pandora-behaviour-engine-plus",
-            "version": "test",
+            "version": PANDORA_VERSION,
+            "archive_sha256": PANDORA_SHA256,
             "files": [{
                 "path": payload.name,
                 "size": payload.stat().st_size,
@@ -70,6 +71,14 @@ class PandoraHealthTests(unittest.TestCase):
             result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
         self.assertFalse(result["ok"])
         self.assertIn("disabled", result["tooltip"])
+
+    def test_detects_marker_for_different_pinned_release(self):
+        marker = dict(self.marker, archive_sha256="0" * 64)
+        (self.mod / PANDORA_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("currently pinned Pandora release", result["tooltip"])
 
     def test_detects_modified_managed_file(self):
         (self.mod / "Pandora Behaviour Engine+.exe").write_bytes(b"changed")
