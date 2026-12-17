@@ -1402,3 +1402,9 @@ restore/delete action by design.
 - Do not run GitHub Actions; CI quota remains paused until 2027-01-01.
   DeepSeek is not needed. Never modify `main`, AppID 489830 prefix/saves,
   physical Skyrim files, or pre-existing Pandora Output data.
+
+- Follow-up source review caught and corrected a missed second call-site conversion:
+  `remove_mo2_executable()` now also reads `original_bytes` before parsing and
+  passes those exact bytes to the shared helper. This prevents an undefined local
+  and ensures both registration and removal use the same exclusive backup path.
+- Correction commit: `5b3f457b5324a9d8402b1b2fe3b29b3684d44a3c`.
