@@ -17,11 +17,12 @@ from proton_runtime import _steam_root_for_game
 from mo2_instances import _resolve_windows_path
 from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
-from mo2_profile_output import configure_executable_output_mod
+from mo2_profile_output import configure_executable_output_mod, rollback_executable_output_mod
 from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
     install_pandora, remove_pandora, enable_pandora_in_selected_profile,
+    rollback_pandora_profile_activation,
 )
 
 
@@ -546,6 +547,11 @@ class Mo2ToolWorkflowMixin:
         context = getattr(self, "_pandora_install_context", None)
         progress = getattr(self, "_pandora_install_progress", None)
         installed = result.get("installed") if result.get("ok") else None
+        transaction = {
+            "registered_binary": None,
+            "output_setting": None,
+            "profile_activation": None,
+        }
         try:
             if not result.get("ok"):
                 raise PandoraInstallError(result.get("message", "Pandora package installation failed."))
@@ -572,20 +578,20 @@ class Mo2ToolWorkflowMixin:
             )
             if not registered.get("ok"):
                 raise PandoraInstallError(registered.get("message", "Could not register Pandora in MO2."))
+            transaction["registered_binary"] = binary_win
+
             output_setting = configure_executable_output_mod(
                 context["instance"], prefix, title="Pandora Behaviour Engine",
                 output_mod="Pandora Output", mods_root=context["mods_path"],
             )
             if not output_setting.get("ok"):
-                rollback = remove_mo2_executable(
-                    context["instance"], prefix, title="Pandora Behaviour Engine",
-                    binary=binary_win,
-                )
-                detail = output_setting.get("message", "MO2 output setting failed.")
-                if not rollback.get("ok"):
-                    detail += " The executable registration rollback also failed: " + rollback.get("message", "unknown error")
-                raise PandoraInstallError(detail)
+                raise PandoraInstallError(output_setting.get("message", "MO2 output setting failed."))
+            if output_setting.get("changed"):
+                transaction["output_setting"] = output_setting
+
             profile_activation = enable_pandora_in_selected_profile(context["instance"], prefix)
+            if profile_activation.get("changed"):
+                transaction["profile_activation"] = profile_activation
             self._log(
                 "Enabled Wyrd - Pandora Behaviour Engine in selected MO2 profile "
                 f"{context['instance'].get('selected_profile', 'selected')}. "
@@ -613,13 +619,67 @@ class Mo2ToolWorkflowMixin:
             )
             self.refresh_mo2_tool_inventory()
         except Exception as error:
+            rollback_issues = []
+            # Compensate in reverse order. Each step is independent so one
+            # failed recovery never prevents later safe cleanup attempts.
+            activation = transaction.get("profile_activation")
+            if activation and activation.get("backup") and activation.get("written_sha256"):
+                restored = rollback_pandora_profile_activation(
+                    context["instance"], context["prefix"],
+                    backup_path=activation["backup"],
+                    expected_sha256=activation["written_sha256"],
+                )
+                if not restored.get("ok"):
+                    rollback_issues.append("Profile modlist: " + restored.get("message", "rollback failed"))
+                else:
+                    self._log("Pandora transaction rollback: " + restored.get("message", "profile restored"))
+            output_state = transaction.get("output_setting")
+            if output_state:
+                restored = rollback_executable_output_mod(
+                    context["instance"], context["prefix"],
+                    expected_bytes=output_state["expected_bytes"],
+                    original_bytes=output_state.get("original_bytes"),
+                )
+                if not restored.get("ok"):
+                    rollback_issues.append("Profile output setting: " + restored.get("message", "rollback failed"))
+                else:
+                    self._log("Pandora transaction rollback: " + restored.get("message", "output setting restored"))
+            registered_binary = transaction.get("registered_binary")
+            if registered_binary and context is not None:
+                removed = remove_mo2_executable(
+                    context["instance"], context["prefix"],
+                    title="Pandora Behaviour Engine", binary=registered_binary,
+                )
+                if not removed.get("ok"):
+                    rollback_issues.append("MO2 executable registration: " + removed.get("message", "rollback failed"))
+                else:
+                    self._log(
+                        "Pandora transaction rollback: removed the exact executable registration. "
+                        f"Recovery backup: {removed.get('backup') or 'not reported'}"
+                    )
             if installed:
                 try:
-                    remove_pandora(Path(installed["mod_path"]).parent)
+                    removed_package = remove_pandora(Path(installed["mod_path"]).parent)
+                    self._log(
+                        "Pandora transaction rollback: removed the verified Wyrd-owned package; "
+                        "Pandora Output was not touched."
+                    )
                 except Exception as cleanup_error:
-                    self._log(f"Pandora install rollback needs attention: {cleanup_error}")
-            self._log(f"Pandora installation failed: {error}")
-            QMessageBox.warning(self, "Pandora installation failed", str(error))
+                    rollback_issues.append("Managed Pandora package: " + str(cleanup_error))
+            if context and context.get("output_created"):
+                try:
+                    output_path = Path(context["output_path"])
+                    if output_path.is_dir() and not output_path.is_symlink():
+                        output_path.rmdir()  # succeeds only if still empty
+                        self._log("Pandora transaction rollback: removed the empty output folder created by this install.")
+                except OSError:
+                    # Preserve it if another process/user has populated it.
+                    self._log("Pandora transaction rollback: retained the newly created Pandora Output folder because it is no longer empty or could not be safely removed.")
+            detail = str(error)
+            if rollback_issues:
+                detail += "\n\nRollback needs attention:\n- " + "\n- ".join(rollback_issues)
+            self._log(f"Pandora installation failed: {detail}")
+            QMessageBox.warning(self, "Pandora installation failed", detail)
             self.refresh_mo2_tool_inventory()
         finally:
             if progress is not None:
