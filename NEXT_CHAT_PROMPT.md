@@ -1045,3 +1045,31 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   - `54bcf28` add workflow wiring test.
 - **Validation pending:** no local test suite was run in this editing session. Do not trigger GitHub Actions while CI quota is paused. User should run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v` locally and report failures. Review the new profile path checks and run a manual MO2-closed restore/delete test before treating this feature as accepted.
 - The canonical development branch remains `feature/pandora-output-registry-backups`; do not create feature branches or modify `main`.
+
+## MO2 Profile backup integrity hardening (2026-12-17)
+
+- Audited the new MO2 Profile Backup Manager path against its stated policy:
+  hash-verified new backups are restorable/deletable; legacy timestamp-only
+  backups must remain visible but protected.
+- Found a direct-call gap: inventory correctly set `can_restore=False` and
+  `can_delete=False` for legacy timestamp-only backups, but the underlying
+  restore/delete functions accepted those files when invoked directly because
+  the embedded digest was optional in the filename parser.
+- Hardened both `restore_mo2_profile_modlist_backup()` and
+  `delete_mo2_profile_modlist_backup()` to reject backups without an embedded
+  SHA-256 before touching the profile or deleting the file.
+- Added regression coverage proving direct restore and delete attempts against
+  a legacy backup are refused, the current modlist remains byte-for-byte
+  unchanged, and the legacy backup remains present.
+- Commits:
+  - `9f069a6` — fail closed on legacy MO2 profile backups.
+  - `56e7348` — test protection for legacy MO2 profile backups.
+- No local test execution was available in this editing session. Run the full
+  project venv suite before relying on this change:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`.
+- GitHub Actions remain paused until 2027-01-01. No prefix, saves, game files,
+  or `main` were modified. DeepSeek is not needed; this is deterministic
+  validation and safety hardening, not reverse engineering.
+- Next: run the local suite; then audit MO2 Profile restore atomicity/read-back
+  verification and manually test Backup Manager restore/delete with Steam,
+  MO2 and Skyrim closed. Preserve legacy backups as protected inventory items.
