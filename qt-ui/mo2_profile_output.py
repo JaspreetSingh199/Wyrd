@@ -26,17 +26,15 @@ def _profile_ini(instance: dict, prefix_root: Path | str) -> Path:
     ini = resolved / "settings.ini"
     if ini.is_symlink():
         raise RuntimeError("The selected settings.ini is a symlink.")
-    if not ini.exists():
-        # MO2 creates settings.ini for profile-specific settings. Do not create
-        # a guessed layout when the selected profile has never persisted one.
-        raise RuntimeError("The selected profile has no settings.ini; open it once in MO2 and retry.")
-    if not ini.is_file():
+    if ini.exists() and not ini.is_file():
         raise RuntimeError("The selected settings.ini is not a regular file.")
     return ini
 
 
 def read_executable_output_mod(instance: dict, prefix_root: Path | str, title: str) -> str:
     ini = _profile_ini(instance, prefix_root)
+    if not ini.exists():
+        return ""
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.optionxform = str
     parser.read(ini, encoding="utf-8-sig")
@@ -66,7 +64,7 @@ def configure_executable_output_mod(
         return {"ok": False, "message": "Close MO2 before changing profile-specific output settings."}
 
     try:
-        original = ini.read_text(encoding="utf-8-sig")
+        original = ini.read_text(encoding="utf-8-sig") if ini.exists() else ""
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
         parser.read_string(original)
@@ -100,7 +98,8 @@ def configure_executable_output_mod(
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = ini.with_name(f"settings.ini.wyrd-output-backup-{stamp}")
-        shutil.copy2(ini, backup)
+        if ini.exists():
+            shutil.copy2(ini, backup)
         fd, temporary = tempfile.mkstemp(prefix=".wyrd-profile-", dir=str(ini.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -116,8 +115,11 @@ def configure_executable_output_mod(
         verified.read(ini, encoding="utf-8-sig")
         actual = verified.get("custom_overwrites", title, fallback="").strip()
         if actual != output_mod:
-            shutil.copy2(backup, ini)
+            if backup.exists():
+                shutil.copy2(backup, ini)
+            else:
+                ini.unlink(missing_ok=True)
             return {"ok": False, "message": "MO2 profile output setting failed read-back; the original settings.ini was restored."}
-        return {"ok": True, "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.", "backup": str(backup)}
+        return {"ok": True, "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.", "backup": str(backup) if backup.exists() else None}
     except (OSError, ValueError, configparser.Error, RuntimeError) as error:
         return {"ok": False, "message": f"Could not safely configure the selected MO2 profile: {error}"}
