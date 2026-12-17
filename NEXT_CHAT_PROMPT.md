@@ -1978,3 +1978,11 @@ User clarified the desired scope: no broader UI polish now. Only make the Pandor
 - Fixed the Pandora health tooltip separator: source had a double-escaped \`\\n\\n\`, which displayed literal backslash-n characters. It now uses real Python newline escapes (\`"\n\n"\`) so the detail begins on a new paragraph.
 - User confirmed Pandora install and removal both work correctly. Do not reopen or refactor those workflows.
 - Commit: \`841c9a7\`.
+
+## V2 backlog — Pandora updater
+- Add a dedicated **Update Pandora** capability in V2.
+- It should check the currently installed Pandora version against the latest supported/release version, show the proposed version and release notes, and require explicit user confirmation before updating.
+- Preserve the existing Pandora Output mod and all generated files. Preserve the current MO2 profile's output routing and executable registration where valid; verify them after update.
+- Back up any MO2 profile/configuration files that the update workflow must change, using the existing Backup Manager ownership/hash conventions.
+- Require MO2 to be closed, use a staged download and package verification, and fail safely without replacing the working installation if validation fails.
+- Do not implement this during the current V1 cleanup. Pandora install/remove and troubleshooting are already working; leave them stable.
