@@ -97,7 +97,7 @@ def register_mo2_executable(
                     return {"ok": False, "message": f"An executable titled '{title}' is already registered in this instance."}
             next_index = size + 1
             header = re.search(
-                r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#][^\\r\\n]*)?\\r?$",
+            r"(?im)^[\t]*\[customExecutables\][ \t]*(?:[;#][^\r\n]*)?\r?$",
                 original,
             )
             if not header:
@@ -194,7 +194,7 @@ def remove_mo2_executable(
         # comments. Normalize only this header in a parser-only copy; preserve
         # the original bytes/text for the surgical edit below.
         normalized_for_parser = re.sub(
-            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#][^\\r\\n]*)?\\r?$",
+            r"(?im)^[\t]*\[customExecutables\][ \t]*(?:[;#][^\r\n]*)?\r?$",
             "[customExecutables]",
             original,
         )
@@ -220,7 +220,7 @@ def remove_mo2_executable(
         # ConfigParser already confirmed the section exists. Accept harmless
         # indentation and trailing comments in QSettings' section header.
         header = re.search(
-            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#][^\\r\\n]*)?\\r?$",
+            r"(?im)^[\t]*\[customExecutables\][ \t]*(?:[;#][^\r\n]*)?\r?$",
             original,
         )
         if not header:
@@ -272,7 +272,7 @@ def remove_mo2_executable(
         verify = configparser.ConfigParser(interpolation=None, strict=False)
         verified_text = config_path.read_text(encoding="utf-8")
         verified_text = re.sub(
-            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#][^\\r\\n]*)?\\r?$",
+            r"(?im)^[\t]*\[customExecutables\][ \t]*(?:[;#][^\r\n]*)?\r?$",
             "[customExecutables]",
             verified_text,
         )
