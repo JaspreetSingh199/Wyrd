@@ -78,14 +78,15 @@ def register_mo2_executable(
             if not size_match:
                 raise ValueError("MO2 executable array has no recognizable size field.")
             section_text = section_text[:size_match.start()] + f"size={next_index}" + section_text[size_match.end():]
+            fields = (
+                ("title", title), ("binary", binary),
+                ("arguments", arguments), ("workingDirectory", working_directory),
+            )
+            if create_files_in_mod:
+                fields += (("createFilesInMod", "true"), ("outputMod", output_mod))
             entry_lines = "".join(
                 f"{next_index}\\{key}={_encode_qsettings_value(value)}\n"
-                for key, value in (
-                    ("title", title), ("binary", binary),
-                    ("arguments", arguments), ("workingDirectory", working_directory),
-                    *(("createFilesInMod", "true"), ("outputMod", output_mod)) if create_files_in_mod else (),
-                    *(("createFilesInMod", "true"), ("outputMod", output_mod)) if create_files_in_mod else (),
-                )
+                for key, value in fields
             )
             updated = original[:header.end()] + section_text.rstrip("\r\n") + "\n" + entry_lines + original[end:]
         else:
