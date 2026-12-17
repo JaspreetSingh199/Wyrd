@@ -129,11 +129,15 @@ class WineThemeTests(unittest.TestCase):
             "InactiveTitleText", "TitleText", "WindowFrame",
         }
         before = (self.pfx / "user.reg").read_bytes()
-        imported_text = {}
+        calls = []
 
         def fake_run(args, **kwargs):
-            if "/S" in args:
-                imported_text["value"] = Path(args[-1]).read_bytes().decode("utf-16")
+            calls.append(args)
+            if "query" in args:
+                output = "\n".join(
+                    f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys)
+                )
+                return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = [
@@ -156,10 +160,10 @@ class WineThemeTests(unittest.TestCase):
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(Path(result["backup"]).read_bytes(), before)
-        for key in decoration_keys:
-            self.assertIn(f'"{key}"="{colors[key]}"', imported_text["value"])
-        self.assertNotIn('"Window"=', imported_text["value"])
-        self.assertNotIn('"WindowText"=', imported_text["value"])
+        add_calls = [call for call in calls if "add" in call]
+        self.assertEqual(len(add_calls), len(decoration_keys))
+        self.assertTrue(all("runinprefix" in call for call in add_calls))
+        self.assertFalse(any("/S" in call for call in calls))
         self.assertEqual((self.pfx / "user.reg").read_bytes(), before)
 
     def test_color_export_parser_accepts_utf16_without_bom_and_hku_alias(self):
