@@ -1,12 +1,12 @@
 # Wyrd MO2 Tool Integration — Handoff
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
-Working branch: `v1-extension-mo2-tool-integration`
-Latest branch head before this handoff update:
-`06c90d65bc7e59a13669dbc9b6bd8ece534e8aef`
+Canonical working branch: `feature/pandora-output-registry-backups`
+Latest code commit validated by the user: `a91b11b02fad91e3e5602b34a1988dec06cb52d2`
 
-Do not modify `main`. Keep all work on the branch above unless the user
-explicitly directs otherwise. Do not merge or open a PR unless asked.
+Do not modify `main`. Keep all work on the canonical branch above. Do not
+create or switch to other feature/work branches. Do not merge or open a PR
+unless asked.
 
 ## Safety and product constraints
 
@@ -1094,3 +1094,28 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Validation is still pending; no local test suite was run. Run the complete
   venv suite before relying on these changes. Keep GitHub Actions paused until
   2027-01-01.
+
+
+## Local full-suite validation — 2026-12-17
+
+- User pulled `feature/pandora-output-registry-backups` from
+  `5beb8e8` to `a91b11b` (fast-forward; 9 files changed).
+- User ran:
+  `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`
+- Result: **423 tests passed; 0 failures/errors** (`Ran 423 tests in 0.834s`,
+  `OK`). This includes the MO2 Profile legacy-backup protection, verified
+  backup creation, restore read-back/rollback tests, and Wine theme revert
+  regression test.
+- This supersedes the earlier pending-local-suite notes above. The MO2 Profile
+  backup implementation is now locally unit-test validated. Manual
+  Backup Manager restore/delete with Steam, MO2 and Skyrim closed is still
+  outstanding; do not treat that physical workflow as accepted yet.
+- GitHub Actions remain paused until 2027-01-01. Do not trigger CI.
+- Next development priority remains safe per-instance Pandora repair/reinstall.
+  Current installer refuses to overwrite an existing Pandora mod folder and
+  removal refuses modified/unexpected contents. Design repair so it never
+  overwrites or deletes ambiguous/modified content; preserve the separate
+  `Pandora Output` mod and all generated data. Existing per-instance health
+  checks are read-only; repair/reinstall is not implemented.
+- DeepSeek is not needed for this deterministic Qt/Python workflow. No
+  AppID 489830 prefix, saves, physical Skyrim files, or `main` were touched.
