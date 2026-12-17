@@ -542,6 +542,52 @@ def _wine_theme_registry_inventory(game: Path) -> list[dict]:
     return results
 
 
+def delete_wine_theme_registry_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Delete one verified, unused Wyrd Wine registry snapshot from AppID 489830."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
+    game = game.resolve(strict=True)
+    from proton_runtime import _steam_root_for_game
+    from steam_prefix import steam_compat_prefix
+    from wine_theme import _is_valid_wine_registry_backup
+
+    steam_root = _steam_root_for_game(game, Path.home())
+    prefix = steam_compat_prefix(steam_root)
+    if prefix.is_symlink() or not prefix.is_dir():
+        raise RuntimeError("The existing Skyrim AppID 489830 Proton prefix is missing or unsafe.")
+    prefix = prefix.resolve(strict=True)
+    if prefix.name != "489830":
+        raise RuntimeError("Refusing to delete outside Skyrim AppID 489830.")
+    pfx = prefix / "pfx"
+    if pfx.is_symlink() or not pfx.is_dir():
+        raise RuntimeError("The existing Skyrim Proton prefix directory is missing or unsafe.")
+    pfx = pfx.resolve(strict=True)
+    if pfx.parent != prefix:
+        raise RuntimeError("The Wine registry backup directory is outside the validated prefix.")
+
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected Wine registry backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    if resolved.parent != pfx or not _is_valid_wine_registry_backup(resolved):
+        raise RuntimeError("The selected file is not a valid Wine registry backup in Skyrim's existing prefix.")
+    allowed = {
+        "user.reg.wyrd-theme-backup-",
+        "user.reg.wyrd-decorations-backup-",
+        "user.reg.wyrd-mo2-appearance-backup-",
+    }
+    if not any(resolved.name.startswith(prefix_name) for prefix_name in allowed):
+        raise RuntimeError("The selected Wine registry backup is not a recognized Wyrd recovery copy.")
+    if Path(str(resolved) + ".restored").exists():
+        raise RuntimeError("This Wine registry backup has already been restored and is not eligible for deletion here.")
+    if not _is_valid_wine_registry_backup(resolved):
+        raise RuntimeError("Wine registry backup failed header validation.")
+    reclaimed = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
+
+
 def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
     """Build the central backup inventory without creating or changing storage."""
     results: list[dict] = []
