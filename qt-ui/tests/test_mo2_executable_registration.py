@@ -255,5 +255,40 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         self.assertIn("already registered", result["message"])
 
 
+    def test_registers_when_custom_executables_header_uses_crlf(self):
+        self.ini.write_bytes(
+            b"[General]\r\ngameName=Skyrim Special Edition\r\n"
+            b"[customExecutables]\r\nsize=0\r\n"
+        )
+        result = self.register()
+        self.assertTrue(result["ok"], result.get("message"))
+        raw = self.ini.read_bytes()
+        self.assertIn(b"[customExecutables]\r\n", raw)
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(raw.decode("utf-8"))
+        self.assertEqual(parser["customExecutables"].get("size"), "1")
+        self.assertEqual(parser["customExecutables"].get(r"1\\title"), "WyrdHi")
+
+    def test_removes_registration_when_custom_executables_header_uses_crlf(self):
+        self.ini.write_bytes(
+            b"[General]\r\ngameName=Skyrim Special Edition\r\n"
+            b"[customExecutables]\r\nsize=1\r\n"
+            b"1\\\\title=Pandora Behaviour Engine\r\n"
+            b"1\\\\binary=Z:/stale/Pandora.exe\r\n"
+        )
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": []}):
+            result = remove_mo2_executable(
+                self.instance, self.prefix,
+                title="Pandora Behaviour Engine", binary="",
+            )
+        self.assertTrue(result["ok"], result.get("message"))
+        raw = self.ini.read_bytes()
+        self.assertIn(b"[customExecutables]\r\n", raw)
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(raw.decode("utf-8"))
+        self.assertEqual(parser["customExecutables"].get("size"), "0")
+
+
 if __name__ == "__main__":
     unittest.main()
