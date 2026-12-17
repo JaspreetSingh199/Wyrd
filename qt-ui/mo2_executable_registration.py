@@ -99,7 +99,7 @@ def register_mo2_executable(
             )
             updated = original.rstrip() + "\n\n" + block
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = config_path.with_name(config_path.name + f".wyrd-backup-{timestamp}")
         if backup.exists():
             return {"ok": False, "message": "A backup with this timestamp already exists; refusing to overwrite it."}
@@ -201,7 +201,7 @@ def remove_mo2_executable(
                 line = line[:size_match.start()] + f"size={size - 1}" + line[size_match.end():]
             output.append(line)
         updated = original[:header.end()] + "".join(output) + original[end:]
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = config_path.with_name(config_path.name + f".wyrd-backup-{timestamp}")
         if backup.exists():
             return {"ok": False, "message": "A backup with this timestamp already exists; refusing to overwrite it."}
