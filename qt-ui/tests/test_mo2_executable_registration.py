@@ -100,6 +100,27 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         self.assertEqual(section.get(r"2\title"), "Last")
         self.assertEqual(section.get(r"2\binary"), r"Z:\Tools\Last.exe")
 
+    def test_removes_entry_when_section_header_has_indentation_and_comment(self):
+        self.ini.write_text(
+            "[General]\ngameName=Skyrim Special Edition\n"
+            "  [customExecutables] ; QSettings section\n"
+            "size=1\n"
+            r"1\\title=Pandora Behaviour Engine" "\n"
+            r"1\\binary=Z:/stale/Pandora.exe" "\n"
+            r"1\\arguments=-o stale" "\n",
+            encoding="utf-8",
+        )
+        with patch("mo2_executable_registration.detect_mo2_processes",
+                   return_value={"ok": True, "processes": []}):
+            result = remove_mo2_executable(
+                self.instance, self.prefix,
+                title="Pandora Behaviour Engine", binary="",
+            )
+        self.assertTrue(result["ok"], result.get("message"))
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self.ini, encoding="utf-8")
+        self.assertEqual(parser["customExecutables"].get("size"), "0")
+
     def test_remove_refuses_when_mo2_is_running(self):
         self.register()
         with patch("mo2_executable_registration.detect_mo2_processes",
