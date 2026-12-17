@@ -194,6 +194,35 @@ def restore_registry_backup(game_directory: Path, backup_directory: Path) -> dic
                     os.unlink(temporary)
             if _digest(destination) != info["sha256"]:
                 raise RuntimeError(f"Restored registry hive failed SHA-256 verification: {name}")
-    except Exception:
-        raise RuntimeError(f"Registry restore did not complete. Pre-restore safety snapshot retained at {safety['path']}.")
+    except Exception as restore_error:
+        rollback_errors = []
+        try:
+            safety_directory = Path(safety["path"])
+            safety_metadata = json.loads((safety_directory / "backup.json").read_text(encoding="utf-8"))
+            for name, info in safety_metadata["files"].items():
+                source = safety_directory / name
+                destination = registry / name
+                if source.is_symlink() or _digest(source) != info["sha256"] or destination.is_symlink():
+                    raise RuntimeError(f"Safety snapshot validation failed for {name}.")
+                fd, temporary = tempfile.mkstemp(prefix=f".wyrd-rollback-{name}-", dir=str(registry))
+                try:
+                    with os.fdopen(fd, "wb") as handle, source.open("rb") as input_handle:
+                        shutil.copyfileobj(input_handle, handle)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    os.chmod(temporary, int(info.get("mode", 0o600)) & 0o777)
+                    os.replace(temporary, destination)
+                finally:
+                    if os.path.exists(temporary):
+                        os.unlink(temporary)
+                if _digest(destination) != info["sha256"]:
+                    raise RuntimeError(f"Safety rollback verification failed for {name}.")
+        except Exception as rollback_error:
+            rollback_errors.append(str(rollback_error))
+        detail = f"Registry restore failed: {restore_error}. Pre-restore snapshot: {safety['path']}."
+        if rollback_errors:
+            detail += " Automatic rollback also needs attention: " + "; ".join(rollback_errors)
+        else:
+            detail += " The pre-restore registry snapshot was restored and verified."
+        raise RuntimeError(detail) from restore_error
     return {"ok": True, "message": f"Restored verified registry hives. Pre-restore safety snapshot: {safety['path']}", "safety_backup": safety["path"]}
