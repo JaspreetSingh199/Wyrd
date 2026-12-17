@@ -1487,3 +1487,37 @@ restore/delete action by design.
 - Validation pending; expected total remains 440 tests. Run focused and full suite.
 - Keep local untracked experiments, MO2 crash dumps and caches untouched. No CI.
   DeepSeek not needed.
+
+## MO2 backup quiescence test isolation — follow-up correction (2026-12-17)
+
+- The 13:23 user logs showed the previous isolation patch was ineffective:
+  ordinary Backup Manager tests still reached the live host process scan, and
+  three negative tests supplied invalid game paths so they failed before
+  reaching the quiescence guard.
+- Corrected the test boundary: ordinary `BackupManagerTests` now patch
+  `backup_manager._require_mo2_backup_quiescence` directly, guaranteeing
+  host-independent tests without relying on a separately imported module's
+  function binding.
+- Reworked the three negative tests to call the real guard helper directly
+  while mocking `downgrade_preflight.inspect_downgrade_quiescence` for
+  Steam/MO2/Skyrim blocker results. These now test the guard itself rather than
+  being short-circuited by deliberately missing game/backup fixtures.
+- Production validation order is unchanged: each mutation API still validates
+  game, prefix, backup ownership and hashes before invoking the guard directly
+  before its first filesystem mutation. No production safety check was weakened.
+- Expected focused suite: 27 tests, with the former 3 process-scan failures and
+  2 errors removed; expected full suite: 440 tests, with the 3 fixture-order
+  failures removed. These are expectations only until the user runs locally.
+- Validate with:
+  ```bash
+cd ~/Desktop/HW/Wyrd
+git status --short
+git pull
+cd qt-ui
+./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
+./.venv/bin/python -m unittest discover -s tests -v
+```
+- Preserve all untracked experiments, MO2 crash dumps and caches. No
+  `git clean`, reset, or destructive cleanup. GitHub Actions remain
+  paused until 2027-01-01. DeepSeek is not needed. Do not touch `main`,
+  AppID 489830 prefix/saves, physical Skyrim files, or Pandora Output data.
