@@ -81,6 +81,24 @@ class PandoraHealthTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("currently pinned Pandora release", result["tooltip"])
 
+
+    def test_detects_unexpected_empty_package_directory(self):
+        unexpected = self.mod / "unowned-user-data"
+        unexpected.mkdir()
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("unexpected or missing files or directories", result["tooltip"])
+        self.assertTrue(unexpected.is_dir())
+
+    def test_detects_launcher_manifest_path_mismatch(self):
+        marker = dict(self.marker, executable="../outside.exe")
+        (self.mod / PANDORA_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
+            result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
+        self.assertFalse(result["ok"])
+        self.assertIn("launcher path", result["tooltip"])
+
     def test_detects_modified_managed_file(self):
         (self.mod / "Pandora Behaviour Engine+.exe").write_bytes(b"changed")
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
