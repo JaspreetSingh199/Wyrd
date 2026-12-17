@@ -19,6 +19,7 @@ from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
 from mo2_profile_output import configure_executable_output_mod, rollback_executable_output_mod
 from proton_window_manager import start_proton_tool_window_decoration_watch
+from pandora_health import inspect_pandora_instance
 from pandora_manager import (
     PANDORA_MOD_DIR, PandoraInstallError, verify_pandora_package,
     install_pandora, remove_pandora, enable_pandora_in_selected_profile,
@@ -709,6 +710,76 @@ class Mo2ToolWorkflowMixin:
         if progress is not None and not progress.isVisible():
             self._pandora_install_progress = None
 
+
+
+    def troubleshoot_pandora_from_page(self) -> None:
+        """Diagnose Pandora and offer only bounded, explicitly confirmed repairs."""
+        instance = self._selected_mo2_tools_instance()
+        if not instance:
+            QMessageBox.warning(self, "Pandora Repair Troubleshooter", "Select a discovered Skyrim MO2 instance first.")
+            return
+        prefix, install, game, _proton = self._mo2_tool_paths()
+        if prefix is None or install is None or game is None:
+            QMessageBox.warning(self, "Pandora Repair Troubleshooter", "The selected Skyrim MO2/Proton environment is incomplete.")
+            return
+        try:
+            self._require_mo2_closed_for_pandora(prefix)
+            _instance_path, mods_path = self._pandora_instance_paths(instance)
+            mod_path = mods_path / PANDORA_MOD_DIR
+            package = verify_pandora_package(mod_path)
+            output_path = mods_path / "Pandora Output"
+            if output_path.is_symlink() or (output_path.exists() and not output_path.is_dir()):
+                raise PandoraInstallError("Pandora Output exists but is not a safe directory. Nothing was changed.")
+            if not output_path.exists():
+                if QMessageBox.question(
+                    self, "Create Pandora Output",
+                    f"The dedicated output folder is missing. Create only this empty folder?\n\n{output_path}\n\nNo existing data will be modified.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                ) != QMessageBox.StandardButton.Yes:
+                    return
+                output_path.mkdir()
+            result = inspect_pandora_instance(instance, prefix, install, game)
+            failed = [item for item in result["checks"] if not item["ok"]]
+            if not failed:
+                QMessageBox.information(
+                    self, "Pandora Repair Troubleshooter",
+                    "Pandora is healthy. Package integrity, selected-profile activation, MO2 executable registration and output routing all passed.",
+                )
+                self.refresh_mo2_tool_inventory()
+                return
+            profile_failure = next((item for item in failed if item["name"] == "Selected profile activation"), None)
+            if profile_failure:
+                if instance.get("selected_profile_status") != "verified":
+                    raise PandoraInstallError("The selected MO2 profile is not verified. Select a verified profile in MO2/Wyrd and run the troubleshooter again.")
+                if QMessageBox.question(
+                    self, "Enable Pandora in profile",
+                    "Pandora's package is intact, but it is not enabled in the selected profile. Enable only the Wyrd-managed Pandora mod? A byte-for-byte profile backup will be created.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                ) != QMessageBox.StandardButton.Yes:
+                    return
+                enable_pandora_in_selected_profile(instance, prefix)
+                result = inspect_pandora_instance(instance, prefix, install, game)
+            package_check = next((item for item in result["checks"] if item["name"] == "Package files and ownership"), None)
+            if package_check and not package_check["ok"]:
+                raise PandoraInstallError("Pandora package integrity failed. Wyrd will not rewrite MO2 registration for a damaged package. Preserve this folder and reinstall only after deciding how to recover it.\n\n" + package_check["detail"])
+            registration = next((item for item in result["checks"] if item["name"] == "MO2 executable and output routing"), None)
+            if registration and not registration["ok"]:
+                if QMessageBox.question(
+                    self, "Repair Pandora registration",
+                    "The package and profile are verified, but MO2's Pandora registration or output routing needs repair. Rebuild only the reserved Pandora executable entry? Wyrd will back up ModOrganizer.ini first.",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                ) == QMessageBox.StandardButton.Yes:
+                    self.repair_pandora_registration_from_page()
+            final = inspect_pandora_instance(instance, prefix, install, game)
+            details = "\n".join(("✓ " if item["ok"] else "✗ ") + item["name"] + ": " + item["detail"] for item in final["checks"])
+            QMessageBox.information(self, "Pandora troubleshooting result", details)
+            self.refresh_mo2_tool_inventory()
+        except Exception as error:
+            self._log(f"Pandora troubleshooter: {error}")
+            QMessageBox.warning(self, "Pandora Repair Troubleshooter", str(error))
 
     def repair_pandora_registration_from_page(self) -> None:
         """Repair Pandora's reserved MO2 executable entry without relying on parsing its broken path."""
