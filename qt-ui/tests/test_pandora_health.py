@@ -79,7 +79,7 @@ class PandoraHealthTests(unittest.TestCase):
         with patch("mo2_tool_integration.inspect_mo2_tool_entries", side_effect=self._registered):
             result = inspect_pandora_instance(self.instance, self.prefix, self.install, self.game)
         self.assertFalse(result["ok"])
-        self.assertIn("currently pinned Pandora release", result["tooltip"])
+        self.assertIn("pinned Wyrd release", result["tooltip"])
 
 
     def test_detects_unexpected_empty_package_directory(self):
