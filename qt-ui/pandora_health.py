@@ -16,6 +16,31 @@ def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: 
     mods_value = mods_record.get("path") if mods_record.get("status") == "available" else ""
     mods = Path(str(mods_value or (Path(str(instance.get("path") or "")) / "mods"))).expanduser()
     mod = mods / PANDORA_MOD_DIR
+
+    # A genuinely absent package with no Pandora executable registration is a
+    # normal optional-tool state, not a broken installation. Do this check
+    # before requiring Pandora's profile activation or output mod.
+    if not mod.exists() and not mod.is_symlink():
+        try:
+            from mo2_tool_integration import inspect_mo2_tool_entries
+            inventory = inspect_mo2_tool_entries(instance, prefix, install, game)
+            if inventory.get("ok"):
+                registered = [
+                    entry for entry in inventory.get("entries", [])
+                    if entry.get("tool_id") == "pandora"
+                ]
+                if not registered:
+                    return {
+                        "ok": True,
+                        "status": "not_installed",
+                        "checks": [],
+                        "tooltip": "Pandora is not installed in this MO2 instance. This is optional; no action is needed.",
+                    }
+        except Exception:
+            # If registration cannot be inspected, fall through to normal
+            # health checks rather than incorrectly declaring it absent.
+            pass
+
     try:
         if mods.is_symlink() or not mods.is_dir():
             raise OSError("MO2 Mods directory is missing or unsafe.")
