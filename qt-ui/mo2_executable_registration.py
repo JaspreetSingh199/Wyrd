@@ -21,6 +21,30 @@ def _encode_qsettings_value(value: str) -> str:
     value = value.replace("\\", "/")
     return value.replace("\n", "\\n").replace("\r", "\\r")
 
+def _create_verified_backup(config_path: Path, original_bytes: bytes) -> Path:
+    """Create an exclusive, verified MO2 INI backup without following links."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    digest = hashlib.sha256(original_bytes).hexdigest()
+    backup = config_path.with_name(
+        config_path.name + f".wyrd-backup-{timestamp}-{digest[:10]}"
+    )
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    # O_EXCL rejects every pre-existing destination, including dangling symlinks.
+    fd = os.open(str(backup), flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(original_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if hashlib.sha256(backup.read_bytes()).hexdigest() != digest:
+            raise OSError("MO2 INI backup failed SHA-256 verification.")
+    except Exception:
+        backup.unlink(missing_ok=True)
+        raise
+    return backup
+
 
 def register_mo2_executable(
     instance: dict, prefix_root: Path | str, *, title: str, binary: str,
@@ -58,7 +82,8 @@ def register_mo2_executable(
         return {"ok": False, "message": "Close MO2 before adding an executable. No configuration was changed."}
 
     try:
-        original = config_path.read_text(encoding="utf-8-sig")
+        original_bytes = config_path.read_bytes()
+        original = original_bytes.decode("utf-8-sig")
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read_string(original)
         if parser.has_section("customExecutables"):
@@ -100,17 +125,7 @@ def register_mo2_executable(
             )
             updated = original.rstrip() + "\n\n" + block
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        original_digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
-        backup = config_path.with_name(
-            config_path.name + f".wyrd-backup-{timestamp}-{original_digest[:10]}"
-        )
-        if backup.exists():
-            return {"ok": False, "message": "A backup with this timestamp and digest already exists; refusing to overwrite it."}
-        shutil.copy2(config_path, backup)
-        if hashlib.sha256(backup.read_bytes()).hexdigest() != original_digest:
-            backup.unlink(missing_ok=True)
-            return {"ok": False, "message": "MO2 INI backup failed SHA-256 verification; configuration was not changed."}
+        backup = _create_verified_backup(config_path, original_bytes)
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-mo2-", dir=str(config_path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -208,17 +223,7 @@ def remove_mo2_executable(
                 line = line[:size_match.start()] + f"size={size - 1}" + line[size_match.end():]
             output.append(line)
         updated = original[:header.end()] + "".join(output) + original[end:]
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        original_digest = hashlib.sha256(config_path.read_bytes()).hexdigest()
-        backup = config_path.with_name(
-            config_path.name + f".wyrd-backup-{timestamp}-{original_digest[:10]}"
-        )
-        if backup.exists():
-            return {"ok": False, "message": "A backup with this timestamp and digest already exists; refusing to overwrite it."}
-        shutil.copy2(config_path, backup)
-        if hashlib.sha256(backup.read_bytes()).hexdigest() != original_digest:
-            backup.unlink(missing_ok=True)
-            return {"ok": False, "message": "MO2 INI backup failed SHA-256 verification; configuration was not changed."}
+        backup = _create_verified_backup(config_path, original_bytes)
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-mo2-", dir=str(config_path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
