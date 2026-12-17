@@ -119,7 +119,7 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         parser.read(self.ini, encoding="utf-8")
         self.assertEqual(parser["customExecutables"]["size"], "1")
         self.assertEqual(parser["customExecutables"][r"1\title"], "WyrdHi")
-        self.assertEqual(parser["customExecutables"][r"1\binary"], r"Z:\Tools\WyrdHi.exe")
+        self.assertEqual(parser["customExecutables"][r"1\binary"], "Z:/Tools/WyrdHi.exe")
 
     def test_appends_without_replacing_existing_registration(self):
         self.ini.write_text(
