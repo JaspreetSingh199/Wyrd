@@ -561,7 +561,7 @@ def _wine_theme_registry_inventory(game: Path) -> list[dict]:
                     "size_bytes": info.st_size,
                     "modified_at": info.st_mtime,
                     "can_restore": True,
-                    "can_delete": False,
+                    "can_delete": True,
                 })
             except (OSError, RuntimeError, ValueError):
                 continue
