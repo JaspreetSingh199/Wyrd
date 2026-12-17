@@ -622,6 +622,86 @@ class Mo2ToolWorkflowMixin:
         if progress is not None and not progress.isVisible():
             self._pandora_install_progress = None
 
+
+    def repair_pandora_registration_from_page(self) -> None:
+        """Repair Pandora's reserved MO2 executable entry without relying on parsing its broken path."""
+        instance = self._selected_mo2_tools_instance()
+        if not instance:
+            QMessageBox.warning(self, "Pandora registration", "Select a discovered Skyrim MO2 instance first.")
+            return
+        prefix, install, game, _proton = self._mo2_tool_paths()
+        if prefix is None or install is None or game is None:
+            QMessageBox.warning(self, "Pandora registration", "The selected Skyrim MO2/Proton environment is incomplete.")
+            return
+        try:
+            self._require_mo2_closed_for_pandora(prefix)
+            _instance_path, mods_path = self._pandora_instance_paths(instance)
+            mod_path = mods_path / PANDORA_MOD_DIR
+            marker_path = mod_path / PANDORA_MARKER
+            if mod_path.is_symlink() or marker_path.is_symlink() or not marker_path.is_file():
+                raise PandoraInstallError("Wyrd's Pandora ownership marker is missing or unsafe; refusing to rewrite MO2.")
+            import json
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
+            if marker.get("owner") != "Wyrd" or marker.get("tool") != "pandora-behaviour-engine-plus":
+                raise PandoraInstallError("The ownership marker does not identify Wyrd's managed Pandora installation.")
+            relative_exe = Path(str(marker.get("executable") or ""))
+            if relative_exe.is_absolute() or ".." in relative_exe.parts:
+                raise PandoraInstallError("The ownership marker contains an unsafe executable path.")
+            executable = mod_path / relative_exe
+            if executable.is_symlink() or not executable.is_file():
+                raise PandoraInstallError("The managed Pandora executable is missing or unsafe.")
+            output_path = mods_path / "Pandora Output"
+            if output_path.is_symlink() or not output_path.is_dir():
+                raise PandoraInstallError("Pandora Output is missing or unsafe; nothing was changed.")
+            binary_win = self._mo2_host_path_to_windows(executable, prefix)
+            output_win = self._mo2_host_path_to_windows(output_path, prefix)
+            data_path = game / "Data"
+            working_win = self._mo2_host_path_to_windows(data_path, prefix) if data_path.is_dir() and not data_path.is_symlink() else ""
+            if not binary_win or not output_win:
+                raise PandoraInstallError("Pandora paths are not reachable through verified Proton drive mappings.")
+            if QMessageBox.question(
+                self, "Repair Pandora registration",
+                "Rewrite only the reserved 'Pandora Behaviour Engine' executable entry using paths from Wyrd's verified installation?\n\n"
+                f"Binary: {binary_win}\nStart in: {working_win or '(empty)'}\nOutput: {output_win}\n\n"
+                "MO2 must be closed. A backup of ModOrganizer.ini will be created. Other executables, mods and generated files will be preserved.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            removed = remove_mo2_executable(instance, prefix, title="Pandora Behaviour Engine", binary="")
+            if not removed.get("ok"):
+                raise PandoraInstallError(removed.get("message", "Could not uniquely remove the reserved Pandora entry."))
+            registered = register_mo2_executable(
+                instance, prefix, title="Pandora Behaviour Engine",
+                binary=binary_win, arguments=f'-o "{output_win}"',
+                working_directory=working_win,
+            )
+            if not registered.get("ok"):
+                raise PandoraInstallError(
+                    "The old entry was removed but replacement failed: "
+                    + registered.get("message", "unknown error")
+                    + f". Original INI backup: {removed.get('backup')}"
+                )
+            output_result = configure_executable_output_mod(
+                instance, prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=mods_path,
+            )
+            if not output_result.get("ok"):
+                raise PandoraInstallError(
+                    "The executable paths were repaired, but MO2 output routing could not be verified: "
+                    + output_result.get("message", "unknown error")
+                    + f". INI backup: {registered.get('backup')}"
+                )
+            self._log(f"Repaired Pandora executable registration. INI backup: {registered.get('backup')}")
+            QMessageBox.information(
+                self, "Pandora registration repaired",
+                "Pandora's Binary, Start in and -o paths were rebuilt from Wyrd's managed installation and saved using forward slashes. Refresh & Verify, then launch through MO2."
+            )
+            self.refresh_mo2_tool_inventory()
+        except Exception as error:
+            self._log(f"Pandora registration repair failed: {error}")
+            QMessageBox.warning(self, "Pandora registration repair failed", str(error))
+
     def remove_pandora_from_page(self) -> None:
         instance = self._selected_mo2_tools_instance()
         if not instance:
