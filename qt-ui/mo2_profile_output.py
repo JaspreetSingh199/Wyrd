@@ -4,6 +4,7 @@ from __future__ import annotations
 import configparser
 import os
 import shutil
+import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +42,35 @@ def read_executable_output_mod(instance: dict, prefix_root: Path | str, title: s
     if not parser.has_section("custom_overwrites"):
         return ""
     return parser["custom_overwrites"].get(title, "").strip()
+
+
+def _create_verified_output_settings_backup(ini: Path, original_bytes: bytes, stamp: str) -> Path:
+    """Create and verify a protected byte-for-byte copy of profile settings.ini."""
+    digest = hashlib.sha256(original_bytes).hexdigest()
+    backup = ini.with_name(f"settings.ini.wyrd-output-backup-{stamp}-{digest[:10]}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(backup), flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(original_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+        info = backup.lstat()
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            raise RuntimeError("The profile settings backup is not a regular file.")
+        if backup.read_bytes() != original_bytes:
+            raise RuntimeError("MO2 profile settings backup failed byte-for-byte verification.")
+    except Exception:
+        try:
+            info = backup.lstat()
+            if stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode):
+                backup.unlink()
+        except OSError:
+            pass
+        raise
+    return backup
 
 
 def configure_executable_output_mod(
@@ -101,9 +131,7 @@ def configure_executable_output_mod(
             updated = original.rstrip() + "\n" + block
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = ini.with_name(f"settings.ini.wyrd-output-backup-{stamp}")
-        if ini.exists():
-            shutil.copy2(ini, backup)
+        backup = _create_verified_output_settings_backup(ini, original_bytes, stamp) if original_bytes is not None else None
         fd, temporary = tempfile.mkstemp(prefix=".wyrd-profile-", dir=str(ini.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -119,7 +147,7 @@ def configure_executable_output_mod(
         verified.read(ini, encoding="utf-8-sig")
         actual = verified.get("custom_overwrites", title, fallback="").strip()
         if actual != output_mod:
-            if backup.exists():
+            if backup is not None and backup.exists():
                 shutil.copy2(backup, ini)
             else:
                 ini.unlink(missing_ok=True)
@@ -127,7 +155,7 @@ def configure_executable_output_mod(
         return {
             "ok": True, "changed": True,
             "message": f"'{title}' now outputs to '{output_mod}' in profile '{Path(instance['selected_profile_path']).name}'.",
-            "backup": str(backup) if backup.exists() else None,
+            "backup": str(backup) if backup is not None and backup.exists() else None,
             # Internal transaction snapshot: rollback is allowed only while the
             # live file still exactly matches the bytes Wyrd wrote.
             "original_bytes": original_bytes,
