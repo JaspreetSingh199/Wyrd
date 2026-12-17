@@ -1073,3 +1073,24 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Next: run the local suite; then audit MO2 Profile restore atomicity/read-back
   verification and manually test Backup Manager restore/delete with Steam,
   MO2 and Skyrim closed. Preserve legacy backups as protected inventory items.
+
+### MO2 Profile restore read-back and rollback hardening (2026-12-17)
+
+- Continued the Backup Manager audit after the legacy-backup guard.
+- Shared profile backup creation now re-reads the newly written backup and
+  requires byte-for-byte equality before reporting success; a failed write or
+  verification removes the incomplete backup and raises.
+- MO2 Profile restore now verifies the live `modlist.txt` byte-for-byte after
+  atomic replacement. If the replacement or verification fails, it writes
+  the pre-restore safety snapshot to a second same-directory temporary file,
+  atomically restores it, and verifies the rollback. The safety backup is
+  retained in either case.
+- Added a regression test that simulates corruption immediately after the
+  first atomic replace and asserts the previous modlist is restored, the
+  safety copy remains, and temporary files are cleaned up.
+- Commits:
+  - `269c6d2` — verify MO2 profile backups and rollback restores.
+  - `104c397` — test MO2 profile restore rollback verification.
+- Validation is still pending; no local test suite was run. Run the complete
+  venv suite before relying on these changes. Keep GitHub Actions paused until
+  2027-01-01.
