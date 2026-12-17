@@ -75,6 +75,15 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn("self.install_pandora_from_page()", troubleshoot)
         self.assertIn("starting the standard install flow", troubleshoot)
 
+    def test_installer_reconciles_existing_reserved_pandora_registration(self):
+        source = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
+        installer = source.split("def install_pandora_from_page", 1)[1]
+        installer = installer.split("def _on_pandora_install_progress", 1)[0]
+        self.assertIn("existing_pandora", installer)
+        self.assertIn('title="Pandora Behaviour Engine", binary=""', installer)
+        self.assertIn("remove_mo2_executable(", installer)
+        self.assertNotIn("A Pandora executable is already registered", installer)
+
     def test_registration_repair_requires_full_package_verification(self):
         source = (ROOT / "mo2_tool_workflow.py").read_text(encoding="utf-8")
         repair = source.split("def repair_pandora_registration_from_page", 1)[1]
