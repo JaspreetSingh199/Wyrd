@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -114,7 +115,13 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
     def test_adds_executable_to_selected_instance_and_creates_backup(self):
         result = self.register()
         self.assertTrue(result["ok"], result.get("message"))
-        self.assertTrue(Path(result["backup"]).is_file())
+        backup = Path(result["backup"])
+        self.assertTrue(backup.is_file())
+        self.assertRegex(backup.name, r"^ModOrganizer\\.ini\\.wyrd-backup-\\d{8}T\\d{12}Z-[a-f0-9]{10}$")
+        self.assertEqual(
+            hashlib.sha256(backup.read_bytes()).hexdigest()[:10],
+            backup.name.rsplit("-", 1)[-1],
+        )
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(self.ini, encoding="utf-8")
         self.assertEqual(parser["customExecutables"]["size"], "1")
