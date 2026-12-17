@@ -913,3 +913,14 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Repair workflow now tolerates the exact "not found uniquely" result from removal and proceeds to create the registration. This covers the current state where the prior attempt already removed the old entry. Ambiguous/other errors still abort.
 - Commits: `99a18fbaeb1321f26982558d3961a3ee4742e511` (timestamp collision), `ee328a611abbcc9ede0d0943fd5f71bf7730fc39` (repair retry).
 - Not locally tested. No GitHub Actions.
+
+
+## Pandora MO2 mod activation follow-up (2026-12-17)
+
+- User confirmed Pandora launches and animations work; requested Wyrd's Pandora installation also be checked/enabled in MO2.
+- The current feature branch still had a manual instruction to enable `Wyrd - Pandora Behaviour Engine`; previous selected-profile auto-enable work had landed on a different branch and was not present here.
+- Added `enable_pandora_in_selected_profile(instance, prefix_root)` in `qt-ui/pandora_manager.py`. It requires a verified selected profile, ensures the profile remains inside the Skyrim Proton prefix, rejects symlinks/missing or invalid modlists, changes only the exact `Wyrd - Pandora Behaviour Engine` entry to enabled (or appends it), preserves all other mods, and creates a microsecond timestamped profile modlist backup before atomic replacement.
+- Install workflow invokes activation only after Pandora is installed, executable registration succeeds and MO2 output routing is configured. Success message now explicitly confirms the Wyrd Pandora mod is enabled. Pandora Output remains separate and is not auto-enabled.
+- Added tests for appending/enabling only Wyrd's mod, preserving similarly named/other mods, re-enabling a disabled exact entry, backup creation, and refusing unverified/external profiles.
+- Commits: helper `1c4226e5f83f9c34743028347c351b548a35253b`; workflow `9a0c8dc89d279bcf8e70b3698052467d2b05fce1`; tests `407ff9f3e4c627f2845cba6e092d61f8bdd4a180`.
+- Not locally tested. User should pull/reconcile branch and run local venv suite. No GitHub Actions (quota pause).
