@@ -105,8 +105,8 @@ class BackupManagerTests(unittest.TestCase):
         pfx.mkdir(parents=True)
         (pfx / "user.reg").write_bytes(b"registry hive")
         with (
-            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
-            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+            patch("registry_backup._steam_root_for_game", return_value=self.root / "steam"),
+            patch("registry_backup.steam_compat_prefix", return_value=prefix),
         ):
             from registry_backup import create_registry_backup
             created = create_registry_backup(self.game)
