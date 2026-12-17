@@ -325,7 +325,6 @@ def _require_mo2_backup_quiescence() -> None:
 
 def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
     """Restore one verified profile modlist, preserving the current file first."""
-    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
@@ -355,6 +354,7 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
     if modlist.is_symlink() or not modlist.is_file():
         raise RuntimeError("The profile's current modlist is missing or unsafe.")
     current = modlist.read_bytes()
+    _require_mo2_backup_quiescence()
     safety = create_mo2_profile_modlist_backup(resolved.parent, prefix, modlist, current)
     safety_payload = safety.read_bytes()
     fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-modlist-restore-", dir=str(resolved.parent))
@@ -400,7 +400,6 @@ def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) 
 
 def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
     """Delete one verified Wyrd profile modlist backup inside Skyrim's prefix."""
-    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
@@ -426,6 +425,7 @@ def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -
     if match.group(2) and hashlib.sha256(resolved.read_bytes()).hexdigest()[:10] != match.group(2):
         raise RuntimeError("The selected profile backup failed its SHA-256 check.")
     reclaimed = resolved.stat().st_size
+    _require_mo2_backup_quiescence()
     resolved.unlink()
     return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
 
@@ -558,7 +558,6 @@ def _mo2_profile_output_backup_inventory(game: Path) -> list[dict]:
 
 def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
     """Delete one hash-verified Wyrd MO2 INI backup inside Skyrim's prefix."""
-    _require_mo2_backup_quiescence()
     game = Path(game_directory).expanduser()
     if game.is_symlink() or not game.is_dir():
         raise RuntimeError("Detected Skyrim installation is missing or unsafe.")
@@ -588,6 +587,7 @@ def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
     if digest[:10] != match.group(2):
         raise RuntimeError("MO2 INI backup failed its filename SHA-256 check.")
     size = resolved.stat().st_size
+    _require_mo2_backup_quiescence()
     resolved.unlink()
     return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": size}
 
