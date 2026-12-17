@@ -28,7 +28,9 @@ def register_mo2_executable(
     binary = str(binary or "").strip()
     if not title or not binary.lower().endswith(".exe"):
         return {"ok": False, "message": "Enter a title and select a Windows .exe file."}
-    if any(ord(char) < 32 for value in (title, binary, arguments, working_directory) for char in str(value)):
+    if create_files_in_mod and not str(output_mod).strip():
+        return {"ok": False, "message": "An output mod name is required when MO2 output redirection is enabled."}
+    if any(ord(char) < 32 for value in (title, binary, arguments, working_directory, output_mod) for char in str(value)):
         return {"ok": False, "message": "Executable fields cannot contain control characters."}
 
     prefix = Path(prefix_root).expanduser()
@@ -121,7 +123,10 @@ def register_mo2_executable(
         section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
         saved_title = section.get(f"{next_index}\\title", "").strip()
         saved_binary = section.get(f"{next_index}\\binary", "").strip()
-        if saved_title != title or saved_binary != _encode_qsettings_value(binary):
+        saved_create = section.get(f"{next_index}\\\\createFilesInMod", "").strip().casefold()
+        saved_output = section.get(f"{next_index}\\\\outputMod", "").strip()
+        if (saved_title != title or saved_binary != _encode_qsettings_value(binary)
+                or (create_files_in_mod and (saved_create not in {"true", "1"} or saved_output != output_mod))):
             shutil.copy2(backup, config_path)
             return {"ok": False, "message": "MO2 registration read-back did not match. Original configuration was restored from backup."}
         return {"ok": True, "message": f"Added '{title}' to the selected MO2 instance.", "backup": str(backup)}
