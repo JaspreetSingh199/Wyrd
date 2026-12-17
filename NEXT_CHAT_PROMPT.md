@@ -1328,3 +1328,28 @@ Actions; the user paused Actions until 2027-01-01. DeepSeek is not needed.
 Manual Backup Manager restore/delete validation with Steam, MO2 and Skyrim
 closed remains outstanding. The profile-settings entries currently have no
 restore/delete action by design.
+
+
+## MO2 executable-registration INI backup inventory audit (2026-12-17)
+
+- Found that `register_mo2_executable()` and `remove_mo2_executable()`
+  created timestamp-only `ModOrganizer.ini.wyrd-backup-<timestamp>` files,
+  while the central MO2 INI inventory recognized only hash-suffixed names.
+  This left normal registration/removal recovery copies undiscoverable.
+- Updated both creation paths to append the first 10 hex characters of the
+  original INI SHA-256 to the filename, verify the copied backup against the
+  full original digest before modifying the live INI, and refuse to proceed
+  if the backup does not verify.
+- Expanded inventory recognition to include legacy timestamp-only backups.
+  Legacy entries remain visible but have restore/delete disabled. Hash-mismatched
+  new-format entries also remain protected. Only a hash-verified backup may
+  expose the existing delete action; restore remains disabled pending a
+  dedicated guarded MO2-closed restore workflow.
+- Added regression assertions for hash-bearing backups created by registration,
+  plus tests for legacy visibility/protection and hash-mismatch protection.
+- **Validation pending:** expected full suite is now 435 tests (two new
+  Backup Manager tests). Run the focused MO2 executable registration and
+  Backup Manager suites, then the full venv suite. Do not trigger GitHub
+  Actions while CI quota is paused.
+- DeepSeek is not needed. No local Proton prefix, MO2 configuration, Skyrim
+  files or saves were accessed or modified during this repository-only change.
