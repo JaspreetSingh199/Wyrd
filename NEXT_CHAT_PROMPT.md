@@ -851,3 +851,13 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Remaining deliberate protections: active Steam manifest protection, active ContentCatalog recovery transactions, active ReShade compiler rollback, staged Skyrim pre-Apply backups, and active ENB revisions. These cannot be safely deleted while their owning operation still depends on them; their workflow must be explicitly deactivated/released before deletion. Do not weaken those protections casually.
 - Latest commits: MO2/registry helpers `4cc25859c0085e1d9b00e20795a8eece54431c12`, managed registry helper `3d30142822911ee4c3fbae8f0fad559c80c8681d`, UI wiring `1e9e9fa44e01a4b94c5daa892e0a327c888b937e`, MO2 deletion test `e546839ef3eaaff0a435fa6bbfaec518fb8d38a9`.
 - Not locally tested. Run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. No GitHub Actions before 2027-01-01.
+
+
+### Backup Manager deletion test corrections (2026-12-17)
+
+- User's local run: 406 tests, one Wine registry deletion error and one MO2 inventory expectation failure.
+- Wine deletion failure was caused by the fixture writing a literal `\\n` sequence instead of an actual newline in the Wine registry header. Corrected fixture bytes; production header validation remains strict.
+- MO2 test still expected `can_delete=False` from the earlier protected policy. Updated it to expect deletion for a verified filename/hash-matching MO2 INI backup. Hash-mismatched backups remain non-deletable.
+- Wine registry inventory now advertises `can_delete=True` for validated, unused backup files; the delete helper revalidates AppID 489830, exact prefix parent, regular-file status, valid Wine header, recognized filename family and restored marker before unlinking.
+- Commits: Wine inventory delete flag `aff4cd54da7a2f96814f9cd1174b898996b084c4`; test fixture/expectation `3c95c3118be8b493fa88aa18dc054c8be1ce0585`.
+- Not locally tested here. Pull and rerun venv suite. No GitHub Actions.
