@@ -120,14 +120,14 @@ class BackupManagerTests(unittest.TestCase):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         pfx = prefix / "pfx"
         pfx.mkdir(parents=True)
-        (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\\n")
+        (pfx / "user.reg").write_bytes(b"WINE REGISTRY Version 2\n")
         theme = pfx / "user.reg.wyrd-theme-backup-20261216T100000123456Z"
-        theme.write_bytes(b"WINE REGISTRY Version 2\\n;; prior title colours\\n")
+        theme.write_bytes(b"WINE REGISTRY Version 2\n;; prior title colours\n")
         (pfx / "user.reg.wyrd-theme-backup-20261215T100000123456Z").write_bytes(
             b"not a registry"
         )
         restored = pfx / "user.reg.wyrd-theme-backup-20261214T100000123456Z"
-        restored.write_bytes(b"WINE REGISTRY Version 2\\n")
+        restored.write_bytes(b"WINE REGISTRY Version 2\n")
         Path(str(restored) + ".restored").write_text("restored", encoding="ascii")
         with (
             patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
