@@ -1285,7 +1285,8 @@ not the subsequent profile-settings inventory changes listed below.
   - `8b7c47b` — inventory regression tests.
   - `0e91c82` — tab membership regression test.
   - `fe056f0` — import digest helper.
-  - `86fa5d4`, `6b67a13` — initial regression fixture correction commits (superseded by the clean fixture-only follow-up below).\n  - `e859bcf`, `e78055c` — preserve all pre-existing test fixtures and retain only the new backup-inventory / hashed-backup assertions.
+  - `86fa5d4`, `6b67a13` — initial regression fixture correction commits (superseded by the clean fixture-only follow-up below).
+  - `e859bcf`, `e78055c` — preserve all pre-existing test fixtures and retain only the new backup-inventory / hashed-backup assertions.
 - Current code head after those changes: `e78055cb40c69c130f62abf635ba5da99caf8442`.
 
 ### Required local validation now
