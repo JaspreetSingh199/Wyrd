@@ -1886,3 +1886,18 @@ Implemented on `feature/pandora-output-registry-backups`:
 - These tests have NOT been run locally yet. Ask user to pull and run `python -m unittest tests.test_pandora_health` from `qt-ui` (or their normal project test command) before claiming validation.
 - Verify UI for (a) instance never had Pandora, (b) instance after Wyrd Remove Pandora, (c) partially removed package with stale registration. Expected: (a)/(b) neutral Not installed; (c) Needs attention.
 - Do not install Pandora into other instances. Preserve Pandora Output and generated files. No CI until 2027-01-01; DeepSeek not needed.
+
+
+## 2026-12-17 — Full environment refresh after Pandora mutations
+
+User confirmed Pandora removal from the second MO2 instance works and its status becomes green, but identified that install/remove operations do not visibly refresh all related UI state. Existing handlers called only `refresh_mo2_tool_inventory()`, which updates the executable table but does not guarantee a full environment/instance rescan.
+
+- Added `_refresh_pandora_environment()` in `qt-ui/mo2_tool_workflow.py`.
+- It calls the established `self.refresh_all()` flow (same pattern already used by SKSE environment refresh), logs refresh exceptions without masking the completed Pandora operation, then refreshes the MO2 instance picker and executable inventory.
+- Pandora workflow's prior inventory-only refresh calls now use this full refresh helper, covering install success/failure, remove success/failure, registration repair, output-folder repair, troubleshooting completion, and tool process completion paths.
+- Commits:
+  - `51d8aeba47ee6ec900d53763d0d0d4cb775e9911` initial full refresh wiring.
+  - `45d68d2f14fb0a7f1cb0d5083fe420c673d5eaf6` fix refresh dispatch to avoid recursive refresh calls.
+- Verify no recursion: `_refresh_mo2_tool_instance_picker()` must continue to call `refresh_mo2_tool_inventory()`; `_refresh_pandora_environment()` calls `refresh_all()`, then picker, then inventory.
+- Local tests have NOT yet been run after these refresh changes. Run the relevant Pandora/MO2 tests and manually confirm install/remove refresh the instance status without a manual refresh click.
+- Preserve Pandora Output and generated data. No GitHub Actions until 2027-01-01; DeepSeek not needed.
