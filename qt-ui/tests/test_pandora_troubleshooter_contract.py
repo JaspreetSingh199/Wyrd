@@ -35,6 +35,8 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         self.assertIn('meta = QLabel(f"◈  {mode}")', dialog)
         self.assertIn("self._open_pandora_troubleshooter(record)", dialog)
         self.assertIn("def open_pandora_troubleshooter_for_instance", workflow)
+        self.assertIn("TROUBLESHOOTING & RECOVERY", dialog)
+        self.assertIn("Repair Skyrim path", dialog)
         self.assertNotIn("refresh_main_tool_health", environment)
 
     def test_instance_repair_targets_the_exact_selected_mo2_instance(self):
@@ -44,6 +46,7 @@ class PandoraTroubleshooterContractTests(unittest.TestCase):
         route = route.split("@staticmethod", 1)[0]
         self.assertIn('instance.get("path")', route)
         self.assertIn("findData(instance_path)", route)
+        self.assertNotIn("_select_page(5)", route)
         self.assertIn("setCurrentIndex(index)", route)
         self.assertIn("troubleshoot_pandora_from_page()", route)
         self.assertIn("if not health.get(\"ok\"):", dialog)
