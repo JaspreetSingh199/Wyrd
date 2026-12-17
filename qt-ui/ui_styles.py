@@ -189,7 +189,7 @@ QFrame#unmoddedLaunchPanel {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #1d2e36, stop:1 #14232b);
     border: 1px solid #9c8155; border-radius: 6px;
 }
-QLabel#steamMark { color: #e5e1d9; font-size: 29px; padding: 0 10px; }
+QLabel#steamMark { color: #e5e1d9; font-size: 23px; padding: 0; margin: 0; }
 QLabel#unmoddedTitle {
     color: #f0e5d1; font-family: "Noto Serif", serif; font-size: 18px;
     font-weight: 700; padding-right: 10px;
