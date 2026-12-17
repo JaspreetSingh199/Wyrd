@@ -1751,6 +1751,7 @@ class MainWindowPagesMixin:
         pandora_actions.addWidget(self.mo2_pandora_install_button)
         self.mo2_pandora_remove_button = QPushButton("Remove Pandora")
         self.mo2_pandora_remove_button.setObjectName("secondaryAction")
+        self.mo2_pandora_remove_button.setVisible(False)
         self.mo2_pandora_remove_button.clicked.connect(self.remove_pandora_from_page)
         pandora_actions.addWidget(self.mo2_pandora_remove_button)
         self.mo2_pandora_troubleshoot_button = QPushButton("Troubleshoot / Repair")
