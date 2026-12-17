@@ -878,3 +878,19 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Changed `_BACKUP_TAB_KINDS["game"]` to contain only `game`. Registry still contains managed registry plus Wine theme/decorations/MO2 appearance registry backups. No discovery, deletion, restore or ownership logic changed.
 - Commit: `61ee891221e78abe974fd631ab7fd674077892bd`.
 - Next project priority: resume Pandora MO2 integration. Existing groundwork: pinned/verified Pandora installer, ownership manifest, MO2 executable registration, dedicated Pandora Output, loader workflow. Connect Pandora as a managed mod and executable for a selected MO2 instance; preserve per-instance isolation and user files.
+
+
+## Pandora MO2 path corruption — direct repair UI (2026-12-17)
+
+- User confirmed local checkout: branch `feature/pandora-output-registry-backups`, HEAD `5d681fe`; local prompt showed dirty marker `*`. Remote branch HEAD matched `5d681fefd50162a212d6035a14e8befb467bae46`. Preserve local uncommitted changes; updates below were committed remotely on the same branch.
+- Root cause: `mo2_executable_registration._encode_qsettings_value()` wrote Windows path backslashes directly into QSettings INI values. Qt consumes backslash escape sequences (e.g. `\\t`, `\\u`), mangling Binary, workingDirectory and `-o` argument paths.
+- Fixed encoder to normalize all scalar values' backslashes to forward slashes before INI serialization. Win32/Wine accepts these paths. Updated registration unit test to assert normalized Binary, arguments and workingDirectory values after ConfigParser read-back.
+- Added a persistent **Repair Pandora registration** button directly to the Pandora panel (next to Install/Remove), not conditionally in the tool inventory row. It remains visible even if malformed paths prevent Pandora from being classified.
+- Repair action requires MO2 closed, validates Wyrd ownership marker and its relative executable path, validates dedicated Pandora Output directory, derives Binary/Start in/-o from actual Linux paths via verified Proton drive mappings, asks for explicit confirmation, removes only the unique reserved Pandora title, writes the replacement registration and re-applies MO2's profile output routing. It reports the INI backup path.
+- No local tests were run here. User's checkout is dirty; do not pull blindly or overwrite local modifications. User should inspect/reconcile commits, then run local venv tests. Do not run GitHub Actions (quota pause through 2027-01-01).
+- Commits on this branch:
+  - `8e37ccb0f6ab18627424555f540f57151ee9b93d` — normalize QSettings path values
+  - `08e8d5489c6af8881959dae029ed8eddb9596730` — repair workflow
+  - `68ae9fd3212554cf5f226abcb88edbae6ab98fef` — persistent Pandora panel button
+  - `b2ad778143bd2c748b3e719ca2b661ae9ea459cb` — update path serialization test
+- Next: verify all four commits are in user's checkout (local HEAD was 5d681fe at report time), preserve uncommitted work, run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. If failures occur, fix locally/branch-side only after reviewing exact output. Then manually verify the INI path values and Pandora launch in MO2.
