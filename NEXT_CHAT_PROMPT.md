@@ -955,3 +955,11 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Cache behavior already keys archive names by `PANDORA_VERSION` and verifies content against `PANDORA_SHA256`; an upgrade must update `PANDORA_VERSION`, `PANDORA_URL` and `PANDORA_SHA256` together. Do not silently accept a changed archive under an old version key.
 - Commit: `a5cb8883837a9b318096dca36cc28cf5a9209c69`.
 - Tests not run here; user should run local venv suite. No GitHub Actions.
+
+
+### Pandora installer syntax regression (2026-12-17)
+
+- User's local test run reported two import errors, both caused by a SyntaxError at `pandora_manager.py:322`: an orphan nested `try:` remained after removing temporary archive cleanup when introducing the persistent cache.
+- Removed the orphan `try:` and corrected indentation; the outer staging-directory `try/finally` remains responsible for cleanup. Persistent cached archive is retained.
+- Fix commit: `2e0e08cce7c8d8c4780474e471d3f3f9c930a0db`.
+- The reported 391 other tests ran, but two test modules could not import. Must rerun full local venv suite after pulling this fix. No local test execution here and no GitHub Actions.
