@@ -273,11 +273,37 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
                     "size_bytes": info.st_size,
                     "modified_at": info.st_mtime,
                     "can_restore": False,
-                    "can_delete": False,
+                    "can_delete": digest[:10] == match.group(2),
                 })
             except (OSError, RuntimeError):
                 continue
     return results
+
+def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Delete one hash-verified Wyrd MO2 INI backup inside Skyrim's prefix."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("Detected Skyrim installation is missing or unsafe.")
+    from proton_runtime import _steam_root_for_game
+    from steam_prefix import steam_compat_prefix
+    prefix = steam_compat_prefix(_steam_root_for_game(game.resolve(strict=True), Path.home()))
+    if prefix.is_symlink() or not prefix.is_dir() or prefix.resolve(strict=True).name != "489830":
+        raise RuntimeError("Existing Skyrim AppID 489830 prefix is missing or unsafe.")
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("Selected MO2 INI backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    if not resolved.is_relative_to(prefix.resolve(strict=True)):
+        raise RuntimeError("Selected MO2 INI backup is outside Skyrim's Proton prefix.")
+    match = re.fullmatch(r"ModOrganizer\.ini\.wyrd-backup-(\d{8}T\d{12}Z)-([a-f0-9]{10})", resolved.name)
+    if not match or not stat.S_ISREG(resolved.lstat().st_mode):
+        raise RuntimeError("Selected file is not a recognized Wyrd MO2 INI backup.")
+    digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+    if digest[:10] != match.group(2):
+        raise RuntimeError("MO2 INI backup failed its filename SHA-256 check.")
+    size = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": size}
 
 def delete_displaced_catalog_backup(backup_file: Path) -> dict:
     """Delete only a direct Wyrd-owned regenerated ContentCatalog recovery file."""
