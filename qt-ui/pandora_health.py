@@ -45,6 +45,31 @@ def inspect_pandora_instance(instance: dict, prefix: Path, install: Path, game: 
     else:
         checks.append(("Selected profile activation", False, "No verified selected MO2 profile is available."))
 
+    output_mod = mods / "Pandora Output"
+    output_enabled = False
+    output_detail = "Pandora Output mod is missing or unsafe in this MO2 instance."
+    if output_mod.is_symlink() or not output_mod.is_dir():
+        checks.append(("Pandora Output mod", False, output_detail))
+    elif profile_ok:
+        try:
+            if profile.is_symlink() or modlist.is_symlink() or not modlist.is_file():
+                raise OSError("Selected profile or modlist.txt is missing or unsafe.")
+            output_entries = [
+                line for line in modlist.read_text(encoding="utf-8-sig").splitlines()
+                if line and line[0] in "+-" and line[1:].strip().casefold() == "pandora output"
+            ]
+            if len(output_entries) != 1:
+                raise OSError("Pandora Output is missing or duplicated in the selected profile.")
+            if not output_entries[0].startswith("+"):
+                raise OSError("Pandora Output mod is not enabled in the selected MO2 profile.")
+            output_enabled = True
+            output_detail = "Pandora Output exists and is enabled in the selected profile."
+        except (OSError, UnicodeError) as error:
+            output_detail = str(error)
+        checks.append(("Pandora Output mod", output_enabled, output_detail))
+    else:
+        checks.append(("Pandora Output mod", False, "No verified selected MO2 profile is available."))
+
     registration_ok = False
     registration_detail = "MO2 executable registration was not verified."
     try:
