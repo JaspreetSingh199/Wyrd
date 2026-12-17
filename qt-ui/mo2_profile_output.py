@@ -172,5 +172,5 @@ def rollback_executable_output_mod(
         if ini.read_bytes() != original_bytes:
             return {"ok": False, "message": "Restored settings.ini failed byte-for-byte verification; retain its backup for manual recovery."}
         return {"ok": True, "message": "Restored the exact pre-install settings.ini bytes."}
-    except OSError as error:
+    except (OSError, ValueError, RuntimeError) as error:
         return {"ok": False, "message": f"Could not safely roll back profile output settings: {error}"}
