@@ -22,6 +22,7 @@ from content_catalog_recovery import restore_catalog
 from depotdownloader import list_managed_jobs, write_job_record
 from steam_manifest_patcher import restore_original_skyrim_manifest
 from reshade_compiler import restore_previous_compiler
+from registry_backup import create_registry_backup, restore_registry_backup
 
 
 
@@ -50,6 +51,7 @@ class BackupManagerWorkflowMixin:
         "catalog": {"catalog", "catalog_displaced"},
         "reshade": {"compiler", "compiler_orphan"},
         "enb": {"enb_revision", "enb_state"},
+        "registry": {"registry"},
     }
 
     def _select_backup_inventory_tab(self, index: int) -> None:
@@ -296,6 +298,65 @@ class BackupManagerWorkflowMixin:
         if kind == "compiler":
             self._restore_compiler_backup_item(item)
             return
+        if kind == "registry":
+            self._restore_registry_backup_item(item)
+            return
+
+    def create_registry_backup_from_manager(self) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before backing up its Proton registry.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before snapshotting registry hives.",
+        ):
+            return
+        answer = QMessageBox.question(
+            self, "Back up Skyrim Proton registry",
+            "Create a verified backup of the existing Skyrim AppID 489830 Proton registry hives (user.reg, system.reg and userdef.reg when present)?\n\n"
+            "The live prefix will only be read. No registry values, game files or saves will be changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = create_registry_backup(Path(self.game_state["game_dir"]))
+        except Exception as error:
+            QMessageBox.warning(self, "Registry backup failed", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Created Skyrim Proton registry backup: {result['path']}")
+        QMessageBox.information(self, "Registry backup created", result.get("message", "Registry backup created.") + "\\n" + result["path"])
+        self.refresh_backup_inventory()
+
+    def _restore_registry_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring its Proton registry.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring registry hives.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Restore Skyrim Proton registry?",
+            "Restore the selected verified registry snapshot into the existing AppID 489830 prefix?\n\n"
+            "Wyrd will first create a separate safety snapshot of the current registry. This replaces only the registry hive files included in the selected backup; it does not reset the prefix or touch saves/game files.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = restore_registry_backup(Path(self.game_state["game_dir"]), Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "Registry restore failed", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(result.get("message", "Restored Skyrim Proton registry snapshot."))
+        QMessageBox.information(self, "Registry restored", result.get("message", "Registry restored."))
+        self.refresh_backup_inventory()
 
     def _restore_compiler_backup_item(self, item: dict) -> None:
         if not self.game_state.get("found"):
