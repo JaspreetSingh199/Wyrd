@@ -1735,7 +1735,7 @@ class MainWindowPagesMixin:
         pandora_panel.setObjectName("mo2ToolPandora")
         pandora_detail = QLabel(
             "Install Pandora as an MO2 mod, register its executable in MO2, and direct generated files "
-            "to a dedicated Pandora Output mod using Pandora's explicit -o argument."
+            "to the dedicated Pandora Output mod through MO2 profile output routing."
         )
         pandora_detail.setObjectName("muted")
         pandora_detail.setWordWrap(True)
