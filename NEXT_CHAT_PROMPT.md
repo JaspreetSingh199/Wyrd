@@ -1949,3 +1949,26 @@ Then launch Wyrd and confirm:
 5. Backup Manager lists the Pandora profile settings.ini recovery copies.
 
 Do not run GitHub Actions until 2027-01-01. DeepSeek is not needed for this UI/backup verification. Preserve all existing safety rules: never touch Skyrim AppID 489830 prefix or saves without explicit approval, never alter physical Skyrim game files, preserve generated Pandora Output data, and do not reinstall Pandora just for testing.
+
+## 2026-12-17 — Simplified Pandora actions (latest)
+
+User clarified the desired scope: no broader UI polish now. Only make the Pandora actions unambiguous.
+
+- Install / Remove is now based on actual Pandora package presence in the currently selected MO2 instance's Mods directory, not merely whether an executable is registered.
+  - Package absent: show Install Pandora only.
+  - Package present (even if registration is broken): show Remove Pandora only.
+  - This prevents an installed-but-unregistered package from incorrectly showing Install.
+- Removed the separate "Repair Pandora registration" button from the Pandora page. Keep the single "Troubleshoot / Repair" action as the repair entry point.
+- The MO2 home/instance card now has a clearly labelled "Troubleshoot" button when Pandora health needs attention; it opens the existing per-instance troubleshooter flow.
+- No Pandora installation/removal logic was rewritten. The existing safe troubleshooting/repair workflow remains the implementation.
+- Commits:
+  - \`2c2ebac\` — determine install/remove visibility from package presence.
+  - \`2c80940\` — remove duplicate registration-repair button.
+  - \`298c181\` — make home instance-card troubleshooting action explicit.
+- Validate with the local Python environment:
+  \`\`\`bash
+  python -m unittest tests.test_pandora_health
+  python -m unittest tests.test_mo2_profile_output
+  python -m unittest tests.test_mo2_profile_settings_backup
+  \`\`\`
+- UI checks: selected instance without package shows Install only; selected instance with package shows Remove only, including broken registration; a health warning on the home instance card exposes Troubleshoot; Pandora page has only one Troubleshoot / Repair action.
