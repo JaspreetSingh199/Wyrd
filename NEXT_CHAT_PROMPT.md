@@ -924,3 +924,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Added tests for appending/enabling only Wyrd's mod, preserving similarly named/other mods, re-enabling a disabled exact entry, backup creation, and refusing unverified/external profiles.
 - Commits: helper `1c4226e5f83f9c34743028347c351b548a35253b`; workflow `9a0c8dc89d279bcf8e70b3698052467d2b05fce1`; tests `407ff9f3e4c627f2845cba6e092d61f8bdd4a180`.
 - Not locally tested. User should pull/reconcile branch and run local venv suite. No GitHub Actions (quota pause).
+
+
+## Pandora Output reuse + Backup Manager follow-up (2026-12-17)
+
+- User asked what happens when `Pandora Output` already exists, and requested that future backup-producing functions be integrated into Backup Manager.
+- Current install workflow behavior: resolve the selected MO2 instance's Mods directory; reject `Pandora Output` if it is a symlink or a non-directory; if it is already a real directory, reuse it without clearing, replacing, renaming or deleting any contents; only create it when absent. This preserves previously generated behaviours. The existing confirmation text already promises preservation.
+- Keep this behavior. Add/retain an explicit test with a pre-populated existing Pandora Output directory proving its contents survive install/setup and that no second output directory is created.
+- **Backup Manager backlog (important):** Pandora profile activation now creates `modlist.txt.wyrd-pandora-backup-<timestamp>` beside the selected profile's `modlist.txt`. This backup is currently not inventoried/deletable through Backup Manager. Add a MO2/Profile category (or suitable MO2 tab) to Backup Manager to discover, display, validate, restore/delete profile modlist backups. Reuse a shared safe backup helper from Backup Manager for new backup creation instead of adding bespoke backup writers in feature workflows. Migrate Pandora's profile backup creation to that helper when implemented. Do not put profile backups under Skyrim game backups; the Skyrim tab is for game backups only.
+- Any future feature that creates persistent recovery copies must update Backup Manager inventory/action support in the same change, or explicitly document the missing integration.
