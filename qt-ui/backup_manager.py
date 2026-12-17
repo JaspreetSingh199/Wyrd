@@ -415,12 +415,11 @@ def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -
 
 
 def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
-    """List exact byte-for-byte MO2 INI backups created by Wyrd's SKSE cleanup.
+    """List hash-verified MO2 INI backups created by Wyrd's MO2 workflows.
 
-    The search is bounded to Skyrim's existing AppID 489830 prefix. Backup
-    files are never restored or deleted from this inventory: their original
-    config may have changed since creation, so they remain protected until a
-    dedicated guarded restore workflow exists.
+    The search is bounded to Skyrim's existing AppID 489830 prefix. Backups
+    remain protected from restore; verified Wyrd-owned copies may be deleted
+    only through the separately revalidating deletion workflow.
     """
     try:
         from proton_runtime import _steam_root_for_game
@@ -555,8 +554,16 @@ def delete_mo2_ini_backup(game_directory: Path, backup_file: Path) -> dict:
     if candidate.is_symlink() or not candidate.is_file():
         raise RuntimeError("Selected MO2 INI backup is missing or unsafe.")
     resolved = candidate.resolve(strict=True)
-    if not resolved.is_relative_to(prefix.resolve(strict=True)):
+    resolved_prefix = prefix.resolve(strict=True)
+    if not resolved.is_relative_to(resolved_prefix):
         raise RuntimeError("Selected MO2 INI backup is outside Skyrim's Proton prefix.")
+    # A correctly named/hash-matching file elsewhere in the prefix is not
+    # sufficient ownership evidence: Wyrd creates these beside ModOrganizer.ini.
+    config_path = resolved.with_name("ModOrganizer.ini")
+    if config_path.is_symlink() or not config_path.is_file():
+        raise RuntimeError("MO2 INI backup is not beside a regular ModOrganizer.ini.")
+    if not config_path.resolve(strict=True).is_relative_to(resolved_prefix):
+        raise RuntimeError("MO2 configuration is outside Skyrim's Proton prefix.")
     match = re.fullmatch(r"ModOrganizer\.ini\.wyrd-backup-(\d{8}T\d{12}Z)-([a-f0-9]{10})", resolved.name)
     if not match or not stat.S_ISREG(resolved.lstat().st_mode):
         raise RuntimeError("Selected file is not a recognized Wyrd MO2 INI backup.")
