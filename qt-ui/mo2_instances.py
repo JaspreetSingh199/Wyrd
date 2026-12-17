@@ -164,8 +164,6 @@ def _read_custom_executables(
             "binary": array_value(index, "binary"),
             "arguments": array_value(index, "arguments"),
             "working_directory": array_value(index, "workingDirectory"),
-            "create_files_in_mod": array_value(index, "createFilesInMod").strip().casefold() in {"true", "1"},
-            "output_mod": array_value(index, "outputMod"),
         }
         if executable["title"] or executable["binary"]:
             executables.append(executable)
