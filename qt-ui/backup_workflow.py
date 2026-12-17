@@ -13,6 +13,7 @@ from backup_manager import (
     delete_enb_state_archive,
     delete_displaced_catalog_backup,
     delete_manifest_backup,
+    delete_mo2_ini_backup,
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
     delete_wine_theme_registry_backup,
@@ -23,7 +24,7 @@ from content_catalog_recovery import restore_catalog
 from depotdownloader import list_managed_jobs, write_job_record
 from steam_manifest_patcher import restore_original_skyrim_manifest
 from reshade_compiler import restore_previous_compiler
-from registry_backup import create_registry_backup, restore_registry_backup
+from registry_backup import create_registry_backup, delete_registry_backup, restore_registry_backup
 
 
 
@@ -589,9 +590,61 @@ class BackupManagerWorkflowMixin:
         if kind == "enb_state":
             self._delete_enb_state_archive(item)
             return
+        if kind == "mo2_ini":
+            self._delete_mo2_ini_backup_item(item)
+            return
+        if kind == "registry":
+            self._delete_registry_backup_item(item)
+            return
         if kind in {"wine_theme_registry", "wine_decoration_registry", "wine_mo2_registry"}:
             self._delete_wine_theme_registry_backup_item(item)
             return
+
+
+    def _delete_mo2_ini_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete MO2 configuration backup?",
+            f"Delete this verified MO2 INI recovery copy?\\n\\n{item['path']}\\n\\nOnly the selected backup is removed; live ModOrganizer.ini and profiles are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_mo2_ini_backup(Path(self.game_state["game_dir"]), Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "MO2 backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted MO2 configuration backup: {Path(result['removed_path']).name}")
+        self.refresh_backup_inventory()
+
+    def _delete_registry_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before deleting registry recovery copies.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete Proton registry backup?",
+            f"Permanently delete this verified registry snapshot?\\n\\n{item['name']}\\n\\nOnly the selected Wyrd backup is removed; the live Proton registry and saves are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_registry_backup(Path(self.game_state["game_dir"]), Path(item["path"]))
+        except Exception as error:
+            QMessageBox.warning(self, "Registry backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted Proton registry backup: {Path(result['removed_path']).name}")
+        self.refresh_backup_inventory()
 
     def _delete_wine_theme_registry_backup_item(self, item: dict) -> None:
         if not self.game_state.get("found"):
