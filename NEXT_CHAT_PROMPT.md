@@ -1575,3 +1575,14 @@ cd qt-ui
   ```
 - Keep untracked experiments, MO2 crash dumps and caches untouched; no `git clean`, reset or destructive cleanup. GitHub Actions remain paused until 2027-01-01. DeepSeek is not needed. Never modify `main`, AppID 489830 prefix/saves, physical Skyrim files, or existing Pandora Output data.
 - Remaining physical acceptance: with Steam/MO2/Skyrim closed, test restore/delete against a disposable MO2 profile settings backup first; confirm the selected profile's `custom_overwrites` mapping is restored exactly and the newly created safety backup appears in the MO2 Profile tab. Do not use the real active profile for the first destructive test.
+
+
+### Profile output-setting read-back rollback hardening (2026-12-17)
+
+- Follow-up audit found that `configure_executable_output_mod()` restored a failed MO2 `custom_overwrites` read-back with `shutil.copy2`, without atomic replacement or byte-for-byte verification.
+- It now uses the same guarded transaction rollback helper as Pandora install compensation. The helper restores only while the live `settings.ini` still exactly matches Wyrd's attempted bytes; concurrent edits are preserved.
+- Added a second live-file comparison after the MO2 process scan and before writing, so a settings change during preflight aborts instead of being overwritten.
+- Added `test_readback_failure_rolls_back_exact_original_settings_bytes` to `test_mo2_profile_output.py`.
+- Also tightened profile settings backup validation to require the exact `compatdata/489830` prefix path and reject symlinked profile path components; fixed the new test fixture to model that exact layout.
+- Latest code commits: `05e422c` (output mapping rollback), `9f122e1` (read-back rollback test), `bf34225` (prefix/path validation wording), `061e308` (exact prefix test fixture).
+- The previous handoff's expected full suite count of 447 is now **448 tests** after the added output rollback test. No local tests were run here; run the three commands listed in the preceding section. GitHub Actions remain paused; DeepSeek not needed.
