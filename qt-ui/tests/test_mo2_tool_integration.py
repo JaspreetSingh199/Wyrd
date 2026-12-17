@@ -37,7 +37,7 @@ class Mo2ToolFixture(unittest.TestCase):
         (self.install / "ModOrganizer.exe").write_bytes(b"MO2 fixture")
         (self.game / "SkyrimSE.exe").write_bytes(b"Skyrim fixture")
         (self.profile / "modlist.txt").write_text(
-            "+Pandora Behaviour Engine\n+BodySlide and Outfit Studio\n", encoding="utf-8"
+            "+Pandora Behaviour Engine\n+Pandora Output\n+BodySlide and Outfit Studio\n", encoding="utf-8"
         )
         (self.profile / "settings.ini").write_text(
             "[custom_overwrites]\nPandora Behaviour Engine=Pandora Output\n", encoding="utf-8"
@@ -105,12 +105,11 @@ class Mo2ToolFixture(unittest.TestCase):
         relative = path.relative_to(root)
         return drive.upper() + ":\\" + str(relative).replace("/", "\\")
 
-    def pandora_entry(self, output: Path | None = None) -> dict:
-        output = output or self.output_mod
+    def pandora_entry(self) -> dict:
         return {
             "title": "Pandora Behaviour Engine",
             "binary": self.win(self.pandora_exe),
-            "arguments": f'-o "{self.win(output)}"',
+            "arguments": "",
             "working_directory": "",
         }
 
@@ -222,23 +221,31 @@ class Mo2ToolFixture(unittest.TestCase):
         self.assertIn("not enabled", disabled["reason"])
 
         (self.profile / "modlist.txt").write_text(
-            "+Pandora Behaviour Engine\n", encoding="utf-8"
+            "+Pandora Behaviour Engine\n+Pandora Output\n", encoding="utf-8"
         )
-        source_output = tools.verify_mo2_tool_entry(
-            self.instance, self.pandora_entry(self.pandora_mod), self.prefix, self.game
+        self.output_mod.rename(self.mods / "Pandora Output disabled")
+        missing_output = tools.verify_mo2_tool_entry(
+            self.instance, self.pandora_entry(), self.prefix, self.game
         )
-        self.assertFalse(source_output["run_allowed"])
-        self.assertIn("dedicated", source_output["reason"])
-        self.assertIn("source mod", source_output["reason"])
+        self.assertFalse(missing_output["run_allowed"])
+        self.assertIn("Pandora Output mod is missing", missing_output["reason"])
+        self.output_mod = self.mods / "Pandora Output disabled"
+        self.output_mod.rename(self.mods / "Pandora Output")
+        (self.profile / "modlist.txt").write_text(
+            "+Pandora Behaviour Engine\n-Pandora Output\n", encoding="utf-8"
+        )
+        disabled_output = tools.verify_mo2_tool_entry(
+            self.instance, self.pandora_entry(), self.prefix, self.game
+        )
+        self.assertFalse(disabled_output["run_allowed"])
+        self.assertIn("Pandora Output mod is not enabled", disabled_output["reason"])
 
-    def test_pandora_rejects_output_outside_mo2_mods(self):
-        outside = self.root / "Pandora Output"
-        outside.mkdir()
+    def test_pandora_does_not_require_command_line_output_argument(self):
         verified = tools.verify_mo2_tool_entry(
-            self.instance, self.pandora_entry(outside), self.prefix, self.game
+            self.instance, self.pandora_entry(), self.prefix, self.game
         )
-        self.assertFalse(verified["run_allowed"])
-        self.assertIn("inside this instance's MO2 Mods", verified["reason"])
+        self.assertTrue(verified["run_allowed"], verified["reason"])
+        self.assertEqual(verified["arguments"], "")
 
     def test_body_slide_is_reported_with_tool_owned_output_warning(self):
         body_mod = self.mods / "BodySlide and Outfit Studio"
