@@ -96,10 +96,15 @@ def register_mo2_executable(
                 if old_title.strip().casefold() == title.casefold():
                     return {"ok": False, "message": f"An executable titled '{title}' is already registered in this instance."}
             next_index = size + 1
-            header = re.search(r"(?im)^\[customExecutables\][ \t]*$", original)
+            header = re.search(
+                r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
+                original,
+            )
             if not header:
-                raise ValueError("MO2 executable settings use an unsupported layout; refusing to rewrite them.")
-            following = re.search(r"(?m)^\[", original[header.end():])
+                raise ValueError(
+                    "MO2 customExecutables section was parsed but its raw header could not be located safely."
+                )
+            following = re.search(r"(?m)^[ \t]*\[", original[header.end():])
             end = header.end() + following.start() if following else len(original)
             section_text = original[header.end():end]
             size_match = re.search(r"(?im)^size\s*=\s*\d+\s*$", section_text)
