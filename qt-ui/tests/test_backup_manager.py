@@ -38,6 +38,61 @@ class BackupManagerTests(unittest.TestCase):
         self.managed_patch.start()
         self.addCleanup(self.managed_patch.stop)
 
+    def _profile_prefix(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830" / "pfx"
+        profile = prefix / "drive_c" / "Modding" / "MO2" / "profiles" / "Default"
+        profile.mkdir(parents=True)
+        return prefix, profile
+
+    def test_mo2_profile_backup_is_inventoried_and_hash_verified(self):
+        prefix, profile = self._profile_prefix()
+        modlist = profile / "modlist.txt"
+        original = b"+Example Mod\\n"
+        modlist.write_bytes(original)
+        backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, original)
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(item for item in entries if item["kind"] == "mo2_profile")
+        self.assertEqual(Path(item["path"]), backup)
+        self.assertTrue(item["can_restore"])
+        self.assertTrue(item["can_delete"])
+        self.assertIn("Verified", item["state"])
+
+    def test_mo2_profile_restore_preserves_current_modlist_and_delete_revalidates(self):
+        prefix, profile = self._profile_prefix()
+        modlist = profile / "modlist.txt"
+        saved = b"+Saved Mod\\n"
+        current = b"-Current Mod\\n"
+        modlist.write_bytes(saved)
+        backup = backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, saved)
+        modlist.write_bytes(current)
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            result = backup_manager.restore_mo2_profile_modlist_backup(self.game, backup)
+            self.assertEqual(modlist.read_bytes(), saved)
+            self.assertEqual(Path(result["safety_backup"]).read_bytes(), current)
+            deletion = backup_manager.delete_mo2_profile_modlist_backup(self.game, backup)
+        self.assertFalse(backup.exists())
+        self.assertTrue(Path(deletion["removed_path"]).name.startswith("modlist.txt.wyrd-pandora-backup-"))
+
+    def test_mo2_profile_backup_refuses_profile_outside_prefix_and_stale_bytes(self):
+        prefix, profile = self._profile_prefix()
+        modlist = profile / "modlist.txt"
+        modlist.write_bytes(b"new")
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            backup_manager.create_mo2_profile_modlist_backup(profile, prefix, modlist, b"old")
+        outside = self.root / "outside-profile"
+        outside.mkdir()
+        outside_modlist = outside / "modlist.txt"
+        outside_modlist.write_bytes(b"safe")
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            backup_manager.create_mo2_profile_modlist_backup(outside, prefix, outside_modlist, b"safe")
+
     def _manifest_backup(self):
         root = self.data / "downgrader" / "manifest-backups"
         backup = root / "backup-one"
