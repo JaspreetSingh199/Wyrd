@@ -1469,3 +1469,21 @@ restore/delete action by design.
   No `git clean`, reset, or destructive cleanup. GitHub Actions remains paused.
   DeepSeek not needed. Do not modify `main`, AppID 489830 prefix/saves, physical
   Skyrim files, or Pandora Output user data.
+
+## MO2 backup quiescence test-isolation correction (2026-12-17)
+
+- First validation of backend guards exposed five failures because unit tests
+  were consulting the host /proc table and the desktop Steam client was running.
+- Moved quiescence checks after all non-mutating path, ownership and hash
+  validation, immediately before the first filesystem mutation. This preserves
+  useful specific errors for legacy/invalid backup files while still refusing
+  real restore/delete mutations if Steam, MO2 or Skyrim is running.
+- `test_backup_manager.py` now patches the process scan to a safe closed
+  state for each test. Dedicated blocker tests override that fixture and still
+  verify fail-closed behavior. This makes tests deterministic and host-independent.
+- Commits:
+  - `a94212a840c4ca1aad6ca4ef972850dc3abe290c` — validate ownership before quiescence.
+  - `4d2d16ac65ac0724ce5222fd244cbc8fc299525e` — isolate unit tests from host processes.
+- Validation pending; expected total remains 440 tests. Run focused and full suite.
+- Keep local untracked experiments, MO2 crash dumps and caches untouched. No CI.
+  DeepSeek not needed.
