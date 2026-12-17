@@ -99,6 +99,23 @@ class BackupManagerTests(unittest.TestCase):
         self.assertFalse(item["can_restore"])
         self.assertFalse(item["can_delete"])
 
+    def test_registry_snapshots_are_included_in_central_inventory(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
+        pfx = prefix / "pfx"
+        pfx.mkdir(parents=True)
+        (pfx / "user.reg").write_bytes(b"registry hive")
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            from registry_backup import create_registry_backup
+            created = create_registry_backup(self.game)
+            entries = backup_manager.discover_wyrd_backups(self.game)
+        item = next(entry for entry in entries if entry["kind"] == "registry")
+        self.assertEqual(Path(item["path"]), Path(created["path"]))
+        self.assertTrue(item["can_restore"])
+        self.assertFalse(item["can_delete"])
+
     def test_manifest_backup_is_listed_and_verified(self):
         backup = self._manifest_backup()
         with patch("depotdownloader.list_managed_jobs", return_value=[]):
