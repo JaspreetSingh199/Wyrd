@@ -548,6 +548,7 @@ class MainWindowPagesMixin:
             ("ContentCatalog", "catalog"),
             ("ReShade", "reshade"),
             ("ENB", "enb"),
+            ("Registry", "registry"),
         )
         for tab_label, category in backup_categories:
             table = QTableWidget(0, 5)
@@ -574,6 +575,11 @@ class MainWindowPagesMixin:
         self.backup_inventory_tabs.currentChanged.connect(self._select_backup_inventory_tab)
         backup_manager_panel.layout().addWidget(self.backup_inventory_tabs)
         backup_actions = QHBoxLayout()
+        self.backup_registry_button = QPushButton("Back up Registry")
+        self.backup_registry_button.setObjectName("secondaryAction")
+        self.backup_registry_button.setToolTip("Create a verified snapshot of the existing Skyrim AppID 489830 Proton registry hives.")
+        self.backup_registry_button.clicked.connect(self.create_registry_backup_from_manager)
+        backup_actions.addWidget(self.backup_registry_button)
         self.backup_refresh_button = QPushButton("Refresh")
         self.backup_refresh_button.setObjectName("secondaryAction")
         self.backup_refresh_button.clicked.connect(self.refresh_backup_inventory)
