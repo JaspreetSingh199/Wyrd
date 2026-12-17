@@ -21,7 +21,7 @@ from mo2_profile_output import configure_executable_output_mod, rollback_executa
 from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_health import inspect_pandora_instance
 from pandora_manager import (
-    PANDORA_MOD_DIR, PandoraInstallError, verify_pandora_package,
+    PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError, verify_pandora_package,
     install_pandora, remove_pandora, enable_pandora_in_selected_profile,
     rollback_pandora_profile_activation,
 )
