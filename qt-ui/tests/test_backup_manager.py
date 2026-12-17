@@ -137,7 +137,7 @@ class BackupManagerTests(unittest.TestCase):
         item = next(entry for entry in entries if entry["kind"] == "wine_theme_registry")
         self.assertEqual(Path(item["path"]), theme)
         self.assertTrue(item["can_restore"])
-        self.assertFalse(item["can_delete"])
+        self.assertTrue(item["can_delete"])
 
     def test_wine_theme_registry_backup_can_be_deleted_after_revalidation(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
