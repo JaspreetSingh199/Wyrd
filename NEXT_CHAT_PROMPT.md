@@ -821,3 +821,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Restore workflow passes the actual resolved `steam_compat_prefix(steam_root)` as `prefix_root` to Wine restore APIs; do not substitute the Skyrim game install directory.
 - Latest implementation commits: inventory `28334572faf196a9ed7cd250c510a2970a34ebdf`; UI tabs `1cfef6dc99b2e7465723cd14cdc6085cf796a657`; inventory test `3c3d7e029fbce2a4454580ae30e5e1b8236aa79`; exact selected restore API `58917369578c86b25d83355c354e532ac75d702b`; restore workflow `c1df50c5e8b03f9f6e7f7dd2b9d7df3d2f84d276`; validated prefix callsite `c62881e9ee7cbaca2196ba6e9005098a2fcffaff`.
 - Latest handoff update follows the implementation; run local venv unit suite after pulling. No CI.
+
+
+### Wine registry inventory test fixture correction (2026-12-17)
+
+- User's local run: 404 tests, 1 error; `test_wine_theme_registry_backups_are_inventoried` raised StopIteration because no theme registry entry was discovered.
+- Root cause: test fixture wrote the literal two-character sequence `\\n` after the Wine registry header instead of a newline. The production validator correctly requires the exact first line `WINE REGISTRY Version 2`.
+- Corrected the test fixture byte strings to contain actual newline escapes. Production validation and inventory behavior are unchanged.
+- Commit: `eb160e5927f4987746f84ea20153cf824afd2bd3`.
+- Pull and rerun locally: `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. No GitHub Actions.
