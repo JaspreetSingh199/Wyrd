@@ -190,8 +190,16 @@ def remove_mo2_executable(
     try:
         original_bytes = config_path.read_bytes()
         original = original_bytes.decode("utf-8-sig")
+        # MO2/QSettings files in the wild can indent section headers or append
+        # comments. Normalize only this header in a parser-only copy; preserve
+        # the original bytes/text for the surgical edit below.
+        normalized_for_parser = re.sub(
+            r"(?im)^[ \\t]*\\[customExecutables\\][ \\t]*(?:[;#].*)?$",
+            "[customExecutables]",
+            original,
+        )
         parser = configparser.ConfigParser(interpolation=None, strict=False)
-        parser.read_string(original)
+        parser.read_string(normalized_for_parser)
         if not parser.has_section("customExecutables"):
             return {"ok": False, "message": "No custom executable registrations were found."}
         section = parser["customExecutables"]
