@@ -112,6 +112,23 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         self.assertIn("Close MO2", result["message"])
         self.assertIn("WyrdHi", self.ini.read_text(encoding="utf-8"))
 
+    def test_backup_creation_refuses_dangling_symlink_without_touching_target_or_ini(self):
+        original = self.ini.read_bytes()
+        timestamp = "20261217T123456789012Z"
+        digest = hashlib.sha256(original).hexdigest()[:10]
+        backup = self.ini.with_name(
+            self.ini.name + f".wyrd-backup-{timestamp}-{digest}"
+        )
+        outside_target = self.root / "outside-backup-target.ini"
+        backup.symlink_to(outside_target)
+        with patch("mo2_executable_registration.datetime") as clock:
+            clock.now.return_value.strftime.return_value = timestamp
+            result = self.register()
+        self.assertFalse(result["ok"])
+        self.assertFalse(outside_target.exists())
+        self.assertEqual(self.ini.read_bytes(), original)
+        self.assertTrue(backup.is_symlink())
+
     def test_adds_executable_to_selected_instance_and_creates_backup(self):
         result = self.register()
         self.assertTrue(result["ok"], result.get("message"))
