@@ -1365,6 +1365,8 @@ restore/delete action by design.
   - `c674c7b` — correct registration backup filename assertion.
 - Final source inspection confirms the inventory regex accepts both the
   timestamp-only legacy format and the new timestamp-plus-10-hex-digest format.
-- Latest branch head after these corrections:
+- Latest code head after these corrections:
   `c674c7b87fa47574ec9ce58b6624c86c1a4beef4`.
+- Latest branch HEAD including this handoff update:
+  `efa27ba2943e9a81603b995a8f25b4ec550a8201`.
 - Local validation is still pending. Expected full suite: **435 tests**.
