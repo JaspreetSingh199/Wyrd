@@ -71,6 +71,7 @@ class Mo2ToolFixture(unittest.TestCase):
         updated = modlist.read_text(encoding="utf-8")
         self.assertIn("+" + PANDORA_MOD_DIR, updated)
         self.assertIn("+Pandora Behaviour Engine", updated)
+        self.assertIn("+Pandora Output", updated)
         self.assertIn("+BodySlide and Outfit Studio", updated)
         self.assertEqual(Path(result["backup"]).read_text(encoding="utf-8"), original)
 
