@@ -41,6 +41,10 @@ class BackupWorkflowTests(unittest.TestCase):
         source = inspect.getsource(BackupManagerWorkflowMixin)
         self.assertIn("_restore_mo2_profile_backup_item", source)
         self.assertIn("_delete_mo2_profile_backup_item", source)
+        self.assertIn("_restore_mo2_profile_settings_backup_item", source)
+        self.assertIn("_delete_mo2_profile_settings_backup_item", source)
+        self.assertIn("restore_mo2_profile_settings_backup", source)
+        self.assertIn("delete_mo2_profile_settings_backup", source)
         self.assertIn("Close Steam, MO2 and Skyrim", source)
 
     def test_file_backups_open_their_containing_managed_folder(self):
