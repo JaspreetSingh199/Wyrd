@@ -53,6 +53,20 @@ class Mo2ProfileOutputTests(unittest.TestCase):
         )
 
 
+    def test_readback_failure_rolls_back_exact_original_settings_bytes(self):
+        original = self.ini.read_bytes()
+        with (
+            patch("mo2_profile_output.detect_mo2_processes", return_value={"ok": True, "processes": []}),
+            patch("mo2_profile_output.configparser.ConfigParser.read", return_value=[]),
+        ):
+            result = configure_executable_output_mod(
+                self.instance, self.prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=self.mods,
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("failed read-back", result["message"])
+        self.assertEqual(self.ini.read_bytes(), original)
+
     def test_rollback_restores_exact_original_settings_bytes(self):
         original = self.ini.read_bytes()
         with patch("mo2_profile_output.detect_mo2_processes", return_value={"ok": True, "processes": []}):
