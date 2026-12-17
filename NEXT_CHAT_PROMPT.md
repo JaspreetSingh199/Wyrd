@@ -2,7 +2,7 @@
 
 Repository: https://github.com/JaspreetSingh199/Wyrd
 Canonical working branch: `feature/pandora-output-registry-backups`
-Latest code commit validated by the user: `a91b11b02fad91e3e5602b34a1988dec06cb52d2`
+Latest user-validated code commit: `6b4336bcf6e0770fdf553af589cdbe17b845ea3c` (429/429 tests passed).\nCurrent branch HEAD before this handoff update: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
 
 Do not modify `main`. Keep all work on the canonical branch above. Do not
 create or switch to other feature/work branches. Do not merge or open a PR
@@ -1255,3 +1255,57 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
   trigger CI. DeepSeek is not needed. Never modify `main`, the existing
   AppID 489830 prefix/saves, physical Skyrim files, or pre-existing Pandora
   Output data.
+
+
+## Pandora transaction validation and profile-settings backup inventory (2026-12-17)
+
+### User validation received
+
+The user ran the targeted rollback suites and full test suite on the previous
+transactional rollback revision:
+- `test_mo2_profile_output.py`: 5/5 passed.
+- `test_pandora_manager.py`: 6/6 passed.
+- Full suite: **429/429 passed**, 0 failures, 0 errors, 0.896 seconds.
+
+This validates the code at `6b4336bcf6e0770fdf553af589cdbe17b845ea3c`,
+not the subsequent profile-settings inventory changes listed below.
+
+### New work after that validation
+
+- `mo2_profile_output.py` now creates `settings.ini.wyrd-output-backup-<UTC timestamp>-<SHA256 prefix>` backups with exclusive creation, no-follow protection where supported, fsync, regular-file validation and byte-for-byte readback.
+- Existing timestamp-only `settings.ini.wyrd-output-backup-<timestamp>` files remain recognized as legacy inventory entries.
+- `backup_manager.py` now inventories those profile-scoped settings backups only under the existing AppID 489830 prefix, requires a regular profile `modlist.txt`, skips symlinks, checks the embedded SHA-256 prefix, and reports verified / legacy / mismatched states.
+- These settings backups are included in the existing MO2 Profile Backup Manager tab, but **restore and delete remain disabled** until a dedicated MO2-closed guarded restore workflow exists. Do not bypass this protection.
+- Tests added for verified inventory, legacy and hash-mismatch protection, and hashed backup creation. Workflow tab membership assertion updated.
+- Commits after the 429-test validation:
+  - `718c1a2` — verified hashed output settings backup creation.
+  - `a9fe697` — inventory protected Pandora profile settings backups.
+  - `8bef253` — show them in the MO2 Profile inventory tab.
+  - `8b7c47b` — inventory regression tests.
+  - `0e91c82` — tab membership regression test.
+  - `fe056f0` — import digest helper.
+  - `86fa5d4`, `6b67a13` — correct regression fixture escaping and verify backup naming.
+- Current branch head after those code commits: `6b67a13284a6fcf68600434eb9c43d2ae5b1b994`.
+
+### Required local validation now
+
+The previous 429-pass logs do not validate these newest changes. Expected full
+suite count is **431** (two new Backup Manager tests; existing tests were
+updated but not added). Run:
+
+```bash
+cd ~/Desktop/HW/Wyrd
+git pull
+cd qt-ui
+
+./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_profile_output.py' -v
+./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
+./.venv/bin/python -m unittest discover -s tests -p 'test_backup_workflow.py' -v
+./.venv/bin/python -m unittest discover -s tests -v
+```
+
+If the worktree is dirty, preserve local edits before pulling. Do not run GitHub
+Actions; the user paused Actions until 2027-01-01. DeepSeek is not needed.
+Manual Backup Manager restore/delete validation with Steam, MO2 and Skyrim
+closed remains outstanding. The profile-settings entries currently have no
+restore/delete action by design.
