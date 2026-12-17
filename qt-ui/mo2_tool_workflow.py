@@ -17,6 +17,7 @@ from proton_runtime import _steam_root_for_game
 from mo2_instances import _resolve_windows_path
 from dotnet_runtime import ensure_dotnet_desktop_runtime
 from mo2_executable_registration import register_mo2_executable, remove_mo2_executable
+from mo2_profile_output import configure_executable_output_mod
 from proton_window_manager import start_proton_tool_window_decoration_watch
 from pandora_manager import (
     PANDORA_MOD_DIR, PANDORA_MARKER, PandoraInstallError,
@@ -568,10 +569,22 @@ class Mo2ToolWorkflowMixin:
                 context["instance"], prefix, title="Pandora Behaviour Engine",
                 binary=binary_win, arguments=f'-o "{output_win}"',
                 working_directory=working_win,
-                create_files_in_mod=True, output_mod="Pandora Output",
             )
             if not registered.get("ok"):
                 raise PandoraInstallError(registered.get("message", "Could not register Pandora in MO2."))
+            output_setting = configure_executable_output_mod(
+                context["instance"], prefix, title="Pandora Behaviour Engine",
+                output_mod="Pandora Output", mods_root=context["mods_path"],
+            )
+            if not output_setting.get("ok"):
+                rollback = remove_mo2_executable(
+                    context["instance"], prefix, title="Pandora Behaviour Engine",
+                    binary=binary_win,
+                )
+                detail = output_setting.get("message", "MO2 output setting failed.")
+                if not rollback.get("ok"):
+                    detail += " The executable registration rollback also failed: " + rollback.get("message", "unknown error")
+                raise PandoraInstallError(detail)
             self._log(
                 f"Installed Pandora {installed['version']} as an MO2 mod and registered it. "
                 f"MO2 INI backup: {registered.get('backup')}"
@@ -584,7 +597,7 @@ class Mo2ToolWorkflowMixin:
                 "Pandora is installed and registered in the selected MO2 instance.\n"
                 f"Windows .NET Desktop Runtime: {result.get('dotnet', {}).get('version', 'verified')}.\n\n"
                 "Enable 'Wyrd - Pandora Behaviour Engine' in the selected MO2 profile. "
-                "MO2 is configured to route generated files directly into the Pandora Output mod instead of Overwrite. Enable that output mod in the active profile to use the generated behaviours. "
+                "MO2 is configured to route generated files directly into Pandora Output for the selected profile instead of Overwrite. Enable Pandora Output in the profile to use the generated behaviours. "
                 "Wyrd launches Pandora through MO2 so USVFS supplies the active mod view."
             )
             self.refresh_mo2_tool_inventory()
