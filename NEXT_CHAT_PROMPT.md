@@ -1624,3 +1624,15 @@ cd qt-ui
 - Validation pending: user should pull and run `test_pandora_manager.py`, `test_mo2_pandora_transaction.py`, then the full suite. Expected total is **450 tests** (448 prior + 2 new); this is an expected count, not a test result. Do not trigger GitHub Actions.
 - The user's previous local validation passed **448/448** before this change. Preserve untracked experiments, MO2 crash dumps and caches. DeepSeek not needed.
 - Preserve Pandora Output and generated files, AppID 489830 prefix/saves, physical Skyrim files, and `main`. Physical CachyOS/Proton/MO2 acceptance remains pending.
+
+
+## Pandora complete-tree removal validation confirmed (2026-12-17)
+
+- User pulled through commit `fb23a49812abe53ff06f038cc9288fcae17fe31d` via fast-forward; no tracked local edits were reported. Existing untracked `experiments/`, six MO2 crash dumps and Python cache directories remain and must be preserved.
+- `test_pandora_manager.py`: **8/8 passed**.
+- `test_mo2_pandora_transaction.py`: **2/2 passed**.
+- Full local suite: **450/450 passed**, zero failures/errors, 0.934 seconds.
+- This validates complete-tree ownership checking: unexpected empty directories block removal and are preserved; exact verified package trees remain removable.
+- This is user-reported local validation, not CI. GitHub Actions remain paused until 2027-01-01; do not trigger. DeepSeek not needed.
+- Continue bounded Pandora lifecycle audit. Next inspect install transaction and UI worker/refresh/error paths for partial install states, stale profile selection, output registration rollback, and recovery discoverability. Do not perform physical/destructive testing against the user's real profile; disposable profile only after explicit readiness.
+- Keep Pandora Output/generated files, AppID 489830 prefix/saves, physical Skyrim game files and `main` untouched. Physical Proton/MO2 acceptance remains pending.
