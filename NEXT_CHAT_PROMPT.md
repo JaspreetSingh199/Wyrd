@@ -1308,8 +1308,8 @@ not the subsequent profile-settings inventory changes listed below.
 ### Required local validation now
 
 The previous 429-pass logs do not validate these newest changes. Expected full
-suite count is **431** (two new Backup Manager tests; existing tests were
-updated but not added). Run:
+suite count is **433** (two new Backup Manager tests and two new Pandora
+transaction failure-injection tests). Run:
 
 ```bash
 cd ~/Desktop/HW/Wyrd
@@ -1319,6 +1319,7 @@ cd qt-ui
 ./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_profile_output.py' -v
 ./.venv/bin/python -m unittest discover -s tests -p 'test_backup_manager.py' -v
 ./.venv/bin/python -m unittest discover -s tests -p 'test_backup_workflow.py' -v
+./.venv/bin/python -m unittest discover -s tests -p 'test_mo2_pandora_transaction.py' -v
 ./.venv/bin/python -m unittest discover -s tests -v
 ```
 
