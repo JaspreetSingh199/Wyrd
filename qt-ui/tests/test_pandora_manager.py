@@ -157,6 +157,8 @@ class PandoraRemovalOwnershipTests(unittest.TestCase):
             "owner": "Wyrd",
             "tool": "pandora-behaviour-engine-plus",
             "archive_sha256": pandora_manager.PANDORA_SHA256,
+            "version": pandora_manager.PANDORA_VERSION,
+            "executable": "bin/Pandora Behaviour Engine+.exe",
             "files": [{
                 "path": "bin/Pandora Behaviour Engine+.exe",
                 "size": self.payload.stat().st_size,
@@ -166,6 +168,38 @@ class PandoraRemovalOwnershipTests(unittest.TestCase):
         (self.target / pandora_manager.PANDORA_MARKER).write_text(
             json.dumps(marker), encoding="utf-8"
         )
+
+
+    def test_package_verifier_accepts_exact_pinned_package(self):
+        result = pandora_manager.verify_pandora_package(self.target)
+        self.assertTrue(result["ok"])
+        self.assertEqual(Path(result["executable"]), self.payload)
+        self.assertEqual(result["file_count"], 1)
+
+    def test_package_verifier_rejects_modified_payload(self):
+        self.payload.write_bytes(b"tampered launcher")
+        with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "size changed|checksum changed"):
+            pandora_manager.verify_pandora_package(self.target)
+
+    def test_package_verifier_rejects_missing_payload(self):
+        self.payload.unlink()
+        with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "missing or unsafe"):
+            pandora_manager.verify_pandora_package(self.target)
+
+    def test_package_verifier_rejects_unexpected_empty_directory(self):
+        unexpected = self.target / "user-data"
+        unexpected.mkdir()
+        with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "unexpected or missing"):
+            pandora_manager.verify_pandora_package(self.target)
+        self.assertTrue(unexpected.is_dir())
+
+    def test_package_verifier_rejects_wrong_release_and_unsafe_launcher(self):
+        marker_path = self.target / pandora_manager.PANDORA_MARKER
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        marker["version"] = "other"
+        marker_path.write_text(json.dumps(marker), encoding="utf-8")
+        with self.assertRaisesRegex(pandora_manager.PandoraInstallError, "pinned Wyrd release"):
+            pandora_manager.verify_pandora_package(self.target)
 
     def test_remove_refuses_and_preserves_unexpected_empty_directory(self):
         unexpected = self.target / "user-notes"
