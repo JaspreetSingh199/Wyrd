@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import tempfile
+from datetime import datetime, timezone
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -152,6 +153,75 @@ def _extract_checked(archive: Path, destination: Path, progress_callback=None) -
             "Nothing was installed."
         )
     return inventory
+
+
+
+def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) -> dict:
+    """Enable only Wyrd's managed Pandora mod in this instance's selected MO2 profile."""
+    prefix = Path(prefix_root).expanduser()
+    profile_value = str(instance.get("selected_profile_path") or "").strip()
+    if instance.get("selected_profile_status") != "verified" or not profile_value:
+        raise PandoraInstallError("The selected MO2 profile is not verified; Pandora was installed but not enabled.")
+    profile = Path(profile_value).expanduser()
+    if profile.is_symlink() or not profile.is_dir():
+        raise PandoraInstallError("The selected MO2 profile is missing or unsafe.")
+    try:
+        profile.resolve(strict=True).relative_to(prefix.resolve(strict=True))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise PandoraInstallError("The selected MO2 profile is outside Skyrim's verified Proton prefix.") from error
+    modlist = profile / "modlist.txt"
+    if modlist.is_symlink() or not modlist.is_file():
+        raise PandoraInstallError("The selected profile has no safe modlist.txt; it was not changed.")
+    original = modlist.read_bytes()
+    try:
+        text = original.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise PandoraInstallError("The selected profile modlist is not valid UTF-8; it was not changed.") from error
+
+    target = PANDORA_MOD_DIR.casefold()
+    lines = text.splitlines(keepends=True)
+    found = False
+    changed: list[str] = []
+    for line in lines:
+        body = line.rstrip("\r\n")
+        ending = line[len(body):]
+        if body and body[0] in "+-" and body[1:].strip().casefold() == target:
+            if found:
+                raise PandoraInstallError("The selected profile contains duplicate Wyrd Pandora entries; refusing an ambiguous edit.")
+            found = True
+            changed.append(line if body[0] == "+" else "+" + body[1:] + ending)
+        else:
+            changed.append(line)
+    if not found:
+        if changed and not changed[-1].endswith(("\n", "\r")):
+            changed[-1] += "\n"
+        changed.append("+" + PANDORA_MOD_DIR + "\n")
+
+    updated = "".join(changed).encode("utf-8")
+    if updated == original:
+        return {"ok": True, "changed": False, "profile": str(profile), "backup": None}
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = profile / f"modlist.txt.wyrd-pandora-backup-{stamp}"
+    try:
+        with backup.open("xb") as handle:
+            handle.write(original)
+            handle.flush()
+            os.fsync(handle.fileno())
+        fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-pandora-modlist-", dir=str(profile))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(updated)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, modlist)
+        finally:
+            if os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+    except OSError:
+        backup.unlink(missing_ok=True)
+        raise
+    return {"ok": True, "changed": True, "profile": str(profile), "backup": str(backup)}
 
 
 def install_pandora(instance: dict, progress_callback=None) -> dict:
