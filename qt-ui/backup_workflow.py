@@ -14,10 +14,12 @@ from backup_manager import (
     delete_displaced_catalog_backup,
     delete_manifest_backup,
     delete_mo2_ini_backup,
+    delete_mo2_profile_modlist_backup,
     delete_orphaned_compiler_backup,
     delete_restored_catalog_backup,
     delete_wine_theme_registry_backup,
     discover_wyrd_backups,
+    restore_mo2_profile_modlist_backup,
     game_backup_deletion_block_reason,
 )
 from content_catalog_recovery import restore_catalog
@@ -49,6 +51,7 @@ class BackupManagerWorkflowMixin:
     _BACKUP_TAB_KINDS = {
         "game": {"game"},
         "mo2": {"mo2_ini"},
+        "mo2_profile": {"mo2_profile"},
         "manifest": {"manifest"},
         "catalog": {"catalog", "catalog_displaced"},
         "reshade": {"compiler", "compiler_orphan"},
@@ -290,6 +293,9 @@ class BackupManagerWorkflowMixin:
                 return
             combo.setCurrentIndex(index)
             self._restore_skyrim_backup()
+            return
+        if kind == "mo2_profile":
+            self._restore_mo2_profile_backup_item(item)
             return
         if kind == "manifest":
             self._restore_manifest_backup_item(item)
@@ -590,6 +596,9 @@ class BackupManagerWorkflowMixin:
         if kind == "enb_state":
             self._delete_enb_state_archive(item)
             return
+        if kind == "mo2_profile":
+            self._delete_mo2_profile_backup_item(item)
+            return
         if kind == "mo2_ini":
             self._delete_mo2_ini_backup_item(item)
             return
@@ -600,6 +609,69 @@ class BackupManagerWorkflowMixin:
             self._delete_wine_theme_registry_backup_item(item)
             return
 
+
+    def _restore_mo2_profile_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before restoring an MO2 profile backup.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before restoring an MO2 profile modlist.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Restore MO2 profile modlist?",
+            f"Restore this saved profile modlist?\\n\\n{item['name']}\\n\\n"
+            "Wyrd will first preserve the current modlist as another Backup Manager entry. "
+            "Only this profile's modlist.txt is replaced; other profiles and game files are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = restore_mo2_profile_modlist_backup(
+                Path(self.game_state["game_dir"]), Path(item["path"])
+            )
+        except Exception as error:
+            QMessageBox.warning(self, "MO2 profile restore refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Restored MO2 profile modlist; current state preserved at {result['safety_backup']}")
+        QMessageBox.information(
+            self, "MO2 profile restored",
+            f"Restored {result['restored_path']}\\nSafety backup: {result['safety_backup']}",
+        )
+        self.refresh_backup_inventory()
+
+    def _delete_mo2_profile_backup_item(self, item: dict) -> None:
+        if not self.game_state.get("found"):
+            QMessageBox.warning(self, "Skyrim unavailable", "Detect Skyrim before deleting an MO2 profile backup.")
+            return
+        if not self._require_backup_quiescence(
+            "Close Steam, MO2 and Skyrim",
+            "Steam, MO2 and Skyrim must be closed before deleting an MO2 profile backup.",
+        ):
+            return
+        answer = QMessageBox.warning(
+            self, "Delete MO2 profile backup?",
+            f"Permanently delete this verified profile modlist backup?\\n\\n{item['name']}\\n\\n"
+            "Only the selected Wyrd backup is removed. The live modlist and other profiles are untouched.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = delete_mo2_profile_modlist_backup(
+                Path(self.game_state["game_dir"]), Path(item["path"])
+            )
+        except Exception as error:
+            QMessageBox.warning(self, "MO2 profile backup deletion refused", str(error))
+            self.refresh_backup_inventory()
+            return
+        self._log(f"Deleted MO2 profile backup: {Path(result['removed_path']).name}")
+        self.refresh_backup_inventory()
 
     def _delete_mo2_ini_backup_item(self, item: dict) -> None:
         if not self.game_state.get("found"):
