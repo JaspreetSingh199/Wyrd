@@ -183,7 +183,8 @@ def remove_mo2_executable(
         return {"ok": False, "message": "Close MO2 before removing an executable. No configuration was changed."}
 
     try:
-        original = config_path.read_text(encoding="utf-8-sig")
+        original_bytes = config_path.read_bytes()
+        original = original_bytes.decode("utf-8-sig")
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read_string(original)
         if not parser.has_section("customExecutables"):
