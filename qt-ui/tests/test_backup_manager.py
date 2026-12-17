@@ -342,6 +342,22 @@ class BackupManagerTests(unittest.TestCase):
         self.assertFalse(backup.exists())
         self.assertTrue((pfx / "user.reg").is_file())
 
+    def test_mo2_ini_backup_delete_requires_sibling_regular_config(self):
+        prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
+        unrelated = prefix / "pfx" / "unrelated"
+        unrelated.mkdir(parents=True)
+        payload = b"otherwise valid backup"
+        digest = hashlib.sha256(payload).hexdigest()[:10]
+        backup = unrelated / f"ModOrganizer.ini.wyrd-backup-20261216T100000000000Z-{digest}"
+        backup.write_bytes(payload)
+        with (
+            patch("proton_runtime._steam_root_for_game", return_value=self.root / "steam"),
+            patch("steam_prefix.steam_compat_prefix", return_value=prefix),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "beside a regular ModOrganizer.ini"):
+                backup_manager.delete_mo2_ini_backup(self.game, backup)
+        self.assertEqual(backup.read_bytes(), payload)
+
     def test_mo2_ini_backup_can_be_deleted_after_hash_revalidation(self):
         prefix = self.root / "steam" / "steamapps" / "compatdata" / "489830"
         pfx = prefix / "pfx" / "drive_c" / "MO2"
