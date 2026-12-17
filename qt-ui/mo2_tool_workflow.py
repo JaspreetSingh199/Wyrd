@@ -221,9 +221,6 @@ class Mo2ToolWorkflowMixin:
         instance = self._selected_mo2_tools_instance()
         if not prefix or not game or not instance:
             return None
-        raw_output = _extract_option_path(str(entry.get("arguments") or ""), "-o")
-        if not raw_output:
-            return None
         mods_record = (instance.get("storage") or {}).get("mods") or {}
         if mods_record.get("status") != "available":
             return None
@@ -236,19 +233,8 @@ class Mo2ToolWorkflowMixin:
             if instance_root.is_symlink() or not instance_root.is_dir():
                 return None
             mods_root.relative_to(instance_root.resolve(strict=True))
-            target = _resolve_windows_path(
-                raw_output, prefix, game, allow_missing_leaf=True
-            )
-            if target is None or target.is_symlink():
-                return None
-            target = target.absolute()
-            if target.parent.resolve(strict=True) != mods_root:
-                return None
-            if "output" not in target.name.casefold():
-                return None
-            if target.name.casefold() in {"overwrite", "pandora behaviour engine"}:
-                return None
-            if target.exists():
+            target = mods_root / "Pandora Output"
+            if target.is_symlink() or target.exists():
                 return None
             return target
         except (OSError, ValueError, RuntimeError):
@@ -268,7 +254,7 @@ class Mo2ToolWorkflowMixin:
         if target is None:
             QMessageBox.warning(
                 self, "Pandora Output",
-                "Wyrd could not prove that the registered -o path is a missing, dedicated top-level folder inside this MO2 instance's Mods directory. Nothing was created.",
+                "Wyrd could not verify a missing Pandora Output folder inside this MO2 instance's Mods directory. Nothing was created.",
             )
             return
         if QMessageBox.question(
@@ -866,7 +852,7 @@ class Mo2ToolWorkflowMixin:
             if QMessageBox.question(
                 self, "Repair Pandora registration",
                 "Rewrite only the reserved 'Pandora Behaviour Engine' executable entry using paths from Wyrd's verified installation?\n\n"
-                f"Binary: {binary_win}\nStart in: {working_win or '(empty)'}\nOutput: {output_win}\n\n"
+                f"Binary: {binary_win}\nStart in: {working_win or '(empty)'}\n\n"
                 "MO2 must be closed. A backup of ModOrganizer.ini will be created. Other executables, mods and generated files will be preserved.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
@@ -879,7 +865,7 @@ class Mo2ToolWorkflowMixin:
                 self._log("No existing Pandora executable entry remained; creating the verified registration.")
             registered = register_mo2_executable(
                 instance, prefix, title="Pandora Behaviour Engine",
-                binary=binary_win, arguments=f'-o "{output_win}"',
+                binary=binary_win, arguments="",
                 working_directory=working_win,
             )
             if not registered.get("ok"):
