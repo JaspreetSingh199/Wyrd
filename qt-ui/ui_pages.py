@@ -544,6 +544,7 @@ class MainWindowPagesMixin:
         backup_categories = (
             ("Skyrim", "game"),
             ("MO2", "mo2"),
+            ("MO2 Profile", "mo2_profile"),
             ("Steam", "manifest"),
             ("ContentCatalog", "catalog"),
             ("ReShade", "reshade"),
