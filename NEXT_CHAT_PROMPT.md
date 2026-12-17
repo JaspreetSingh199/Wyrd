@@ -839,3 +839,15 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - Added guarded deletion that revalidates exact parent directory, AppID, WINE REGISTRY Version 2 header and recognized Wyrd filename family immediately before unlinking. It deletes only the selected backup file; live user.reg, prefix configuration, game files and saves are untouched. The UI asks for explicit confirmation and explains rollback is lost.
 - Added a unit test proving the backup is removed while live user.reg remains.
 - Not locally tested in this editing session. Run venv unit suite after pull; no GitHub Actions.
+
+
+## Backup Manager delete coverage follow-up (2026-12-17)
+
+- User reiterated that all backup types should be deletable from Backup Manager.
+- Added UI dispatch and confirmation handlers for `mo2_ini` and managed `registry` backups; their deletion helpers already validate the exact selected file/directory and ownership/integrity before removal.
+- MO2 deletion is limited to Wyrd-named backup files inside the existing AppID 489830 prefix and requires the filename SHA-256 prefix to match file contents. Live ModOrganizer.ini and profiles are untouched.
+- Managed registry deletion reuses `discover_registry_backups` for metadata, AppID, prefix binding and per-hive SHA-256/size verification, then removes only the selected Wyrd-managed snapshot directory. UI requires Steam, MO2 and Skyrim closed.
+- Added a unit test for MO2 backup deletion preserving the live INI.
+- Remaining deliberate protections: active Steam manifest protection, active ContentCatalog recovery transactions, active ReShade compiler rollback, staged Skyrim pre-Apply backups, and active ENB revisions. These cannot be safely deleted while their owning operation still depends on them; their workflow must be explicitly deactivated/released before deletion. Do not weaken those protections casually.
+- Latest commits: MO2/registry helpers `4cc25859c0085e1d9b00e20795a8eece54431c12`, managed registry helper `3d30142822911ee4c3fbae8f0fad559c80c8681d`, UI wiring `1e9e9fa44e01a4b94c5daa892e0a327c888b937e`, MO2 deletion test `e546839ef3eaaff0a435fa6bbfaec518fb8d38a9`.
+- Not locally tested. Run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v`. No GitHub Actions before 2027-01-01.
