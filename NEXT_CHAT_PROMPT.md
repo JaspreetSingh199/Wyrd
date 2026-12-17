@@ -1848,3 +1848,24 @@ cd qt-ui
   7. If any step fails, capture the complete dialog and relevant Wyrd log, then troubleshoot the specific failure. Refresh Wyrd after each troubleshooting session.
 - Do not repeatedly reinstall Pandora. Do not run GitHub Actions (paused until 2027-01-01). DeepSeek not needed.
 - Preserve Pandora Output/generated data, AppID 489830 prefix/saves, physical Skyrim files, `main`, and all untracked local work.
+
+
+## 2026-12-17 — MO2 2.5.2 URL-encoded Pandora output mapping diagnosis
+
+User supplied three profile `settings.ini` files after the Pandora health indicator remained red following refresh.
+
+- First profile contains:
+  `[custom_overwrites]`
+  `Pandora%20Behaviour%20Engine=Pandora Output`
+- The other two supplied profile settings files contain no `[custom_overwrites]` section.
+- Root cause confirmed for the first instance: MO2 stores the executable-title key URL-encoded (`%20` for spaces), while Wyrd previously looked up the literal title `Pandora Behaviour Engine`. This caused a false output-routing failure even though MO2's UI showed Pandora Output.
+- Fixed `qt-ui/mo2_profile_output.py` to URL-decode keys while reading and matching; writes now URL-encode the title consistently, including when creating a new section. Existing encoded entries are recognized and updated without creating duplicate logical keys.
+- Added regression test `test_reads_mo2_url_encoded_executable_title_key` in `qt-ui/tests/test_mo2_profile_output.py`.
+- Commits:
+  - `74b5cf0a8639cdef60205e2cf03eac6b2e9012d5` decode MO2 executable output mapping keys.
+  - `ff56ce272f44ea10e6aa412ed2d07ef8c52924c8` encode newly written mapping keys.
+  - `79afe51b7b3fc2c456ae3647406ed6d2ac60f680` add URL-encoded mapping regression test.
+- Tests have NOT yet been run locally after these commits. Do not claim they pass until the user runs them or a local test environment is available.
+- Separate known UX/health issue: third MO2 instance has no Pandora installation, but Wyrd paints its Pandora status red and lists missing package/profile/registration as errors. Desired behavior: an instance without Pandora installed should be neutral `Not installed`, not `Needs attention`. Do not install Pandora into that instance. Audit the per-instance health/UI aggregation and add tests for this neutral state.
+- User's first instance is the only instance being tested for Pandora runtime. Do not ask them to reinstall, modify unrelated profiles, or launch Pandora until the updated reader is pulled and the first-instance status is rechecked.
+- Preserve all existing output data, MO2 profile settings and backups. No GitHub Actions; user paused Actions until 2027-01-01. DeepSeek is not needed.
