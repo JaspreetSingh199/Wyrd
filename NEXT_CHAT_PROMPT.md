@@ -805,3 +805,12 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - This is a UI crash fix only. Not locally tested in this editing session. Pull and rerun the action with Skyrim/MO2 closed; inspect backup creation and registry verification before considering title-bar colors applied.
 - Answer to user: yes, **Set Title Bar Colours changes Wine's user-colour registry values** (active/inactive title, borders, gradients and frame) inside the existing Skyrim AppID 489830 Proton prefix. It takes a pre-change `user.reg` backup and verifies the exported values. It does not change KDE/KWin desktop decorations, fonts, Skyrim files or saves.
 - GitHub Actions remain paused until 2027-01-01. Never touch `main`, AppID 489830 prefix or saves without explicit approval.
+
+
+## Wine registry backups in Backup Manager (2026-12-17)
+
+- Added discovery of verified Wine registry backups created by title-bar colour, decoration, and MO2 appearance workflows. Discovery is bounded to the existing AppID 489830 Proton prefix and accepts only regular files with a valid `WINE REGISTRY Version 2` header; symlinks, invalid files, and backups already marked `.restored` are excluded.
+- These Wine backups now appear in both the first **Skyrim** tab and the **Registry** tab. They remain protected from deletion.
+- Restore is routed through the matching guarded Wine workflow (title-bar/theme, decorations, or MO2 appearance), which creates its own safety copy and verifies restoration. It is distinct from the separate managed registry snapshot archive restore path.
+- Added inventory coverage for valid, invalid, and already-restored Wine registry backup files. Code changes have not been run locally in this session.
+- After pulling, run from `qt-ui`: `./.venv/bin/python -m unittest discover -s tests -v`. Do not run GitHub Actions before 2027-01-01. Never modify AppID 489830 prefix or saves without explicit user approval.
