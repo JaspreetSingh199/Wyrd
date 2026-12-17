@@ -434,7 +434,7 @@ def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
         return []
 
     pattern = re.compile(
-        r"ModOrganizer\\.ini\\.wyrd-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?$"
+        r"ModOrganizer\.ini\.wyrd-backup-(\d{8}T\d{12}Z)(?:-([a-f0-9]{10}))?$"
     )
     results = []
     for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
