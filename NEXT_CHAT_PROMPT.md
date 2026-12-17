@@ -1804,3 +1804,6 @@ cd qt-ui
 - Profile activation now enables both Pandora Behaviour Engine and Pandora Output, preserving unrelated modlist entries and creating the existing byte-for-byte backup. Troubleshooter treats either source/output activation failure as a profile repair case.
 - Installer and registration repair otherwise retain their existing workflows. No output data is removed or overwritten.
 - Added/updated regression coverage for no -o, missing output folder, and unchecked output mod. Tests not run in this editing session; run focused Pandora/MO2 tests and then the full suite locally. GitHub Actions remain paused until 2027-01-01. DeepSeek not needed.
+
+
+- Follow-up audit removed the remaining -o dependency from the dedicated missing-output-folder repair helper and Pandora registration-repair dialog. The repair helper now targets only the fixed `Pandora Output` folder under the selected instance's verified Mods directory. The manual executable-add comment no longer recommends a Pandora -o argument. Regression test also asserts that profile activation enables Pandora Output.
