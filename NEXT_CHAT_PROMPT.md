@@ -1732,3 +1732,8 @@ cd qt-ui
 - Added tests for indented/commented section headers and stale reserved registration reconciliation.
 - Important: this is not a complete independent component repair transaction yet. Package, output mod, profile activation, executable registration and profile output mapping still need explicit per-component reconciliation/read-back and rollback boundaries. In particular, if later install/registration steps fail after stale registration removal, the verified INI backup must be used for recovery. Validate locally before relying on this.
 - GitHub Actions remain paused until 2027-01-01; do not trigger CI. DeepSeek not needed. Preserve main, AppID 489830 prefix/saves, physical Skyrim files, Pandora Output/generated files and all untracked local data.
+
+
+### Follow-up: registration writer uses the same tolerant INI section locator
+
+- Applied the same whitespace/comment-tolerant raw section-boundary logic to executable registration, not just removal. This is required because repair removes and recreates the reserved entry; fixing only removal would still fail on the recreate step for a non-canonical section header.
