@@ -380,12 +380,36 @@ def remove_pandora(mods_directory: Path | str) -> dict:
         if digest != item.get("sha256"):
             raise PandoraInstallError(f"Managed Pandora file was modified: {relative}")
         expected.add(relative.as_posix())
-    actual = {
-        p.relative_to(target).as_posix()
-        for p in target.rglob("*") if p.is_file() or p.is_symlink()
-    }
-    if actual != expected:
-        raise PandoraInstallError("Pandora mod contains unexpected files; refusing destructive cleanup.")
+    # Verify the complete tree, not just regular files. An unexpected empty
+    # directory or special filesystem entry is user data too; do not silently
+    # remove it as part of Wyrd's package cleanup.
+    expected_directories: set[str] = set()
+    for relative_name in expected:
+        parent = PurePosixPath(relative_name).parent
+        while parent.parts:
+            expected_directories.add(parent.as_posix())
+            parent = parent.parent
+
+    actual_entries: set[str] = set()
+    for entry in target.rglob("*"):
+        relative_name = entry.relative_to(target).as_posix()
+        if entry.is_symlink():
+            raise PandoraInstallError(
+                f"Pandora mod contains an unexpected symlink: {relative_name}; refusing destructive cleanup."
+            )
+        if entry.is_dir():
+            actual_entries.add(relative_name)
+        elif entry.is_file():
+            actual_entries.add(relative_name)
+        else:
+            raise PandoraInstallError(
+                f"Pandora mod contains an unsupported filesystem entry: {relative_name}; refusing destructive cleanup."
+            )
+
+    if actual_entries != expected | expected_directories:
+        raise PandoraInstallError(
+            "Pandora mod contains unexpected files or directories; refusing destructive cleanup."
+        )
     shutil.rmtree(target)
     return {"ok": True, "removed": str(target), "preserved_output": True}
 
