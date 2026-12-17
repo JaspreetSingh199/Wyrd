@@ -118,8 +118,15 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
                 title="Pandora Behaviour Engine", binary="",
             )
         self.assertTrue(result["ok"], result.get("message"))
-        parser = configparser.ConfigParser(interpolation=None)
-        parser.read(self.ini, encoding="utf-8")
+        saved_text = self.ini.read_text(encoding="utf-8")
+        self.assertIn("  [customExecutables] ; QSettings section", saved_text)
+        parser_text = re.sub(
+            r"(?im)^[ \t]*\[customExecutables\][ \t]*(?:[;#].*)?$",
+            "[customExecutables]",
+            saved_text,
+        )
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(parser_text)
         self.assertEqual(parser["customExecutables"].get("size"), "0")
 
     def test_indented_commented_section_survives_remove_readback(self):
