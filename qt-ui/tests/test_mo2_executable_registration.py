@@ -48,15 +48,15 @@ class Mo2ExecutableRegistrationTests(unittest.TestCase):
         self.assertIn(r'Z:\\Tools\\Pandora.exe', raw)
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(self.ini, encoding='utf-8')
-        self.assertEqual(parser['customExecutables'].get(r'1\\binary'), r'Z:\\\\Tools\\\\Pandora.exe')
-        self.assertEqual(parser['customExecutables'].get(r'1\\workingDirectory'), r'Z:\\Skyrim\\Data')
+        self.assertEqual(parser['customExecutables'].get(r'1\binary'), r'Z:\Tools\Pandora.exe')
+        self.assertEqual(parser['customExecutables'].get(r'1\workingDirectory'), r'Z:\Skyrim\Data')
 
     def test_removes_legacy_entry_by_unique_title_when_binary_was_mangled(self):
         self.ini.write_text(
-            "[General]\\ngameName=Skyrim Special Edition\\n"
-            "[customExecutables]\\nsize=1\\n"
-            r"1\\title=Pandora Behaviour Engine" "\\n"
-            "1\\\\binary=C:sersteamuserppDatacPandora.exe\\n",
+            "[General]\ngameName=Skyrim Special Edition\n"
+            "[customExecutables]\nsize=1\n"
+            r"1\title=Pandora Behaviour Engine" "\n"
+            "1\\binary=C:sersteamuserppDatacPandora.exe\n",
             encoding="utf-8",
         )
         with patch('mo2_executable_registration.detect_mo2_processes', return_value={'ok': True, 'processes': []}):
