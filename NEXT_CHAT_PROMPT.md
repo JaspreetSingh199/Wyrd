@@ -1026,3 +1026,22 @@ Work is isolated on `feature/pandora-output-registry-backups`, based on integrat
 - The other development branches are being retired; do not rely on them as active sources of truth. Their remaining differences were audited separately and any explicitly outstanding integration must be resolved on this canonical branch.
 - Preserve the existing Steam AppID 489830 Proton prefix, saves, physical Skyrim game files and local MO2 data. Do not run GitHub Actions while the user's CI quota is being conserved; use local tests.
 - Keep this file current after each substantial development push, including the latest commit, completed work, outstanding work, test results and whether DeepSeek is needed.
+
+## Pandora profile backups in Backup Manager (2026-12-17)
+
+- Added a dedicated **MO2 Profile** category to the central Backup Manager; it is separate from the MO2 INI category and Skyrim game backups.
+- Added shared `create_mo2_profile_modlist_backup()` in `qt-ui/backup_manager.py`. Pandora profile activation now uses this helper instead of writing its own backup file. New profile backups include a SHA-256 prefix in the filename and are created exclusively with restrictive permissions after re-reading the current modlist and verifying the profile is inside the existing Skyrim AppID 489830 Proton prefix.
+- Added read-only discovery of Wyrd Pandora profile modlist backups under that existing prefix. New hash-verified backups can be restored or deleted. Older timestamp-only backups remain visible but protected because they do not carry an embedded digest.
+- Restore requires Steam, MO2 and Skyrim to be closed. It first creates another verified Backup Manager safety copy of the current modlist, then atomically replaces only the selected profile's `modlist.txt`. Other profiles, the live game directory, prefix registry and saves are not changed.
+- Delete requires Steam, MO2 and Skyrim to be closed and revalidates the selected backup's filename, prefix containment and SHA-256 before unlinking only that file.
+- Added unit coverage for inventory, hash verification, restore with safety backup, deletion, stale modlist rejection and refusing profiles outside the prefix; added workflow wiring coverage.
+- Commits:
+  - `92ede6f` shared profile backup/inventory/restore/delete helpers.
+  - `6f4fa77`, `5400101`, `2925221` helper import, filename validation and legacy-backup protection corrections.
+  - `1a03d9c` migrate Pandora activation to shared backup helper.
+  - `e358776` wire guarded restore/delete actions into Backup Manager.
+  - `1d354ba` add MO2 Profile tab.
+  - `468c514` add backup manager unit tests.
+  - `54bcf28` add workflow wiring test.
+- **Validation pending:** no local test suite was run in this editing session. Do not trigger GitHub Actions while CI quota is paused. User should run `cd qt-ui && ./.venv/bin/python -m unittest discover -s tests -v` locally and report failures. Review the new profile path checks and run a manual MO2-closed restore/delete test before treating this feature as accepted.
+- The canonical development branch remains `feature/pandora-output-registry-backups`; do not create feature branches or modify `main`.
