@@ -268,6 +268,10 @@ class OpenMo2ActionTests(unittest.TestCase):
                 "activate_steam_client",
                 return_value={"ok": True, "pid": 1234},
             ),
+            patch.object(mo2_management_workflow, "_steam_prefix_for_game_path",
+                         return_value=Path("/fixture/compatdata/489830")),
+            patch.object(mo2_management_workflow, "verify_mo2_game_mapping",
+                         return_value=({"ok": True}, [])),
             patch.object(
                 mo2_management_workflow,
                 "steam_client_status",
