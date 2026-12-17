@@ -145,7 +145,7 @@ def configure_executable_output_mod(
                 lines.append(f"{title_key}={output_mod}\n")
             updated = original[:start] + "".join(lines) + original[end:]
         else:
-            block = f"\n[custom_overwrites]\n{title}={output_mod}\n"
+            block = f"\n[custom_overwrites]\n{title_key}={output_mod}\n"
             updated = original.rstrip() + "\n" + block
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
