@@ -239,7 +239,7 @@ class WineThemeTests(unittest.TestCase):
                 lines = [
                     "Windows Registry Editor Version 5.00",
                     "",
-                    r"[HKEY_CURRENT_USER\\Control Panel\\Colors]",
+                    r"[HKEY_CURRENT_USER\Control Panel\Colors]",
                 ]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
                 export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
@@ -274,15 +274,15 @@ class WineThemeTests(unittest.TestCase):
         def fake_run(args, **kwargs):
             calls.append(args)
             if "query" in args:
-                lines = [r"HKEY_CURRENT_USER\\Control Panel\\Colors"]
+                lines = [r"HKEY_CURRENT_USER\Control Panel\Colors"]
                 lines.extend(f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys))
                 return type("Completed", (), {
-                    "returncode": 0, "stdout": "\\n".join(lines), "stderr": ""
+                    "returncode": 0, "stdout": "\n".join(lines), "stderr": ""
                 })()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = ["Windows Registry Editor Version 5.00", "",
-                         r"[HKEY_CURRENT_USER\\Control Panel\\Colors]"]
+                         r"[HKEY_CURRENT_USER\Control Panel\Colors]"]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
                 export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
@@ -310,7 +310,8 @@ class WineThemeTests(unittest.TestCase):
         live = self.pfx / "user.reg"
         live.write_text("20261216T103858799828Z", encoding="ascii")
 
-        result = wine_theme.revert_wyrd_theme(self.prefix, self.steam)
+        with self._prefix_patch():
+            result = wine_theme.revert_wyrd_theme(self.prefix, self.steam)
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(live.read_bytes(), valid.read_bytes())
@@ -339,7 +340,8 @@ class WineThemeTests(unittest.TestCase):
         backup = self.pfx / "user.reg.wyrd-mo2-appearance-backup-20261216T120000Z"
         backup.write_bytes(original)
 
-        result = wine_theme.revert_mo2_wine_appearance(self.prefix, self.steam)
+        with self._prefix_patch():
+            result = wine_theme.revert_mo2_wine_appearance(self.prefix, self.steam)
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(live.read_bytes(), original)
@@ -370,13 +372,13 @@ class WineThemeTests(unittest.TestCase):
         def fake_run(args, **kwargs):
             calls.append(args)
             if "query" in args:
-                lines = [r"HKEY_CURRENT_USER\\Control Panel\\Colors"]
+                lines = [r"HKEY_CURRENT_USER\Control Panel\Colors"]
                 lines.extend(f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys))
-                return type("Completed", (), {"returncode": 0, "stdout": "\\n".join(lines), "stderr": ""})()
+                return type("Completed", (), {"returncode": 0, "stdout": "\n".join(lines), "stderr": ""})()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = ["Windows Registry Editor Version 5.00", "",
-                         r"[HKEY_CURRENT_USER\\Control Panel\\Colors]"]
+                         r"[HKEY_CURRENT_USER\Control Panel\Colors]"]
                 lines.extend(f'"{key}"="{colors[key]}"' for key in sorted(decoration_keys))
                 export.write_bytes(("\n".join(lines) + "\n").encode("utf-16"))
             return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
@@ -428,9 +430,9 @@ class WineThemeTests(unittest.TestCase):
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(Path(result["backup"]).read_bytes(), before)
-        self.assertNotIn("WindowMetrics", imported_text["value"])
-        self.assertNotIn("CaptionHeight", imported_text["value"])
-        self.assertNotIn("CaptionWidth", imported_text["value"])
+        self.assertIn(r"[HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics]", imported_text["value"])
+        self.assertIn(r'"CaptionHeight"="-300"', imported_text["value"])
+        self.assertIn(r'"CaptionWidth"="-300"', imported_text["value"])
         self.assertIn("HKEY_LOCAL_MACHINE", imported_text["value"])
         self.assertIn("FontSubstitutes", imported_text["value"])
         self.assertIn(r'"MS Shell Dlg 2"="Noto Sans"', imported_text["value"])
