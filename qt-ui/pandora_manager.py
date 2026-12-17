@@ -200,7 +200,7 @@ def _extract_checked(archive: Path, destination: Path, progress_callback=None) -
 
 
 def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) -> dict:
-    """Enable only Wyrd's managed Pandora mod in this instance's selected MO2 profile."""
+    """Enable Wyrd's Pandora source and dedicated output mods in the selected profile."""
     prefix = Path(prefix_root).expanduser()
     profile_value = str(instance.get("selected_profile_path") or "").strip()
     if instance.get("selected_profile_status") != "verified" or not profile_value:
@@ -221,24 +221,27 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
     except UnicodeDecodeError as error:
         raise PandoraInstallError("The selected profile modlist is not valid UTF-8; it was not changed.") from error
 
-    target = PANDORA_MOD_DIR.casefold()
-    lines = text.splitlines(keepends=True)
-    found = False
+    targets = {PANDORA_MOD_DIR.casefold(), "pandora output"}
+    found: set[str] = set()
     changed: list[str] = []
-    for line in lines:
+    for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         ending = line[len(body):]
-        if body and body[0] in "+-" and body[1:].strip().casefold() == target:
-            if found:
-                raise PandoraInstallError("The selected profile contains duplicate Wyrd Pandora entries; refusing an ambiguous edit.")
-            found = True
+        key = body[1:].strip().casefold() if body and body[0] in "+-" else ""
+        if key in targets:
+            if key in found:
+                raise PandoraInstallError(
+                    f"The selected profile contains duplicate '{body[1:].strip()}' entries; refusing an ambiguous edit."
+                )
+            found.add(key)
             changed.append(line if body[0] == "+" else "+" + body[1:] + ending)
         else:
             changed.append(line)
-    if not found:
-        if changed and not changed[-1].endswith(("\n", "\r")):
-            changed[-1] += "\n"
-        changed.append("+" + PANDORA_MOD_DIR + "\n")
+    for name in (PANDORA_MOD_DIR, "Pandora Output"):
+        if name.casefold() not in found:
+            if changed and not changed[-1].endswith(("\n", "\r")):
+                changed[-1] += "\n"
+            changed.append("+" + name + "\n")
 
     updated = "".join(changed).encode("utf-8")
     if updated == original:
