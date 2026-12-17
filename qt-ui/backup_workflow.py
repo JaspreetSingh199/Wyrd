@@ -51,7 +51,7 @@ class BackupManagerWorkflowMixin:
     _BACKUP_TAB_KINDS = {
         "game": {"game"},
         "mo2": {"mo2_ini"},
-        "mo2_profile": {"mo2_profile"},
+        "mo2_profile": {"mo2_profile", "mo2_profile_settings"},
         "manifest": {"manifest"},
         "catalog": {"catalog", "catalog_displaced"},
         "reshade": {"compiler", "compiler_orphan"},
