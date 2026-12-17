@@ -123,8 +123,8 @@ def register_mo2_executable(
         section = verify["customExecutables"] if verify.has_section("customExecutables") else {}
         saved_title = section.get(f"{next_index}\\title", "").strip()
         saved_binary = section.get(f"{next_index}\\binary", "").strip()
-        saved_create = section.get(f"{next_index}\\\\createFilesInMod", "").strip().casefold()
-        saved_output = section.get(f"{next_index}\\\\outputMod", "").strip()
+        saved_create = section.get(f"{next_index}\\createFilesInMod", "").strip().casefold()
+        saved_output = section.get(f"{next_index}\\outputMod", "").strip()
         if (saved_title != title or saved_binary != _encode_qsettings_value(binary)
                 or (create_files_in_mod and (saved_create not in {"true", "1"} or saved_output != output_mod))):
             shutil.copy2(backup, config_path)
