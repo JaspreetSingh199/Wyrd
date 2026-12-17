@@ -104,9 +104,6 @@ class WineThemeTests(unittest.TestCase):
             if "query" in args:
                 output = "\n".join(f"{key}    REG_SZ    {value}" for key, value in colors.items())
                 return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
-            if "query" in args:
-                output = "\n".join(f"{key}    REG_SZ    {value}" for key, value in colors.items())
-                return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
             if "/E" in args:
                 export = Path(args[args.index("/E") + 1])
                 lines = [
@@ -232,6 +229,9 @@ class WineThemeTests(unittest.TestCase):
         calls = []
 
         def fake_run(args, **kwargs):
+            if "query" in args:
+                output = "\n".join(f"{key}    REG_SZ    {colors[key]}" for key in sorted(decoration_keys))
+                return type("Completed", (), {"returncode": 0, "stdout": output, "stderr": ""})()
             if "reg.exe" in args:
                 calls.append(args)
             if "/E" in args:
