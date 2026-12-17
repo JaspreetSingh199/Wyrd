@@ -333,10 +333,11 @@ class BackupManagerWorkflowMixin:
             return
         try:
             from proton_runtime import _steam_root_for_game
+            from steam_prefix import steam_compat_prefix
             from wine_theme import revert_mo2_wine_appearance, revert_wyrd_theme
             game = Path(self.game_state["game_dir"])
             steam_root = _steam_root_for_game(game, Path.home())
-            prefix_root = game
+            prefix_root = steam_compat_prefix(steam_root)
             if operation == "wine_mo2_registry":
                 result = revert_mo2_wine_appearance(prefix_root, steam_root, backup_path=Path(item["path"]))
             else:
