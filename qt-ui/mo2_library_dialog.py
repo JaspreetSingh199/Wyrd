@@ -219,8 +219,11 @@ class Mo2LibraryDialog(QFrame):
             ) + "\n\n" + str(health.get("tooltip") or "No diagnostic details available."))
             identity_row.addWidget(pandora_health)
             if not health.get("ok"):
-                repair_pandora = QPushButton("🔧")
-                repair_pandora.setObjectName("secondaryAction")
+                repair_pandora = QToolButton()
+                repair_pandora.setObjectName("instanceToolRepair")
+                repair_pandora.setText("🔧")
+                repair_pandora.setCursor(Qt.CursorShape.PointingHandCursor)
+                repair_pandora.setAutoRaise(True)
                 repair_pandora.setMinimumHeight(30)
                 repair_pandora.setToolTip(
                     "Troubleshoot Pandora for this MO2 instance. Wyrd checks the package, "
