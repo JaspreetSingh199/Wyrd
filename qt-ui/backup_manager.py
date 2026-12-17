@@ -218,6 +218,165 @@ def _catalog_inventory() -> list[dict]:
 
 
 
+
+def create_mo2_profile_modlist_backup(profile_directory: Path, prefix_root: Path, modlist_file: Path, original_bytes: bytes) -> Path:
+    """Create a durable, byte-for-byte backup of a verified profile modlist."""
+    profile = Path(profile_directory).expanduser()
+    prefix = Path(prefix_root).expanduser()
+    modlist = Path(modlist_file).expanduser()
+    if profile.is_symlink() or not profile.is_dir() or prefix.is_symlink() or not prefix.is_dir():
+        raise RuntimeError("The selected MO2 profile or Proton prefix is missing or unsafe.")
+    resolved_profile = profile.resolve(strict=True)
+    resolved_prefix = prefix.resolve(strict=True)
+    try:
+        resolved_profile.relative_to(resolved_prefix)
+    except ValueError as error:
+        raise RuntimeError("The selected MO2 profile is outside Skyrim's verified Proton prefix.") from error
+    if modlist.is_symlink() or not modlist.is_file() or modlist.parent.resolve(strict=True) != resolved_profile or modlist.name != "modlist.txt":
+        raise RuntimeError("The selected profile modlist is missing, symlinked or outside its profile.")
+    current = modlist.read_bytes()
+    if current != original_bytes:
+        raise RuntimeError("The profile modlist changed before its backup could be created; refusing a stale backup.")
+    digest = hashlib.sha256(original_bytes).hexdigest()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = resolved_profile / f"modlist.txt.wyrd-pandora-backup-{stamp}-{digest[:10]}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(backup), flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(original_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except Exception:
+        backup.unlink(missing_ok=True)
+        raise
+    return backup
+
+
+def _mo2_profile_backup_inventory(game: Path) -> list[dict]:
+    """Inventory Wyrd-created Pandora profile modlist backups in the Skyrim prefix."""
+    try:
+        from proton_runtime import _steam_root_for_game
+        from steam_prefix import steam_compat_prefix
+        steam_root = _steam_root_for_game(game, Path.home())
+        prefix = steam_compat_prefix(steam_root)
+        if prefix.is_symlink() or not prefix.is_dir():
+            return []
+        prefix = prefix.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return []
+    pattern = re.compile(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?$")
+    results = []
+    for current, directory_names, file_names in os.walk(prefix, topdown=True, followlinks=False):
+        parent = Path(current)
+        directory_names[:] = [name for name in directory_names if not (parent / name).is_symlink()]
+        for name in file_names:
+            match = pattern.fullmatch(name)
+            if not match:
+                continue
+            candidate = parent / name
+            try:
+                info = candidate.lstat()
+                if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    continue
+                resolved = candidate.resolve(strict=True)
+                digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                embedded = match.group(2)
+                verified = embedded is not None and digest[:10] == embedded
+                results.append({
+                    "kind": "mo2_profile",
+                    "label": "MO2 profile modlist",
+                    "name": name,
+                    "path": str(resolved),
+                    "folder_path": str(parent.resolve(strict=True)),
+                    "profile_path": str(parent.resolve(strict=True)),
+                    "modlist_path": str((parent / "modlist.txt").resolve(strict=False)),
+                    "state": "Verified profile backup" if verified else "Legacy profile backup · timestamp only" if embedded is None else "Backup hash mismatch · protected",
+                    "created_at": match.group(1),
+                    "size_bytes": info.st_size,
+                    "modified_at": info.st_mtime,
+                    "can_restore": bool(verified or embedded is None) and not (parent / "modlist.txt").is_symlink(),
+                    "can_delete": bool(verified or embedded is None),
+                })
+            except (OSError, RuntimeError):
+                continue
+    return results
+
+
+def restore_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Restore one verified profile modlist, preserving the current file first."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
+    from proton_runtime import _steam_root_for_game
+    from steam_prefix import steam_compat_prefix
+    prefix = steam_compat_prefix(_steam_root_for_game(game, Path.home()))
+    if prefix.is_symlink() or not prefix.is_dir():
+        raise RuntimeError("Skyrim's existing Proton prefix is missing or unsafe.")
+    prefix = prefix.resolve(strict=True)
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected MO2 profile backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    match = re.fullmatch(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
+    if not match or resolved.parent.is_symlink():
+        raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
+    try:
+        resolved.parent.relative_to(prefix)
+    except ValueError as error:
+        raise RuntimeError("The selected profile backup is outside Skyrim's existing Proton prefix.") from error
+    payload = resolved.read_bytes()
+    if match.group(2) and hashlib.sha256(payload).hexdigest()[:10] != match.group(2):
+        raise RuntimeError("The selected profile backup failed its SHA-256 check.")
+    modlist = resolved.parent / "modlist.txt"
+    if modlist.is_symlink() or not modlist.is_file():
+        raise RuntimeError("The profile's current modlist is missing or unsafe.")
+    current = modlist.read_bytes()
+    safety = create_mo2_profile_modlist_backup(resolved.parent, prefix, modlist, current)
+    fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-modlist-restore-", dir=str(resolved.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_name, modlist)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+    return {"ok": True, "restored_path": str(modlist), "safety_backup": str(safety)}
+
+
+def delete_mo2_profile_modlist_backup(game_directory: Path, backup_file: Path) -> dict:
+    """Delete one verified Wyrd profile modlist backup inside Skyrim's prefix."""
+    game = Path(game_directory).expanduser()
+    if game.is_symlink() or not game.is_dir():
+        raise RuntimeError("The detected Skyrim installation is missing or unsafe.")
+    from proton_runtime import _steam_root_for_game
+    from steam_prefix import steam_compat_prefix
+    prefix = steam_compat_prefix(_steam_root_for_game(game, Path.home()))
+    if prefix.is_symlink() or not prefix.is_dir():
+        raise RuntimeError("Skyrim's existing Proton prefix is missing or unsafe.")
+    prefix = prefix.resolve(strict=True)
+    candidate = Path(backup_file).expanduser()
+    if candidate.is_symlink() or not candidate.is_file():
+        raise RuntimeError("The selected MO2 profile backup is missing or unsafe.")
+    resolved = candidate.resolve(strict=True)
+    match = re.fullmatch(r"modlist\\.txt\\.wyrd-pandora-backup-(\\d{8}T\\d{12}Z)(?:-([a-f0-9]{10}))?", resolved.name)
+    if not match:
+        raise RuntimeError("The selected file is not a recognized Wyrd MO2 profile backup.")
+    try:
+        resolved.parent.relative_to(prefix)
+    except ValueError as error:
+        raise RuntimeError("The selected profile backup is outside Skyrim's existing Proton prefix.") from error
+    if match.group(2) and hashlib.sha256(resolved.read_bytes()).hexdigest()[:10] != match.group(2):
+        raise RuntimeError("The selected profile backup failed its SHA-256 check.")
+    reclaimed = resolved.stat().st_size
+    resolved.unlink()
+    return {"ok": True, "removed_path": str(resolved), "reclaimed_bytes": reclaimed}
+
+
 def _mo2_ini_backup_inventory(game: Path) -> list[dict]:
     """List exact byte-for-byte MO2 INI backups created by Wyrd's SKSE cleanup.
 
@@ -665,6 +824,8 @@ def discover_wyrd_backups(game_directory: Path | None) -> list[dict]:
         results.extend(_enb_inventory(game))
         results.extend(_enb_state_archive_inventory(game))
         results.extend(_mo2_ini_backup_inventory(game))
+    if game is not None:
+        results.extend(_mo2_profile_backup_inventory(game))
     results.extend(_compiler_inventory(allow_restore=game is not None))
     results.extend(_catalog_inventory())
     return sorted(results, key=lambda item: float(item.get("modified_at") or 0), reverse=True)
