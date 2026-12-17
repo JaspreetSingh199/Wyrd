@@ -74,8 +74,6 @@ class Mo2ToolFixture(unittest.TestCase):
             "binary": self.win(self.pandora_exe),
             "arguments": f'-o "{self.win(output)}"',
             "working_directory": "",
-            "create_files_in_mod": True,
-            "output_mod": "Pandora Output",
         }
 
     def test_classifies_known_generators_and_generic_executables(self):
