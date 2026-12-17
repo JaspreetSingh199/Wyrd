@@ -143,13 +143,13 @@ def rollback_executable_output_mod(
     original_bytes: bytes | None,
 ) -> dict:
     """Undo Wyrd's output mapping only if settings.ini is still byte-identical to its write."""
-    ini = _profile_ini(instance, prefix_root)
-    scan = detect_mo2_processes(Path(prefix_root))
-    if not scan.get("ok"):
-        return {"ok": False, "message": scan.get("message", "Could not verify MO2 is closed.")}
-    if scan.get("processes"):
-        return {"ok": False, "message": "MO2 is running; refusing to roll back profile output settings."}
     try:
+        ini = _profile_ini(instance, prefix_root)
+        scan = detect_mo2_processes(Path(prefix_root))
+        if not scan.get("ok"):
+            return {"ok": False, "message": scan.get("message", "Could not verify MO2 is closed.")}
+        if scan.get("processes"):
+            return {"ok": False, "message": "MO2 is running; refusing to roll back profile output settings."}
         if ini.is_symlink() or not ini.is_file():
             return {"ok": False, "message": "The settings.ini written by Wyrd is missing or unsafe; it was not changed."}
         if ini.read_bytes() != expected_bytes:
