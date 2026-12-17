@@ -244,13 +244,9 @@ def enable_pandora_in_selected_profile(instance: dict, prefix_root: Path | str) 
     if updated == original:
         return {"ok": True, "changed": False, "profile": str(profile), "backup": None}
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    backup = profile / f"modlist.txt.wyrd-pandora-backup-{stamp}"
+    from backup_manager import create_mo2_profile_modlist_backup
+    backup = create_mo2_profile_modlist_backup(profile, prefix, modlist, original)
     try:
-        with backup.open("xb") as handle:
-            handle.write(original)
-            handle.flush()
-            os.fsync(handle.fileno())
         fd, temporary_name = tempfile.mkstemp(prefix=".wyrd-pandora-modlist-", dir=str(profile))
         try:
             with os.fdopen(fd, "wb") as handle:
