@@ -1586,3 +1586,5 @@ cd qt-ui
 - Also tightened profile settings backup validation to require the exact `compatdata/489830` prefix path and reject symlinked profile path components; fixed the new test fixture to model that exact layout.
 - Latest code commits: `05e422c` (output mapping rollback), `9f122e1` (read-back rollback test), `bf34225` (prefix/path validation wording), `061e308` (exact prefix test fixture).
 - The previous handoff's expected full suite count of 447 is now **448 tests** after the added output rollback test. No local tests were run here; run the three commands listed in the preceding section. GitHub Actions remain paused; DeepSeek not needed.
+
+- Final follow-up: read-back parsing errors (not only a mismatched returned value) now also enter the same byte-guarded rollback path. Commit `6b2a8f6`; the existing read-back failure test covers the rollback branch.
